@@ -10,7 +10,7 @@ export function directCornerTool(sketch: DirectSketch, vertex: number, radius: n
   requirePolylineSketch(sketch)
   if(!Number.isFinite(radius)) throw new Error('Radius must be at least 0.01 mm.')
   const points=callGeometryRust<Point2[]>('cad_sampled_corner',{sketch,vertex,radius,kind})
-  const result={...bakeSketch(sketch),points};delete result.dimensions;return result
+  const result={...bakeSketch(sketch),points};delete result.dimensions;delete result.constraints;return result
 }
 
 export interface DirectRevolveOptions { axis: 'x'|'y'; offset: number; angle: number; segments: number }
@@ -23,7 +23,7 @@ export function directRevolveTool(sketch: DirectSketch, options: DirectRevolveOp
   return body
 }
 
-export function applyDirectRevolve(document: DirectDocument, sketchId:string, options:DirectRevolveOptions, operation:'new'|'union'|'difference', targetId:string, id:string):DirectDocument {
+export function applyDirectRevolve(document: DirectDocument, sketchId:string, options:DirectRevolveOptions, operation:'new'|'union'|'difference'|'intersection', targetId:string, id:string):DirectDocument {
   const next=parseDirectDocument(stringifyMeshJson(document)),sketch=next.sketches.find(s=>s.id===sketchId)
   if(!sketch) throw new Error('Select a sketch.')
   const tool=directRevolveTool(sketch,options)

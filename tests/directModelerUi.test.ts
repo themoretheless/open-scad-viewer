@@ -1,4 +1,5 @@
 import {setImmediate as realSetImmediate} from 'node:timers'
+import { sketchCurveConstraintResidual } from '../src/app/sketchCurveConstraints'
 import {createSolidNurbsCurve} from '../src/kernel/solidNurbs'
 import {createRenderer,h,nextTick,shallowReactive,shallowRef} from 'svet'
 import {it,expect,vi,afterEach,beforeAll} from 'vitest'
@@ -36,13 +37,14 @@ beforeAll(async()=>{
  await import('../src/features/GcodePanel.svt')
  await import('../src/features/LaserCamPanel.svt')
 })
-import {extrudeDirectSketch,parseDirectDocument,type DirectDocument} from '../src/app/directModeling'
+import {extrudeDirectSketch,parseDirectDocument,type DirectBody,type DirectDocument} from '../src/app/directModeling'
 import {projectDirectPoint,unprojectDirectXY,defaultDirectCamera} from '../src/app/directModelingTools'
 import {solidTopology} from '../src/app/directSolidTools'
 import {sampleCurve} from '../src/app/directSketchGeometry'
 import {inspectPolygonMesh} from '../src/kernel/geometry/polygon'
 import {stringifyMeshJson} from '../src/exchange/meshJson'
 import {createBrepBox,createBrepTube,analyzeNurbsBrep,createBrepCylinder,createBrepSphere,transformNurbsBrep,tessellateNurbsBrep} from '../src/kernel/geometry/brep'
+import {extrudeHeightUpToBody,extrudeHeightUpToPlane,planarFaceTargets,planarFaceTargetAtTriangle} from '../src/app/directExtrusion'
 vi.mock('../src/kernel/solidDraftHeadStore',()=>({readSolidDraftHead:async()=>null,writeSolidDraftHead:async(key:string,_expected:string|null,text:string)=>({key,revision:crypto.randomUUID(),text})}))
 const previewWorkerRun=vi.hoisted(()=>vi.fn())
 const downloadArtifactBytes=vi.hoisted(()=>vi.fn())
@@ -1230,6 +1232,33 @@ it('keeps the document intact and explains conflicting length dimensions',async(
  expect(ui.all().some(n=>n.props.role==='alert'&&ui.text(n).includes('Dimensions conflict'))).toBe(true)
 })
 
+it('adds a circle tangent constraint in the dimension panel, re-solves it when the referenced sketch changes and undoes both',async()=>{
+ const ui=await mount();await ui.click('Circle');await ui.click('Sketch dimensions')
+ await vi.waitFor(()=>expect(ui.all().some(n=>n.tag==='button'&&ui.text(n)==='Add circle constraint')).toBe(true))
+ const select=(name:string)=>ui.all().find(n=>n.tag==='select'&&n.props['aria-label']===name)!
+ select('Curve constraint kind').props['onUpdate:modelValue']('tangent_line');await nextTick()
+ select('Curve constraint segment').props['onUpdate:modelValue'](1);await nextTick()
+ const start=ui.doc();await ui.click('Add circle constraint');await flushClearance()
+ const circleOf=(d:typeof start)=>d.sketches.find(s=>s.id==='circle')!,profileOf=(d:typeof start)=>d.sketches.find(s=>s.id==='s')!
+ const added=ui.doc();expect(circleOf(added).curveConstraints).toEqual([{kind:'tangent_line',ref:'s',a:1,b:2}])
+ expect(sketchCurveConstraintResidual(circleOf(added).analytic!,circleOf(added).curveConstraints![0]!,profileOf(added))).toBeLessThan(1e-5)
+ expect(ui.all().some(n=>ui.text(n).startsWith('tangent to segment · Profile'))).toBe(true)
+ await commandKey(ui,'Escape');await ui.click('Profile');await ui.click('Sketch dimensions');await vi.waitFor(()=>expect(ui.all().some(n=>n.tag==='button'&&ui.text(n)==='Add dimension')).toBe(true))
+ await ui.click('Add dimension');await flushClearance();const dimensioned=ui.doc()
+ const input=ui.all().find(n=>n.tag==='input'&&n.props['aria-label']==='Dimension 0')!
+ input.props['onUpdate:modelValue']('15 mm');await nextTick();await ui.click('Apply dimension 0');await flushClearance()
+ const edited=ui.doc();expect(profileOf(edited).points[1]![0]).toBeCloseTo(15)
+ expect(circleOf(edited).analytic!.center).not.toEqual(circleOf(added).analytic!.center)
+ expect(sketchCurveConstraintResidual(circleOf(edited).analytic!,circleOf(edited).curveConstraints![0]!,profileOf(edited))).toBeLessThan(1e-5)
+ await ui.click('↶');expect(ui.doc()).toEqual(dimensioned)
+ await ui.click('↶');expect(ui.doc()).toEqual(added)
+ await ui.click('↶');expect(ui.doc()).toEqual(start)
+ await ui.click('↷');expect(ui.doc()).toEqual(added)
+ await commandKey(ui,'Escape');await ui.click('Circle');await ui.click('Sketch dimensions');await vi.waitFor(()=>expect(ui.all().some(n=>n.props['aria-label']==='Delete circle constraint 0')).toBe(true))
+ await ui.click('Delete circle constraint 0');await flushClearance();expect(circleOf(ui.doc()).curveConstraints).toBeUndefined()
+ await ui.click('↶');expect(ui.doc()).toEqual(added)
+})
+
 it('retains geometry and identities through 20 edits, command cancellation, full Undo/Redo and draft reload',async()=>{
  const ui=await mount(),snapshots=[ui.serialized()]
  for(let cycle=0;cycle<5;cycle++)for(const command of ['Box','New empty group','Move selection to group','Duplicate']){
@@ -1547,6 +1576,56 @@ it('creates, places, updates and detaches a linked instance with undo',async()=>
  await ui.click(instance.name);await ui.click('Make independent')
  expect(ui.doc().bodies.find(b=>b.id===instance.id)!.instance).toBeUndefined()
  await ui.click('↶');expect(ui.doc().bodies.find(b=>b.id===instance.id)!.instance!.sourceId).toBe('b')
+})
+
+it('creates a linked instance array by step from the palette with undo and redo',async()=>{
+ await geometryKernel.warmGeometryKernel()
+ const ui=await mount();await ui.click('Cube');const before=ui.doc()
+ await ui.click('Linked instance array');expect(ui.doc()).toEqual(before)
+ quantityField(ui,'Count').props['onUpdate:modelValue']('3');quantityField(ui,'Step').props['onUpdate:modelValue']('15');await flushClearance();await commandKey(ui,'Enter')
+ const copies=ui.doc().bodies.filter(b=>b.instance)
+ expect(copies.map(b=>[b.instance!.sourceId,b.instance!.matrix[0][3]])).toEqual([['b',15],['b',30]])
+ await ui.click('↶');expect(ui.doc().bodies.filter(b=>b.instance)).toHaveLength(0)
+ await ui.click('↷');expect(ui.doc().bodies.filter(b=>b.instance)).toHaveLength(2)
+})
+
+it('C8 acceptance: flange with a hole array and fastener instances along a NURBS bolt circle',async()=>{
+ await geometryKernel.warmGeometryKernel()
+ const body=(id:string,name:string,brep:ReturnType<typeof createBrepCylinder>)=>{const built=tessellateNurbsBrep(brep,2);return {id,name,brep,mesh:{positions:built.positions,indices:built.indices}}}
+ const at20=[[1,0,0,20],[0,1,0,0],[0,0,1,0],[0,0,0,1]]
+ const circle={id:'bolt-circle',name:'Bolt circle',curve:{degree:2,knots:[0,0,0,.25,.25,.5,.5,.75,.75,1,1,1],controlPoints:[[1,0,0],[1,1,0],[0,1,0],[-1,1,0],[-1,0,0],[-1,-1,0],[0,-1,0],[1,-1,0],[1,0,0]].map(p=>p.map(v=>v*20)),weights:Array.from({length:9},(_,i)=>i%2?Math.SQRT1_2:1)}}
+ const seed:DirectDocument={version:1,sketches:[],curves:[circle],bodies:[body('flange','Flange',createBrepTube(30,10,6)),body('hole','Hole cutter',transformNurbsBrep(createBrepCylinder(2,6),at20)),body('bolt','Bolt',transformNurbsBrep(createBrepCylinder(1.8,10),at20))]}
+ const ui=await mount({seedDocument:seed});await flushClearance();const flange=ui.doc().bodies.find(b=>b.id==='flange')
+ const expected=[1,2,3,4,5].map(k=>[20*Math.cos(k*Math.PI/3)-20,20*Math.sin(k*Math.PI/3)])
+ const placed=(sourceId:string)=>ui.doc().bodies.filter(b=>b.instance?.sourceId===sourceId).map(b=>[b.instance!.matrix[0][3],b.instance!.matrix[1][3]])
+ const array=async(name:string)=>{
+  await ui.click(name);await ui.click('Bolt circle',true);await ui.click('Linked instance array')
+  quantityField(ui,'Count').props['onUpdate:modelValue']('6');await flushClearance();await commandKey(ui,'Enter')
+ }
+ await array('Hole cutter')
+ const holes=placed('hole');expect(holes).toHaveLength(5)
+ holes.forEach((h,i)=>{expect(h[0]).toBeCloseTo(expected[i][0],1);expect(h[1]).toBeCloseTo(expected[i][1],1)})
+ await array('Bolt')
+ const bolts=placed('bolt');expect(bolts).toEqual(holes)
+ expect(ui.doc().bodies.find(b=>b.id==='flange')).toEqual(flange)
+ await ui.click('↶');expect(placed('bolt')).toHaveLength(0);expect(placed('hole')).toEqual(holes)
+ await ui.click('↷');expect(placed('bolt')).toEqual(bolts)
+ const beforeCut=ui.doc(),cutters=beforeCut.bodies.filter(b=>b.id==='hole'||b.instance?.sourceId==='hole')
+ const {applySolidBoolean}=await import('../src/kernel/solidBoolean')
+ expect(()=>applySolidBoolean(beforeCut,{operation:'difference',a:['flange'],b:['hole'],segments:2,ru:false})).toThrow(expect.objectContaining({code:'DIRECT_BOOLEAN_INSTANCE_SOURCE'}))
+ const fromInstance=applySolidBoolean(beforeCut,{operation:'difference',a:[cutters[1].id],b:['bolt',...beforeCut.bodies.filter(b=>b.instance?.sourceId==='bolt').map(b=>b.id)],segments:2,ru:false})
+ expect(fromInstance.document.bodies.find(b=>b.id===cutters[1].id)!.instance).toBeUndefined()
+ const volume=(m:{positions:ArrayLike<number>;indices:ArrayLike<number>})=>{let v=0;const p=m.positions,ix=m.indices;for(let i=0;i<ix.length;i+=3){const [a,b,c]=[ix[i]*3,ix[i+1]*3,ix[i+2]*3];v+=p[a]*(p[b+1]*p[c+2]-p[b+2]*p[c+1])-p[a+1]*(p[b]*p[c+2]-p[b+2]*p[c])+p[a+2]*(p[b]*p[c+1]-p[b+1]*p[c])}return Math.abs(v)/6}
+ await ui.click('Flange');for(const c of cutters)await ui.click(c.name,true)
+ await ui.click('Subtract: A − B');await flushClearance();await commandKey(ui,'Enter')
+ const cut=ui.doc(),drilled=cut.bodies.find(b=>b.id==='flange')!
+ expect(cut.bodies.some(b=>b.id==='hole'||b.instance?.sourceId==='hole')).toBe(false)
+ expect(placed('bolt')).toEqual(bolts)
+ expect(drilled.brep!.faces.length-flange!.brep!.faces.length).toBe(6*4)
+ const exact=(b:DirectBody)=>volume(tessellateNurbsBrep(b.brep!,16))
+ const removed=exact(flange!)-exact(drilled),hole=exact(beforeCut.bodies.find(b=>b.id==='hole')!)
+ expect(removed/(6*hole)).toBeCloseTo(1,2)
+ await ui.click('↶');expect(ui.doc()).toEqual(beforeCut)
 })
 
 it('refuses direct instance geometry edits and source edits affecting a locked instance',async()=>{
@@ -1939,6 +2018,39 @@ it('blocks a coarse framed sweep and preserves mode and sections when repeating'
  await ui.click('↶');await ui.click('↶');expect(ui.doc()).toEqual(before)
 })
 
+it('C9: Sweep offers a Boolean result step with several target bodies',async()=>{
+ await geometryKernel.warmGeometryKernel()
+ const {circleNurbsCurve}=await import('../src/kernel/nurbsConstructors')
+ const {applySolidSweepBody}=await import('../src/kernel/solidSweepBody')
+ const line=(a:number[],b:number[])=>({degree:1,controlPoints:[a,b],weights:[1,1],knots:[0,0,1,1]})
+ let seed={version:1,sketches:[],bodies:[],curves:[
+  {id:'big',name:'Seed profile',curve:circleNurbsCurve([0,0,0],[0,0,1],3)},
+  {id:'path',name:'Seed path',curve:line([0,0,0],[0,0,10])},
+  {id:'small',name:'Cutter profile',curve:circleNurbsCurve([0,0,-1],[0,0,1],1)},
+  {id:'cut',name:'Cutter path',curve:line([0,0,-1],[0,0,11])},
+ ]} as unknown as DirectDocument
+ seed=applySolidSweepBody(seed,{profileId:'big',pathId:'path',operation:'new',targetId:'',id:'a',name:'Part A'})
+ seed=applySolidSweepBody(seed,{profileId:'big',pathId:'path',operation:'new',targetId:'',id:'b',name:'Part B'})
+ const {surfaces:_empty,...draft}=seed;const ui=await mount({},stringifyMeshJson(draft as DirectDocument))
+ await ui.click('Cutter profile');await ui.click('Cutter path',true);const before=ui.doc()
+ await ui.click('Sweep')
+ expect(ui.button('Surface').props['aria-checked']).toBe(true)
+ expect(ui.all().some(n=>n.props['data-sweep-extra-targets']!==undefined)).toBe(false)
+ await ui.click('Cut');await flushClearance()
+ expect(ui.button('Cut').props['aria-checked']).toBe(true)
+ const fieldset=ui.all().find(n=>n.props['data-sweep-extra-targets']!==undefined)!
+ expect(ui.text(fieldset)).toContain('Also apply to bodies')
+ const boxes=ui.all(fieldset).filter(n=>n.tag==='input')
+ expect(boxes.map(n=>n.props.value)).toEqual(['b'])
+ boxes[0].props['onUpdate:modelValue'](['b']);await flushClearance();await settle()
+ await commandKey(ui,'Enter')
+ const after=ui.doc()
+ expect(after.bodies.map(b=>b.id)).toEqual(['a','b'])
+ expect(after.surfaces??[]).toHaveLength(0)
+ for(const body of after.bodies)expect(body.brep!.faces.length).toBeGreaterThan(before.bodies[0].brep!.faces.length)
+ await ui.click('↶');expect(ui.doc()).toEqual(before)
+})
+
 it('rebuilds a periodic curve while preserving its seam, identity, history and saved parameters',async()=>{
  await geometryKernel.warmGeometryKernel()
  const curve={id:'periodic-ui',name:'Periodic rebuild input',curve:{degree:2,knots:Array.from({length:9},(_,i)=>i),controlPoints:[[1,0,0],[0,1,0],[-1,0,0],[0,-1,0],[1,0,0],[0,1,0]],weights:[1,.8,1.2,1,1,.8],periodic:true}}
@@ -2103,6 +2215,25 @@ it('subtracts profile regions with target roles, empty-result refusal, cancel, u
  expect(committed.sketches[0].retainedProfile!.areaMm2).toBeCloseTo(48-4*Math.PI,8)
  await ui.click('↶');expect(normalized()).toEqual(before)
  await ui.click('Repeat · Shift R');await commandKey(ui,'Enter');expect(normalized()).toEqual(committed)
+})
+it('keeps only the chosen Boolean regions before Extrude with refusal and undo',async()=>{
+ await geometryKernel.warmGeometryKernel()
+ const plate={id:'plate',name:'Region plate',closed:true,points:[[0,0],[10,0],[10,4],[0,4]]}
+ const bar={id:'bar',name:'Region bar',closed:true,points:[[4,-1],[6,-1],[6,5],[4,5]]}
+ const ui=await mount({},JSON.stringify(parseDirectDocument(JSON.stringify({version:1,sketches:[plate,bar],bodies:[]}))))
+ const normalized=()=>parseDirectDocument(JSON.stringify(ui.doc()))
+ await ui.click(plate.name);await ui.click(bar.name,true);const before=normalized()
+ await ui.click('Subtract profile regions');await flushClearance()
+ const box=(n:number)=>ui.all().find(node=>node.props['aria-label']==='Region '+n)!
+ expect(box(1)).toBeTruthy();expect(box(2)).toBeTruthy();expect(box(3)).toBeUndefined()
+ box(2).props.onChange({target:{checked:false}});await flushClearance()
+ expect(box(1).props.disabled).toBe(true)
+ await commandKey(ui,'Enter')
+ const committed=normalized();expect(committed.sketches).toHaveLength(1)
+ expect(committed.sketches[0].retainedProfile!.loops).toHaveLength(1)
+ expect(committed.sketches[0].retainedProfile!.areaMm2).toBeCloseTo(16,8)
+ expect(Math.max(...committed.sketches[0].points.map(p=>p[0]))).toBeCloseTo(4,8)
+ await ui.click('↶');expect(normalized()).toEqual(before)
 })
 it('keeps the common profile region with retained circular boundaries',async()=>{
  await geometryKernel.warmGeometryKernel()
@@ -3835,6 +3966,134 @@ it.each(['Extrude · E','Revolve'])('retries %s preview after a worker crash and
  }finally{vi.useRealTimers()}
 })
 
+it.each(['Extrude · E','Revolve'])('C9: %s offers Intersect and sends extra target bodies in one command',async command=>{
+ const requests:Array<{kind:string;options:Record<string,unknown>}>=[]
+ const ui=await mount();await ui.click('Cube');await ui.click('Split');await ui.click('Apply · Enter');await settle();await ui.click('Profile')
+ previewWorkerRun.mockImplementation(job=>{if(['extrusion','revolve'].includes(job.kind))requests.push(job as {kind:string;options:Record<string,unknown>});return undefined})
+ const bodies=ui.doc().bodies.map(b=>b.id);expect(bodies.length).toBeGreaterThanOrEqual(2)
+ vi.useFakeTimers()
+ try{
+  await ui.click(command);await vi.advanceTimersByTimeAsync(100)
+  expect(ui.all().some(n=>n.props['data-extra-targets']!==undefined)).toBe(false)
+  await ui.click('Intersect');await vi.advanceTimersByTimeAsync(100)
+  expect(ui.button('Intersect').props['aria-checked']).toBe(true)
+  const fieldset=ui.all().find(n=>n.props['data-extra-targets']!==undefined)!
+  expect(ui.text(fieldset)).toContain('Also apply to bodies')
+  const boxes=ui.all(fieldset).filter(n=>n.tag==='input')
+  const primary=requests.at(-1)!.options.targetId
+  expect(boxes.map(n=>n.props.value)).toEqual(bodies.filter(id=>id!==primary))
+  boxes[0].props['onUpdate:modelValue']([boxes[0].props.value]);await nextTick();await vi.advanceTimersByTimeAsync(100)
+  expect(requests.at(-1)!.options).toMatchObject({operation:'intersection',targetId:primary,targetIds:[boxes[0].props.value]})
+  await ui.click('New');await vi.advanceTimersByTimeAsync(100)
+  expect(requests.at(-1)!.options).toMatchObject({operation:'new',targetIds:[]})
+ }finally{vi.useRealTimers()}
+})
+it.each(['en','ru'])('C9: Extrude sets its height up to a chosen planar face or construction plane (%s)',async locale=>{
+ const requests:Array<{kind:string;options:{height:number;offset:number;sketchIds:string[]}}>=[]
+ const ui=await mount({locale});await ui.click('Cube');await ui.click(locale==='ru'?'Разрезать':'Split');await commandKey(ui,'Enter');await settle();await ui.click('Profile')
+ previewWorkerRun.mockImplementation(job=>{if(job.kind==='extrusion')requests.push(job as never);return undefined})
+ const before=ui.doc()
+ vi.useFakeTimers()
+ try{
+  await ui.click(locale==='ru'?'Выдавить · E':'Extrude · E');await vi.advanceTimersByTimeAsync(100)
+  const field=ui.all().find(n=>n.props['data-extrude-up-to-plane']!==undefined)!
+  expect(ui.text(field)).toContain(locale==='ru'?'Высота до грани или плоскости':'Height up to face or plane')
+  const select=ui.all(field).find(n=>n.tag==='select')!
+  const options=ui.all(select).filter(n=>n.tag==='option').map(n=>n.props.value as string).filter(Boolean)
+  expect(options.slice(0,3)).toEqual(['world:xy','world:yz','world:xz'])
+  const sketch=before.sketches.find(s=>s.id===requests.at(-1)!.options.sketchIds[0])!
+  const faces=before.bodies.flatMap(b=>planarFaceTargets(b))
+  expect(options.filter(o=>o.startsWith('face:'))).toEqual(faces.map(f=>`face:${f.bodyId}:${f.face}`))
+  const face=faces.find(f=>{try{return Math.abs(extrudeHeightUpToPlane(sketch.plane,0,f))>1e-3}catch{return false}})!
+  select.props['onUpdate:modelValue'](`face:${face.bodyId}:${face.face}`);await nextTick();await vi.advanceTimersByTimeAsync(100)
+  expect(requests.at(-1)!.options.height).toBeCloseTo(extrudeHeightUpToPlane(sketch.plane,0,face),5)
+  const unreachable=faces.find(f=>{try{extrudeHeightUpToPlane(sketch.plane,0,f);return false}catch{return true}})!
+  select.props['onUpdate:modelValue'](`face:${unreachable.bodyId}:${unreachable.face}`);await nextTick()
+  expect(ui.all().some(n=>n.props['data-up-to-error']!==undefined)).toBe(true)
+  expect(ui.doc()).toEqual(before)
+ }finally{vi.useRealTimers()}
+})
+it.each(['en','ru'])('C9: Extrude sets its height up to a planar face picked in the viewport (%s)',async locale=>{
+ const requests:Array<{kind:string;options:{height:number;offset:number;sketchIds:string[]}}>=[]
+ const ui=await mount({locale});await ui.click('Cube');await ui.click(locale==='ru'?'Разрезать':'Split');await commandKey(ui,'Enter');await settle();await ui.click('Profile')
+ previewWorkerRun.mockImplementation(job=>{if(job.kind==='extrusion')requests.push(job as never);return undefined})
+ const before=ui.doc()
+ vi.useFakeTimers()
+ try{
+  await ui.click(locale==='ru'?'Выдавить · E':'Extrude · E');await vi.advanceTimersByTimeAsync(100)
+  const pick=()=>ui.all().find(n=>n.props['data-pick-up-to-face']!==undefined)!
+  expect(ui.text(pick())).toBe(locale==='ru'?'Выбрать грань во вьюпорте':'Pick face in viewport')
+  pick().props.onClick();await nextTick()
+  expect(pick().props['aria-pressed']).toBe(true)
+  expect(ui.text(pick())).toBe(locale==='ru'?'Кликните плоскую грань тела во вьюпорте':'Click a planar body face in the viewport')
+  const sketch=before.sketches.find(s=>s.id===requests.at(-1)!.options.sketchIds[0])!
+  const reach=(f:ReturnType<typeof planarFaceTargets>[number]|null)=>{try{return f?Math.abs(extrudeHeightUpToPlane(sketch.plane,0,f))>1e-3:false}catch{return false}}
+  const polygon=ui.all(ui.svg()).find(n=>{if(n.tag!=='polygon'||!n.props['data-body'])return false;const body=before.bodies.find(b=>b.id===n.props['data-body']);return !!body&&reach(planarFaceTargetAtTriangle(body,Number(n.props['data-triangle'])))})!
+  const body=before.bodies.find(b=>b.id===polygon.props['data-body'])!,face=planarFaceTargetAtTriangle(body,Number(polygon.props['data-triangle']))!
+  await ui.pointer(polygon);await vi.advanceTimersByTimeAsync(100)
+  expect(pick().props['aria-pressed']).toBe(false)
+  expect(requests.at(-1)!.options.height).toBeCloseTo(extrudeHeightUpToPlane(sketch.plane,0,face),5)
+  expect(ui.doc()).toEqual(before)
+ }finally{vi.useRealTimers()}
+})
+it.each(['en','ru'])('C9: Extrude sets its height up to the near or far side of a chosen body (%s)',async locale=>{
+ const requests:Array<{kind:string;options:{height:number;offset:number;sketchIds:string[]}}>=[]
+ const ui=await mount({locale});await ui.click('Cube');await ui.click(locale==='ru'?'Разрезать':'Split');await commandKey(ui,'Enter');await settle();await ui.click('Profile')
+ previewWorkerRun.mockImplementation(job=>{if(job.kind==='extrusion')requests.push(job as never);return undefined})
+ const before=ui.doc()
+ vi.useFakeTimers()
+ try{
+  await ui.click(locale==='ru'?'Выдавить · E':'Extrude · E');await vi.advanceTimersByTimeAsync(100)
+  const field=ui.all().find(n=>n.props['data-extrude-up-to']!==undefined)!
+  expect(ui.text(field)).toContain(locale==='ru'?'Высота до тела':'Height up to body')
+  const select=ui.all(field).find(n=>n.tag==='select')!
+  const options=ui.all(select).filter(n=>n.tag==='option').map(n=>n.props.value as string).filter(Boolean)
+  expect(options).toEqual(before.bodies.flatMap(b=>[`near:${b.id}`,`far:${b.id}`]))
+  const sketch=before.sketches.find(s=>s.id===requests.at(-1)!.options.sketchIds[0])!
+  let exercised=0
+  for(const side of ['near','far'] as const){
+   const body=before.bodies.find(b=>{try{return Math.abs(extrudeHeightUpToBody(sketch.plane,0,b,side))>1e-3}catch{return false}})
+   if(!body)continue
+   exercised++
+   select.props['onUpdate:modelValue'](`${side}:${body.id}`);await nextTick();await vi.advanceTimersByTimeAsync(100)
+   expect(requests.at(-1)!.options.height).toBeCloseTo(extrudeHeightUpToBody(sketch.plane,0,body,side),5)
+  }
+  expect(exercised).toBe(2)
+  expect(ui.doc()).toEqual(before)
+ }finally{vi.useRealTimers()}
+})
+it('C9: the viewport preview replaces extra target bodies before Apply',async()=>{
+ const ui=await mount();await ui.click('Cube');await ui.click('Split');await ui.click('Apply · Enter');await settle();await ui.click('Profile')
+ const before=ui.doc()
+ previewWorkerRun.mockImplementation(job=>{
+  if(!['extrusion','revolve'].includes(job.kind))return undefined
+  const options=job.options as {targetIds?:string[]}
+  // A difference that consumes every extra target: the primary stays, the extras vanish.
+  return Promise.resolve({...job.document,bodies:job.document.bodies.filter((b:{id:string})=>!options.targetIds?.includes(b.id))})
+ })
+ vi.useFakeTimers()
+ try{
+  await ui.click('Extrude · E');await vi.advanceTimersByTimeAsync(100)
+  await ui.click('Cut');await vi.advanceTimersByTimeAsync(100)
+  const fieldset=ui.all().find(n=>n.props['data-extra-targets']!==undefined)!
+  const extra=ui.all(fieldset).find(n=>n.tag==='input')!.props.value as string
+  const drawn=()=>ui.all().some(n=>n.props['data-body']===extra)
+  expect(drawn()).toBe(true)
+  ui.all(fieldset).find(n=>n.tag==='input')!.props['onUpdate:modelValue']([extra]);await nextTick();await vi.advanceTimersByTimeAsync(100)
+  expect(drawn()).toBe(false)
+  expect(ui.doc()).toEqual(before)
+  ui.all(ui.all().find(n=>n.props['data-extra-targets']!==undefined)!).find(n=>n.tag==='input')!.props['onUpdate:modelValue']([]);await nextTick();await vi.advanceTimersByTimeAsync(100)
+  expect(drawn()).toBe(true)
+ }finally{vi.useRealTimers()}
+})
+it('C9: the extra target list is labelled in Russian',async()=>{
+ const ui=await mount({locale:'ru'});await ui.click('Cube');await ui.click('Разрезать');await commandKey(ui,'Enter');await settle();await ui.click('Profile')
+ expect(ui.doc().bodies).toHaveLength(2)
+ await ui.click('Выдавить · E');await settle(250);await ui.click('Пересечь');await settle(250)
+ const fieldset=ui.all().find(n=>n.props['data-extra-targets']!==undefined)!
+ expect(ui.text(fieldset)).toContain('Также применить к телам')
+})
+
 it.each([
  ['Extrude · E',false],['Extrude · E',true],['Revolve',false],['Revolve',true],
 ] as const)('ignores cancelled retry for %s with late failure=%s after reopening',async(command,lateFailure)=>{
@@ -4278,7 +4537,7 @@ it.each(['en','ru'])('keeps the complete command registry identified and explain
  for(const selection of [null,'Cube','Profile']){
   if(selection)await ui.click(selection)
   const commands=ui.commands(),current=commands.map(c=>c.id)
-  expect(commands).toHaveLength(98);expect(new Set(current).size).toBe(current.length)
+  expect(commands).toHaveLength(99);expect(new Set(current).size).toBe(current.length)
   if(ids.length)expect(current).toEqual(ids);else ids=current
   for(const command of commands){
    expect(command.label.trim(),command.id).not.toBe('')
@@ -5159,14 +5418,16 @@ it('C2 tab order: one stop for the extrusion result mode, arrows switch it, and 
  const ui=await mount();await ui.click('Profile');await ui.click('Extrude');await settle(250)
  const card=()=>applyButton(ui)!.parent!.parent!
  // Before C2 the three result-mode buttons were three stops (9 in total for this panel).
- expect(tabStops(ui,card())).toEqual(['button:New','input:','input:','input:Height, mm','input:Plane offset, mm','button:Apply · Enter','button:Cancel · Esc'])
+ expect(tabStops(ui,card())).toEqual(['button:New','input:','input:','input:Height, mm',tabStops(ui,card())[4]!,tabStops(ui,card())[5]!,'button:Pick face in viewport','input:Plane offset, mm','button:Apply · Enter','button:Cancel · Esc'])
+ expect(tabStops(ui,card()).slice(4,6).map(s=>s.split(':')[0])).toEqual(['select','select'])
  const group=ui.all(card()).find(n=>n.props.role==='radiogroup')!
  expect(group.props['aria-label']).toBe('Result mode')
  const key=async(name:string)=>{const prevented=vi.fn();group.props.onKeydown({key:name,currentTarget:group,preventDefault:prevented,stopPropagation(){}});await flushClearance();return prevented}
  expect(await key('ArrowRight')).toHaveBeenCalled()
  expect(ui.button('Add').props['aria-checked']).toBe(true);expect(tabStops(ui,card())[0]).toBe('button:Add')
- await key('ArrowRight');await key('ArrowRight');expect(ui.button('New').props['aria-checked']).toBe(true)
- await key('ArrowLeft');expect(ui.button('Cut').props['aria-checked']).toBe(true);expect(ui.button('New').props.tabindex).toBe(-1)
+ await key('ArrowRight');await key('ArrowRight');expect(ui.button('Intersect').props['aria-checked']).toBe(true)
+ await key('ArrowRight');expect(ui.button('New').props['aria-checked']).toBe(true)
+ await key('ArrowLeft');expect(ui.button('Intersect').props['aria-checked']).toBe(true);expect(ui.button('New').props.tabindex).toBe(-1)
  expect(await key('Tab')).not.toHaveBeenCalled()
  const before=ui.doc();await commandKey(ui,'Escape');expect(ui.doc()).toEqual(before)
  await commandKey(ui,'k',undefined,{ctrlKey:true});await nextTick()

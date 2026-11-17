@@ -3,6 +3,8 @@ import {requirePolylineSketch} from '../app/retainedSketchProfile'
 import type {DirectDocument} from '../app/directModeling'
 import {updateSolidNurbsControlPoint} from './solidNurbs'
 import {bridgeNurbsCurves} from '../app/directDimensions'
+import {solveConstrainedPoints} from '../app/sketchConstraints'
+import {resolveDependentCurveSketches} from '../app/sketchCurveConstraints'
 export type SolidPointEditOptions=
  | {kind:'cv';id:string;u:number;v:number;point:[number,number,number];weight?:number}
  | {kind:'sketch-vertex';id:string;index:number;point:[number,number]}
@@ -17,6 +19,8 @@ export function applySolidPointEdit(source:DirectDocument,p:SolidPointEditOption
    requirePolylineSketch(sketch)
    if(!Number.isInteger(p.index)||p.index<0||p.index>=sketch.points.length)throw Error('Sketch vertex is out of range.')
    delete sketch.analytic;sketch.points[p.index]=[...p.point]
+   // Persistent constraints are re-solved with the dragged vertex held at the pointer.
+   if(sketch.constraints?.length)sketch.points=solveConstrainedPoints(sketch.points,sketch.constraints,[{id:'drag',kind:'fix',point:`p${p.index}`,at:[...p.point]}])
   }else{
    const a=sketch.analytic;if(!a)throw Error('Select an analytic circle or arc.')
    if(p.handle==='center')a.center=[...p.point]
@@ -24,6 +28,8 @@ export function applySolidPointEdit(source:DirectDocument,p:SolidPointEditOption
    else {const angle=Math.atan2(p.point[1]-a.center[1],p.point[0]-a.center[0])*180/Math.PI;if(p.handle==='start'){const end=a.start+a.sweep;a.start=angle;a.sweep=((end-angle)%360+360)%360||360}else a.sweep=((angle-a.start)%360+360)%360||360}
    sketch.points=sampleCurve(a);delete sketch.dimensions
   }
+  // Circle and arc sketches constrained to the dragged sketch follow it, or the drag is refused.
+  d.sketches=resolveDependentCurveSketches(d.sketches,[p.id])
   return d
  }
  if(p.kind==='vertices'){

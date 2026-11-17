@@ -1,5 +1,33 @@
 import { describe,expect,it } from 'vitest'
-import { applyDirectExtrusionProfile, extrudeSketchProfile, buildDirectExtrusion } from '../src/app/directExtrusion'
+
+describe('C9 extrude up to a body',()=>{
+  // Body spanning z = 3..5 above the XY profile plane.
+  const box={id:'box',mesh:{positions:new Float64Array([0,0,3, 1,0,3, 0,1,5, 1,1,5]),indices:new Uint32Array([0,1,2])}}
+  it('reaches the near and far sides along the plane normal, honouring the plane offset',()=>{
+    expect(extrudeHeightUpToBody(undefined,0,box,'near')).toBeCloseTo(3)
+    expect(extrudeHeightUpToBody(undefined,0,box,'far')).toBeCloseTo(5)
+    expect(extrudeHeightUpToBody(undefined,1,box,'near')).toBeCloseTo(2)
+  })
+  it('extrudes downward to a body below the plane',()=>{
+    const below={...box,mesh:{...box.mesh,positions:box.mesh.positions.map((v,i)=>i%3===2?-v:v)}}
+    expect(extrudeHeightUpToBody(undefined,0,below,'near')).toBeCloseTo(-3)
+    expect(extrudeHeightUpToBody({origin:[0,0,0],u:[1,0,0],v:[0,1,0]},0,below,'far')).toBeCloseTo(-5)
+  })
+  it('measures along a tilted workplane normal and the extruded solid ends on the far face',()=>{
+    const plane={origin:[-2,0,0],u:[0,1,0],v:[0,0,1]}
+    const h=extrudeHeightUpToBody(plane,0,box,'far')
+    expect(h).toBeCloseTo(3)
+    const sketch={id:'s',name:'s',closed:true,plane,points:[[0,0],[1,0],[1,1],[0,1]]} as unknown as DirectSketch
+    const mesh=tessellateNurbsBrep(extrudeSketchProfile([sketch],h),8)
+    const xs=[...mesh.positions].filter((_,i)=>i%3===0)
+    expect(Math.max(...xs)).toBeCloseTo(1);expect(Math.min(...xs)).toBeCloseTo(-2)
+  })
+  it('refuses a body that lies on the profile plane',()=>{
+    const flat={id:'f',mesh:{positions:new Float64Array([0,0,0, 1,0,0, 0,1,0]),indices:new Uint32Array([0,1,2])}}
+    expect(()=>extrudeHeightUpToBody(undefined,0,flat,'near')).toThrow(/nonzero/)
+  })
+})
+import { applyDirectExtrusionProfile, previewTargetBodies, extrudeHeightUpToBody, extrudeHeightUpToPlane, planarFaceTargets, planarFaceTargetAtTriangle, brepFacePlane, extrudeSketchProfile, buildDirectExtrusion } from '../src/app/directExtrusion'
 import { analyzeNurbsBrep, createBrepBox, tessellateNurbsBrep } from '../src/kernel/geometry/brep'
 import { type DirectDocument, type DirectSketch } from '../src/app/directModeling'
 import { facePlane, solidTopology } from '../src/app/directSolidTools'
@@ -53,7 +81,7 @@ it('adds and cuts an annular face profile with an exact circular hole',()=>{
  }
 })
 
-import {combineSketchProfiles,unionSketchProfiles,withRetainedProfile,sketchProfile} from '../src/app/retainedSketchProfile'
+import {combineSketchProfiles,selectSketchProfileRegions,sketchProfileRegions,unionSketchProfiles,withRetainedProfile,sketchProfile} from '../src/app/retainedSketchProfile'
 import {parseDirectDocument,extrudeSketchBrep,DirectHistory} from '../src/app/directModeling'
 import {transformSketch} from '../src/app/directSketchGeometry'
 import {transformSelection} from '../src/app/directSolidTools'
@@ -149,4 +177,99 @@ describe('retained region offset',()=>{
   const original=source(),before=structuredClone(original)
   expect(()=>offsetSketch(original,-10)).toThrow('contains no material');expect(original).toEqual(before)
  })
+})
+
+describe('extrusion Boolean inside the command',()=>{
+ const box=(id:string,min:[number,number,number],max:[number,number,number])=>{const brep=createBrepBox(min,max),built=tessellateNurbsBrep(brep,2);return {id,name:id,brep,mesh:{positions:built.positions,indices:built.indices}}}
+ const document=():DirectDocument=>({version:1,sketches:[rectangle('cut',-1,4,22,2)],bodies:[box('a',[0,0,0],[10,10,10]),box('b',[11,0,0],[21,10,10]),box('c',[0,20,0],[10,30,10])]})
+ it('subtracts one tool from several targets and leaves other bodies alone',()=>{
+  const result=applyDirectExtrusionProfile(document(),{sketchIds:['cut'],height:12,offset:-1,operation:'difference',targetId:'a',targetIds:['b'],id:'unused'})
+  expect(result.bodies.map(b=>b.id)).toEqual(['a','b','c'])
+  expect(volume(result.bodies[0].brep!)).toBeCloseTo(800,5)
+  expect(volume(result.bodies[1].brep!)).toBeCloseTo(800,5)
+  expect(volume(result.bodies[2].brep!)).toBeCloseTo(1000,5)
+ })
+ it('intersects the tool with the target exactly',()=>{
+  const result=applyDirectExtrusionProfile(document(),{sketchIds:['cut'],height:12,offset:-1,operation:'intersection',targetId:'a',id:'unused'})
+  expect(volume(result.bodies[0].brep!)).toBeCloseTo(200,5)
+ })
+ it('removes a target whose result is empty and refuses duplicate or missing targets without changes',()=>{
+  const d=document(),before=JSON.stringify(d)
+  const result=applyDirectExtrusionProfile(d,{sketchIds:['cut'],height:12,offset:-1,operation:'intersection',targetId:'a',targetIds:['c'],id:'unused'})
+  expect(result.bodies.map(b=>b.id)).toEqual(['a','b'])
+  expect(()=>applyDirectExtrusionProfile(d,{sketchIds:['cut'],height:12,offset:-1,operation:'difference',targetId:'a',targetIds:['a'],id:'x'})).toThrow(expect.objectContaining({code:'DIRECT_TARGET_BODY',targetIds:['a']}))
+  expect(()=>applyDirectExtrusionProfile(d,{sketchIds:['cut'],height:12,offset:-1,operation:'difference',targetId:'a',targetIds:['gone'],id:'x'})).toThrow(expect.objectContaining({targetIds:['gone']}))
+  expect(JSON.stringify(d)).toBe(before)
+ })
+})
+
+describe('C9 preview of extra target bodies',()=>{
+ const a={id:'a',v:0},b={id:'b',v:0},c={id:'c',v:0}
+ it('replaces the primary and every extra target, drops consumed ones, keeps the rest',()=>{
+  const result=[{id:'a',v:1},{id:'c',v:1}]
+  expect(previewTargetBodies([a,b,c],['b','c'],result,{id:'a',body:{id:'a',v:2}})).toEqual([{id:'a',v:2},{id:'c',v:1}])
+ })
+ it('keeps extras unchanged while no result is available',()=>{
+  expect(previewTargetBodies([a,b],['b'],null,{id:'a',body:null})).toEqual([b])
+  expect(previewTargetBodies([a,b],[],undefined)).toEqual([a,b])
+ })
+})
+
+describe('C9 extrude up to a face or plane',()=>{
+  it('meets a parallel plane at its offset, honouring the profile offset and sign',()=>{
+    expect(extrudeHeightUpToPlane(undefined,0,{origin:[5,5,4],normal:[0,0,2]})).toBeCloseTo(4)
+    expect(extrudeHeightUpToPlane(undefined,1,{origin:[0,0,4],normal:[0,0,-1]})).toBeCloseTo(3)
+    expect(extrudeHeightUpToPlane(undefined,0,{origin:[0,0,-2],normal:[0,0,1]})).toBeCloseTo(-2)
+  })
+  it('meets a tilted plane where the profile normal crosses it at the profile origin',()=>{
+    // Plane z = 3 + x, profile origin at x = 1.
+    expect(extrudeHeightUpToPlane({origin:[1,0,0],u:[1,0,0],v:[0,1,0]},0,{origin:[0,0,3],normal:[-1,0,1]})).toBeCloseTo(4)
+  })
+  it('refuses a plane parallel to the profile normal and a coincident plane with a coded error',()=>{
+    for(const target of [{origin:[0,0,0],normal:[1,0,0]},{origin:[0,0,0],normal:[0,0,1]},{origin:[0,0,0],normal:[0,0,0]}]){
+      try{extrudeHeightUpToPlane(undefined,0,target);expect.unreachable()}catch(e){expect((e as {code:string}).code).toBe('DIRECT_UP_TO_PLANE')}
+    }
+    expect(extrudeHeightUpToPlane(undefined,-1,{origin:[0,0,0],normal:[0,0,1]})).toBeCloseTo(1)
+  })
+  it('lists planar mesh faces as coplanar triangle groups',()=>{
+    const quad={id:'q',mesh:{positions:new Float64Array([0,0,2, 1,0,2, 1,1,2, 0,1,2, 0,0,5]),indices:new Uint32Array([0,1,2, 0,2,3, 0,1,4])}}
+    const faces=planarFaceTargets(quad)
+    expect(faces).toHaveLength(2)
+    expect(extrudeHeightUpToPlane(undefined,0,faces[0])).toBeCloseTo(2)
+  })
+  it('keeps flat B-rep control nets and leaves curved ones out',()=>{
+    expect(brepFacePlane([[[0,0,3],[1,0,3]],[[0,1,3],[1,1,3]]])!.normal.map(Math.abs)).toEqual([0,0,1])
+    expect(brepFacePlane([[[0,0,3],[1,0,3]],[[0,1,3],[1,1,4]]])).toBeNull()
+    const brep={toleranceMm:1e-6,faces:[{surface:{controlPoints:[[[0,0,3],[1,0,3]],[[0,1,3],[1,1,3]]]}},{surface:{controlPoints:[[[0,0,0],[1,0,1]],[[0,1,0],[1,1,0]]]}}]}
+    const faces=planarFaceTargets({id:'b',mesh:{positions:new Float64Array(),indices:new Uint32Array()},brep} as never)
+    expect(faces.map(f=>f.face)).toEqual([0])
+  })
+  it('maps a picked triangle to its planar face and rejects curved or missing faces',()=>{
+    const quad={id:'q',mesh:{positions:new Float64Array([0,0,2, 1,0,2, 1,1,2, 0,1,2, 0,0,5]),indices:new Uint32Array([0,1,2, 0,2,3, 0,1,4])}}
+    expect(planarFaceTargetAtTriangle(quad,1)).toEqual(planarFaceTargets(quad)[0])
+    expect(planarFaceTargetAtTriangle(quad,2)).toEqual(planarFaceTargets(quad)[1])
+    expect(planarFaceTargetAtTriangle(quad,3)).toBeNull()
+    expect(planarFaceTargetAtTriangle(quad,-1)).toBeNull()
+    const brep={toleranceMm:1e-6,faces:[{surface:{controlPoints:[[[0,0,3],[1,0,3]],[[0,1,3],[1,1,3]]]}},{surface:{controlPoints:[[[0,0,0],[1,0,1]],[[0,1,0],[1,1,0]]]}}]}
+    const mesh={positions:new Float64Array([0,0,3, 1,0,3, 1,1,3, 0,0,0, 1,0,1, 1,1,0]),indices:new Uint32Array([0,1,2, 3,4,5])}
+    expect(planarFaceTargetAtTriangle({id:'b',mesh,brep} as never,0)?.face).toBe(0)
+    expect(planarFaceTargetAtTriangle({id:'b',mesh,brep} as never,1)).toBeNull()
+  })
+})
+
+it('splits a profile Boolean result into owned regions and keeps a chosen subset',()=>{
+ const plate={id:'p',name:'Plate',closed:true,points:[[0,0],[10,0],[10,4],[0,4]]} as DirectSketch
+ const cut={id:'c',name:'Cut',closed:true,points:[[4,-1],[6,-1],[6,5],[4,5]]} as DirectSketch
+ const hole={id:'h',name:'Hole',closed:true,points:[],analytic:{kind:'circle',center:[2,2],radius:1,start:0,sweep:360}} as DirectSketch
+ const result=combineSketchProfiles([plate,cut,hole],'difference')
+ const regions=sketchProfileRegions(result.retainedProfile!)
+ expect(regions).toHaveLength(2)
+ expect(regions.map(r=>r.loops.length).sort()).toEqual([1,2])
+ expect(regions.reduce((a,r)=>a+r.areaMm2,0)).toBeCloseTo(32-Math.PI,6)
+ const holed=regions.findIndex(r=>r.loops.length===2)
+ const kept=selectSketchProfileRegions(result,[1-holed])
+ expect(kept.id).toBe('p');expect(kept.retainedProfile!.loops).toHaveLength(2);expect(kept.retainedProfile!.areaMm2).toBeCloseTo(16-Math.PI,6)
+ expect(()=>selectSketchProfileRegions(result,[0,1])).toThrow('Keep at least one profile region.')
+ expect(()=>selectSketchProfileRegions(result,[2])).toThrow('no longer exists')
+ expect(selectSketchProfileRegions(result,[])).toBe(result)
 })

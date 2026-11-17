@@ -38,6 +38,7 @@ export const KERNEL_ERROR_REASONS = [
   'dimensionPositive',
   'booleanOperands',
   'booleanDuplicate',
+  'booleanInstanceSource',
   'invalidSize',
   'invalidSelection',
   'stepAssemblyContent',
@@ -67,6 +68,7 @@ export const KERNEL_ERROR_REASONS = [
   'curvesDistinct',
   'curveMissing',
   'patternSource',
+  'patternArray',
   'patternGrid',
   'patternRadial',
   'dimensionAnalytic',
@@ -74,6 +76,7 @@ export const KERNEL_ERROR_REASONS = [
   'sweepDeviation',
   'profilePlane',
   'targetBody',
+  'upToPlane',
 ] as const
 export type KernelErrorReason = (typeof KERNEL_ERROR_REASONS)[number]
 
@@ -98,6 +101,7 @@ export const KERNEL_ERROR_STEPS = [
   'enterPositive',
   'fillOperands',
   'removeDuplicate',
+  'includeInstances',
   'selectEdges',
   'exportBodiesOnly',
   'reduceRadius',
@@ -140,6 +144,7 @@ const SPECIFIC: Partial<Record<KernelErrorCode, KernelErrorSpec>> = {
   DIRECT_DIMENSION_POSITIVE: { reason: 'dimensionPositive', input: 'field', field: 'dimension', step: 'enterPositive' },
   DIRECT_BOOLEAN_OPERANDS: { reason: 'booleanOperands', input: 'body', step: 'fillOperands' },
   DIRECT_BOOLEAN_DUPLICATE: { reason: 'booleanDuplicate', input: 'body', step: 'removeDuplicate' },
+  DIRECT_BOOLEAN_INSTANCE_SOURCE: { reason: 'booleanInstanceSource', input: 'body', step: 'includeInstances' },
   BREP_INVALID_SIZE: { reason: 'invalidSize', input: 'field', field: 'size', step: 'enterPositive' },
   BREP_INVALID_SELECTION: { reason: 'invalidSelection', input: 'edge', step: 'selectEdges' },
   DIRECT_STEP_ASSEMBLY_CONTENT: { reason: 'stepAssemblyContent', input: 'none', step: 'exportBodiesOnly' },
@@ -196,11 +201,13 @@ const SPECIFIC: Partial<Record<KernelErrorCode, KernelErrorSpec>> = {
   DIRECT_SURFACE_INPUTS: { reason: 'surfaceInputs', input: 'curve', step: 'reselectInputs' },
   DIRECT_SWEEP_DEVIATION: { reason: 'sweepDeviation', input: 'field', field: 'sweepDeviation', step: 'refineSweep' },
   DIRECT_PATTERN_SOURCE: { reason: 'patternSource', input: 'body', step: 'selectSource' },
+  DIRECT_PATTERN_ARRAY: { reason: 'patternArray', input: 'field', field: 'patternCount', step: 'patternCount' },
   DIRECT_PATTERN_GRID: { reason: 'patternGrid', input: 'field', field: 'patternCount', step: 'patternCount' },
   DIRECT_PATTERN_RADIAL: { reason: 'patternRadial', input: 'field', field: 'patternCount', step: 'patternCount' },
   DIRECT_DIMENSION_ANALYTIC: { reason: 'dimensionAnalytic', input: 'sketch', step: 'useRadius' },
   DIRECT_PROFILE_PLANE: { reason: 'profilePlane', input: 'sketch', step: 'samePlane' },
   DIRECT_TARGET_BODY: { reason: 'targetBody', input: 'body', step: 'selectTarget' },
+  DIRECT_UP_TO_PLANE: { reason: 'upToPlane', input: 'body', step: 'selectTarget', detail: true },
 }
 
 function familyInput(code: string): KernelErrorInput {
