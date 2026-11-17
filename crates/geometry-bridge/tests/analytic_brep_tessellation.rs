@@ -2,6 +2,48 @@ use brep_core::{cuboid, cylinder, frustum, revolve_angle, sphere};
 use geometry_bridge::brep::nurbs;
 
 #[test]
+fn curved_wall_with_differently_partitioned_opposite_rims_tessellates_closed() {
+    use brep_core::edge_partition::{PcurveCut, partition_to_vertex};
+    use nurbs_core::curve::Curve;
+
+    let arc = Curve {
+        degree: 2,
+        knots: vec![0., 0., 0., 1., 1., 1.],
+        control_points: vec![vec![-1., 0.], vec![0.25, -1.], vec![1., 0.]],
+        weights: vec![1.; 3],
+        periodic: false,
+    };
+    let sides = Curve::from_polyline(vec![
+        vec![1., 0.], vec![1., 1.], vec![-1., 1.], vec![-1., 0.],
+    ]).unwrap();
+    let model = brep_core::prism::extrude(&[vec![arc, sides]], 0., 1.).unwrap();
+    let model = brep_core::transform::affine(&model, [
+        [1., 1.5, 0., 0.], [1., 2., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.],
+    ]).unwrap();
+    let edge = model.edges.iter().position(|edge| {
+        edge.curve.degree == 2 && edge.curve.control_points.iter().all(|p| p[2] == 0.)
+    }).unwrap();
+    let cuts: Vec<_> = model.loops.iter().enumerate().flat_map(|(wire, loop_)| {
+        loop_.coedges.iter().enumerate().filter(|(_, use_)| use_.edge == edge)
+            .map(move |(coedge, use_)| {
+                let [a, b] = use_.pcurve.domain();
+                PcurveCut { wire, coedge, parameter: a.midpoint(b) }
+            })
+    }).collect();
+    let curve = &model.edges[edge].curve;
+    let [a, b] = curve.domain();
+    let split = a.midpoint(b);
+    let vertex = curve.evaluate(split).unwrap().point.try_into().unwrap();
+    let result = partition_to_vertex(&model, edge, split, &cuts, vertex, 1000).unwrap();
+    for segments in [2, 4, 8, 12] {
+        let mesh = nurbs(&result.model, segments).unwrap();
+        assert!(mesh.built.report.closed);
+        assert_eq!(mesh.built.report.non_manifold_edges, 0);
+        assert_eq!(mesh.built.report.orientation_conflicts, 0);
+    }
+}
+
+#[test]
 fn sphere_and_both_cone_poles_tessellate_closed_at_each_lod() {
     for model in [
         sphere(3.).unwrap(),

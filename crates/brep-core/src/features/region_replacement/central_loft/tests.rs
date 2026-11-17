@@ -436,6 +436,21 @@ fn actual_network_closed_stock_candidate_keeps_original_supports_and_cap_refusal
     let k=nurbs_core::surface_shape_operator::absolute_spectral_bounds(r.shape.tensor.unwrap()).unwrap().unwrap();
     assert!(k[0]>10.);
     let audit=body.inspect_one_sided_curvature(1e-8,crate::face_curvature::Limits {cells:5000,domain_cells:100000,shape_cells:100000}).unwrap();
+    if std::env::var_os("CAD_AUDIT_CORNER_FACE_LIMITS").is_some() {
+        for face in &audit.faces {
+            let role = if face.face < source.faces.len() {
+                "stock"
+            } else if body.central_faces().contains(&face.face) {
+                "center"
+            } else {
+                "transition"
+            };
+            eprintln!(
+                "face={} role={} decision={:?} reason={} witness={:?}",
+                face.face, role, face.report.decision, face.report.reason, face.report.witness_curvature,
+            );
+        }
+    }
     assert!(!audit.within_limit);
     assert_eq!(audit.faces.len(),17);
     assert!(audit.faces.iter().any(|f|f.face==body.central_faces()[2] && f.report.decision==crate::face_curvature::Decision::Exceeds && f.report.witness_curvature.is_some_and(|w|w[0]>10.)));

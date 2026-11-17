@@ -13,6 +13,13 @@ fn ordinary(port: &ss::QualifiedOriginalSsPort) -> bool {
         ss::OriginalSsPortKind::SameRootSelector | ss::OriginalSsPortKind::OriginalParameterRoot
     )
 }
+fn preserves_native_uv(port: &ss::QualifiedOriginalSsPort, support: usize) -> Result<bool> {
+    if port.kind() == ss::OriginalSsPortKind::OriginalSourceNode {
+        return port.preserves_singular_node_uv(support).map_err(Into::into);
+    }
+    Ok(ordinary(port))
+}
+
 /// Prove that the two endpoints have identical native face coordinates.
 pub fn qualify_root_uv_joint(
     a: &ss::QualifiedOriginalSsPort,
@@ -65,9 +72,9 @@ pub fn qualify_root_uv_joint_period_delta(
     }
     let x = a.target().source();
     let y = b.target().source();
-    if ordinary(a)
-        && ordinary(b)
-        && support_a == support_b
+    if support_a == support_b
+        && preserves_native_uv(a, support_a)?
+        && preserves_native_uv(b, support_b)?
         && x.first() == y.first()
         && x.second() == y.second()
     {

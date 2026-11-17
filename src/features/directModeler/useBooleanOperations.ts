@@ -75,6 +75,7 @@ function applyBrepBoolean(operation:BrepBooleanOperation){run(()=>{
 const subtract=ref<{a:string[];b:string[];active:'a'|'b'}|null>(null)
 function beginSubtract(){
  cancelCommand()
+ booleanWorker.warmup()
  const bodyIds=new Set(snapDocument.value.bodies.map(body=>body.id))
  const ids=selectedIds.value.filter(id=>bodyIds.has(id))
  subtract.value={a:ids.slice(0,1),b:ids.slice(1),active:ids.length?'b':'a'}

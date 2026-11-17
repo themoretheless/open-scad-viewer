@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {IDBFactory} from 'fake-indexeddb'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {emptyDirectDocument} from '../src/app/directModeling'
+import {emptyDirectDocument,parseDirectDocument,serializeDirectDocument} from '../src/app/directModeling'
 import {prepareSolidStepImport, exportSolidStepOriginal, exportSolidStepCurrent} from '../src/kernel/solidStepExchange'
 import * as store from '../src/kernel/cadStepIndexedDb'
 import * as kernel from '../src/kernel/geometry/kernel'
@@ -138,6 +138,33 @@ it('exports current edited B-rep geometry rather than its retained STEP source',
  const xs=imported.model.vertices.map(v=>v.point[0])
  expect(Math.min(...xs)).toBeCloseTo(5);expect(Math.max(...xs)).toBeCloseTo(9)
  await expect(exportSolidStepCurrent({id:'mesh',name:'Mesh',mesh})).rejects.toThrow('exact B-rep')
+})
+
+it('exports the current body with explicit shared edge intervals',async()=>{
+ const brep=createBrepBox([0,0,0],[2,3,4])
+ const mesh=tessellateNurbsBrep(brep)
+ const edge=brep.edges[0]!
+ const [a,b]=edge.curve.controlPoints
+ edge.curve.controlPoints=[a!.map((x,i)=>2*x-b![i]!), b!.map((x,i)=>2*x-a![i]!)]
+ edge.curve.knots=[-1,-1,2,2]
+ const uses=brep.loops.flatMap(loop=>loop.coedges).filter(use=>use.edge===0)
+ expect(uses).toHaveLength(2)
+ for(const use of uses){
+  use.definesEdgeInterval=true
+  use.trim={curveParameter:[0,1],pcurveParameter:[0,1],periodicLift:[[0,0],[0,0]]}
+ }
+ const body={id:'trimmed',name:'Trimmed',brep,mesh}
+ const document={...emptyDirectDocument(),bodies:[body]}
+ const restored=parseDirectDocument(serializeDirectDocument(document))
+ expect(restored.bodies[0]?.brep).toEqual(brep)
+ const invalid=structuredClone(document)
+ invalid.bodies[0]!.brep.loops.flatMap(loop=>loop.coedges)
+  .find(use=>use.edge===0)!.trim!.curveParameter=[0.25,1]
+ expect(()=>parseDirectDocument(serializeDirectDocument(invalid))).toThrow()
+ const text=await exportSolidStepCurrent(restored.bodies[0]!)
+ expect(text).toContain("TRIMMED_CURVE('',#")
+ expect(text).toContain("MANIFOLD_SOLID_BREP(")
+ expect(text).not.toContain("FACETED_BREP(")
 })
 
 it.each([

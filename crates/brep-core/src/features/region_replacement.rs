@@ -624,10 +624,23 @@ mod corner_patch_network;
 pub use corner_patch_network::{CornerPatchNetwork,propose_corner_patch_network,propose_binary_corner_patch_network};
 
 mod corner_patch_body;
-pub use corner_patch_body::{CornerPatchBody,propose_corner_patch_body};
+pub use corner_patch_body::{CornerPatchBody,propose_corner_patch_body,propose_closed_cuboid_blend,propose_closed_cuboid_blend_with_profiles,propose_closed_cuboid_blend_with_midpoint_setbacks,propose_closed_cuboid_blend_with_corner_setbacks,propose_closed_cuboid_blend_with_axis_setbacks,propose_closed_cuboid_blend_with_vertex_axis_setbacks,qualify_closed_cuboid_blend,CuboidBlendQualification};
 
 mod nurbs_edge_transition;
-pub use nurbs_edge_transition::{NurbsEdgeTransition, propose_nurbs_edge_transition};
+pub use nurbs_edge_transition::{
+    CircularRimPatch, NurbsEdgeTransition, circular_rim_g2_patch, closed_rim_vertex_cycle,
+    prepare_circular_rim_g2, propose_nurbs_edge_transition, rim_contact_line_root,
+    rim_contact_on_affine_plane,
+};
+mod circular_rim_body;
+pub use circular_rim_body::{
+    CircularRimArc, CircularRimBoundary, CircularRimEndpoint, CircularRimLine, CircularRimPlanarJoin, CircularRimRoot,
+    circular_rim_rooted_boundaries, inspect_circular_rim_g2_active_edges,
+    RimFaceContactAudit, RimFacePairContact, inspect_circular_rim_face_contacts,
+    RimCrossContourAudit, RimPlanarContourAudit, RimPlanarJoinContact, RootedCircularRim, RootedCircularRimClosure, inspect_circular_rim_g2_rooted_closure,
+    sew_circular_rim_g2_active_edges, sew_circular_rim_g2_rooted, sew_circular_rim_g2_with_active_candidate,
+    sew_circular_rim_g2, sew_circular_rim_g2_with_roots,
+};
 
 mod trim_contacts;
 pub use trim_contacts::{ContactCut, ContactReplacement, RemovalAnchor, trim_and_replace_contacts};
@@ -669,4 +682,4 @@ pub use contact_patch_body::{ContactPatchBody, ContactPatchFailure, sew_contact_
 
 #[path = "region_replacement/contact_end_normals.rs"]
 mod contact_end_normals;
-pub use contact_end_normals::{ContactEndNormals, EndNormalDiagnostic, EndNormalDecision, inspect_contact_end_normals};
+pub use contact_end_normals::{ContactEndNormals, EndNormalDiagnostic, EndNormalDecision, inspect_contact_end_normals, CornerRimNormal, inspect_corner_rim_normals};

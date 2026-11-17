@@ -184,7 +184,7 @@ for (const file of files) {
     ? (file.path === 'wasm/geometry-kernel.wasm' ? geometryDelivery.rawGeometryBytes ?? 17_700_000 : 17_700_000)
     : undefined
   const explicitJsLimit = jsChunkBudgets.find(([pattern]) => pattern.test(file.path))?.[1]
-  const measuredName = /^assets\/(index|DirectModeler|geometryBuildEngine|wasmStreaming)-[^/]+\.js$/.exec(file.path)?.[1]
+  const measuredName = /^assets\/(index|DirectModeler|geometryBuildEngine|wasmStreaming|workerHandlerRuntime)-[^/]+\.js$/.exec(file.path)?.[1]
   const measuredLimit = measuredName ? geometryDelivery.namedJsChunkBytes?.[measuredName] : undefined
   const limit = streamingWasmLimit
     ?? geometryDelivery.exactJsChunkBytes?.[file.path]

@@ -1219,6 +1219,35 @@ fn annular_fillet_bridge_requires_complete_rim() {
 }
 
 #[test]
+fn cuboid_blend_bridge_returns_closed_preview_and_rejects_invalid_requests() {
+    let source = encode(brep_core::cuboid([0.; 3], [8., 16., 32.]).unwrap()).unwrap();
+    let setbacks: [[f64; 3]; 8] = std::array::from_fn(|corner| {
+        [0.875, 1., 1.125].map(|size| size + corner as f64 / 32.)
+    });
+    let request = json!({
+        "op": "brep_nurbs_cuboid_blend_preview",
+        "model": source,
+        "vertexSetbacks": setbacks
+    });
+    let result = dispatch(request.clone()).unwrap();
+    assert_eq!(result["qualification"]["status"], "preview-only");
+    assert_eq!(result["qualification"]["commitAllowed"], false);
+    assert!(!result["displayMesh"]["indices"].as_array().unwrap().is_empty());
+    let model: brep_core::Model = field(&result, "model").unwrap();
+    assert_eq!(model.faces.len(), 42);
+    assert_eq!(model.validate().unwrap().boundary_edge_count, 0);
+
+    let mut invalid = request.clone();
+    invalid["commitAllowed"] = json!(true);
+    assert!(dispatch(invalid).is_err());
+    let mut invalid = request;
+    invalid["vertexSetbacks"] = json!([[1., 1., 1.]]);
+    assert!(dispatch(invalid.clone()).is_err());
+    invalid["op"] = json!("brep_nurbs_cuboid_blend_qualify");
+    assert!(dispatch(invalid).is_err());
+}
+
+#[test]
 fn partial_annular_bridge_is_explicitly_preview_only() {
     let model = brep_core::tube(20., 5., 6.).unwrap();
     let body_id = model.1.bodies[0];

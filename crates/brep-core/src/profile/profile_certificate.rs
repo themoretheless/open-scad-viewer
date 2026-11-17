@@ -132,7 +132,8 @@ mod measure;
 mod minkowski;
 mod offset;
 mod offset_regions;
-pub(crate) use offset_regions::arrangement::intersection_rings;
+pub(crate) use offset_regions::arrangement::{winding as exact_linear_winding, winding_limit as exact_linear_winding_limit};
+pub(crate) use offset_regions::arrangement::{boolean_rings, intersection_rings};
 pub use minkowski::{
     certify_minkowski_disk_offset, certify_minkowski_sum, verify_minkowski_region,
     ExactRegionRings, MinkowskiRegionCertificate, VerifiedMinkowskiRegion,

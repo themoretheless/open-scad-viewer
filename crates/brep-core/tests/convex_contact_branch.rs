@@ -59,9 +59,10 @@ fn fixture_for_edge(source: Model, request: EdgeRadius, spans: [[f64; 3]; 2], bu
             .into_iter()
             .enumerate()
             .map(|(i, t)| {
+                let offset = if t == 0. || t == 1. { 0. } else { sign * bulge * [0.25, 0.5, 0.25][i] };
                 vec![
                     a[0] + t * (z[0] - a[0]),
-                    a[1] + t * (z[1] - a[1]) + sign * bulge * [0.25, 0.5, 0.25][i],
+                    a[1] + t * (z[1] - a[1]) + offset,
                 ]
             })
             .collect();
@@ -979,4 +980,92 @@ fn unequal_contact_extents_use_fresh_partitions_and_keep_outside_edge_pieces() {
         }
     }
     p.reverify().unwrap();assert_eq!(source,before);
+}
+
+#[test]
+fn contact_intervals_reuse_either_original_endpoint_on_both_supports() {
+    use brep_core::edge_partition::contact_interval::{EdgeContacts, between_contacts};
+
+    for (end, span) in [(0, [0., 0.25, 0.5]), (1, [0.5, 0.75, 1.])] {
+        let stock = brep_core::cuboid([0.; 3], [12.; 3]).unwrap();
+        let request = EdgeRadius { edge: 0, radius_mm: 1. };
+        let (source, request, skin, contacts) = nonlinear_from_parts(
+            2.,
+            fixture_for_edge(stock, request, [span; 2], 0.125),
+        );
+        let interval = between_contacts(
+            EdgeContacts {
+                source: &source,
+                shell: 0,
+                request,
+                skin: &skin,
+                contacts: [&contacts[0], &contacts[1]],
+            },
+            "single-contact-root",
+            1e-8,
+            Default::default(),
+        ).unwrap();
+        let original_vertex = source.edges[request.edge].vertices[end];
+        assert_eq!(interval.endpoints()[end], original_vertex);
+        assert_eq!(interval.endpoint_identities()[end], source.1.vertices[original_vertex]);
+        assert_eq!(interval.endpoints()[1 - end], interval.partition().vertices()[0]);
+        assert_eq!(interval.partition().edges().len(), 2);
+        let uses: Vec<_> = interval.model().loops.iter()
+            .flat_map(|wire| &wire.coedges)
+            .filter(|coedge| coedge.edge == interval.middle_edge())
+            .map(|coedge| coedge.reversed)
+            .collect();
+        assert_eq!(uses.len(), 2);
+        assert_ne!(uses[0], uses[1]);
+        interval.reverify().unwrap();
+
+        let retention = brep_core::face_cut::plan_contact_retention(
+            EdgeContacts {
+                source: &source,
+                shell: 0,
+                request,
+                skin: &skin,
+                contacts: [&contacts[0], &contacts[1]],
+            },
+            "single-contact-root",
+            1e-8,
+            Default::default(),
+            |roots| {
+                let network = r::plan_radius_network(&source, 0, &[request], 10_000)?;
+                network.edges[0].supports.iter().map(|&face| {
+                    let ring = &source.loops[source.faces[face].outer].coedges;
+                    let center = std::array::from_fn(|axis| ring.iter()
+                        .map(|co| co.pcurve.control_points[0][axis]).sum::<f64>() / ring.len() as f64);
+                    let cut = brep_core::face_cut::ContactFaceCut::with_straight_connectors(
+                        roots, face, vec![center],
+                    )?;
+                    assert_eq!(cut.curves.len(), 2);
+                    Ok(cut)
+                }).collect()
+            },
+        ).unwrap();
+        assert_eq!(retention.plan().regions.len(), 2);
+        for region in &retention.plan().regions {
+            assert_eq!(region.cut_edges.len(), 2);
+            assert_eq!(region.retained_faces.len(), 1);
+            assert_eq!(region.discard_faces.len(), 1);
+            let model = &retention.plan().model;
+            assert!(region.cut_edges.iter().any(|&edge|
+                model.edges[edge].vertices.contains(&original_vertex)));
+        }
+        retention.reverify().unwrap();
+        let diagnostic = r::inspect_contact_end_normals(&retention).unwrap();
+        let original_end = &diagnostic.ends[end];
+        assert_eq!(original_end.vertex, source.1.vertices[original_vertex]);
+        assert_eq!(original_end.decision, r::EndNormalDecision::ExpandEndRegion);
+        assert!(original_end.unsigned_normal_gap_lower.unwrap() > 1.);
+        let [third_face] = original_end.adjacent_source_faces.as_slice() else {
+            panic!("Expected the third face of the cuboid vertex");
+        };
+        let index = source.1.faces.iter().position(|id| id == third_face).unwrap();
+        let face = &source.faces[index];
+        assert!(source.loops[face.outer].coedges.iter()
+            .any(|coedge| source.edges[coedge.edge].vertices.contains(&original_vertex)));
+        assert!(diagnostic.ends[1 - end].adjacent_source_faces.is_empty());
+    }
 }

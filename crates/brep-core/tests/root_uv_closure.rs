@@ -80,6 +80,9 @@ fn opposite_periodic_boundary_windings_classify_strip_across_the_seam() {
         let proof = face.qualify_periodic_face_membership_box(0, query, Default::default()).unwrap();
         assert_eq!(proof.inside(), inside);
         proof.reverify().unwrap();
+        let path = face.qualify_periodic_face_path_box(0, [3.95, 0.25], query, Default::default()).unwrap();
+        assert_eq!(path.material_at_end(false), inside);
+        path.reverify().unwrap();
     }
     for query in [
         [[3.95, 4.05], [0.49, 0.65]],
@@ -87,6 +90,7 @@ fn opposite_periodic_boundary_windings_classify_strip_across_the_seam() {
         [[3.95, 4.05], [0.5, 0.65]],
     ] {
         assert!(face.qualify_periodic_face_membership_box(0, query, Default::default()).is_err());
+        assert!(face.qualify_periodic_face_path_box(0, [3.95, 0.25], query, Default::default()).is_err());
     }
 
     use brep_core::closed_solid::{self, BooleanFaceDisposition, BooleanMaterialOp, BooleanSourceSide};
@@ -304,6 +308,57 @@ fn actual_mixed_pair_face_preserves_world_and_uv_curves() {
     assert!(brep_core::root_model::QualifiedRootPairedChordSplit::qualify([full.clone(),full_b],[chord.clone(),ss::OriginalSsRootEdge::new(cross_b(1),cross_b(0)).unwrap()],[0,1],Default::default()).is_err());
     let split=brep_core::root_model::RootFaceChordSplit::split(full.clone(),0,chord.clone(),0,vec![]).unwrap();
     assert_eq!(split.face_children(),[0,1]);assert_eq!(split.inserted_edge(),10);
+    let midpoint = Arc::new(ss::OriginalSsRootPoint::new(ac.clone(), 0.5).unwrap());
+    let joint = ss::bind_original_ss_port(midpoint, ac.clone(), [0; 4], Default::default()).unwrap();
+    let chain = [
+        ss::OriginalSsRootEdge::new(chord.start().clone(), joint.clone()).unwrap(),
+        ss::OriginalSsRootEdge::new(joint, chord.end().clone()).unwrap(),
+    ];
+    let original = Arc::new(RootBrep::face_contours(
+        ab.source().first().clone(),
+        RootFaceContour { supports: vec![0; wire.edges().len()], wire },
+        vec![],
+        1e-7,
+    ).unwrap());
+    use brep_core::root_model::{RootFacePathBoundaryCut as Cut, RootFacePathSplit};
+    let cuts = [Cut { edge: 2, port: plain(0) }, Cut { edge: 2, port: plain(1) }];
+    let direct = RootFacePathSplit::split_at_boundary_cuts(
+        original.clone(), 0, &chain, 0, &[], cuts.clone(),
+    ).unwrap();
+    assert_eq!(direct.inserted_edges(), 10..12);
+    QualifiedRootUvClosure::qualify(direct.output().clone(), 14).unwrap();
+    use brep_core::root_model::qualify_root_face_path_boundary;
+    qualify_root_face_path_boundary(&original, 0, &chain, 0, Default::default()).unwrap();
+    // The other outer contour crossing exists on the same carrier but is
+    // beyond this finite half of the SS path.
+    qualify_root_face_path_boundary(&original, 0, &chain[..1], 0, Default::default()).unwrap();
+    let discovered = RootFacePathSplit::split_with_discovered_boundary_cuts(
+        original.clone(), 0, &chain, 0, &[],
+    ).unwrap();
+    assert_eq!(discovered.inserted_edges(), direct.inserted_edges());
+    QualifiedRootUvClosure::qualify(discovered.output().clone(), 14).unwrap();
+    let [first_cut, second_cut] = cuts;
+    assert!(RootFacePathSplit::split_at_boundary_cuts(
+        original, 0, &chain, 0, &[], [second_cut, first_cut],
+    ).is_err());
+    let path = brep_core::root_model::RootFacePathSplit::split(&full, 0, &chain, 0, &[]).unwrap();
+    assert_eq!(path.face_children(), [0, 1]);
+    assert_eq!(path.inserted_edges(), 10..12);
+    let topology = path.output().topology();
+    assert_eq!(topology.vertices.len(), 11);
+    assert_eq!(topology.edges[10].vertices[1], topology.edges[11].vertices[0]);
+    let uses = |face: usize| {
+        topology.loops[topology.faces[face].outer].coedges.iter()
+            .filter(|coedge| path.inserted_edges().contains(&coedge.edge))
+            .map(|coedge| (coedge.edge, coedge.reversed))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(uses(0), vec![(11, true), (10, true)]);
+    assert_eq!(uses(1), vec![(10, false), (11, false)]);
+    QualifiedRootUvClosure::qualify(path.output().clone(), 14).unwrap().reverify().unwrap();
+    assert!(brep_core::root_model::RootFacePathSplit::split(
+        &full, 0, &[chain[1].clone(), chain[0].clone()], 0, &[],
+    ).is_err());
     let boundary=brep_core::root_model::QualifiedRootChordBoundary::qualify(split.clone(),Default::default()).unwrap();
     assert_eq!(boundary.censuses().len(),10);assert!(boundary.entries()>0 && boundary.identity_queries()>0);
     boundary.reverify().unwrap();
@@ -313,6 +368,17 @@ fn actual_mixed_pair_face_preserves_world_and_uv_curves() {
     let uses:Vec<_>=out.topology().loops.iter().flat_map(|l|&l.coedges).filter(|c|c.edge==10).collect();
     assert_eq!(uses.len(),2);assert_ne!(uses[0].reversed,uses[1].reversed);
     QualifiedRootUvClosure::qualify(out.clone(),12).unwrap().reverify().unwrap();split.reverify().unwrap();
+    let mixed = brep_core::mixed_root_model::MixedBrep::from_root(out).unwrap();
+    let flux = [0, 1].map(|face| mixed.signed_trim_face_flux(
+        face, 1e-8, brep_core::mixed_root_model::RootBoundaryVolumeLimits {
+            axis: 2, origin: -1., absolute_error: 0.02, arc_subdivisions: 32,
+            winding_queries: 4096, ..Default::default()
+        },
+    ).unwrap());
+    assert!(flux.iter().all(|proof| proof.accuracy_proven), "{flux:?}");
+    let [a, b] = flux.map(|proof| proof.signed_bounds.unwrap());
+    let expected = std::f64::consts::PI * 0.3125_f64.powi(2);
+    assert!(a[0] + b[0] <= expected && expected <= a[1] + b[1], "{a:?} + {b:?}");
     for (face,small,large) in [(0,0,1),(1,1,0)] {
         use brep_core::root_model::QualifiedRootLoopWinding as W;
         assert_eq!(W::qualify(out.clone(),face,0,[[0.195;2],[0.5;2]],Default::default()).unwrap().winding(),small);
@@ -324,9 +390,49 @@ fn actual_mixed_pair_face_preserves_world_and_uv_curves() {
     }).collect();
     let crossing_hole=RootFaceContour {wire:fixture::wire_circle_on(ab.source().first().clone(),[13./64.,0.5],0.1),supports:vec![0;8]};
     let crossing=Arc::new(RootBrep::face_contours(ab.source().first().clone(),RootFaceContour {wire:full_wire.clone(),supports:vec![0;10]},vec![crossing_hole],1e-7).unwrap());
+    assert!(qualify_root_face_path_boundary(&crossing, 0, &chain, 0, Default::default()).is_err());
+    assert!(RootFacePathSplit::trim(crossing.clone(), 0, &chain, 0, Default::default()).is_err());
     let crossing=S::split(crossing,0,chord.clone(),0,vec![false]).unwrap();
     assert!(brep_core::root_model::QualifiedRootChordBoundary::qualify(crossing,Default::default()).is_err());
     let with_holes=Arc::new(RootBrep::face_contours(ab.source().first().clone(),RootFaceContour {wire:full_wire,supports:vec![0;10]},holes,1e-7).unwrap());
+    let routed_path = RootFacePathSplit::trim(
+        with_holes.clone(), 0, &chain, 0, Default::default(),
+    ).unwrap();
+    let split_topology = routed_path.output().topology();
+    assert_eq!(split_topology.faces[0].holes, vec![1]);
+    assert_eq!(split_topology.faces[1].holes, vec![2]);
+    use brep_core::closed_solid::{BooleanFaceDisposition as D, BooleanMaterialOp as Op, BooleanSourceSide as Side};
+    let distant = brep_core::closed_solid::qualify(
+        brep_core::cuboid([2.; 3], [3.; 3]).unwrap(), solid_policy::policy(),
+    ).unwrap().into_solid().unwrap();
+    let directions = [[1., 0.317, 0.173], [0.239, 1., 0.419], [0.137, 0.283, 1.]];
+    for (operation, disposition) in [(Op::Union, D::Keep), (Op::Intersection, D::Discard)] {
+        let contributions = routed_path.boolean_contributions(
+            &distant, &directions, Default::default(), Default::default(), operation, Side::First,
+        ).unwrap();
+        assert!(contributions.iter().all(|part| part.disposition() == disposition));
+        if disposition == D::Keep {
+            for (child, part) in contributions.iter().enumerate() {
+                let lineage = part.lineage().unwrap();
+                assert!(lineage.face_map()[child].is_some());
+                assert!(routed_path.inserted_edges().all(|edge| lineage.edge_map()[edge].is_some()));
+            }
+        } else {
+            assert!(contributions.iter().all(|part| part.patch().is_none()));
+        }
+    }
+    let enclosing = brep_core::closed_solid::qualify(
+        brep_core::cuboid([-2.; 3], [2.; 3]).unwrap(), solid_policy::policy(),
+    ).unwrap().into_solid().unwrap();
+    let reverse = routed_path.boolean_contributions(
+        &enclosing, &directions, Default::default(), Default::default(), Op::Difference, Side::Second,
+    ).unwrap();
+    assert!(reverse.iter().all(|part| part.disposition() == D::Reverse
+        && part.patch().unwrap().topology().shells[0].faces[0].reversed));
+    assert!(RootFacePathSplit::split_with_automatic_holes(
+        with_holes.clone(), 0, &chain, 0,
+        brep_core::root_model::RootHoleAssignmentLimits { max_cells: 1, ..Default::default() },
+    ).is_err());
     let candidate_split=S::split(with_holes,0,chord.clone(),0,vec![false,false]).unwrap();
     let routed=H::qualify(candidate_split.clone(),Default::default()).unwrap();
     assert_eq!(routed.sides(),&[false,true]);assert!(routed.cells()>=16 && routed.queries()>=32);
@@ -462,6 +568,114 @@ fn periodic_face_contour_reports_signed_winding_on_original_ss_arcs() {
     assert_eq!(closure.loops()[0].winding, [0, -1]);
 }
 
+#[path = "common/full_periodic_cylinder.rs"]
+mod full_periodic_cylinder;
+
+fn periodic_square_wall() -> Surface {
+    let ring = [[0., 0.], [1., 1.], [2., 0.], [1., -1.], [0., 0.]];
+    let mut tube = sheet(0., 0.);
+    tube.periodic_v = true;
+    tube.knots_v = vec![-0.25, 0., 0.25, 0.5, 0.75, 1., 1.25];
+    tube.control_points = [0., 1.].map(|y| ring.map(|[x, z]| vec![x, y, z]).to_vec()).to_vec();
+    tube.weights = vec![vec![1.; 5]; 2];
+    tube
+}
+
+fn square_tube(tube: &Surface) -> brep_core::Model {
+    use nurbs_core::curve::Curve;
+
+    let mut model = full_periodic_cylinder::source();
+    let ring = |y| Curve {
+        degree: tube.degree_v,
+        knots: tube.knots_v.clone(),
+        control_points: tube.control_points[0].iter().map(|p| vec![p[0], y, p[2]]).collect(),
+        weights: tube.weights[0].clone(),
+        periodic: true,
+    };
+    let line = |a, b| Curve::from_polyline(vec![a, b]).unwrap();
+    model.vertices[0].point = [0.; 3];
+    model.vertices[1].point = [0., 1., 0.];
+    model.edges[0].curve = ring(0.);
+    model.edges[1].curve = ring(1.);
+    model.edges[2].curve = line(vec![0., 0., 0.], vec![0., 1., 0.]);
+    model.faces[0].surface = tube.clone();
+    let square = [[0., 0.], [0., 1.], [1., 1.], [1., 0.]];
+    for (index, coedge) in model.loops[0].coedges.iter_mut().enumerate() {
+        coedge.pcurve = line(square[(index + 1) % 4].to_vec(), square[index].to_vec());
+        coedge.reversed = !coedge.reversed;
+    }
+    model.loops[0].coedges.reverse();
+    model.shells[0].faces[0].reversed = true;
+    for (face, y) in [(1, 0.), (2, 1.)] {
+        let cap = &mut model.faces[face].surface;
+        cap.knots_u = vec![0., 0., 2., 2.];
+        cap.control_points = [0., 2.].map(|x| [-1., 1.].map(|v| vec![x, y, -v]).to_vec()).to_vec();
+        let rim = ring(y);
+        model.loops[face].coedges[0].pcurve = Curve {
+            control_points: rim.control_points.iter().map(|p| vec![p[0], -p[2]]).collect(),
+            ..rim
+        };
+    }
+    model.rebuild_topology_ids();
+    model
+}
+
+fn add_square_tube_pocket(model: &mut brep_core::Model, axial: [f64; 2]) {
+    use brep_core::FaceUse;
+    use nurbs_core::curve::Curve;
+
+    let pocket = brep_core::cuboid([axial[0], 0.03125, 0.], [axial[1], 0.09375, 0.0625]).unwrap();
+    let opening = pocket.faces.iter().position(|face| {
+        face.surface.control_points.iter().flatten().all(|p| p[2] == 0.)
+    }).unwrap();
+    let opening_loop = pocket.faces[opening].outer;
+    let pocket = brep_core::transform::affine(&pocket, [
+        [0., 4., 1., 0.],
+        [1., 0., 0., 0.],
+        [0., 4., -1., 0.],
+        [0., 0., 0., 1.],
+    ]).unwrap();
+    let vertex_offset = model.vertices.len();
+    let edge_offset = model.edges.len();
+    let loop_offset = model.loops.len();
+    model.vertices.extend(pocket.vertices.iter().cloned());
+    model.edges.extend(pocket.edges.iter().cloned().map(|mut edge| {
+        edge.vertices = edge.vertices.map(|id| id + vertex_offset);
+        edge
+    }));
+    for (id, source) in pocket.loops.iter().enumerate() {
+        let mut wire = source.clone();
+        for coedge in &mut wire.coedges {
+            coedge.edge += edge_offset;
+        }
+        if id == opening_loop {
+            // The wall face uses the opposite shell orientation from its UV chart.
+            let uv = |id: usize| {
+                let [x, y, z] = model.vertices[id].point;
+                vec![y, (x + z) / 8.]
+            };
+            for coedge in &mut wire.coedges {
+                let [a, b] = model.edges[coedge.edge].vertices;
+                let (a, b) = if coedge.reversed { (b, a) } else { (a, b) };
+                coedge.pcurve = Curve::from_polyline(vec![uv(a), uv(b)]).unwrap();
+            }
+        }
+        model.loops.push(wire);
+    }
+    model.faces[0].holes.push(loop_offset + opening_loop);
+    for use_ in &pocket.shells[0].faces {
+        if use_.face == opening {
+            continue;
+        }
+        let mut face = pocket.faces[use_.face].clone();
+        face.outer += loop_offset;
+        let id = model.faces.len();
+        model.faces.push(face);
+        model.shells[0].faces.push(FaceUse { face: id, reversed: !use_.reversed });
+    }
+    model.rebuild_topology_ids();
+}
+
 #[test]
 fn lifted_winding_classifies_a_face_crossing_the_periodic_seam_twice() {
     use brep_core::root_model::{
@@ -470,12 +684,7 @@ fn lifted_winding_classifies_a_face_crossing_the_periodic_seam_twice() {
 
     // A square tube with its seam at x=z=0. The patch runs from native
     // v=7/8 through v=0 to v=1/8, between u=1/4 and u=3/4.
-    let ring = [[0., 0.], [1., 1.], [2., 0.], [1., -1.], [0., 0.]];
-    let mut tube = sheet(0., 0.);
-    tube.periodic_v = true;
-    tube.knots_v = vec![-0.25, 0., 0.25, 0.5, 0.75, 1., 1.25];
-    tube.control_points = [0., 1.].map(|y| ring.map(|[x, z]| vec![x, y, z]).to_vec()).to_vec();
-    tube.weights = vec![vec![1.; 5]; 2];
+    let tube = periodic_square_wall();
     let plane = |axis: usize, value| {
         let mut surface = sheet(0., 0.);
         for (i, row) in surface.control_points.iter_mut().enumerate() {
@@ -580,6 +789,64 @@ fn lifted_winding_classifies_a_face_crossing_the_periodic_seam_twice() {
     assert_eq!(cut_closure.loops().len(), 3);
     assert!(cut_closure.loops().iter().all(|lift| lift.winding == [0, 0]));
     assert!(cut_closure.loops().iter().any(|lift| lift.coedge_offsets.iter().any(|&offset| offset != [0, 0])));
+    let mixed = brep_core::mixed_root_model::MixedBrep::from_root(split.output()).unwrap();
+    let flux = [0, 1].map(|face| mixed.signed_trim_face_flux(
+        face, 1e-8, brep_core::mixed_root_model::RootBoundaryVolumeLimits {
+            axis: 2, origin: 0., absolute_error: 0.02, arc_subdivisions: 32,
+            winding_queries: 4096, ..Default::default()
+        },
+    ).unwrap());
+    assert!(flux.iter().all(|proof| proof.accuracy_proven), "{flux:?}");
+    let [a, b] = flux.map(|proof| proof.signed_bounds.unwrap());
+    let expected = -0.5 * 0.5_f64.powi(2) + 0.25 * 0.1875_f64.powi(2);
+    assert!(a[0] + b[0] <= expected && expected <= a[1] + b[1], "{a:?} + {b:?}");
+
+    // Two disjoint implicit holes share a rational periodic outer contour.
+    use brep_core::mixed_root_model::{MixedBrep, MixedEdge, MixedPcurve, MixedVertex};
+    use nurbs_core::{curve::Curve, surface::Axis};
+    let holes = RootBrep::periodic_face_contours(
+        tube.clone(),
+        make_contour([0.25, 0.375], 0.5, 0, false).0,
+        vec![make_contour([0.625, 0.75], 0.5, 3, false).0],
+        1e-7,
+    ).unwrap();
+    let mut topology = MixedBrep::from_root(&holes).unwrap().topology().clone();
+    let vertex = topology.vertices.len();
+    topology.vertices.extend([0., 1.].map(|y| brep_topology::Vertex {
+        point: MixedVertex::Rational([0., y, 0.]),
+    }));
+    let edge = topology.edges.len();
+    let line = |a, b| Curve::from_polyline(vec![a, b]).unwrap();
+    topology.edges.extend([
+        (line(vec![0., 0., 0.], vec![0., 1., 0.]), [vertex, vertex + 1]),
+        (tube.iso(Axis::U, 1.).unwrap(), [vertex + 1; 2]),
+        (tube.iso(Axis::U, 0.).unwrap(), [vertex; 2]),
+    ].map(|(curve, vertices)| brep_topology::Edge {
+        curve: MixedEdge::Rational(curve), vertices, degenerate: false,
+    }));
+    let outer = topology.loops.len();
+    topology.loops.push(brep_topology::Loop {
+        coedges: [
+            (edge, false, [0., 0.], [1., 0.]),
+            (edge + 1, false, [1., 0.], [1., 1.]),
+            (edge, true, [1., 1.], [0., 1.]),
+            (edge + 2, true, [0., 1.], [0., 0.]),
+        ].map(|(id, reversed, a, b)| brep_topology::Coedge::new(
+            id, reversed, MixedPcurve::Rational(line(a.to_vec(), b.to_vec())),
+        )).to_vec(),
+    });
+    let old_outer = std::mem::replace(&mut topology.faces[0].outer, outer);
+    topology.faces[0].holes.insert(0, old_outer);
+    let face = MixedBrep::from_topology(topology).unwrap();
+    let proof = face.signed_trim_face_flux(0, 1e-8, brep_core::mixed_root_model::RootBoundaryVolumeLimits {
+        axis: 2, origin: 0., absolute_error: 0.02, arc_subdivisions: 32,
+        winding_queries: 4096, cells: 32768, spans: 131072, ..Default::default()
+    }).unwrap();
+    let [lo, hi] = proof.signed_bounds.unwrap();
+    let one_cutout = -2. + 0.125 * 0.5_f64.powi(2);
+    let expected = -2. + 2. * 0.125 * 0.5_f64.powi(2);
+    assert!(proof.accuracy_proven && lo <= expected && expected <= hi, "{proof:?}");
+    assert!(lo > one_cutout, "{proof:?}");
     for (child, u, v) in [(0, 0.5, 0.09375), (1, 0.5, 0.90625)] {
         let proof = brep_core::root_model::QualifiedRootPeriodicFacePoint::qualify(
             split.output().clone(), child, [u, v], Default::default(),
@@ -692,6 +959,253 @@ fn lifted_winding_classifies_a_face_crossing_the_periodic_seam_twice() {
         [[0.49, 0.51], [0.06, 0.07]], Default::default(),
     ).is_err());
     let (contour, _) = make_contour([0.25, 0.75], 0.5, 0, false);
+    let stock = brep_core::closed_solid::qualify(square_tube(&tube), solid_policy::policy())
+        .unwrap().into_solid().expect("closed periodic square tube");
+    let cut = brep_core::mixed_root_model::split_closed_contour_candidate(
+        &stock, 0, &contour.wire, 0, [0.5, 0.], Default::default(),
+    ).unwrap();
+    cut.reverify().unwrap();
+    assert!(cut.model().topology().boundary_edges().is_empty());
+    use nurbs_core::trim_domain::Location;
+    for v in [[0.03125; 2], [0.96875; 2], [0.99, 1.01]] {
+        let region = cut.classify_rectangle([[0.49, 0.51], v], Default::default()).unwrap();
+        assert_eq!(region.inside_piece(), Location::Inside);
+        assert_eq!(region.outside_piece(), Location::Outside);
+        region.reverify().unwrap();
+    }
+    let mut pocket_stock = square_tube(&tube);
+    add_square_tube_pocket(&mut pocket_stock, [0.4375, 0.625]);
+    let mut policy = solid_policy::policy();
+    policy.geometry.boundary.contacts.cells_per_pair = 128;
+    let admission = brep_core::closed_solid::qualify(pocket_stock, policy).unwrap();
+    let boundary = &admission.geometry().boundary;
+    let stock = admission.solid().unwrap_or_else(|| panic!("Pocket contact proof: {:?}",
+        boundary.intersections.pairs.pairs.iter().map(|pair| (pair.faces, pair.reason)).collect::<Vec<_>>()));
+    let inherited = stock.model().faces[0].holes[0];
+    let cut = brep_core::mixed_root_model::split_closed_contour_candidate(
+        stock, 0, &contour.wire, 0, [0.5, 0.], Default::default(),
+    ).unwrap();
+    assert_eq!(cut.inside_inherited_holes(), &[inherited]);
+    assert!(cut.model().topology().boundary_edges().is_empty());
+    cut.reverify().unwrap();
+    let in_pocket = cut.classify_rectangle(
+        [[0.45, 0.55], [0.046875, 0.078125]], Default::default(),
+    ).unwrap();
+    assert_eq!(in_pocket.source_location(), Location::Outside);
+    assert_eq!(in_pocket.inside_piece(), Location::Outside);
+    let crossing = cut.classify_rectangle(
+        [[0.49, 0.51], [0.99, 1.01]], Default::default(),
+    ).unwrap();
+    assert_eq!(crossing.inside_piece(), Location::Inside);
+    crossing.reverify().unwrap();
+    let (crossed, _) = make_contour([0.375, 0.75], 0.5, 0, false);
+    let events = brep_core::mixed_root_model::discover_iso_rim_events(
+        stock, 0, &crossed.wire, 0, Default::default(),
+    ).unwrap();
+    assert_eq!(events.len(), 2);
+    assert_ne!(events[0].rim_edge, events[1].rim_edge);
+    assert_eq!(events[0].contour_edge, events[1].contour_edge);
+    let branch = &crossed.wire.edges()[events[0].contour_edge];
+    if branch.forward() {
+        assert!(events[0].contour_clock()[1] < events[1].contour_clock()[0]);
+    } else {
+        assert!(events[1].contour_clock()[1] < events[0].contour_clock()[0]);
+    }
+    for event in &events {
+        assert!(stock.model().loops[inherited].coedges.iter().any(|c| c.edge == event.rim_edge));
+        event.witness.reverify().unwrap();
+    }
+    let (split, lineage) = brep_core::mixed_root_model::split_ss_wire_at_iso_rims(
+        stock, 0, &crossed.wire, 0, Default::default(),
+    ).unwrap();
+    assert_eq!(split.edges().len(), crossed.wire.edges().len() + 2);
+    assert_eq!(lineage.len(), 2);
+    for (index, event) in lineage {
+        let incoming = &split.edges()[index];
+        let outgoing = &split.edges()[index + 1];
+        assert!(incoming.end().point().same_selector(event.witness.point()));
+        assert!(outgoing.start().point().same_selector(event.witness.point()));
+        assert_eq!(incoming.end().parameter_bounds(), event.contour_clock());
+        let [lo, hi] = event.rim_pcurve_clock();
+        let q = |x| num_rational::BigRational::from_float(x).unwrap();
+        assert!(q(0.) < *lo && lo <= hi && *hi < q(1.));
+    }
+    let phases = |wire: &ss::OriginalSsRootWire| wire.edges().iter()
+        .flat_map(|edge| [edge.start().phase(), edge.end().phase()])
+        .filter(|&phase| phase != [0; 4]).collect::<Vec<_>>();
+    assert_eq!(phases(&split), phases(&crossed.wire));
+    let seam_edge = crossed.wire.edges().iter().find(|edge|
+        edge.start().phase() != [0; 4] || edge.end().phase() != [0; 4]
+    ).unwrap();
+    let [lo, hi] = seam_edge.parameter_bounds();
+    use num_traits::ToPrimitive;
+    let clock = (lo.to_f64().unwrap() + hi.to_f64().unwrap()) * 0.5;
+    let point = Arc::new(ss::OriginalSsRootPoint::new(seam_edge.curve().clone(), clock).unwrap());
+    let port = ss::bind_original_ss_port(point, seam_edge.curve().clone(), [0; 4], Default::default()).unwrap();
+    let seam_partition = ss::QualifiedOriginalSsEdgePartition::qualify(
+        seam_edge.clone(), vec![port], Default::default(),
+    ).unwrap();
+    assert_eq!(seam_partition.pieces()[0].start().phase(), seam_edge.start().phase());
+    assert_eq!(seam_partition.pieces()[1].end().phase(), seam_edge.end().phase());
+    seam_partition.reverify().unwrap();
+    split.reverify().unwrap();
+    let paired = brep_core::mixed_root_model::split_iso_rims_and_ss_wire(
+        stock, 0, &crossed.wire, 0, Default::default(),
+    ).unwrap();
+    let rims = paired.rims;
+    for (index, event) in &paired.contour_events {
+        let rim = rims.iter().find(|rim| rim.edge == event.rim_edge).unwrap();
+        assert!(Arc::ptr_eq(&rim.events[0].witness, &event.witness));
+        assert!(paired.wire.edges()[*index].end().point().same_selector(event.witness.point()));
+    }
+    assert_eq!(rims.len(), 2);
+    for rim in rims {
+        assert_eq!(rim.events.len(), 1);
+        let [a, b] = rim.fragments.as_slice() else { panic!("Expected two rim fragments") };
+        assert_eq!(a.events, [None, Some(0)]);
+        assert_eq!(b.events, [Some(0), None]);
+        assert_eq!(a.world_clocks[1], b.world_clocks[0]);
+        assert_eq!(a.uses.len(), 2);
+        for (left, right) in a.uses.iter().zip(&b.uses) {
+            assert_eq!(left.pcurve_clocks[1], right.pcurve_clocks[0]);
+            if stock.model().faces[0].holes.contains(&left.wire) {
+                assert_eq!(&left.pcurve_clocks[1], rim.events[0].rim_pcurve_clock());
+            }
+        }
+    }
+    let inserted = brep_core::mixed_root_model::insert_iso_rim_fragments(
+        stock, 0, &crossed.wire, 0, Default::default(),
+    ).unwrap();
+    let topology = inserted.model.topology();
+    assert_eq!(topology.vertices.len(), stock.model().vertices.len() + 2);
+    assert_eq!(topology.edges.len(), stock.model().edges.len() + 2);
+    assert_eq!(topology.euler_characteristic(), stock.model().euler_characteristic());
+    assert!(topology.boundary_edges().is_empty());
+    for (&vertex, (_, event)) in inserted.event_vertices.iter().zip(&inserted.split.contour_events) {
+        let MixedVertex::Root(selector) = &topology.vertices[vertex].point else { panic!("Missing exact rim vertex") };
+        assert!(selector.same_selector(event.witness.point()));
+    }
+    for (id, edge) in topology.edges.iter().enumerate() {
+        let MixedEdge::RestrictedRim(rim) = &edge.curve else { continue };
+        assert_eq!(rim.carrier(), &stock.model().edges[rim.source_edge()].curve);
+        let uses = topology.loops.iter().flat_map(|wire| &wire.coedges)
+            .filter(|coedge| coedge.edge == id).collect::<Vec<_>>();
+        assert_eq!(uses.len(), 2);
+        assert!(uses.iter().all(|use_| matches!(use_.pcurve, MixedPcurve::RestrictedRim(_))));
+    }
+    let split_hole = brep_core::mixed_root_model::split_contour_crossing_iso_hole(
+        stock, 0, &crossed.wire, 0, [0.5, 0.], Default::default(),
+    ).unwrap();
+    let cut_topology = split_hole.model.topology();
+    assert!(cut_topology.boundary_edges().is_empty());
+    assert_eq!(cut_topology.euler_characteristic(), stock.model().euler_characteristic());
+    assert_eq!(cut_topology.faces.len(), stock.model().faces.len() + 1);
+    let inner = &cut_topology.loops[cut_topology.faces[split_hole.inside_face].outer];
+    let outer = &cut_topology.loops[inherited];
+    let is_rim = |coedge: &brep_topology::Coedge<MixedPcurve>| matches!(coedge.pcurve, MixedPcurve::RestrictedRim(_));
+    assert!(inner.coedges.iter().any(is_rim) && outer.coedges.iter().any(is_rim));
+    let root_edges = |wire: &brep_topology::Loop<MixedPcurve>| {
+        wire.coedges.iter().filter_map(|c| matches!(c.pcurve, MixedPcurve::Root(_))
+            .then_some((c.edge, c.reversed))).collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let inside_edges = root_edges(inner);
+    let outside_edges = root_edges(outer);
+    assert_eq!(inside_edges.len(), crossed.wire.edges().len() + 1);
+    assert_eq!(inside_edges.len(), outside_edges.len());
+    for (id, reversed) in inside_edges {
+        assert_eq!(outside_edges[&id], !reversed);
+    }
+    let mut two_pocket_stock = stock.model().clone();
+    add_square_tube_pocket(&mut two_pocket_stock, [0.8125, 0.9375]);
+    let two_pocket_stock = brep_core::closed_solid::qualify(two_pocket_stock, policy)
+        .unwrap().into_solid().expect("Two disjoint pockets should qualify");
+    let both = brep_core::mixed_root_model::split_closed_contour_candidate(
+        &two_pocket_stock, 0, &crossed.wire, 0, [0.5, 0.], Default::default(),
+    ).unwrap();
+    both.reverify().unwrap();
+    let across = both.classify_rectangle([[0.49, 0.51], [0.99, 1.01]], Default::default()).unwrap();
+    assert_eq!(across.inside_piece(), Location::Inside);
+    across.reverify().unwrap();
+    let pocket = both.classify_rectangle([[0.5; 2], [0.0625; 2]], Default::default()).unwrap();
+    assert_eq!(pocket.source_location(), Location::Outside);
+    assert_eq!(pocket.inside_piece(), Location::Outside);
+    assert_eq!(pocket.outside_piece(), Location::Outside);
+    let exterior = both.classify_rectangle([[0.125; 2], [0.5; 2]], Default::default()).unwrap();
+    assert_eq!(exterior.outside_piece(), Location::Inside);
+    let flux_limits = brep_core::mixed_root_model::RootBoundaryVolumeLimits {
+        axis: 0, absolute_error: 0.12, cells: 24000, spans: 48000,
+        winding_queries: 24000, ..Default::default()
+    };
+    let inside_flux = both.signed_child_flux(both.inside_face(), flux_limits).unwrap();
+    let outside_flux = both.signed_child_flux(0, flux_limits).unwrap();
+    for (report, expected) in [(inside_flux, 21. / 256.), (outside_flux, -538. / 256.)] {
+        assert!(report.accuracy_proven, "{report:?}");
+        let [lo, hi] = report.signed_bounds.unwrap();
+        assert!((lo..=hi).contains(&expected), "{report:?} misses {expected}");
+    }
+    let shell = both.signed_refined_shell_volume(
+        brep_core::mixed_root_model::RootBoundaryVolumeLimits {
+            axis: 1, absolute_error: 0.06, cells: 24000, spans: 48000,
+            winding_queries: 24000, ..Default::default()
+        },
+    ).unwrap();
+    assert!(shell.accuracy_proven, "{shell:?}");
+    let [lo, hi] = shell.signed_bounds.unwrap();
+    assert!(lo > 0. && (lo..=hi).contains(&(1019. / 512.)), "{shell:?}");
+    for (point, expected, crossing_face) in [
+        ([1., 0.6875, 0.25], true, Some(both.inside_face())),
+        ([1., 0.125, 0.25], true, Some(both.source_face())),
+        ([0.28125, 0.5, 0.21875], false, None),
+        ([-0.125, 0.6875, 0.25], false, None),
+    ] {
+        let proof = both.classify_refined_shell_point(
+            point, &[[-1., 0., 0.]], Default::default(),
+        ).unwrap();
+        assert_eq!(proof.parity, Some(expected), "{point:?}: {proof:?}");
+        if let Some(face) = crossing_face {
+            assert!(proof.winding_queries > 0);
+            let shell = &both.model().topology().shells[0];
+            let crossing = &proof.attempts.last().unwrap().crossings;
+            assert_eq!(crossing.len(), 1);
+            assert_eq!(shell.faces[crossing[0].face].face, face);
+        }
+    }
+    let other = brep_core::closed_solid::qualify(
+        brep_core::cuboid([4.; 3], [5.; 3]).unwrap(), solid_policy::policy(),
+    ).unwrap().into_solid().unwrap();
+    let other = MixedBrep::from_closed_solid(&other).unwrap();
+    let transfer = other.concatenate(both.model()).unwrap();
+    let mapped = both.bind_refined_shell(transfer.model(), transfer.sources()[1]).unwrap();
+    assert_eq!(mapped.shell(), 1);
+    let proof = mapped.classify_point([1., 0.6875, 0.25], &[[-1., 0., 0.]], Default::default()).unwrap();
+    assert_eq!(proof.parity, Some(true));
+    let crossing = &proof.attempts.last().unwrap().crossings[0];
+    assert_eq!(
+        transfer.model().topology().shells[mapped.shell()].faces[crossing.face].face,
+        transfer.sources()[1].face(both.inside_face()).unwrap(),
+    );
+    assert!(both.bind_refined_shell(transfer.model(), transfer.sources()[0]).is_err());
+    assert!(both.bind_refined_shell(both.model(), transfer.sources()[1]).is_err());
+    let mapped_volume = mapped.signed_volume(
+        brep_core::mixed_root_model::RootBoundaryVolumeLimits {
+            axis: 1, absolute_error: 0.06, cells: 24000, spans: 48000,
+            winding_queries: 24000, ..Default::default()
+        },
+    ).unwrap();
+    assert_eq!(mapped_volume, shell);
+    let both_topology = both.model().topology();
+    assert!(both_topology.boundary_edges().is_empty());
+    assert_eq!(both_topology.euler_characteristic(), two_pocket_stock.model().euler_characteristic());
+    assert_eq!(both_topology.faces[0].holes.len(), 1);
+    let inner = &both_topology.loops[both_topology.faces[both.inside_face()].outer];
+    let outer = &both_topology.loops[both_topology.faces[0].holes[0]];
+    let inside_edges = root_edges(inner);
+    assert_eq!(inside_edges.len(), crossed.wire.edges().len() + 2);
+    let outside_edges = root_edges(outer);
+    assert_eq!(outside_edges.len(), inside_edges.len());
+    for (id, reversed) in inside_edges {
+        assert_eq!(outside_edges[&id], !reversed);
+    }
     let hole = make_contour([0.375, 0.625], 0.25, 3, false).0;
     let nested = make_contour([0.4375, 0.5625], 0.1875, 0, false).0;
     let sample_edge = nested.wire.edges()[0].clone();
@@ -827,4 +1341,37 @@ fn periodic_band_trims_away_a_proved_collapsed_shore() {
     assert_eq!(model.topology().faces.len(), 3);
     assert!(model.topology().boundary_edges().is_empty());
     assert!(model.topology().faces.iter().any(|face| &face.surface == upper.source().second()));
+}
+
+#[test]
+fn periodic_stock_with_a_pocket_proves_exact_rim_agreement() {
+    use cad_predicates::BezierIdentity;
+    use nurbs_core::curve_surface_agreement;
+
+    let tube = periodic_square_wall();
+    let mut stock = square_tube(&tube);
+    add_square_tube_pocket(&mut stock, [0.4375, 0.625]);
+    let admission = brep_core::closed_solid::qualify(stock, solid_policy::policy()).unwrap();
+    let boundary = &admission.geometry().boundary;
+    assert!(boundary.agreement.all_equal);
+    assert!(boundary.agreement.all_joins_exact);
+    assert!(boundary.trim.all_valid);
+    assert!(boundary.intersections.faces.all_faces_injective);
+    let stock = admission.candidate();
+    let wall = &stock.faces[0];
+    let rim = &stock.loops[wall.holes[0]];
+    let coedge = rim.coedges.iter().find(|c| c.pcurve.control_points[0][1] == c.pcurve.control_points[1][1]).unwrap();
+    let edge = &stock.edges[coedge.edge].curve;
+    let mut pcurve = coedge.pcurve.clone();
+    for point in &mut pcurve.control_points {
+        point[1] += 1.;
+    }
+    let check = |pcurve: &nurbs_core::curve::Curve| curve_surface_agreement::verify_exact(
+        edge, pcurve, &wall.surface, coedge.reversed, 100_000,
+    ).unwrap().unwrap().outcome;
+    assert_eq!(check(&pcurve), BezierIdentity::Equal);
+    for point in &mut pcurve.control_points {
+        point[1] += 0.0078125;
+    }
+    assert_eq!(check(&pcurve), BezierIdentity::Different);
 }

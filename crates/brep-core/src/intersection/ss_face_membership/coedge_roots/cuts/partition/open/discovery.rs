@@ -24,28 +24,40 @@ pub fn discover_open_ss_paths<'i, 'p, 'r, 'a>(
     spend(&mut cells, limits.cells, input.cells)?;
     input.reverify()?;
     let original = input.source.roots.original;
+    let mut vertex_events = std::collections::BTreeMap::<_, Vec<_>>::new();
+    let mut edge_events = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for (node, event) in input.source.nodes.iter().enumerate() {
+        spend(&mut operations, limits.operations, 1)?;
+        match (event.original_vertex, event.original_edge) {
+            (Some(vertex), None) => vertex_events.entry(vertex).or_default().push(node),
+            (None, Some(edge)) => {
+                let clock = event.original_clock.filter(|t| *t > 0. && *t < 1.)
+                    .ok_or_else(|| unproven("SS boundary event lost its interior clock"))?;
+                edge_events.entry(edge).or_default().push((clock, node));
+            }
+            _ => return Err(unproven("SS boundary event lacks a unique original carrier")),
+        }
+    }
     let mut retained = Vec::new();
     for branch in original.branches() {
         let count = branch.edges.len();
         let mut events = Vec::new();
         for (position, &edge) in branch.edges.iter().enumerate() {
             let ports = original.edges()[edge].vertices;
-            for (node, event) in input.source.nodes.iter().enumerate() {
-                spend(&mut operations, limits.operations, 1)?;
-                if event.original_vertex == Some(ports[0]) {
-                    events.push((position, 0., node));
-                } else if !branch.closed
-                    && position + 1 == count
-                    && event.original_vertex == Some(ports[1])
-                {
-                    events.push((count, 0., node));
-                } else if event.original_edge == Some(edge) {
-                    let clock = event
-                        .original_clock
-                        .filter(|t| *t > 0. && *t < 1.)
-                        .ok_or_else(|| unproven("SS boundary event lost its interior clock"))?;
-                    events.push((position, clock, node));
-                }
+            spend(&mut operations, limits.operations, 1)?;
+            if let Some(nodes) = vertex_events.get(&ports[0]) {
+                spend(&mut operations, limits.operations, nodes.len())?;
+                events.extend(nodes.iter().map(|&node| (position, 0., node)));
+            }
+            if !branch.closed && position + 1 == count && ports[1] != ports[0]
+                && let Some(nodes) = vertex_events.get(&ports[1])
+            {
+                spend(&mut operations, limits.operations, nodes.len())?;
+                events.extend(nodes.iter().map(|&node| (count, 0., node)));
+            }
+            if let Some(nodes) = edge_events.get(&edge) {
+                spend(&mut operations, limits.operations, nodes.len())?;
+                events.extend(nodes.iter().map(|&(clock, node)| (position, clock, node)));
             }
         }
         events.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
@@ -89,15 +101,19 @@ pub fn discover_open_ss_paths<'i, 'p, 'r, 'a>(
     if retained.is_empty() {
         return Ok(Vec::new());
     }
-    let per_path = OpenSSPathLimits {
-        operations: (limits.operations - operations) / retained.len(),
-        cells: (limits.cells - cells) / retained.len(),
-        ..limits
-    };
-    retained
-        .into_iter()
-        .map(|request| qualify_open_ss_path(input, request, per_path))
-        .collect()
+    let mut paths = Vec::with_capacity(retained.len());
+    for request in retained {
+        let remaining = OpenSSPathLimits {
+            operations: limits.operations - operations,
+            cells: limits.cells - cells,
+            ..limits
+        };
+        let path = qualify_open_ss_path(input, request, remaining)?;
+        spend(&mut operations, limits.operations, path.operations())?;
+        spend(&mut cells, limits.cells, path.cells())?;
+        paths.push(path);
+    }
+    Ok(paths)
 }
 
 /// Find a proven retained route between two canonical boundary cut nodes.

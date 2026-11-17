@@ -147,3 +147,75 @@ fn physical_trim_clocks_preserve_exact_non_dyadic_normalized_ends() {
         B::Equal
     );
 }
+
+#[test]
+fn authored_rational_boundary_keeps_exact_identity_at_interior_roots() {
+    let c = curve(
+        vec![
+            vec![19.899748742132402, 2., 0.],
+            vec![18.265049736869795, 18.265049736869795, 0.],
+            vec![2., 19.8997487421324, 0.],
+        ],
+        vec![0.9621443490870937, 0.744962432099454, 0.9621443490870936],
+        [0., 1.],
+    );
+    let s = Surface {
+        degree_u: c.degree,
+        degree_v: 1,
+        knots_u: c.knots.clone(),
+        knots_v: vec![0., 0., 1., 1.],
+        control_points: c
+            .control_points
+            .iter()
+            .map(|p| {
+                let mut top = p.clone();
+                top[2] = 1.;
+                vec![p.clone(), top]
+            })
+            .collect(),
+        weights: c.weights.iter().map(|&w| vec![w; 2]).collect(),
+        periodic_u: false,
+        periodic_v: false,
+    };
+    let p = curve(vec![vec![0., 0.], vec![1., 0.]], vec![1.; 2], [0., 1.]);
+    let range = [0.01987654321098765, 0.9734567890123456];
+    let proof = verify(&c, &p, &s, false, range, range, 1_000_000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(proof.outcome, B::Equal);
+
+    let other_range = [range[0], 0.95];
+    let proof = verify(&c, &p, &s, false, range, other_range, 1_000_000)
+        .unwrap()
+        .unwrap();
+    assert_ne!(proof.outcome, B::Equal);
+}
+
+#[test]
+fn affine_chart_lifts_a_single_rational_span_on_shared_interior_roots() {
+    let world = curve(
+        vec![
+            vec![19.899748742132402, 2., 0.],
+            vec![18.265049736869795, 18.265049736869795, 0.],
+            vec![2., 19.8997487421324, 0.],
+        ],
+        vec![0.9621443490870937, 0.744962432099454, 0.9621443490870936],
+        [0., 1.],
+    );
+    let mut uv = world.clone();
+    for pole in &mut uv.control_points {
+        pole.truncate(2);
+    }
+    let chart = plane(32.);
+    let roots = [0.01987654321098765, 0.9734567890123456];
+    let proof = verify(&world, &uv, &chart, false, roots, roots, 1_000_000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(proof.outcome, B::Equal);
+
+    uv.control_points[1][0] += 0.001;
+    let proof = verify(&world, &uv, &chart, false, roots, roots, 1_000_000)
+        .unwrap()
+        .unwrap();
+    assert_ne!(proof.outcome, B::Equal);
+}

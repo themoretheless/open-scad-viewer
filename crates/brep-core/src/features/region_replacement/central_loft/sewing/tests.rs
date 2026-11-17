@@ -562,6 +562,7 @@ fn actual_trimmed_sewn_corner_curvature_coverage_is_explicit() {
             .err()
             .unwrap();
         assert!(format!("{no_cover:?}").contains("BREP_SEWN_CURVATURE_UNPROVEN"));
+        assert!(no_cover.message.contains("Sewn face 0 lacks complete curvature coverage"));
         let excess = sewn
             .qualify_g2_with_continuity(
                 1e-8,
@@ -577,5 +578,7 @@ fn actual_trimmed_sewn_corner_curvature_coverage_is_explicit() {
             .err()
             .unwrap();
         assert!(format!("{excess:?}").contains("BREP_SEWN_CURVATURE_LIMIT"));
+        assert!(excess.message.contains("Certified curvature interval"));
+        assert!(excess.message.contains("at UV region"));
     });
 }

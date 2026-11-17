@@ -136,11 +136,36 @@ fn original_world_root_curves_share_the_exact_crossing_node() {
         }
         curves.push(c);
     }
+    assert!(!curves[0].same_definition(&curves[1]).unwrap());
     let point = Arc::new(ss::OriginalSsRootPoint::new(curves[0].clone(), 0.5).unwrap());
     let joined =
-        ss::bind_original_ss_port(point, curves[1].clone(), [0; 4], Default::default()).unwrap();
+        ss::bind_original_ss_port(point.clone(), curves[1].clone(), [0; 4], Default::default()).unwrap();
     assert_eq!(joined.kind(), ss::OriginalSsPortKind::OriginalSourceNode);
     joined.reverify().unwrap();
+    assert!(joined.preserves_singular_node_uv(0).unwrap());
+    assert!(joined.preserves_singular_node_uv(1).unwrap());
+    let end = Arc::new(ss::OriginalSsRootPoint::new(curves[1].clone(), 0.6).unwrap());
+    let end = ss::bind_original_ss_port(end, curves[1].clone(), [0; 4], Default::default()).unwrap();
+    let wire = ss::OriginalSsRootWire::new(vec![
+        ss::OriginalSsRootEdge::new(joined.clone(), end.clone()).unwrap(),
+        ss::OriginalSsRootEdge::new(end, joined.clone()).unwrap(),
+    ]).unwrap();
+    let winding = ss::qualify_original_ss_winding(&wire, 0, [0.2, 0.2], Default::default()).unwrap();
+    assert_eq!(winding.winding(), 0);
+    winding.reverify().unwrap();
+    let parity = ss::qualify_original_ss_path_parity(
+        &wire, 0, [0.2, 0.2], [0.3, 0.3], Default::default(),
+    ).unwrap();
+    assert!(!parity.odd_crossings());
+    parity.reverify().unwrap();
+    assert!(ss::qualify_original_ss_path_parity(
+        &wire, 0, [0.2, 0.2], [0.5, 0.5], Default::default(),
+    ).is_err());
+    let other = Arc::new(ss::OriginalSsRootPoint::new(curves[1].clone(), 0.5).unwrap());
+    assert!(point.same_source_point_in_charts(&other, Default::default(), Default::default()).unwrap());
+    let rebound = joined.rebind_equivalent(other, Default::default()).unwrap();
+    assert_eq!(rebound.parameter_bounds(), joined.parameter_bounds());
+    rebound.reverify().unwrap();
     // The algebraic isolator is not a point and need not refine to binary 0.5.
     let clock=Arc::new(ss::QualifiedSsAlgebraicClock::from_binary(
         &[0.25,-1.,1.], [0.49,0.52], Default::default()).unwrap());
@@ -207,7 +232,7 @@ fn cusp_uses_angular_clock_and_keeps_both_arms_at_the_exact_node() {
         .derivative(2)
         .unwrap()
         .evaluate(&p);
-    let node_lift = [(slope + q(2.)) / q(4.), q(0.5), q(0.5), q(0.5)];
+    let node_lift = [(&slope + q(2.)) / q(4.), q(0.5), q(0.5), q(0.5)];
     let arc = arc
         .bind_node_preimage(node_lift, Default::default())
         .unwrap();
@@ -219,6 +244,52 @@ fn cusp_uses_angular_clock_and_keeps_both_arms_at_the_exact_node() {
     let b = curve.enclose([0.52; 2], Default::default()).unwrap();
     assert!(a.uv[2][0] > 0.5 && b.uv[2][0] > 0.5);
     assert!(a.uv[3][1] < 0.5 && 0.5 < b.uv[3][0]);
+
+    // A different original plane parameterization gives the same cusp an
+    // exceptional clock with denominator three in its strict-transform chart.
+    let mut plane = fixture::plane(0.);
+    for pole in plane.control_points.iter_mut().flatten() {
+        pole[1] = 3. * pole[1] - pole[0];
+    }
+    let sources = ss::FiberSources::new(&plane, &cusp).unwrap();
+    let ideal = ss::qualify_original_ss_ideal(&sources, [1, 1, 3, 2], Default::default()).unwrap();
+    let basis = ss::qualify_ss_groebner_basis(&ideal, Default::default()).unwrap();
+    let system = ss::qualify_ss_deflated_system(&basis, Default::default()).unwrap();
+    let center = [n.center()[0].clone(), (&n.center()[0] + q(0.5)) / q(3.), q(0.5), q(0.5)];
+    let node = ss::qualify_ss_root_node(&system, center, Default::default()).unwrap();
+    let chart = ss::qualify_ss_blowup_chart(&node, q(0.125), 2, Default::default()).unwrap();
+    let arc = ss::qualify_ss_blowup_root_arc(
+        &chart,
+        [[0.7499, 0.7501], [0.58332, 0.58335], [0.49, 0.51], [0.4998, 0.5002]],
+        ss::FiberAxis::FirstV,
+        Default::default(),
+    ).unwrap();
+    let clock = (&slope / q(3.) + q(2.)) / q(4.);
+    let arc = arc.bind_node_preimage(
+        [(&slope + q(2.)) / q(4.), clock.clone(), q(0.5), q(0.5)],
+        Default::default(),
+    ).unwrap();
+    assert_eq!(arc.exact_node_parameter(), Some(clock.clone()));
+    assert_eq!(arc.node_parameter(), None);
+    let target = std::sync::Arc::new(ss::OriginalSsRootCurve::from_blowup(arc));
+    let source = std::sync::Arc::new(curve);
+    let point = std::sync::Arc::new(ss::OriginalSsRootPoint::new(source.clone(), 0.5).unwrap());
+    let joined = ss::bind_original_ss_port(point, target.clone(), [0; 4], Default::default()).unwrap();
+    assert_eq!(joined.kind(), ss::OriginalSsPortKind::OriginalSourceNode);
+    assert_eq!(joined.parameter_bounds(), &[clock.clone(), clock.clone()]);
+    assert!(!joined.preserves_singular_node_uv(0).unwrap());
+    assert!(joined.preserves_singular_node_uv(1).unwrap());
+    joined.reverify().unwrap();
+
+    let selector = ss::QualifiedSsAlgebraicClock::qualify(
+        vec![-clock, q(1.)], [q(0.58332), q(0.58335)], Default::default(),
+    ).unwrap();
+    let point = ss::OriginalSsAlgebraicPoint::new(target, std::sync::Arc::new(selector)).unwrap();
+    let point = ss::OriginalSsRootPoint::from_algebraic(point, Default::default()).unwrap();
+    let reverse = ss::bind_original_ss_port(std::sync::Arc::new(point), source, [0; 4], Default::default()).unwrap();
+    assert_eq!(reverse.kind(), ss::OriginalSsPortKind::OriginalSourceNode);
+    assert_eq!(reverse.parameter_bounds(), &[q(0.5), q(0.5)]);
+    reverse.reverify().unwrap();
 }
 #[test]
 fn all_jacobian_minors_separate_regular_arms_from_the_shared_singular_locus() {
@@ -252,4 +323,31 @@ fn all_jacobian_minors_separate_regular_arms_from_the_shared_singular_locus() {
         )
         .is_err()
     );
+}
+
+#[path = "support/periodic_ss_node.rs"]
+mod periodic_ss_node;
+
+#[test]
+fn original_node_ports_bind_across_a_certified_periodic_seam() {
+    use std::sync::Arc;
+    let [start, end] = periodic_ss_node::curves();
+    let point = Arc::new(ss::OriginalSsRootPoint::new(start, 0.5).unwrap());
+    let port = ss::QualifiedOriginalSsPort::bind_with_inferred_phase(
+        point.clone(), end.clone(), Default::default(),
+    )
+    .unwrap();
+    assert_eq!(port.kind(), ss::OriginalSsPortKind::OriginalSourceNode);
+    assert_eq!(port.phase(), [1, 0, 0, 0]);
+    assert_eq!(port.parameter_bounds(), &[q(0.5), q(0.5)]);
+    assert!(port.preserves_singular_node_uv(0).unwrap());
+    assert!(port.preserves_singular_node_uv(1).unwrap());
+    port.reverify().unwrap();
+
+    for phase in [[-1, 0, 0, 0], [2, 0, 0, 0], [1, 0, 1, 0]] {
+        assert!(ss::bind_original_ss_port(point.clone(), end.clone(), phase, Default::default())
+            .is_err());
+    }
+    let world_only = ss::bind_original_ss_port(point, end, [0; 4], Default::default()).unwrap();
+    assert!(!world_only.preserves_singular_node_uv(0).unwrap());
 }

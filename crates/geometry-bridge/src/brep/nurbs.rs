@@ -365,7 +365,13 @@ pub(super) fn rectangular_face(
                 ((uv[1] - min_v) / (max_v - min_v) * segments_v as f64).round() as usize,
             );
             let position = registry.position(coedge, sample)?;
-            boundary.insert(key, position);
+            if let Some(previous) = boundary.insert(key, position)
+                && previous != position
+            {
+                // Different subdivisions on opposing sides do not fit this
+                // tensor grid. The trimmed triangulator keeps both schedules.
+                return Ok(None);
+            }
             if model.edges[coedge.edge].degenerate {
                 // Quotient charts may collapse either parameter direction.
                 // Only the grid line owned by this edge maps to its pole.
@@ -389,6 +395,9 @@ pub(super) fn rectangular_face(
                 .copied()
                 .or_else(|| pole_rows.get(&y).copied())
                 .or_else(|| pole_columns.get(&x).copied());
+            if shared.is_none() && (x == 0 || x == segments_u || y == 0 || y == segments_v) {
+                return Ok(None);
+            }
             out.uv.push([
                 min_u + (max_u - min_u) * x as f64 / segments_u as f64,
                 min_v + (max_v - min_v) * y as f64 / segments_v as f64,

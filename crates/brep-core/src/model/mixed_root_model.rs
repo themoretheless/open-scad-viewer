@@ -13,11 +13,13 @@ pub enum MixedVertex {
 pub enum MixedEdge {
     Rational(Curve),
     Root(ss::OriginalSsRootEdge),
+    RestrictedRim(Arc<RestrictedRimEdge>),
 }
 #[derive(Clone, Debug)]
 pub enum MixedPcurve {
     Rational(Curve),
     Root(crate::root_model::RootPcurve),
+    RestrictedRim(RestrictedRimPcurve),
 }
 pub type MixedTopology = brep_topology::Model<MixedEdge, Surface, MixedPcurve, MixedVertex>;
 #[derive(Clone, Debug)]
@@ -43,6 +45,17 @@ impl MixedBrep {
     }
     pub(crate) fn from_legacy(model: &crate::Model) -> Result<Self> {
         model.validate()?;
+        Self::from_rational_model(model)
+    }
+
+    /// Import an interval-authored carrier into mixed topology without
+    /// materializing a new spline span. This establishes storage validity only.
+    pub fn from_active_edge_model(model: &crate::Model) -> Result<Self> {
+        model.validate_active_edge_geometry()?;
+        Self::from_rational_model(model)
+    }
+
+    fn from_rational_model(model: &crate::Model) -> Result<Self> {
         let mut loops = Vec::new();
         for wire in &model.loops {
             let mut coedges = Vec::new();
@@ -53,7 +66,11 @@ impl MixedBrep {
                     MixedPcurve::Rational(c.pcurve.clone()),
                 );
                 if let Some(trim) = c.trim() {
-                    new = new.with_trim(trim)?;
+                    new = if c.edge_interval().is_some() {
+                        new.with_edge_interval(trim)?
+                    } else {
+                        new.with_trim(trim)?
+                    };
                 }
                 coedges.push(new);
             }
@@ -93,12 +110,20 @@ impl MixedBrep {
             }
             _ => Ok(()),
         })?;
+        topology.edge_intervals()?;
         for e in &topology.edges {
             match &e.curve {
                 MixedEdge::Rational(c) => {
                     c.validate()?;
                     if c.control_points.iter().any(|p| p.len() != 3) {
                         return Err(unproved("Rational world edge must be spatial"));
+                    }
+                }
+                MixedEdge::RestrictedRim(rim) => {
+                    if e.degenerate || e.vertices.iter().enumerate().any(|(side, &id)| {
+                        !rim.owns_vertex(side, &topology.vertices[id].point)
+                    }) {
+                        return Err(unproved("Restricted rim lost its exact endpoints"));
                     }
                 }
                 MixedEdge::Root(root) => {
@@ -140,6 +165,11 @@ impl MixedBrep {
                                 ));
                             }
                         }
+                        (MixedEdge::RestrictedRim(edge), MixedPcurve::RestrictedRim(p)) => {
+                            if c.trim().is_some() || !p.owns_use(edge, &face.surface, c.reversed) {
+                                return Err(unproved("Restricted rim pcurve lost its exact source use"));
+                            }
+                        }
                         (MixedEdge::Root(e), MixedPcurve::Root(p)) => {
                             if c.trim().is_some()
                                 || p.world_edge != c.edge
@@ -177,11 +207,55 @@ impl MixedBrep {
 mod closed_cut;
 pub use closed_cut::{
     PairedRootSolidAdmission, QualifiedPairedRootSolid, QualifiedRootBoolean, SeparatedRootBoolean, QualifiedRootShellForest, RootRelationKind, RootRelationLimits, RootRelationWork, QualifiedRootRelation, RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits, RootCavityCoverageWork, QualifiedRootCavitySolid, RootSurfaceMaterialLimits, QualifiedRootSurfaceMaterialBox, RootMaterialBoxLimits, RootMaterialBoxWork, QualifiedRootMaterialBox, RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport, RootBoundaryVolumeLimits, RootBoundaryVolumeReport, PairedBooleanPatches, QualifiedPairedRootBoundary, QualifiedArrangementMaterialRectangle, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, QualifiedCensusMaterialRectangle, InteriorCensusAnchor, InteriorCensusLimits, QualifiedInteriorSsCensus, qualify_interior_ss_census, InteriorLoopLimits, QualifiedInteriorSsLoop, qualify_paired_interior_loop, qualify_loop_neighborhoods, ClosedSsBooleanLimits, ClosedSsCensusLimits,
-    ClosedCutCandidate, ClosedCutLimits, CutMaterialLimits, CutRectangleLimits, CutRectangleReport,
-    QualifiedCutMaterialRectangle, split_closed_contour_candidate,
+    CrossedHoleCut, split_contour_crossing_iso_hole, RefinedCutShell, ClosedCutCandidate, ClosedCutLimits, CutMaterialLimits, CutRectangleLimits, CutRectangleReport,
+    QualifiedCutMaterialRectangle, split_closed_contour_candidate, RimEvent, RimEventLimits, RimEdgePartition, RimEdgeFragment, RimUseFragment, IsoRimSplit, discover_iso_rim_events, split_ss_wire_at_iso_rims, partition_iso_rim_edges, split_iso_rims_and_ss_wire,
 };
 
 mod transfer;
 pub use transfer::{MixedTopologyMap,MixedTopologyTransfer};
 
 mod root_transfer;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mixed_storage_retains_the_original_carrier_and_both_use_intervals() {
+        let mut model = crate::cuboid([0.; 3], [1.; 3]).unwrap();
+        let edge = &mut model.edges[0].curve;
+        let [a, b] = [edge.control_points[0].clone(), edge.control_points[1].clone()];
+        for axis in 0..3 {
+            let half_span = (b[axis] - a[axis]) / 2.;
+            edge.control_points[0][axis] = a[axis] - half_span;
+            edge.control_points[1][axis] = b[axis] + half_span;
+        }
+        let trim = brep_topology::CoedgeTrim {
+            curve_parameter: [0.25, 0.75],
+            pcurve_parameter: [0., 1.],
+            periodic_lift: [[0; 2]; 2],
+        };
+        for coedge in model.loops.iter_mut().flat_map(|wire| &mut wire.coedges).filter(|c| c.edge == 0) {
+            *coedge = coedge.clone().with_edge_interval(trim).unwrap();
+        }
+        assert!(MixedBrep::from_legacy(&model).is_err());
+        let mixed = MixedBrep::from_active_edge_model(&model).unwrap();
+        let topology = mixed.topology();
+        let MixedEdge::Rational(carrier) = &topology.edges[0].curve else {
+            panic!("Expected the original rational carrier");
+        };
+        assert_eq!(carrier, &model.edges[0].curve);
+        assert_eq!(topology.edge_intervals().unwrap()[0], Some(trim.curve_parameter));
+        let uses: Vec<_> = topology.loops.iter().flat_map(|wire| &wire.coedges).filter(|c| c.edge == 0).collect();
+        assert_eq!(uses.len(), 2);
+        assert!(uses.iter().all(|c| c.trim() == Some(trim)));
+
+        let mut inconsistent = topology.clone();
+        let coedge = inconsistent.loops.iter_mut().flat_map(|wire| &mut wire.coedges).find(|c| c.edge == 0).unwrap();
+        *coedge = coedge.clone().with_trim(trim).unwrap();
+        assert!(MixedBrep::from_topology(inconsistent).is_err());
+    }
+}
+
+mod rim_topology;
+pub use rim_topology::{InsertedIsoRimSplit, RestrictedRimEdge, RestrictedRimPcurve, insert_iso_rim_fragments};

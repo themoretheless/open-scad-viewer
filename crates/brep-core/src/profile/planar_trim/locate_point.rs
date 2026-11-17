@@ -65,7 +65,7 @@ pub(crate) fn conform_profiles(
                 }
                 continue;
             }
-            let mut curve = span.curve.trim(pair[0], pair[1])?;
+            let mut curve = retain_span(&span.curve, pair)?;
             let [low, high] = curve.domain();
             for k in &mut curve.knots {
                 *k = (*k - low) / (high - low);
@@ -120,10 +120,20 @@ pub(crate) fn conform_profiles(
     Ok(output)
 }
 
+// Full spans already own their rational poles; only actual cuts require trim.
+fn retain_span(curve: &Curve, interval: &[f64]) -> Result<Curve> {
+    if interval == curve.domain() {
+        Ok(curve.clone())
+    } else {
+        curve.trim(interval[0], interval[1])
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Fragment {
     pub(super) span: Span,
     pub(super) source_loop: usize,
+    contact_events: [Vec<usize>; 2],
 }
 pub(super) fn material(operation: &str, a: bool, b: bool) -> bool {
     match operation {
@@ -142,7 +152,7 @@ fn classify_piece_against_other(
     other: &Region,
     operation: &str,
     epsilon: f64,
-) -> Result<Option<Span>> {
+) -> Result<Option<(Span, bool)>> {
     let midpoint = piece.position(0.5)?;
     let (other_left, other_right) = match other.location(midpoint)? {
         PointLocation::Inside => (true, true),
@@ -190,14 +200,14 @@ fn classify_piece_against_other(
         return Ok(None);
     }
     if left {
-        Ok(Some(piece))
+        Ok(Some((piece, false)))
     } else {
-        Ok(Some(Span::from_curve(
+        Ok(Some((Span::from_curve(
             piece.curve.reverse()?,
             piece.loop_id,
             epsilon,
             source_origin,
-        )?))
+        )?, true)))
     }
 }
 
@@ -228,6 +238,15 @@ fn sew_planar_fragments(
                 return Err(ambiguous(
                     "Planar arrangement has an unmatched boundary endpoint",
                 ));
+            }
+            if candidates.len() > 1 {
+                let end_events = &fragments[current].contact_events[1];
+                let paired: Vec<_> = candidates.iter().copied().filter(|&i| {
+                    fragments[i].contact_events[0].iter().any(|id| end_events.contains(id))
+                }).collect();
+                if paired.len() == 1 {
+                    candidates = paired;
+                }
             }
             if candidates.len() > 1 {
                 let same: Vec<_> = candidates
@@ -298,18 +317,39 @@ pub fn boolean(
     let epsilon = a.epsilon.max(b.epsilon);
     let mut acuts: Vec<Vec<f64>> = a.spans.iter().map(|s| s.curve.domain().to_vec()).collect();
     let mut bcuts: Vec<Vec<f64>> = b.spans.iter().map(|s| s.curve.domain().to_vec()).collect();
+    use std::collections::BTreeMap;
+    let mut a_events = vec![BTreeMap::<u64, Vec<usize>>::new(); a.spans.len()];
+    let mut b_events = vec![BTreeMap::<u64, Vec<usize>>::new(); b.spans.len()];
+    let mut event = 0;
     for (i, sa) in a.spans.iter().enumerate() {
         for (j, sb) in b.spans.iter().enumerate() {
             for p in intersections(sa, sb, epsilon, tolerance)? {
-                acuts[i].push(sa.parameter(p, epsilon * 8.)?);
-                bcuts[j].push(sb.parameter(p, epsilon * 8.)?);
+                let ta = sa.parameter(p, epsilon * 8.)?;
+                let tb = sb.parameter(p, epsilon * 8.)?;
+                acuts[i].push(ta);
+                bcuts[j].push(tb);
+                let tangent = |span: &Span, parameter: f64| {
+                    let [lo, hi] = span.curve.domain();
+                    span.tangent((parameter - lo) / (hi - lo))
+                };
+                let [da, db] = [tangent(sa, ta)?, tangent(sb, tb)?];
+                // Tangencies keep the ordinary material-side and loop rules;
+                // the shared event only breaks a transverse sewing ambiguity.
+                if cross(da, db).abs() > 1e-10 * norm(da) * norm(db) {
+                    a_events[i].entry(ta.to_bits()).or_default().push(event);
+                    b_events[j].entry(tb.to_bits()).or_default().push(event);
+                    event += 1;
+                }
             }
         }
     }
     let mut fragments: Vec<Fragment> = Vec::new();
     let mut fragment_work = 0usize;
-    for (from_a, source, other, cuts) in [(true, &a, &b, &mut acuts), (false, &b, &a, &mut bcuts)] {
-        for (span, cut) in source.spans.iter().zip(cuts) {
+    for (from_a, source, other, cuts, events) in [
+        (true, &a, &b, &mut acuts, a_events),
+        (false, &b, &a, &mut bcuts, b_events),
+    ] {
+        for ((span, cut), events) in source.spans.iter().zip(cuts).zip(events) {
             cut.sort_by(f64::total_cmp);
             cut.dedup_by(|a, b| *a == *b);
             for parameters in cut.windows(2) {
@@ -330,9 +370,9 @@ pub fn boolean(
                     }
                     continue;
                 }
-                let curve = span.curve.trim(parameters[0], parameters[1])?;
+                let curve = retain_span(&span.curve, parameters)?;
                 let piece = Span::from_curve(curve, span.loop_id, epsilon, source.origin)?;
-                let Some(selected) = classify_piece_against_other(
+                let Some((selected, reversed)) = classify_piece_against_other(
                     piece,
                     from_a,
                     source.origin,
@@ -349,9 +389,16 @@ pub fn boolean(
                         && distance(selected.p1, f.span.p1) <= epsilon * 16.
                 });
                 if !duplicate {
+                    let mut contact_events: [Vec<usize>; 2] = std::array::from_fn(|i| {
+                        events.get(&parameters[i].to_bits()).cloned().unwrap_or_default()
+                    });
+                    if reversed {
+                        contact_events.swap(0, 1);
+                    }
                     fragments.push(Fragment {
                         span: selected,
                         source_loop: span.loop_id + if from_a { 0 } else { a.loops.len() },
+                        contact_events,
                     });
                 }
             }
@@ -461,4 +508,36 @@ pub fn offset(loops:&[Vec<Curve>],amount:f64,tolerance:f64)->Result<Vec<Vec<Curv
  #[test]fn refuses_unresolved_and_nonfinite_offsets(){
   let source=vec![disk(0.,2.)];assert!(offset(&source,f64::NAN,1e-7).is_err());assert!(offset(&source,1e-20,1e-7).is_err());
  }
+}
+
+#[cfg(test)]
+#[test]
+fn conform_profiles_preserves_untrimmed_rational_poles() {
+    let original = vec![crate::sketch_wire::circle_wire(3.3).unwrap()];
+    let output = conform_profiles(std::slice::from_ref(&original), 1e-7).unwrap();
+    assert_eq!(output, vec![original.clone()]);
+
+    let mut disjoint = original.clone();
+    for point in disjoint.iter_mut().flatten().flat_map(|c| &mut c.control_points) {
+        point[0] += 20.;
+    }
+    let difference = boolean(&original, &disjoint, "difference", 1e-7).unwrap();
+    assert_eq!(difference.len(), 1);
+    assert_eq!(difference[0].len(), original[0].len());
+    assert!(original[0].iter().all(|curve| difference[0].contains(curve)));
+}
+
+#[cfg(test)]
+#[test]
+fn tangent_disks_keep_separate_boolean_loops() {
+    let first = vec![crate::sketch_wire::circle_wire(1.).unwrap()];
+    let mut second = first.clone();
+    for point in second.iter_mut().flatten().flat_map(|curve| &mut curve.control_points) {
+        point[0] += 2.;
+    }
+    let result = boolean(&first, &second, "union", 1e-7).unwrap();
+    assert_eq!(result.len(), 2);
+    for wire in result {
+        assert!((signed_area(&wire, 1e-7).unwrap() - std::f64::consts::PI).abs() < 1e-9);
+    }
 }

@@ -57,6 +57,55 @@ pub fn partition_to_vertex_and_uv(
         max_cells,
     )
 }
+// Refine before slicing so a non-dyadic Boehm interpolation can still
+// yield exactly representable children without intermediate rounding.
+fn split_preserving_source(curve: &Curve, parameter: f64, max_work: u64) -> Result<[Curve; 2]> {
+    let [lo, hi] = curve.domain();
+    let degree = curve.degree;
+    let n = curve.control_points.len();
+    if n <= degree + 1
+        || curve.knots[..=degree].iter().any(|&k| k != lo)
+        || curve.knots[n..].iter().any(|&k| k != hi)
+    {
+        return curve.split(parameter);
+    }
+    let multiplicity = curve.knots.iter().filter(|&&k| k == parameter).count();
+    if multiplicity > degree {
+        return curve.split(parameter);
+    }
+    let refined;
+    let curve = if multiplicity < degree {
+        refined = nurbs_core::editing::exact_knot_insertion::insert(
+            curve, parameter, degree - multiplicity, max_work,
+        )?;
+        if refined.refusal.is_some() {
+            return curve.split(parameter);
+        }
+        &refined.curve
+    } else {
+        curve
+    };
+    let first = curve.knots.partition_point(|&k| k < parameter);
+    let make = |knots, start: usize, end: usize| Curve {
+        degree,
+        knots,
+        control_points: curve.control_points[start..end].to_vec(),
+        weights: curve.weights[start..end].to_vec(),
+        periodic: false,
+    };
+    let left = make(
+        curve.knots[..first + degree].iter().copied().chain([parameter]).collect(),
+        0, first,
+    );
+    let right = make(
+        std::iter::once(parameter).chain(curve.knots[first..].iter().copied()).collect(),
+        first - 1, curve.control_points.len(),
+    );
+    left.validate()?;
+    right.validate()?;
+    Ok([left, right])
+}
+
 fn partition_impl(
     source: &Model,
     edge_id: usize,
@@ -121,7 +170,8 @@ fn partition_impl(
         .try_into()
         .map_err(|_| invalid("Edge must be three-dimensional"))?;
     let position = vertex.unwrap_or(position);
-    let mut children = edge.curve.split(parameter)?;
+    let exact_work = (64 * max_cells as u64).min(cad_predicates::MAX_WORK);
+    let mut children = split_preserving_source(&edge.curve, parameter, exact_work)?;
     let last = children[0].control_points.len() - 1;
     children[0].control_points[last] = position.to_vec();
     children[1].control_points[0] = position.to_vec();
@@ -225,7 +275,7 @@ fn partition_impl(
                 ));
             }
         }
-        let mut pc = original.pcurve.split(cut.parameter)?;
+        let mut pc = split_preserving_source(&original.pcurve, cut.parameter, exact_work)?;
         if let Some(uv_vertices) = uv_vertices {
             let last = pc[0].control_points.len() - 1;
             pc[0].control_points[last] = uv_vertices[cut_index].to_vec();

@@ -78,6 +78,10 @@ fn natural(s: &Surface) -> [[f64; 2]; 2] {
 pub fn search(a: &Surface, b: &Surface, max_cells: usize) -> Result<Report> {
     search_impl(a, b, max_cells, None, 0, false, None)
 }
+/// Full native-chart search with additional certified control-hull pruning.
+pub fn search_with_control_hulls(a: &Surface, b: &Surface, max_cells: usize) -> Result<Report> {
+    search_impl(a, b, max_cells, None, 0, true, None)
+}
 /// Search the closed product of two explicit native chart rectangles.
 /// A wrapped face must be covered in the native period by the caller.
 pub fn search_chart_rectangles(
@@ -151,6 +155,7 @@ fn search_impl(
         }),
         "Surface contact rectangles must have positive extent within native domains",
     )?;
+    let knots = [&a.knots_u, &a.knots_v, &b.knots_u, &b.knots_v];
     let mut queue = VecDeque::from([initial]);
     let mut stalled = Vec::new();
     let mut cells = 0;
@@ -205,6 +210,9 @@ fn search_impl(
         {
             continue;
         }
+        if surface_contact::excludes_cell(&mut prepared_a, &mut prepared_b, cell)? {
+            continue;
+        }
         if classify(cell, &mut domain_cells)? == crate::trim_domain::Location::Outside {
             continue;
         }
@@ -216,28 +224,41 @@ fn search_impl(
         // plane can still be strictly enclosed. These probes prove existence
         // only; they never remove cells from the coverage queue.
         let mut probe = cell;
-        for s in 0..2 {
-            for k in 0..2 {
-                let width = (cell[s][k][1] - cell[s][k][0]) * 0.5;
-                probe[s][k] = [
-                    (cell[s][k][0] - width).max(initial[s][k][0]),
-                    (cell[s][k][1] + width).min(initial[s][k][1]),
-                ];
-            }
+        for k in 0..4 {
+            let [lo, hi] = cell[k / 2][k % 2];
+            let [start, end] = initial[k / 2][k % 2];
+            let width = (hi - lo) * 0.5;
+            let lower_knot = knots[k].partition_point(|&t| t <= lo);
+            let upper_knot = knots[k].partition_point(|&t| t < hi);
+            let span_start = knots[k].get(lower_knot.saturating_sub(1)).copied().unwrap_or(start);
+            let span_end = knots[k].get(upper_knot).copied().unwrap_or(end);
+            probe[k / 2][k % 2] = [
+                (lo - width).max(start).max(span_start),
+                (hi + width).min(end).min(span_end),
+            ];
         }
-        for axis in 0..2 {
-            let fixed = cell[0][axis][0] * 0.5 + cell[0][axis][1] * 0.5;
-            if let surface_contact::Verdict::Witness(w) =
-                surface_contact::certify_prepared(&mut prepared_a, &mut prepared_b, axis, fixed, probe[0][1-axis], probe[1])?
-            {
-                if classify([w.first_uv, w.second_uv], &mut domain_cells)?
+        for driver in 0..4 {
+            let side = driver / 2;
+            let axis = driver % 2;
+            let fixed = cell[side][axis][0] * 0.5 + cell[side][axis][1] * 0.5;
+            let (first, second) = if side == 0 {
+                (&mut prepared_a, &mut prepared_b)
+            } else {
+                (&mut prepared_b, &mut prepared_a)
+            };
+            if let surface_contact::Verdict::Witness(mut witness) = surface_contact::certify_prepared(
+                first, second, axis, fixed, probe[side][1 - axis], probe[1 - side],
+            )? {
+                if side == 1 {
+                    std::mem::swap(&mut witness.first_uv, &mut witness.second_uv);
+                }
+                if classify([witness.first_uv, witness.second_uv], &mut domain_cells)?
                     == crate::trim_domain::Location::Inside
                 {
-                    contact = Some(w);
+                    contact = Some(witness);
                     break;
                 }
             }
-            // Exclusion of one section cannot exclude the surrounding cell.
         }
         if contact.is_some() || (domains.is_some() && domain_cells == max_domain_cells) {
             queue.push_front(cell);
@@ -246,28 +267,24 @@ fn search_impl(
         // Normalize by original parameter widths so rescaled charts do not
         // starve one axis. Split both closed halves: their shared boundary is
         // deliberately retained, including possible tangent contacts.
-        let axis = (0..4)
-            .filter(|&k| {
-                let d = cell[k / 2][k % 2];
-                let m = d[0] * 0.5 + d[1] * 0.5;
-                m > d[0] && m < d[1]
-            })
-            .max_by(|&x, &y| {
-                let width = |k: usize| {
-                    let d = cell[k / 2][k % 2];
-                    let n = initial[k / 2][k % 2];
-                    (d[1] - d[0]) / (n[1] - n[0])
-                };
-                width(x).total_cmp(&width(y))
-            });
-        let Some(axis) = axis else {
+        let split = (0..4).filter_map(|k| {
+            let [lo, hi] = cell[k / 2][k % 2];
+            let [start, end] = initial[k / 2][k % 2];
+            let mid = lo * 0.5 + hi * 0.5;
+            let nearest = knots[k].partition_point(|&t| t < mid);
+            let knot = [nearest.checked_sub(1), Some(nearest)].into_iter().flatten()
+                .filter_map(|i| knots[k].get(i).copied())
+                .filter(|&t| lo < t && t < hi)
+                .min_by(|a, b| (a - mid).abs().total_cmp(&(b - mid).abs()));
+            let t = knot.unwrap_or(mid);
+            (lo < t && t < hi).then_some((k, t, knot.is_some(), (hi - lo) / (end - start)))
+        }).max_by(|a, b| a.2.cmp(&b.2).then_with(|| a.3.total_cmp(&b.3)));
+        let Some((axis, mid, _, _)) = split else {
             stalled.push(cell);
             continue;
         };
         let mut left = cell;
         let mut right = cell;
-        let d = cell[axis / 2][axis % 2];
-        let mid = d[0] * 0.5 + d[1] * 0.5;
         left[axis / 2][axis % 2][1] = mid;
         right[axis / 2][axis % 2][0] = mid;
         queue.push_back(left);
@@ -324,6 +341,58 @@ mod tests {
         assert!(!r.absence_proven);
         assert_eq!(r.unresolved, vec![[natural(&a), natural(&b)]]);
     }
+    #[test]
+    fn full_product_exclusion_separates_overlapping_axis_aligned_hulls() {
+        let a = plane();
+        let mut b = plane();
+        for p in b.control_points.iter_mut().flatten() {
+            let (u, v) = (p[0], p[1]);
+            *p = vec![1. + u, 1.5 - u, v - 0.5];
+        }
+        let cell = [natural(&a), natural(&b)];
+        let aa = surface_contact::PreparedSurface::new(&a).unwrap().bounds(cell[0]).unwrap();
+        let bb = surface_contact::PreparedSurface::new(&b).unwrap().bounds(cell[1]).unwrap();
+        assert!((0..3).all(|k| aa[k].hi >= bb[k].lo && bb[k].hi >= aa[k].lo));
+        for (first, second) in [(&a, &b), (&b, &a)] {
+            let result = search(first, second, 1).unwrap();
+            assert!(result.absence_proven);
+            assert_eq!(result.cells, 1);
+        }
+    }
+
+    #[test]
+    fn short_transverse_contact_is_found_from_either_surface() {
+        let a = plane();
+        let mut b = plane();
+        for p in b.control_points.iter_mut().flatten() {
+            let (u, v) = (p[0], p[1]);
+            *p = vec![0.125 + 0.25 * u, 0.25, v - 0.5];
+        }
+        let ab = search(&a, &b, 1).unwrap();
+        let ba = search(&b, &a, 1).unwrap();
+        let w = ab.contact.unwrap();
+        let rev = ba.contact.unwrap();
+        assert_eq!(w.first_uv, rev.second_uv);
+        assert_eq!(w.second_uv, rev.first_uv);
+        assert_eq!(ab.unresolved, vec![[natural(&a), natural(&b)]]);
+    }
+
+    #[test]
+    fn native_knot_split_preserves_both_closed_sides() {
+        let mut a = plane();
+        let b = a.clone();
+        a.knots_u = vec![0., 0., 0.125, 1., 1.];
+        a.control_points.insert(1, vec![vec![0.125, 0., 0.], vec![0.125, 1., 0.]]);
+        a.weights.insert(1, vec![1.; 2]);
+        let report = search(&a, &b, 1).unwrap();
+        assert!(report.contact.is_none());
+        let mut left = [natural(&a), natural(&b)];
+        let mut right = left;
+        left[0][0][1] = 0.125;
+        right[0][0][0] = 0.125;
+        assert_eq!(report.unresolved, vec![left, right]);
+    }
+
     #[test]
     fn periodic_contact_search_keeps_only_the_certified_chart_cover() {
         let profile = crate::curve::Curve {

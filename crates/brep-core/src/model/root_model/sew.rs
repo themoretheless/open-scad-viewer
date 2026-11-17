@@ -188,7 +188,7 @@ impl RootBrep {
     }
 }
 
-fn same_port(a: &ss::QualifiedOriginalSsPort, b: &ss::QualifiedOriginalSsPort) -> bool {
+pub(crate) fn same_port(a: &ss::QualifiedOriginalSsPort, b: &ss::QualifiedOriginalSsPort) -> bool {
     let same_witness = match (a.third_surface_binding(), b.third_surface_binding()) {
         (None, None) => true,
         (Some((a, ar)), Some((b, br))) => Arc::ptr_eq(a, b) && ar == br,

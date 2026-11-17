@@ -53,15 +53,18 @@ impl OriginalSsRootPoint {
     /// Exact endpoint equality, never a comparison of rounded enclosures.
     pub fn equals_binary_parameter(&self, parameter: f64) -> Result<bool> {
         let value=Q::from_float(parameter).ok_or_else(||crate::input("Nonfinite SS endpoint comparison"))?;
+        self.equals_rational_parameter(&value)
+    }
+    fn equals_rational_parameter(&self, value: &Q) -> Result<bool> {
         match &self.clock {
-            Clock::Binary(t) => Ok(*t==parameter),
-            Clock::Algebraic {point,policy} => point.clock().equals_rational(&value,policy.clock).map(|v|v.0),
+            Clock::Binary(t) => Ok(Q::from_float(*t).as_ref()==Some(value)),
+            Clock::Algebraic {point,policy} => point.clock().equals_rational(value,policy.clock).map(|v|v.0),
         }
     }
     pub(super) fn source_node(&self) -> Result<Option<&QualifiedSsRootNode>> {
         if let Carrier::Blowup(arc)=&self.curve.carrier {
-            if let Some(t)=arc.node_parameter() {
-                if self.equals_binary_parameter(t)? { return Ok(self.curve.node_at(t)); }
+            if let Some(t)=arc.exact_node_parameter() {
+                if self.equals_rational_parameter(&t)? { return Ok(Some(arc.source().node())); }
             }
         }
         Ok(None)
@@ -80,8 +83,9 @@ impl OriginalSsRootPoint {
             }
         }
     }
-    /// Proves identity across regular affine charts using their original free
-    /// coordinate and full native target-graph membership. No phase is inferred.
+    /// Proves identity across charts on the same original supports. Bound
+    /// singular nodes compare native UV exactly. Regular affine charts also
+    /// require original target-graph membership. No phase is inferred.
     pub fn same_source_point_in_charts(&self, other: &Self, clock_limits: SsAlgebraicClockLimits, geometry_limits: OriginalSsCurveLimits) -> Result<bool> {
         if self.curve.same_definition(&other.curve)? {
             return self.same_source_point(other,clock_limits);
@@ -90,6 +94,11 @@ impl OriginalSsRootPoint {
         let b=other.curve.source();
         if a.first()!=b.first() || a.second()!=b.second() {
             return Ok(false);
+        }
+        match (self.source_node()?, other.source_node()?) {
+            (Some(a), Some(b)) => return Ok(a.native_uv() == b.native_uv()),
+            (Some(_), None) | (None, Some(_)) => return Ok(false),
+            (None, None) => {}
         }
         if self.curve.free_axis()!=other.curve.free_axis() {
             return cross_axis::prove(self,other,clock_limits,geometry_limits);

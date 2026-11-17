@@ -323,7 +323,8 @@ pub(super) fn repair(
 /// Discard only a chart whose WHOLE certified parameter root enclosure is
 /// already inside another unique-root chart. No spatial distance or sampled
 /// branch label participates. The independent full census remains mandatory.
-pub(super) fn prune(charts: &mut Vec<QualifiedFiber>) {
+/// Returns the number of surviving charts from the original prefix.
+pub(super) fn prune(charts: &mut Vec<QualifiedFiber>, mut original: usize) -> usize {
     for i in (0..charts.len()).rev() {
         let Some(image) = charts[i].report().root_image else {
             continue;
@@ -348,8 +349,12 @@ pub(super) fn prune(charts: &mut Vec<QualifiedFiber>) {
                 })
         }) {
             charts.remove(i);
+            if i < original {
+                original -= 1;
+            }
         }
     }
+    original
 }
 
 /// Compact overlap using fresh original operators on FOUR closed free slices.

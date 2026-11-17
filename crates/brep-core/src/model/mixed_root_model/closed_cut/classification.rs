@@ -20,6 +20,8 @@ struct Definition {
     wire: ss::OriginalSsRootWire,
     support: usize,
     orientation: i32,
+    lifted: Option<Arc<RootBrep>>,
+    periodic_chart: Option<Arc<PeriodicRectangleDomain>>,
     seed: [f64; 2],
     tolerance_uv: f64,
     orientation_limits: ss::OriginalSsWindingLimits,
@@ -69,9 +71,10 @@ impl CutRectangleReport {
         let d = &self.definition;
         d.source.reverify()?;
         d.wire.reverify()?;
-        let orientation =
-            ss::qualify_original_ss_winding(&d.wire, d.support, d.seed, d.orientation_limits)?;
-        if orientation.winding() != d.orientation {
+        let (orientation, _) = cut_winding(
+            &d.wire, d.support, d.lifted.as_ref(), d.seed.map(|value| [value; 2]), d.orientation_limits,
+        )?;
+        if orientation != d.orientation {
             return Err(unproved("Original cut orientation changed"));
         }
         let fresh = classify(clone_definition(d), self.rectangle, self.limits)?;
@@ -95,6 +98,8 @@ fn clone_definition(d: &Definition) -> Definition {
         wire: d.wire.clone(),
         support: d.support,
         orientation: d.orientation,
+        lifted: d.lifted.clone(),
+        periodic_chart: d.periodic_chart.clone(),
         seed: d.seed,
         tolerance_uv: d.tolerance_uv,
         orientation_limits: d.orientation_limits,
@@ -115,21 +120,30 @@ fn classify(
         ));
     }
     let domain = crate::face_domain::FaceDomain::new(d.source.model(), d.face, d.tolerance_uv)?;
-    let parent = domain.classify(rectangle, limits.domain_cells)?;
+    let proof = match &d.periodic_chart {
+        Some(chart) => chart.classify(rectangle, limits.domain_cells)?,
+        None => None,
+    };
+    let (parent, domain_cells) = if let Some(proof) = proof {
+        proof
+    } else {
+        let classification = domain.classify(rectangle, limits.domain_cells)?;
+        (classification.location, classification.cells)
+    };
     let mut out = CutRectangleReport {
         definition: d,
         rectangle,
         limits,
-        source_location: parent.location,
+        source_location: parent,
         inside: Location::Unresolved,
         outside: Location::Unresolved,
         winding: None,
-        domain_cells: parent.cells,
+        domain_cells,
         root_segments: None,
         root_refusal: None,
         reason: "original-cut-rectangle-unresolved",
     };
-    if parent.location == Location::Outside {
+    if parent == Location::Outside {
         out.inside = Location::Outside;
         out.outside = Location::Outside;
         out.root_segments = Some(0);
@@ -137,10 +151,10 @@ fn classify(
         return Ok(out);
     }
     let d = &out.definition;
-    let winding = match d.wire.winding_box(d.support, rectangle, limits.winding) {
-        Ok(proof) => {
-            out.root_segments = Some(proof.segments());
-            proof.winding()
+    let winding = match cut_winding(&d.wire, d.support, d.lifted.as_ref(), rectangle, limits.winding) {
+        Ok((winding, segments)) => {
+            out.root_segments = Some(segments);
+            winding
         }
         Err(error) => {
             out.root_refusal = Some(error);
@@ -151,10 +165,10 @@ fn classify(
     out.winding = Some(winding);
     if winding == 0 {
         out.inside = Location::Outside;
-        out.outside = parent.location;
+        out.outside = parent;
         out.reason = "original-cut-exterior-cell";
     } else if winding == d.orientation {
-        out.inside = parent.location;
+        out.inside = parent;
         out.outside = Location::Outside;
         out.reason = "original-cut-interior-cell";
     } else {
@@ -178,6 +192,8 @@ impl ClosedCutCandidate {
                 wire: self.wire.clone(),
                 support: self.support,
                 orientation: self.orientation,
+                lifted: self.lifted.clone(),
+                periodic_chart: self.periodic_chart.clone(),
                 seed: self.seed,
                 tolerance_uv: self.limits.tolerance_uv,
                 orientation_limits: self.limits.per_boundary_winding,

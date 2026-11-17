@@ -93,6 +93,18 @@ fn original_four_root_network_builds_both_caps_on_both_operands() {
     };
     assert_eq!(top.request(), &request(&input, true));
     assert_eq!(bottom.request(), &request(&input, false));
+    assert_eq!(top.limits.operations - bottom.limits.operations, top.operations());
+    assert_eq!(top.limits.cells - bottom.limits.cells, top.cells());
+    let baseline = OpenSSPathLimits::default();
+    let exactly_enough = OpenSSPathLimits {
+        operations: baseline.operations - bottom.limits.operations + bottom.operations(),
+        cells: baseline.cells - bottom.limits.cells + bottom.cells(),
+        ..baseline
+    };
+    assert_eq!(discover_open_ss_paths(&input, 0, exactly_enough).unwrap().len(), 2);
+    assert!(discover_open_ss_paths(&input, 0, OpenSSPathLimits {
+        operations: exactly_enough.operations - 1, ..exactly_enough
+    }).is_err());
     assert!(discover_open_ss_paths(&input, 0, OpenSSPathLimits {
         operations: 1, ..Default::default()
     }).is_err());

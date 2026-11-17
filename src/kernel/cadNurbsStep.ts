@@ -280,6 +280,8 @@ export interface DirectStepV9Import extends Omit<DirectStepV8Import,'certificate
 /** Append-only retained geometry-product closure. */
 export const exportDirectStepV9=(model:NurbsBrep):DirectStepV9Export=>
   callGeometryRust('brep_nurbs_export_step_v9',{model})
+export const exportActiveStep=(model:NurbsBrep):{text:string}=>
+  callGeometryRust('brep_nurbs_export_active_step',{model})
 export function importDirectStepV9(text:string):DirectStepV9Import {
   if(STEP_V9_REFUSE_RE.test(text)){
     throw Error('step-interchange/9 direct B-rep route refuses faceted, tessellated, and procedural/CSG product roots')

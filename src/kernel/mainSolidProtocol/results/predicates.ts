@@ -28,6 +28,16 @@ export function validDirectDocument(value: unknown): value is DirectDocument {
     (doc.sourceBodies === undefined ||
       (Array.isArray(doc.sourceBodies) &&
         doc.sourceBodies.length <= 200 &&
-        doc.sourceBodies.every(isSourceBodyRecordPayload)))
+        doc.sourceBodies.every(isSourceBodyRecordPayload))) &&
+    (doc.frozenGraphBodies === undefined ||
+      (Array.isArray(doc.frozenGraphBodies) &&
+        doc.frozenGraphBodies.length <= 200 &&
+        doc.frozenGraphBodies.every(body =>
+          isObjectRecord(body) && typeof body.id === 'string' &&
+          typeof body.name === 'string' && body.name.length <= 100 &&
+          isObjectRecord(body.artifact) &&
+          (body.artifact.format === 'native-convex-graph-volume/1' ||
+            body.artifact.format === 'native-convex-graph-volume/2') &&
+          isObjectRecord(body.artifact.recipe) && isObjectRecord(body.artifact.geometry))))
   )
 }

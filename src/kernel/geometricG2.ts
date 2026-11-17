@@ -72,6 +72,16 @@ export interface G2RunoutReport {
  supportSeams:{patch:number;source:number;positionValidated:boolean;positionUpper:number|null;inspection:NonNullable<GeometricG2Report['seams'][number]['inspection']>}[]
  internalSeams:NonNullable<GeometricG2Report['seams'][number]['inspection']>[]
 }
+export function strongestRunoutCurvature(report?:G2RunoutReport) {
+ let strongest:{patch:number;uv:[number,number];curvature:[number,number]}|undefined
+ for(const field of report?.fields??[]){
+  if(field.curvatureDecision!=='exceeds'||!field.witnessCurvature||!field.witnessUv)continue
+  if(!strongest||field.witnessCurvature[0]>strongest.curvature[0]){
+   strongest={patch:field.patch,uv:field.witnessUv,curvature:field.witnessCurvature}
+  }
+ }
+ return strongest
+}
 /** Native open runout construction. Unresolved receipts remain available for diagnostics. */
 export function createG2RunoutSurface(source:import('./nurbsSurface').NurbsSurface,plane:import('./nurbsSurface').NurbsSurface,
  targetPcurve:import('./nurbsCurve').NurbsCurve,

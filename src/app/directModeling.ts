@@ -1,5 +1,6 @@
 import { countOperation } from '../dev/operationCounters'
 import {packHistoryText,unpackHistoryText,sweepHistoryTextPool,type HistoryText} from './historyText'
+import {restoreFrozenGraphBody,type FrozenGraphBody} from '../kernel/frozenGraphBody'
 import {qualifySourceBodyRecord,type SourceBodyRecord} from '../kernel/sourceBodyArchive'
 import {withEditableSketchPath} from './editableSketchPath'
 import type {BezierPathJson} from '../kernel/geometry/path2d'
@@ -44,7 +45,8 @@ export interface DirectInterchangeMetadata {
     sceneTree?:DirectStepSceneTree;display?:DirectStepDisplay;xde?:DirectStepSceneProduct[];
     lod0CacheKey?:string;lod0ShellCacheKeys?:string[]}
 }
-export interface DirectDocument { sourceBodies?:SourceBodyRecord[]; version: 1; blenderProjectId?: string; units?: DocumentLengthUnit; pivots?: DirectPivot[]; cplane?: DirectCPlane; sketches: DirectSketch[]; bodies: DirectBody[]; curves?: SolidNurbsCurve[]; surfaces?: SolidNurbsSurface[]; groups?: DirectGroup[]; interchange?: DirectInterchangeMetadata }
+export interface DirectFrozenGraphBody { id:string; name:string; artifact:FrozenGraphBody['artifact'] }
+export interface DirectDocument { frozenGraphBodies?:DirectFrozenGraphBody[]; sourceBodies?:SourceBodyRecord[]; version: 1; blenderProjectId?: string; units?: DocumentLengthUnit; pivots?: DirectPivot[]; cplane?: DirectCPlane; sketches: DirectSketch[]; bodies: DirectBody[]; curves?: SolidNurbsCurve[]; surfaces?: SolidNurbsSurface[]; groups?: DirectGroup[]; interchange?: DirectInterchangeMetadata }
 export const emptyDirectDocument = (): DirectDocument => ({ version: 1, sketches: [], bodies: [], curves: [], surfaces: [] })
 const clone = <T>(value: T): T => { countOperation('documentClones'); return cloneDocumentTree(value) }
 const DEEP_JSON_NORMALIZATION = Symbol('deep JSON normalization')
@@ -110,7 +112,8 @@ function* directDocumentValidation(text: string, instanceCache?:SolidInstanceBat
   if(d.blenderProjectId!==undefined&&(typeof d.blenderProjectId!=='string'||!d.blenderProjectId.trim()||d.blenderProjectId.length>100))throw Error('Invalid Blender project identity.')
   if(d.units!==undefined&&!isDocumentLengthUnit(d.units))throw Error('Invalid document length unit.')
   if(d.sourceBodies!==undefined&&(!Array.isArray(d.sourceBodies)||d.sourceBodies.length>200))throw Error('Invalid source Body collection.')
-  const sourceCount=d.sourceBodies?.length??0
+  if(d.frozenGraphBodies!==undefined&&(!Array.isArray(d.frozenGraphBodies)||d.frozenGraphBodies.length>200))throw Error('Invalid exact graph body collection.')
+  const sourceCount=(d.sourceBodies?.length??0)+(d.frozenGraphBodies?.length??0)
   let instanceCount=0;for(const body of d.bodies)if(body?.instance)instanceCount++
   if(instanceCount>MAX_DIRECT_INSTANCES||d.sketches.length+d.bodies.length-instanceCount+sourceCount>200)throw Error('Invalid direct modeling document: supports at most 200 independent bodies/sketches and 1000 linked instances.')
   d.curves ??= []
@@ -180,6 +183,12 @@ function* directDocumentValidation(text: string, instanceCache?:SolidInstanceBat
     return true
   }
   for(const source of d.sourceBodies??[]) {checkObjectIdentity(source);qualifySourceBodyRecord(source);yield}
+  for(const body of d.frozenGraphBodies??[]){
+    checkObjectIdentity(body)
+    try { body.artifact=restoreFrozenGraphBody(body.artifact).artifact }
+    catch(cause){throw new Error(`Exact graph body ${body.id}: ${cause instanceof Error?cause.message:String(cause)}`,{cause})}
+    yield
+  }
   for (const s of d.sketches) {
     if(s.supportBodyId!==undefined&&(typeof s.supportBodyId!=='string'||s.supportBodyId.length>200))throw new Error('Invalid sketch support body.')
     if(s.editablePath!==undefined) Object.assign(s,withEditableSketchPath(s,s.editablePath))
@@ -284,7 +293,7 @@ function* directDocumentValidation(text: string, instanceCache?:SolidInstanceBat
   // JSON.parse and newly sampled sketch points already have exclusive ownership.
   // Preserve JSON number normalization without serializing/copying the whole tree.
   if(d.cplane!==undefined&&!validCPlane(d.cplane))throw Error('Invalid construction plane.')
-  const pivots=validatePivots(d.pivots,new Set([...d.sketches,...d.bodies,...d.curves??[],...d.surfaces??[],...d.sourceBodies??[]].map(o=>(o as {id:string}).id)))
+  const pivots=validatePivots(d.pivots,new Set([...d.sketches,...d.bodies,...d.curves??[],...d.surfaces??[],...d.sourceBodies??[],...d.frozenGraphBodies??[]].map(o=>(o as {id:string}).id)))
   if(pivots)d.pivots=pivots;else delete d.pivots
   const attachReused = (doc: DirectDocument) => { for (const [i, mesh, brep] of reused) { const body = doc.bodies[i]!; body.mesh = mesh; if (brep) body.brep = brep } return doc }
   try { normalizeOwnedJson(d); return attachReused(d) }
@@ -362,7 +371,7 @@ const aabbFromBrep = (brep: NurbsBrep): { inner: Aabb; outer: Aabb } => {
 
 /** Inactive snapshots retain compact text only; at most one current state owns geometry. */
 type DirectSnapshot = HistoryText
-const HISTORY_COLLECTIONS:ReadonlySet<string>=new Set(['sketches','bodies','curves','surfaces','sourceBodies'])
+const HISTORY_COLLECTIONS:ReadonlySet<string>=new Set(['sketches','bodies','curves','surfaces','sourceBodies','frozenGraphBodies'])
 /** One collection item exactly as `serializeDirectDocument` writes it. */
 const serializeDocumentItem=(key:string,item:unknown):string=>{
   if(key==='bodies'&&item&&typeof item==='object'&&(item as DirectBody).instance){
@@ -534,7 +543,7 @@ export class DirectHistory {
     // Async restore intentionally retains only a validated compact snapshot.
     // Reading identities must not resolve every linked instance on the UI thread.
     const d=this.current.document??this.current.restored??JSON.parse(unpackHistoryText(this.current)) as DirectDocument
-    return [...d.bodies,...d.sketches,...d.curves??[],...d.surfaces??[],...d.sourceBodies??[]].map(object=>object.id)
+    return [...d.bodies,...d.sketches,...d.curves??[],...d.surfaces??[],...d.sourceBodies??[],...d.frozenGraphBodies??[]].map(object=>object.id)
   }
   /** Immutable identity for consumers caching a committed snapshot across document copies. */
   get snapshotKey() { return unpackHistoryText(this.current) }

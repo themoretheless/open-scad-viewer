@@ -4,7 +4,7 @@ import { validClosedSsNetworkBooleanResult } from '../closedSsBoolean'
 import { isBondedSolidResult } from '../bondedSolidProtocol'
 import { validExpressionShell } from '../expressionShell'
 import { validExpressionInspection } from '../expressionShellInspection'
-import { validFrozenGraphBody, validFrozenGraphDisplay } from '../frozenGraphBody'
+import { validFrozenGraphBody, validFrozenGraphDisplay, validFrozenGraphStep } from '../frozenGraphBody'
 import { validG2RunoutResult } from '../geometricG2'
 import { isNominalLatticeGraph } from '../../fabrication/latticeGraphProtocol'
 import type { MainSolidExpectation } from '../mainSolidProtocol'
@@ -66,6 +66,8 @@ import {
   validBrepToolResult,
   validCurveMatchResult,
   validNurbsRefitResult,
+  validCircularRimG2PreviewResult,
+  validCuboidBlendPreviewResult,
   validPartialAnnularPreviewResult,
   validSeamPrepareResult,
   validSolidBooleanResult,
@@ -95,6 +97,7 @@ type ResultValidatorMap = {
 }
 
 const PRE_OBJECT_KINDS = new Set<MainSolidExpectation['kind']>([
+  'frozenGraphBodyExportStep',
   'expressionShellRestore',
   'expressionShellInspect',
   'sourceBodyRestore',
@@ -104,17 +107,28 @@ const PRE_OBJECT_KINDS = new Set<MainSolidExpectation['kind']>([
 const directDocumentEntry = (_job: unknown, value: unknown): boolean =>
   validDirectDocument(value)
 
+function validSewnPatches(job: Extract<MainSolidExpectation, {kind:'sewExactPatches'}>, value: unknown): boolean {
+  if (!isObjectRecord(value)) return false
+  const {vertices, edges, loops, faces, shells, bodies} = value
+  return job.faces > 0 && Array.isArray(faces) && faces.length === job.faces &&
+    Array.isArray(vertices) && vertices.length > 0 && Array.isArray(edges) && edges.length > 0 &&
+    Array.isArray(loops) && loops.length > 0 && Array.isArray(bodies) && bodies.length > 0 &&
+    Array.isArray(shells) && shells.length > 0 && shells.every(shell => isObjectRecord(shell) && shell.closed === true)
+}
+
 const RESULT_VALIDATORS: ResultValidatorMap = {
   isolatedSsContact: (_, value) => validIsolatedSsContactReport(value),
   periodicBand: (job, value) => validPeriodicBandReport(value, job.sourceKey),
   periodicStockIntersection: (job, value) => validPeriodicStockIntersectionReport(value, job.sourceKey),
   closedSsNetworkBoolean: (job, value) => validClosedSsNetworkBooleanResult(value, job),
+  sewExactPatches: validSewnPatches,
   expressionShellRestore: validExpressionShell,
   expressionShellInspect: validExpressionInspection,
   sourceBodyRestore: validSourceBody,
   profileBridgeChords: validProfileBridgeChordReport,
   frozenGraphBodyDisplay: (job, value) =>
     validFrozenGraphDisplay(value, job.expected, job.segments),
+  frozenGraphBodyExportStep: (_job, value) => validFrozenGraphStep(value),
   frozenGraphBodyRestore: (job, value) => validFrozenGraphBody(value, job.expected),
   sourceGraphG2Preview: (job, value) => validSourceGraphG2Preview(value, job.options),
   g2RunoutSurface: (job, value) =>
@@ -170,6 +184,8 @@ const RESULT_VALIDATORS: ResultValidatorMap = {
   meshConvert: validMeshConvertResult,
   meshExport: validMeshExportResult,
   measureEdge: (_job, value) => validMeasureEdgeResult(value),
+  circularRimG2Preview: validCircularRimG2PreviewResult,
+  cuboidBlendPreview: validCuboidBlendPreviewResult,
   partialAnnularPreview: validPartialAnnularPreviewResult,
   displayMesh: validDisplayMeshResult,
   brepTool: validBrepToolResult,

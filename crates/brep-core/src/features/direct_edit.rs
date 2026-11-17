@@ -377,6 +377,7 @@ pub fn suppress_feature(
 // ---------------------------------------------------------------------------
 
 mod suppression;
+pub(crate) use suppression::compact as compact_suppressed_entities;
 use suppression::*;
 
 // ---------------------------------------------------------------------------

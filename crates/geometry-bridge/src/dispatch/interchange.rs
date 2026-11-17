@@ -19,6 +19,7 @@ const OPS: &[&str] = &[
     "brep_nurbs_export_step_v8",
     "brep_nurbs_import_step_v8",
     "brep_nurbs_export_step_v9",
+    "brep_nurbs_export_active_step",
     "brep_nurbs_import_step_v9",
     "brep_nurbs_import_step_scene",
     "brep_nurbs_import_step_lod0",
@@ -274,6 +275,11 @@ fn handle(v: Value) -> Result<Value> {
                 "definitionIdentities":report.definition_identities,"occurrenceIdentities":report.occurrence_identities,
                 "productHierarchy":report.product_hierarchy,"externalReferences":report.external_references,
             }))
+        }
+        "brep_nurbs_export_active_step" => {
+            require_exact_fields(&v, &["op", "model"], "active STEP export request")?;
+            let text = cad_step::export_active_step_candidate(&field(&v, "model")?)?;
+            encode(json!({ "text": text }))
         }
         "brep_nurbs_export_step_v9" => {
             let (text, cert, report) = cad_step::export_step_v9(&field(&v, "model")?)?;

@@ -333,6 +333,93 @@ pub(crate) fn certify(model: &Model, faces: [usize; 2]) -> Option<Certificate> {
     }
     None
 }
+/// Restrict contact to a subdivided natural row after joint exact lift and
+/// trim admission. The opposite face must own every edge covering the row.
+pub(crate) fn certify_partitioned_planar_row(
+    model: &Model, faces: [usize; 2],
+) -> Option<crate::boundary_hull_contact::Certificate> {
+    let uses = |face: usize| {
+        let face = &model.faces[face];
+        std::iter::once(face.outer).chain(face.holes.iter().copied())
+            .flat_map(|wire| &model.loops[wire].coedges)
+            .collect::<Vec<_>>()
+    };
+    for side in 0..2 {
+        let [sided_face, planar_face] = [faces[side], faces[1 - side]];
+        let first = &model.faces[sided_face].surface;
+        let second = &model.faces[planar_face].surface;
+        if [first, second].into_iter().any(|surface| {
+            surface.periodic_u || surface.periodic_v
+                || surface.control_points.len() * surface.control_points[0].len() > 4096
+        }) {
+            continue;
+        }
+        let owned = uses(sided_face);
+        let shared: std::collections::BTreeSet<_> = uses(planar_face).into_iter()
+            .filter(|coedge| coedge.trim().is_none()).map(|coedge| coedge.edge).collect();
+        let sizes = [first.control_points.len(), first.control_points[0].len()];
+        let degrees = [first.degree_u, first.degree_v];
+        let knots = [&first.knots_u, &first.knots_v];
+        for axis in 0..2 {
+            if !clamped(knots[axis], degrees[axis], sizes[axis]) {
+                continue;
+            }
+            let free = 1 - axis;
+            let range = [knots[free][degrees[free]], knots[free][sizes[free]]];
+            for (fixed, row) in [
+                (knots[axis][degrees[axis]], 0),
+                (knots[axis][sizes[axis]], sizes[axis] - 1),
+            ] {
+                let mut pieces = Vec::new();
+                for coedge in &owned {
+                    if coedge.trim().is_some() || !shared.contains(&coedge.edge)
+                        || model.edges[coedge.edge].degenerate
+                        || coedge.pcurve.degree != 1 || !bezier(&coedge.pcurve)
+                    {
+                        continue;
+                    }
+                    let points = &coedge.pcurve.control_points;
+                    if points[0][axis] == fixed && points[1][axis] == fixed {
+                        let mut interval = [points[0][free], points[1][free]];
+                        interval.sort_by(f64::total_cmp);
+                        if interval[0] < interval[1] {
+                            pieces.push((interval, coedge.edge));
+                        }
+                    }
+                }
+                if pieces.len() < 2 {
+                    continue;
+                }
+                pieces.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+                let mut cursor = range[0];
+                if !pieces.iter().all(|([lo, hi], _)| {
+                    let follows = *lo == cursor;
+                    cursor = *hi;
+                    follows
+                }) || cursor != range[1] || !sided(first, second, (axis, row))
+                {
+                    continue;
+                }
+                let edges: Vec<_> = pieces.into_iter().map(|(_, edge)| edge).collect();
+                let mut enclosure = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
+                for &edge in &edges {
+                    for point in &model.edges[edge].curve.control_points {
+                        for (range, &value) in enclosure.iter_mut().zip(point) {
+                            range[0] = range[0].min(value);
+                            range[1] = range[1].max(value);
+                        }
+                    }
+                }
+                return Some(crate::boundary_hull_contact::Certificate {
+                    faces, contact_enclosure: enclosure, edges,
+                    vertex: None, joined_proof: None, polar_join: None, source_join: None,
+                });
+            }
+        }
+    }
+    None
+}
+
 #[derive(Clone, Debug)]
 pub struct OppositeSidesCertificate {
     pub edge: usize,

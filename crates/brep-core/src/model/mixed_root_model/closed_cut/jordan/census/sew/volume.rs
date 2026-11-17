@@ -78,7 +78,7 @@ impl Ord for Priority {
 fn evaluate(
     topology: &MixedTopology,
     faces: &[brep_topology::FaceUse],
-    domains: &mut domain::Domains,
+    classify: &mut impl FnMut(usize, [[f64; 2]; 2], &mut RootBoundaryVolumeReport) -> Result<Option<bool>>,
     face: usize,
     rectangle: [[f64; 2]; 2],
     limits: RootBoundaryVolumeLimits,
@@ -107,7 +107,7 @@ fn evaluate(
         .sub(I::point(rectangle[0][0]))?
         .mul(I::point(rectangle[1][1]).sub(I::point(rectangle[1][0]))?)?;
     let mut bound = I::new(flux.density[0].min(0.), flux.density[1].max(0.))?.mul(area)?;
-    match domains.classify(face, rectangle, limits, out)? {
+    match classify(face, rectangle, out)? {
         Some(true) => bound = I::new(flux.integral[0], flux.integral[1])?,
         Some(false) => bound = I::point(0.),
         None => {}
@@ -129,6 +129,26 @@ impl QualifiedPairedRootBoundary {
     }
 }
 
+impl MixedBrep {
+    /// Bound signed flux through one trimmed face in its stored orientation.
+    /// A single face flux does not qualify a solid or establish its volume.
+    pub fn signed_trim_face_flux(
+        &self,
+        face: usize,
+        tolerance_uv: f64,
+        limits: RootBoundaryVolumeLimits,
+    ) -> Result<RootBoundaryVolumeReport> {
+        let topology = self.topology();
+        if face >= topology.faces.len() || !tolerance_uv.is_finite() || tolerance_uv <= 0. {
+            return Err(unproved("Trimmed face flux needs a valid face and UV tolerance"));
+        }
+        shell_volume(
+            topology, &[brep_topology::FaceUse { face, reversed: false }],
+            Some(tolerance_uv), limits,
+        )
+    }
+}
+
 pub(super) fn root_shell_volume(
     topology: &MixedTopology,
     faces: &[brep_topology::FaceUse; 2],
@@ -143,6 +163,19 @@ pub(super) fn shell_volume(
     rational_tolerance: Option<f64>,
     limits: RootBoundaryVolumeLimits,
 ) -> Result<RootBoundaryVolumeReport> {
+    let mut out = initialize_flux(limits)?;
+    let Some(mut domains) = domain::Domains::from_shell(topology, faces, rational_tolerance, limits, &mut out)? else {
+        return Ok(out);
+    };
+    let roots = domains.roots.clone();
+    let report = integrate_flux(topology, faces, &roots, limits, out, |face, rectangle, out| {
+        domains.classify(face, rectangle, limits, out)
+    })?;
+    debug_assert_eq!(report.propagations, domains.propagation_links());
+    Ok(report)
+}
+
+fn initialize_flux(limits: RootBoundaryVolumeLimits) -> Result<RootBoundaryVolumeReport> {
     if limits.axis >= 3
         || !limits.origin.is_finite()
         || !limits.absolute_error.is_finite()
@@ -156,7 +189,7 @@ pub(super) fn shell_volume(
     {
         return Err(unproved("Invalid root-boundary volume work or accuracy"));
     }
-    let mut out = RootBoundaryVolumeReport {
+    Ok(RootBoundaryVolumeReport {
         signed_bounds: None,
         accuracy_proven: false,
         cells: 0,
@@ -166,15 +199,22 @@ pub(super) fn shell_volume(
         seeds: 0,
         propagations: 0,
         reason: "root-band-work-unproved",
-    };
-    let Some(mut domains) = domain::Domains::from_shell(topology, faces, rational_tolerance, limits, &mut out)? else {
-        return Ok(out);
-    };
+    })
+}
+
+fn integrate_flux(
+    topology: &MixedTopology,
+    faces: &[brep_topology::FaceUse],
+    roots: &[[[f64; 2]; 2]],
+    limits: RootBoundaryVolumeLimits,
+    mut out: RootBoundaryVolumeReport,
+    mut classify: impl FnMut(usize, [[f64; 2]; 2], &mut RootBoundaryVolumeReport) -> Result<Option<bool>>,
+) -> Result<RootBoundaryVolumeReport> {
     let mut nodes = Vec::new();
     let mut heap = BinaryHeap::new();
     for face in 0..faces.len() {
-        let rectangle = domains.roots[face];
-        let Some(bound) = evaluate(topology, faces, &mut domains, face, rectangle, limits, &mut out)?
+        let rectangle = roots[face];
+        let Some(bound) = evaluate(topology, faces, &mut classify, face, rectangle, limits, &mut out)?
         else {
             out.reason = "initial-flux-work-unproved";
             return Ok(out);
@@ -207,11 +247,11 @@ pub(super) fn shell_volume(
         let node = &nodes[priority.index];
         let face = node.face;
         let rectangle = node.rectangle;
-        let axis = if rectangle[0][1] - rectangle[0][0] >= rectangle[1][1] - rectangle[1][0] {
-            0
-        } else {
-            1
+        let source = roots[face];
+        let relative = |axis: usize| {
+            (rectangle[axis][1] - rectangle[axis][0]) / (source[axis][1] - source[axis][0])
         };
+        let axis = usize::from(relative(1) > relative(0));
         let mid = rectangle[axis][0] * 0.5 + rectangle[axis][1] * 0.5;
         if !(rectangle[axis][0] < mid && mid < rectangle[axis][1]) {
             out.reason = "root-flux-subdivision-unrepresentable";
@@ -221,11 +261,11 @@ pub(super) fn shell_volume(
         let mut b = rectangle;
         a[axis][1] = mid;
         b[axis][0] = mid;
-        let Some(left) = evaluate(topology, faces, &mut domains, face, a, limits, &mut out)? else {
+        let Some(left) = evaluate(topology, faces, &mut classify, face, a, limits, &mut out)? else {
             out.reason = "root-flux-work-limit";
             break;
         };
-        let Some(right) = evaluate(topology, faces, &mut domains, face, b, limits, &mut out)? else {
+        let Some(right) = evaluate(topology, faces, &mut classify, face, b, limits, &mut out)? else {
             out.reason = "root-flux-work-limit";
             break;
         };
@@ -251,8 +291,179 @@ pub(super) fn shell_volume(
             current = nodes[i].parent;
         }
     }
-    debug_assert_eq!(out.propagations, domains.propagation_links());
     Ok(out)
+}
+
+use crate::mixed_root_model::{ClosedCutCandidate, RefinedCutShell};
+use crate::root_model::QualifiedRootPeriodicFace;
+use nurbs_core::trim_domain::Location;
+
+struct CutFluxDomain<'a> {
+    cut: &'a ClosedCutCandidate,
+    source: crate::face_domain::FaceDomain,
+    periodic: Option<Arc<QualifiedRootPeriodicFace>>,
+    known: Vec<([[f64; 2]; 2], (Option<bool>, Option<bool>))>,
+}
+
+impl<'a> CutFluxDomain<'a> {
+    fn new(cut: &'a ClosedCutCandidate, limits: RootBoundaryVolumeLimits) -> Result<Self> {
+        let source = crate::face_domain::FaceDomain::new(
+            cut.source.model(), cut.face, cut.limits.tolerance_uv,
+        )?;
+        let periodic = cut.lifted.as_ref().map(|lift| {
+            QualifiedRootPeriodicFace::qualify(lift.clone(), 0, limits.winding).map(Arc::new)
+        }).transpose()?;
+        Ok(Self { cut, source, periodic, known: Vec::new() })
+    }
+
+    fn classify(
+        &mut self,
+        face: usize,
+        rectangle: [[f64; 2]; 2],
+        limits: RootBoundaryVolumeLimits,
+        out: &mut RootBoundaryVolumeReport,
+    ) -> Result<Option<bool>> {
+        let select = |(inner, outer)| if face == self.cut.inside_face() { inner } else { outer };
+        if let Some(value) = self.known.iter().find_map(|(bounds, proof)| {
+            let contains = (0..2).all(|axis|
+                bounds[axis][0] <= rectangle[axis][0] && rectangle[axis][1] <= bounds[axis][1]
+            );
+            contains.then(|| select(*proof)).flatten()
+        }) {
+            out.propagations += 1;
+            return Ok(Some(value));
+        }
+        if out.winding_queries == limits.winding_queries {
+            return Ok(None);
+        }
+        out.winding_queries += 1;
+        let parent = self.cut.periodic_chart.as_ref().map(|chart| chart.classify(rectangle, 4096))
+            .transpose()?.flatten().map(|proof| proof.0);
+        let parent = match parent {
+            Some(location) => location,
+            None => self.source.classify(rectangle, 4096)?.location,
+        };
+        let inside_parent = (parent == Location::Inside).then_some(true);
+        let proof = if parent == Location::Outside {
+            (Some(false), Some(false))
+        } else {
+            let winding = if let Some(domain) = &self.periodic {
+                domain.classify_box(rectangle).map(|proof| proof.outer_winding())
+            } else {
+                self.cut.wire.winding_box(self.cut.support, rectangle, limits.winding)
+                    .map(|proof| proof.winding()).map_err(Into::into)
+            };
+            match winding {
+                Ok(0) => (Some(false), inside_parent),
+                Ok(w) if w == self.cut.orientation => (inside_parent, Some(false)),
+                _ => (None, None),
+            }
+        };
+        if proof.0.is_some() || proof.1.is_some() {
+            self.known.push((rectangle, proof));
+            out.seeds += 1;
+        }
+        Ok(select(proof))
+    }
+}
+
+impl ClosedCutCandidate {
+    /// Integrate one child using the proved original face and contour
+    /// membership, including restricted rational arcs on crossed hole rims.
+    pub fn signed_child_flux(
+        &self,
+        face: usize,
+        limits: RootBoundaryVolumeLimits,
+    ) -> Result<RootBoundaryVolumeReport> {
+        if face != self.source_face() && face != self.inside_face() {
+            return Err(unproved("Child flux needs a face from the qualified cut"));
+        }
+        let out = initialize_flux(limits)?;
+        let topology = self.model().topology();
+        let roots = [crate::boolean_robustness::surface_uv_domains(&topology.faces[face].surface)];
+        let mut cut = CutFluxDomain::new(self, limits)?;
+        integrate_flux(topology, &[brep_topology::FaceUse { face, reversed: false }],
+            &roots, limits, out, |_, rectangle, out| cut.classify(face, rectangle, limits, out))
+    }
+
+    /// Integrate the refined closed shell with its actual face uses. Unchanged
+    /// regions retain their source trim authority after subdivision of rims.
+    /// The report is signed; inner shells retain their source orientation.
+    pub fn signed_refined_shell_volume(
+        &self,
+        limits: RootBoundaryVolumeLimits,
+    ) -> Result<RootBoundaryVolumeReport> {
+        self.own_refined_shell()?.signed_volume(limits)
+    }
+}
+
+impl RefinedCutShell<'_> {
+    pub fn signed_volume(&self, limits: RootBoundaryVolumeLimits) -> Result<RootBoundaryVolumeReport> {
+        let mut out = initialize_flux(limits)?;
+        let Some(mut domains) = RefinedShellDomains::new(self.cut, limits, &mut out)? else {
+            return Ok(out);
+        };
+        let topology = self.model.topology();
+        let shell = &topology.shells[self.shell];
+        let roots = self.source_faces.iter().zip(&shell.faces)
+            .map(|(&source, target)| domains.root(topology, source, target.face)).collect::<Vec<_>>();
+        integrate_flux(topology, &shell.faces, &roots, limits, out, |index, rectangle, out| {
+            domains.classify(self.source_faces[index], rectangle, limits, out, false)
+        })
+    }
+}
+
+struct RefinedShellDomains<'a> {
+    unchanged_positions: std::collections::BTreeMap<usize, usize>,
+    unchanged: domain::Domains,
+    cut: CutFluxDomain<'a>,
+}
+
+impl<'a> RefinedShellDomains<'a> {
+    fn new(
+        cut: &'a ClosedCutCandidate,
+        limits: RootBoundaryVolumeLimits,
+        out: &mut RootBoundaryVolumeReport,
+    ) -> Result<Option<Self>> {
+        let original = MixedBrep::from_closed_solid(&cut.source)?;
+        let shell_id = original.topology().shells.iter().position(|shell|
+            shell.faces.iter().any(|use_| use_.face == cut.source_face())
+        ).ok_or_else(|| unproved("Missing original shell for finite cut"))?;
+        let original_uses: Vec<_> = original.topology().shells[shell_id].faces.iter()
+            .filter(|use_| use_.face != cut.source_face()).cloned().collect();
+        let Some(unchanged) = domain::Domains::from_shell(
+            original.topology(), &original_uses, Some(cut.limits.tolerance_uv), limits, out,
+        )? else { return Ok(None); };
+        let unchanged_positions = original_uses.iter().enumerate()
+            .map(|(index, use_)| (use_.face, index)).collect();
+        Ok(Some(Self { unchanged_positions, unchanged, cut: CutFluxDomain::new(cut, limits)? }))
+    }
+
+    fn root(&self, topology: &MixedTopology, face: usize, target: usize) -> [[f64; 2]; 2] {
+        self.unchanged_positions.get(&face).map_or_else(
+            || crate::boolean_robustness::surface_uv_domains(&topology.faces[target].surface),
+            |&index| self.unchanged.roots[index],
+        )
+    }
+
+    fn classify(
+        &mut self,
+        face: usize,
+        rectangle: [[f64; 2]; 2],
+        limits: RootBoundaryVolumeLimits,
+        out: &mut RootBoundaryVolumeReport,
+        direct_fallback: bool,
+    ) -> Result<Option<bool>> {
+        let Some(&index) = self.unchanged_positions.get(&face) else {
+            return self.cut.classify(face, rectangle, limits, out);
+        };
+        let location = self.unchanged.classify(index, rectangle, limits, out)?;
+        if location.is_none() && direct_fallback {
+            self.unchanged.classify_box(index, rectangle, limits, out)
+        } else {
+            Ok(location)
+        }
+    }
 }
 
 mod point;

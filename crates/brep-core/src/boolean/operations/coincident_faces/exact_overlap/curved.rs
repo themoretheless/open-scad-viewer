@@ -333,6 +333,13 @@ fn copy_patch(
 enum PlanarOperation {
     Intersection,
     Difference,
+    Union,
+}
+
+impl PlanarOperation {
+    fn keep_shared(self, same_direction: bool) -> bool {
+        same_direction != (self == Self::Difference)
+    }
 }
 
 fn contact_census(
@@ -363,7 +370,7 @@ fn contact_census(
             if let Some(([a, b], forward)) = overlap {
                 shared[0][i].push((
                     a.clone(),
-                    forward == (operation == PlanarOperation::Intersection),
+                    operation.keep_shared(forward),
                 ));
                 shared[1][j].push((b.clone(), false));
                 cuts[0][i].extend(a);
@@ -389,7 +396,7 @@ fn contact_census(
                 for ([a, b], forward) in ranges {
                     shared[0][i].push((
                         a.clone(),
-                        forward == (operation == PlanarOperation::Intersection),
+                        operation.keep_shared(forward),
                     ));
                     shared[1][j].push((b.clone(), false));
                     cuts[0][i].extend(a);
@@ -478,6 +485,14 @@ pub(crate) fn subtract_planar_pcurves(
 ) -> Result<Vec<Vec<Curve>>> {
     let (cuts, _, _) = contact_census(wires, max_tests, PlanarOperation::Difference)?;
     contact::trace_cycles(wires, cuts, PlanarOperation::Difference)
+}
+
+pub(crate) fn union_planar_pcurves(
+    wires: [&[Vec<Curve>]; 2],
+    max_tests: usize,
+) -> Result<Vec<Vec<Curve>>> {
+    let (cuts, _, _) = contact_census(wires, max_tests, PlanarOperation::Union)?;
+    contact::trace_cycles(wires, cuts, PlanarOperation::Union)
 }
 
 pub(super) fn strict_intersection(

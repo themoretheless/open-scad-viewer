@@ -11,7 +11,7 @@ pub(in super::super) fn bind(
     let bounds = point.enclose(limits)?;
     bind_bounds(&point.curve, &bounds, point.clock_bounds()?, target, phase)
 }
-fn native_period(source: &FiberSources, coordinate: usize) -> Result<Option<Q>> {
+pub(super) fn native_period(source: &FiberSources, coordinate: usize) -> Result<Option<Q>> {
     let surface = if coordinate < 2 { source.first() } else { source.second() };
     let axis = coordinate % 2;
     let (knots, degree, count, periodic) = if axis == 0 {

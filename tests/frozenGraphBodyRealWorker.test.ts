@@ -61,3 +61,14 @@ it('replays natural source cuts and displays their shared-root children in a sep
  await expect(c.run({kind:'frozenGraphBodyRestore',artifact:bad,options:base.options})).rejects.toThrow()
  expect((await c.run({kind:'frozenGraphBodyRestore',artifact,options:base.options})).report.edges).toBe(39)
 },60000)
+
+it('restores a saved exact graph body through the project worker and refuses altered geometry',async()=>{
+ const c=client()
+ const document={version:1,sketches:[],bodies:[],frozenGraphBodies:[{id:'graph-body',name:'G2 body',artifact}]}
+ const restore=(value:unknown)=>c.run({kind:'restoreDocument',text:JSON.stringify(value)})
+ const restored=await restore(document)
+ expect(restored.frozenGraphBodies).toEqual(document.frozenGraphBodies)
+ const damaged=structuredClone(document)
+ damaged.frozenGraphBodies[0]!.artifact.geometry.identityLinks.edges[0].sourceId='changed'
+ await expect(restore(damaged)).rejects.toThrow('Exact graph body graph-body')
+},60000)

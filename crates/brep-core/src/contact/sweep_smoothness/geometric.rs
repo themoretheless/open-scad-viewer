@@ -218,36 +218,58 @@ fn inspect_manifold_seam(
         && t.curvature > 0.
         && (polynomial(surfaces[1]) || polynomial(surfaces[0]))
     {
-        let swapped = !polynomial(surfaces[1]);
-        let order = if swapped { [1, 0] } else { [0, 1] };
-        let proof = surface_g2_pcurves::inspect_owned_graph_oriented(
-            &model.edges[edge].curve,
-            order.map(|i| pcurves[i]),
-            order.map(|i| surfaces[i]),
-            order.map(|i| reversed[i]),
-            nurbs_core::surface_g2_pcurves::G2Budget {
-                tolerances: [t.position, t.normal, t.curvature],
-                max_cells: (max_cells - out.cells) / 2,
-                max_exact: (max_exact - out.exact_work) / 2,
-            },
-            remaining,
-        )
-        .map_err(|e| Error::new("BREP_G2_GRAPH", &format!("edge={edge} faces=[{a},{b}]: {e}")))?;
-        if proof.coefficient_work > remaining
-            || (proof.owned.report.geometric.decision == Decision::WithinTolerance
-                && proof.owned.positions.is_none())
-        {
-            return Err(Error::new(
-                "BREP_G2_GRAPH",
-                "Invalid saved-edge graph ownership or work receipt",
-            ));
+        let preferred = !polynomial(surfaces[1]);
+        let try_both = polynomial(surfaces[0]) && polynomial(surfaces[1])
+            && max_cells - out.cells >= 256;
+        // Graph denominators depend on which face supplies the chart.
+        // Try both directions cheaply before spending the full graph budget.
+        let attempts: &[(bool, usize)] = if try_both {
+            &[(preferred, 64), (!preferred, 64), (preferred, usize::MAX)]
+        } else {
+            &[(preferred, usize::MAX)]
+        };
+        for (index, &(swapped, cap)) in attempts.iter().enumerate() {
+            let budget = (max_cells - out.cells) / 2;
+            let coefficients = graph_work.unwrap_or(0).saturating_sub(*coefficient_work);
+            if budget == 0 || coefficients == 0 {
+                break;
+            }
+            let order = if swapped { [1, 0] } else { [0, 1] };
+            let proof = surface_g2_pcurves::inspect_owned_graph_oriented(
+                &model.edges[edge].curve,
+                order.map(|i| pcurves[i]),
+                order.map(|i| surfaces[i]),
+                order.map(|i| reversed[i]),
+                nurbs_core::surface_g2_pcurves::G2Budget {
+                    tolerances: [t.position, t.normal, t.curvature],
+                    max_cells: budget.min(cap),
+                    max_exact: (max_exact - out.exact_work) / 2,
+                },
+                coefficients,
+            )
+            .map_err(|e| Error::new("BREP_G2_GRAPH", &format!("edge={edge} faces=[{a},{b}]: {e}")))?;
+            if proof.coefficient_work > coefficients
+                || (proof.owned.report.geometric.decision == Decision::WithinTolerance
+                    && proof.owned.positions.is_none())
+            {
+                return Err(Error::new(
+                    "BREP_G2_GRAPH",
+                    "Invalid saved-edge graph ownership or work receipt",
+                ));
+            }
+            *coefficient_work += proof.coefficient_work;
+            let mut report = proof.owned.report;
+            if report.geometric.decision == Decision::Unresolved && index + 1 < attempts.len() {
+                out.cells += report.geometric.cells;
+                out.exact_work += report.positions.exact_work;
+                continue;
+            }
+            if swapped {
+                report.positions.sides.swap(0, 1);
+            }
+            graph = Some(report);
+            break;
         }
-        *coefficient_work += proof.coefficient_work;
-        let mut report = proof.owned.report;
-        if swapped {
-            report.positions.sides.swap(0, 1);
-        }
-        graph = Some(report);
     }
     let p = if let Some(mut p) = graph {
         if p.geometric.decision == Decision::Unresolved && out.cells + p.geometric.cells < max_cells

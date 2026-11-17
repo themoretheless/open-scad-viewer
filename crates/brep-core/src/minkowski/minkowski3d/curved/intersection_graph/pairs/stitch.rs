@@ -38,9 +38,18 @@ pub(in super::super) fn join(
             });
         }
     }
-    let mut incidence = vec![Vec::new(); vertices.len()];
-    for (i, a) in arcs.iter().enumerate() {
-        for &v in &a.vertices {
+    let edges = arcs.iter().map(|arc| arc.vertices).collect::<Vec<_>>();
+    let cycles = walk_cycles(&edges, vertices.len())?;
+    Ok((vertices, arcs, cycles))
+}
+
+pub(in super::super) fn walk_cycles(
+    edges: &[[usize; 2]],
+    vertex_count: usize,
+) -> Result<Vec<OriginalIntersectionCycle>> {
+    let mut incidence = vec![Vec::new(); vertex_count];
+    for (i, a) in edges.iter().enumerate() {
+        for &v in a {
             incidence[v].push(i);
         }
     }
@@ -51,11 +60,11 @@ pub(in super::super) fn join(
     }
     let mut used = BTreeSet::new();
     let mut cycles = Vec::new();
-    for first in 0..arcs.len() {
+    for first in 0..edges.len() {
         if used.contains(&first) {
             continue;
         }
-        let start = arcs[first].vertices[0];
+        let start = edges[first][0];
         let mut at = start;
         let mut edge = first;
         let mut cycle = Vec::new();
@@ -63,13 +72,13 @@ pub(in super::super) fn join(
             if !used.insert(edge) {
                 return Err(fail("seam cycle repeated an already owned physical arc"));
             }
-            let e = &arcs[edge];
-            let forward = e.vertices[0] == at;
-            if !forward && e.vertices[1] != at {
+            let e = &edges[edge];
+            let forward = e[0] == at;
+            if !forward && e[1] != at {
                 return Err(fail("seam cycle lost endpoint incidence"));
             }
             cycle.push((edge as i32 + 1) * if forward { 1 } else { -1 });
-            at = e.vertices[usize::from(forward)];
+            at = e[usize::from(forward)];
             if at == start {
                 break;
             }
@@ -77,5 +86,5 @@ pub(in super::super) fn join(
         }
         cycles.push(OriginalIntersectionCycle { arcs: cycle });
     }
-    Ok((vertices, arcs, cycles))
+    Ok(cycles)
 }

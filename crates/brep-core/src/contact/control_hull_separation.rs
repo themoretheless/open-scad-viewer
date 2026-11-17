@@ -6,12 +6,16 @@ use nurbs_core::surface::Surface;
 /// Each attempted plane consumes one contact cell. Predicate work is bounded
 /// independently; exhausted work or unsupported nets retain unresolved status.
 pub(crate) fn inspect(a: &Surface, b: &Surface, max_cells: usize) -> (bool, usize) {
-    let points = [a, b].map(|s| s.control_points.iter().flatten().collect::<Vec<_>>());
+    let points = [a, b].map(|s| s.control_points.iter().flatten().map(Vec::as_slice).collect::<Vec<_>>());
+    inspect_poles([&points[0], &points[1]], max_cells)
+}
+
+pub(crate) fn inspect_poles(points: [&[&[f64]]; 2], max_cells: usize) -> (bool, usize) {
     if max_cells == 0 || points.iter().any(|ps| ps.len() > 16) {
         return (false, 0);
     }
     let values = points
-        .iter()
+        .into_iter()
         .flatten()
         .flat_map(|p| p.iter())
         .map(|x| AuthoredScalar::Binary64Bits(x.to_bits()))

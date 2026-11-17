@@ -1,4 +1,4 @@
-import { validG2RunoutDiagnosticReport, validG2RunoutResult } from '../../geometricG2'
+import { strongestRunoutCurvature, validG2RunoutDiagnosticReport, validG2RunoutResult } from '../../geometricG2'
 import {
   finite,
   isNumericSequence,
@@ -206,6 +206,10 @@ export function validSurfaceBuildResult(
   ) {
     return false
   }
+  if (v.runoutWitnessPoint !== undefined && (
+    !job.runoutId || v.document !== null || v.error !== 'RUNOUT_CURVATURE_LIMIT' ||
+    !strongestRunoutCurvature(v.runoutReport) || !arrayOf(v.runoutWitnessPoint, 3, finite)
+  )) return false
   if (job.runoutId && v.document) {
     const patches = (v.document.surfaces ?? [])
       .filter(s => s.id === job.runoutId || s.id.startsWith(job.runoutId + ':'))
@@ -295,5 +299,55 @@ export function validNurbsRefitResult(value: unknown): boolean {
     !!c.evidence &&
     !!c.evidence.toleranceIdentity &&
     typeof c.evidence.toleranceIdentity.canonical === 'string'
+  )
+}
+
+export function validCircularRimG2PreviewResult(
+  job: Extract<MainSolidExpectation, {kind:'circularRimG2Preview'}>,
+  value: unknown,
+): boolean {
+  const v = value as MainSolidResults['circularRimG2Preview']
+  const q = v?.evidence?.qualification
+  const mesh = v?.body?.mesh
+  const bodyIds = v?.body?.brep?.topologyIds?.bodies
+  return Boolean(
+    job.bodyIdentity && v?.sourceBodyIdentity === job.bodyIdentity && v.body?.id === job.id &&
+    bodyIds?.length === 1 && bodyIds[0] === v.evidence?.model?.topologyIds?.bodies?.[0] &&
+    ((q?.status === 'preview-only' && q.commitAllowed === false
+      && q.globalEmbeddingProof === 'unqualified' && (q.boundaryAgreement === 'within-tolerance' || q.boundaryAgreement === 'exact'))
+      || (q?.status === 'qualified' && q.commitAllowed === true
+        && q.globalEmbeddingProof === 'proven' && q.boundaryAgreement === 'exact')) &&
+    mesh && isNumericSequence(mesh.positions) && isNumericSequence(mesh.indices) &&
+    mesh.positions.length > 0 && mesh.positions.length % 3 === 0 &&
+    mesh.indices.length > 0 && mesh.indices.length % 3 === 0 &&
+    numericSequenceOf(mesh.positions, mesh.positions.length, finite) &&
+    numericSequenceOf(mesh.indices, mesh.indices.length, i =>
+      Number.isSafeInteger(i) && Number(i) >= 0 && Number(i) < mesh.positions.length / 3),
+  )
+}
+
+export function validCuboidBlendPreviewResult(
+  job: Extract<MainSolidExpectation, {kind:'cuboidBlendPreview'}>,
+  value: unknown,
+): boolean {
+  const preview = value as MainSolidResults['cuboidBlendPreview']
+  const qualification = preview?.evidence?.qualification
+  const mesh = preview?.body?.mesh
+  const bodyIds = preview?.body?.brep?.topologyIds?.bodies
+  return Boolean(
+    job.bodyIdentity && preview?.sourceBodyIdentity === job.bodyIdentity &&
+    preview.body?.id === job.id && bodyIds?.length === 1 &&
+    bodyIds[0] === preview.evidence?.model?.topologyIds?.bodies?.[0] &&
+    (job.qualify
+      ? qualification?.status === 'qualified' && qualification.commitAllowed === true &&
+        qualification.seams === 96 && qualification.faces === 42 && qualification.facePairs === 861 &&
+        isNonnegativeFinite(qualification.curvatureUpper) && qualification.curvatureUpper <= 10
+      : qualification?.status === 'preview-only' && qualification.commitAllowed === false) &&
+    mesh && isNumericSequence(mesh.positions) && isNumericSequence(mesh.indices) &&
+    mesh.positions.length > 0 && mesh.positions.length % 3 === 0 &&
+    mesh.indices.length > 0 && mesh.indices.length % 3 === 0 &&
+    numericSequenceOf(mesh.positions, mesh.positions.length, finite) &&
+    numericSequenceOf(mesh.indices, mesh.indices.length, i =>
+      Number.isSafeInteger(i) && Number(i) >= 0 && Number(i) < mesh.positions.length / 3),
   )
 }

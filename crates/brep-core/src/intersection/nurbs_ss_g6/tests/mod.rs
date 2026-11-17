@@ -676,6 +676,9 @@ fn general_multispan_boolean_naming_is_rigid_transform_stable() {
 fn general_multispan_boolean_has_independent_regularized_volume_oracle() {
     let graph = canonical_multispan_graph_solid(2, 2).unwrap();
     let cutter = crate::cuboid([0.25, -1., -1.], [0.75, 2., 3.]).unwrap();
+    let (xor, certificate) = author_general_nurbs_boolean(&graph, &cutter, "xor").unwrap();
+    assert!(certificate.permits_topology_change());
+    let reverse_xor = crate::operations::boolean(&cutter, &graph, "xor").unwrap();
     let volume = |model: &Model| {
         crate::analysis::mass_properties(model, 1e-9, 500_000)
             .unwrap()
@@ -702,7 +705,16 @@ fn general_multispan_boolean_has_independent_regularized_volume_oracle() {
         volume(&union),
         volume(&reversed),
     );
-    for residual in [vg - vi - vd, vc - vi - vr, vu - vg - vc + vi] {
+    for model in [&xor, &reverse_xor] {
+        assert!(brep_topology::explorer::boundary_edges(&model.0).is_empty());
+    }
+    for residual in [
+        vg - vi - vd,
+        vc - vi - vr,
+        vu - vg - vc + vi,
+        volume(&xor) - vd - vr,
+        volume(&reverse_xor) - vd - vr,
+    ] {
         assert!(
             residual.abs() < 1e-7,
             "regularized volume residual {residual:e}"

@@ -643,10 +643,31 @@ impl PairContext<'_> {
         }
         self.control_hull_separation(&mut work, sa, sb, out);
         if work.periodic && self.chart_open(&work, out) {
-            work.hull_disjoint = crate::boundary_hull_contact::periodic_cap_disjoint(self.model, faces);
+            work.hull_disjoint = (self.joint_exact_domain
+                && crate::boundary_hull_contact::trimmed_axis_separated(self.model, faces))
+                || crate::boundary_hull_contact::periodic_cap_disjoint(self.model, faces);
             work.hull_cells = 1;
             work.pair_allowance -= 1;
             out.cells += 1;
+            if self.chart_open(&work, out) {
+                self.chart_attempt(&mut work, out, 128, |model, faces, budget| {
+                    let (certificate, cells) =
+                        crate::boundary_hull_contact::periodic_span_contact::certify(model, faces, budget);
+                    Ok((cells, certificate.map(SharedBoundary::ExactHull)))
+                })?;
+            }
+            if self.chart_open(&work, out) {
+                let allowance = self.chart_budget(&work, out, 128);
+                if allowance > 0 {
+                    // Full native support exclusion is stronger than trim
+                    // exclusion and needs no periodic trim classifier.
+                    let report = surface_contact_search::search_with_control_hulls(sa, sb, allowance)?;
+                    work.hull_disjoint = report.absence_proven;
+                    work.hull_cells += report.cells;
+                    work.pair_allowance -= report.cells;
+                    out.cells += report.cells;
+                }
+            }
         }
         self.chart_partitions(&mut work, out)?;
         self.jordan_partition(&mut work, out)?;
@@ -689,6 +710,12 @@ impl PairContext<'_> {
             // Only the joint embedding audit authorizes this recomputation.
             // The same individual-pair limit bounds all such attempts,
             // including pairs beyond the old lexicographic prefix.
+            return Ok(Some(SharedBoundary::ExactHull(c)));
+        }
+        if let Some(c) = joint
+            .then(|| crate::shared_boundary::certify_partitioned_planar_row(model, [a, b]))
+            .flatten()
+        {
             return Ok(Some(SharedBoundary::ExactHull(c)));
         }
         if let Some(c) = crate::shared_boundary::certify(model, [a, b]) {
@@ -776,7 +803,12 @@ impl PairContext<'_> {
                 )
                 .min(HULL_SEPARATION_CELLS);
             let cached = if allowance > 0 {
-                self.cover.and_then(|c| c.pair_separated(a, b))
+                let cached = self.cover.and_then(|c| c.pair_separated(a, b));
+                if cached == Some(true) || !self.joint_exact_domain {
+                    cached
+                } else {
+                    Some(crate::boundary_hull_contact::trimmed_axis_separated(self.model, [a, b]))
+                }
             } else {
                 None
             };

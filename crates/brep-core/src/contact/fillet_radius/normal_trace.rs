@@ -77,6 +77,7 @@ fn taylor(
         law_domain: domain,
         sides,
         position_error,
+        ..
     } = trace;
     let mut positions = Vec::new();
     let mut normals = Vec::new();
@@ -195,6 +196,7 @@ fn coarse(
         law_domain: domain,
         sides,
         position_error,
+        ..
     } = trace;
     let mut positions = Vec::new();
     let mut normals = Vec::new();
@@ -257,7 +259,7 @@ pub(super) fn inspect(
     out.maximum_center_gap_mm = None;
     out.reason = "work-limit";
     let difference = difference_curve(trace.contacts, &mut out.cells, max)?;
-    let mut pending = vec![[0., 1.]];
+    let mut pending = vec![trace.range];
     let mut upper = 0_f64;
     let mut lower = 0_f64;
     while let Some(q) = pending.pop() {

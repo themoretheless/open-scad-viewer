@@ -1,7 +1,8 @@
 import {qualifyIsolatedSsContact} from './isolatedSsContact'
 import {qualifyPeriodicBand,intersectPeriodicStockBand} from './periodicBand'
 import {assembleClosedSsNetworkBoolean} from './closedSsBoolean'
-import {restoreFrozenGraphBody,displayFrozenGraphBody} from './frozenGraphBody'
+import {sewExactBrepPatches} from './geometry/brep'
+import {restoreFrozenGraphBody,displayFrozenGraphBody,exportFrozenGraphStep} from './frozenGraphBody'
 import {inspectNurbsOffsetDeviation} from './nurbsOffsetDeviation'
 import {createSourceGraphG2Preview} from './sourceGraphG2Preview'
 import {createG2RunoutSurface} from './geometricG2'
@@ -16,7 +17,7 @@ import {certifyNurbsOffsetEnvelope,certifyNurbsOffsetContactTangent,certifyNurbs
 import {inspectWholeWall} from './solidWholeWall'
 import {inspectMaterialWall} from './solidMaterialWall'
 import {inspectMaterialSegment,inspectMaterialChord} from './solidMaterialVolume'
-import {solidPartialAnnularPreview} from './solidPartialAnnularPreview'
+import {solidCuboidBlendPreview,solidCircularRimG2Preview,solidPartialAnnularPreview} from './solidPartialAnnularPreview'
 import {inspectProfileIntersections} from './geometry/profileIntersections'
 import {measureSolidDistance} from './solidDistance'
 import {inspectSelfIntersection} from './solidSelfIntersection'
@@ -108,7 +109,9 @@ case 'isolatedSsContact':return qualifyIsolatedSsContact(job.request)
 case 'periodicBand':return qualifyPeriodicBand(job.request)
 case 'periodicStockIntersection':return intersectPeriodicStockBand(job.request)
 case 'closedSsNetworkBoolean':return assembleClosedSsNetworkBoolean(job.request)
+case 'sewExactPatches':return sewExactBrepPatches(job.patches,job.maxPairs,job.toleranceUv)
 case 'frozenGraphBodyRestore':return restoreFrozenGraphBody(job.artifact,job.options)
+case 'frozenGraphBodyExportStep':return exportFrozenGraphStep(job.artifact,job.options)
 case 'sourceGraphG2Preview':return createSourceGraphG2Preview(job.sources,job.width,job.options)
 case 'g2RunoutSurface':return createG2RunoutSurface(job.source,job.plane,job.targetPcurve,job.options)
 case 'minkowski3d':return documentResult(job,(await import('./solidMinkowski')).applySolidMinkowski(job.document,job.options))
@@ -181,6 +184,8 @@ case 'transaction':return executeDirectTransaction(job.document,job.script)
     case 'profileIntersections':return inspectProfileIntersections(job.loops,job.options)
     case 'profilePrepare':return prepareSolidProfile(job.document,job.ids,job.tolerance)
     case 'profileEdit':return applySolidProfileEdit(job.document,job.options)
+    case 'circularRimG2Preview':return solidCircularRimG2Preview(job.body,job.edges,job.setback)
+    case 'cuboidBlendPreview':return solidCuboidBlendPreview(job.body,job.vertexSetbacks,job.qualify)
     case 'partialAnnularPreview':return solidPartialAnnularPreview(job.body,job.edge,job.radius)
     case 'bodyEdit':return applySolidBodyEdit(job.document,job.options)
     case 'revolve':return applySolidRevolve(job.document,job.options)

@@ -32,7 +32,7 @@ try {
  })
  const origin=`http://127.0.0.1:${server.address().port}`
  await page.goto(origin)
- await page.getByRole('combobox',{name:'Тема',exact:true}).selectOption(theme)
+ if(theme!=='system')await page.getByRole('combobox',{name:'Тема',exact:true}).selectOption(theme)
  let tabPresses=0
  async function tabTo(locator){
   for(let i=0;i<250;i++){
@@ -67,7 +67,9 @@ try {
  const original={version:1,sketches:[{id:'square',name:'Square',closed:true,points:[[10,0],[20,0],[20,10],[10,10]]}],bodies:[]}
  await openMenu();await solid.locator('input[accept=".json,application/json"]').setInputFiles({name:'empty.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(original))})
  if(await menu.evaluate(e=>e.parentElement.open))await activate(menu)
- async function command(name){await activate(solid.getByRole('button',{name:'Команда… Ctrl K',exact:true}));const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});if(keyboard){await tabTo(search);await page.keyboard.insertText(name);await page.keyboard.press('Enter')}else{await search.fill(name);await search.press('Enter')}}
+ await solid.getByRole('status',{name:'history-restore',exact:true}).waitFor({state:'hidden'})
+ await activate(solid.getByRole('tab',{name:'Сцена',exact:true}))
+ async function command(name){await activate(page.getByRole('button',{name:'Команды',exact:true}));const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});if(keyboard){await tabTo(search);await page.keyboard.insertText(name);await page.keyboard.press('Enter')}else{await search.fill(name);await search.press('Enter')}}
  async function input(locator,value){if(keyboard){await tabTo(locator);await page.keyboard.press('ControlOrMeta+A');await page.keyboard.insertText(value)}else await locator.fill(value)}
  const apply=solid.getByRole('button',{name:'Готово · Enter',exact:true})
  async function invalidateQuantity(field,value,preview){
@@ -105,7 +107,7 @@ try {
   assert.deepEqual(await download('Скачать проект JSON',key+'-redo.json'),after)
   if(await menu.evaluate(e=>e.parentElement.open))await activate(menu)
  }
- async function cancelPrepared(key){await page.waitForFunction(element=>!element.disabled,await apply.elementHandle());if(keyboard)await page.keyboard.press('Escape');else await solid.getByRole('button',{name:'Esc',exact:true}).last().click();assert.deepEqual(await download('Скачать проект JSON',key+'-cancel.json'),baseline);if(await menu.evaluate(e=>e.parentElement.open))await activate(menu)}
+ async function cancelPrepared(key){await page.waitForFunction(element=>!element.disabled,await apply.elementHandle());if(keyboard)await page.keyboard.press('Escape');else await solid.locator('.command-guidance button').click();assert.deepEqual(await download('Скачать проект JSON',key+'-cancel.json'),baseline);if(await menu.evaluate(e=>e.parentElement.open))await activate(menu)}
  await command('Fillet')
  const radius=solid.getByLabel(/^Радиус, мм/)
  await input(radius,'20')
@@ -116,13 +118,13 @@ try {
  await page.screenshot({path:path.join(directory,'corner-preview.png')})
  await cancelPrepared('fillet');await command('Fillet');await input(radius,'2');await apply.click({trial:true})
  const beforeApply=await page.evaluate(()=>window.__sketchEditRequests)
- await activate(apply);assert.equal(await page.evaluate(()=>window.__sketchEditRequests),beforeApply)
+ await activate(apply);await apply.waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>window.__sketchEditRequests),beforeApply)
  const rounded=await download('Скачать проект JSON','rounded.json')
  assert.equal(rounded.sketches[0].id,'square');assert.ok(rounded.sketches[0].points.length>4)
  assert.ok(Math.abs(rounded.sketches[0].points[0][1]-2)<1e-9)
  if(await menu.evaluate(e=>e.parentElement.open))await activate(menu)
  await historyRoundtrip(baseline,rounded,'fillet');await activate(solid.getByRole('button',{name:'↶',exact:true}));await solid.getByRole('status',{name:'history-restore',exact:true}).waitFor({state:'hidden'})
- await command('DogEar');await apply.click({trial:true});await invalidateQuantity(radius,'2','path[fill="#77eac5"][stroke-width="3"]');await cancelPrepared('dogear');await command('DogEar');await input(radius,'2');await activate(apply)
+ await command('DogEar');await apply.click({trial:true});await invalidateQuantity(radius,'2','path[fill="#77eac5"][stroke-width="3"]');await cancelPrepared('dogear');await command('DogEar');await input(radius,'2');await activate(apply);await apply.waitFor({state:'hidden'})
  const dogear=await download('Скачать проект JSON','dogear.json');assert.ok(dogear.sketches[0].points.length>rounded.sketches[0].points.length)
  if(await menu.evaluate(e=>e.parentElement.open))await activate(menu)
  await historyRoundtrip(baseline,dogear,'dogear');await activate(solid.getByRole('button',{name:'↶',exact:true}));await solid.getByRole('status',{name:'history-restore',exact:true}).waitFor({state:'hidden'})
@@ -149,7 +151,7 @@ try {
  await page.screenshot({path:path.join(directory,'array-preview.png')})
  await cancelPrepared('array');await command('Circular copies');await input(count,'4');await input(solid.getByLabel(/^Угол/),'360');await apply.click({trial:true})
  const requests=await page.evaluate(()=>window.__sketchEditRequests)
- await activate(apply);assert.equal(await page.evaluate(()=>window.__sketchEditRequests),requests)
+ await activate(apply);await apply.waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>window.__sketchEditRequests),requests)
  const changed=await download('Скачать проект JSON','copies.json');assert.equal(changed.sketches.length,4)
  assert.equal(new Set(changed.sketches.map(s=>s.id)).size,4)
  for(let i=0;i<4;i++)for(let j=0;j<4;j++){

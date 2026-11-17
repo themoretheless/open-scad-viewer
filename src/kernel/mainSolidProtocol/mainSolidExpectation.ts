@@ -42,6 +42,7 @@ export function mainSolidExpectation(job:MainSolidJob):MainSolidExpectation {
   if(job.kind==='periodicBand')return {kind:job.kind,sourceKey:periodicBandSourceKey(job.request)}
   if(job.kind==='periodicStockIntersection')return {kind:job.kind,sourceKey:periodicStockIntersectionSourceKey(job.request)}
   if(job.kind==='closedSsNetworkBoolean')return {kind:job.kind,...closedSsNetworkBooleanExpectation(job.request)}
+  if(job.kind==='sewExactPatches')return {kind:job.kind,faces:job.patches.reduce((total,patch)=>total+patch.faces.length,0)}
   if(job.kind==='offsetDeviation')return {kind:job.kind,options:{tolerance:job.options.tolerance,maxCells:job.options.maxCells}}
   if(job.kind==='minkowski3d')return {kind:job.kind,createdId:job.options.createdId,bodyIds:job.document.bodies.map(b=>b.id),sourceKinds:job.options.ids.map(id=>job.document.bodies.find(b=>b.id===id)?.brep?'brep':'mesh'),sourceSizes:job.options.ids.map(id=>{const m=job.document.bodies.find(b=>b.id===id)?.mesh;return [m?.positions.length??0,m?.indices.length??0]})}
 if(job.kind==='surfaceBuild')return {kind:job.kind,...job.options.kind==='nurbs-runout'?{runoutId:job.options.id}:{}}
@@ -54,7 +55,8 @@ if(job.kind==='g2RunoutSurface')return {kind:job.kind,maxCells:job.options.maxCe
   if(job.kind==='profileBridgeChords')return {kind:job.kind,...profileBridgeChordExpectation(job.options)}
   if(job.kind==='expressionShellInspect')return {kind:job.kind,...expressionInspectionExpectation(job.options)}
   if(job.kind==='expressionShellRestore')return {kind:job.kind,...expressionShellExpectation(job.options)}
-  if(job.kind==='partialAnnularPreview')return {kind:job.kind,id:job.body.id,bodyIdentity:job.body.brep?.topologyIds?.bodies[0]}
+  if(job.kind==='cuboidBlendPreview')return {kind:job.kind,id:job.body.id,bodyIdentity:job.body.brep?.topologyIds?.bodies[0],qualify:job.qualify===true}
+  if(job.kind==='partialAnnularPreview'||job.kind==='circularRimG2Preview')return {kind:job.kind,id:job.body.id,bodyIdentity:job.body.brep?.topologyIds?.bodies[0]}
   if(job.kind==='profileIntersections')return {kind:job.kind,loops:structuredClone(job.loops),options:{...job.options}}
   if(job.kind==='profilePrepare')return {kind:job.kind,chainSegments:job.ids.map(id=>{if(job.document.curves?.some(c=>c.id===id))return 1;const s=job.document.sketches.find(s=>s.id===id);return s?.analytic?.kind==='arc'?Math.ceil(Math.abs(s.analytic.sweep)/90):Math.max(0,(s?.points.length??0)-1)})}
   if(job.kind==='trimmedCurveOffset')return {kind:job.kind,createdId:job.options.createdId,fillRule:job.options.fillRule,toleranceMm:job.options.toleranceMm,intersectionToleranceMm:job.options.intersectionToleranceMm}

@@ -80,38 +80,59 @@ pub(super) fn certify(s: &Surface, work: &mut usize, max: usize) -> Result<Optio
             &s.control_points[0][sizes[1] - 1]
         };
         let chord = std::array::from_fn(|k| end[k] - s.control_points[0][0][k]);
-        let candidates = [cross(along, other), cross(chord, along)];
-        let mut previous = None;
-        // Existing integer projection range, not a new geometric tolerance.
-        for resolution in 1..=64 {
-            if !charge(work, max) {
-                return Ok(None);
-            }
-            let (Some(a), Some(b)) = (
-                proposal(candidates[0], resolution),
-                proposal(candidates[1], resolution),
-            ) else {
-                break;
-            };
-            let rows = if axis == 0 { [a, b] } else { [b, a] };
-            if previous == Some(rows) {
-                continue;
-            }
-            previous = Some(rows);
-            let Some(view) = project(s, rows, work, max) else {
+        // A curved extrusion can have its midpoint tangent parallel to its
+        // chord. Use the interior control deviation to propose covectors that
+        // eliminate the bend and the transverse direction independently.
+        let count = sizes[axis];
+        let interior = count / 2;
+        let pole = if axis == 0 {
+            &s.control_points[interior][0]
+        } else {
+            &s.control_points[0][interior]
+        };
+        let fraction = interior as f64 / (count - 1) as f64;
+        let bend =
+            std::array::from_fn(|k| pole[k] - s.control_points[0][0][k] - fraction * chord[k]);
+        let mut pairs = [
+            [cross(along, other), cross(chord, along)],
+            [cross(other, bend), cross(chord, bend)],
+        ];
+        let degree = [s.degree_u, s.degree_v];
+        if degree[axis] == 2 && degree[1 - axis] == 1 {
+            pairs.swap(0, 1);
+        }
+        for candidates in pairs {
+            let mut previous = None;
+            for resolution in 1..=64 {
+                if !charge(work, max) {
+                    return Ok(None);
+                }
+                let (Some(a), Some(b)) = (
+                    proposal(candidates[0], resolution),
+                    proposal(candidates[1], resolution),
+                ) else {
+                    break;
+                };
+                let rows = if axis == 0 { [a, b] } else { [b, a] };
+                if previous == Some(rows) {
+                    continue;
+                }
+                previous = Some(rows);
+                let Some(view) = project(s, rows, work, max) else {
+                    if *work == max {
+                        return Ok(None);
+                    }
+                    continue;
+                };
+                if let Some(axes) = super::separable_monotone::certify(&view, work, max)? {
+                    // The third proof-view coordinate is identically zero.
+                    if axes.iter().all(|&k| k < 2) {
+                        return Ok(Some([rows[axes[0]], rows[axes[1]]]));
+                    }
+                }
                 if *work == max {
                     return Ok(None);
                 }
-                continue;
-            };
-            if let Some(axes) = super::separable_monotone::certify(&view, work, max)? {
-                // The third proof-view coordinate is identically zero.
-                if axes.iter().all(|&k| k < 2) {
-                    return Ok(Some([rows[axes[0]], rows[axes[1]]]));
-                }
-            }
-            if *work == max {
-                return Ok(None);
             }
         }
     }

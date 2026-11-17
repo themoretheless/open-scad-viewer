@@ -75,6 +75,7 @@ pub fn span_rectangle_bounds(
             surface, spans, query, [None; 2],
         )?)?,
     };
+    let principal_curvature_upper = shape.as_ref().and_then(|s| s.principal_upper);
     let shape = match shape {
         Some(s) => Report {
             status: Status::Available,
@@ -87,7 +88,7 @@ pub fn span_rectangle_bounds(
             tensor: None,
         },
     };
-    Ok(RegionReport { shape, cells: 1 })
+    Ok(RegionReport { shape, cells: 1, principal_curvature_upper })
 }
 
 #[cfg(test)]

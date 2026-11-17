@@ -107,8 +107,10 @@ try {
   outcomes.push({name:specimen.name,result})
  }
  assert.deepEqual(errors,[])
+ const servedKernel=await page.request.get(new URL('/wasm/geometry-kernel.wasm',page.url()).href)
+ assert.ok(servedKernel.ok())
  const report={passed:true,keyboard,tabs,outcomes,errors,cancelledHeldRequest:true,lateReplyReplayed:true,retry:true,unchanged:true,reloadExact:true,
- wasmSha256:createHash('sha256').update(await readFile(path.join(root,'wasm/geometry-kernel.wasm'))).digest('hex')}
+ wasmSha256:createHash('sha256').update(await servedKernel.body()).digest('hex')}
  await writeFile(path.join(directory,'report.json'),JSON.stringify(report,null,2)+'\n')
  console.log(JSON.stringify({passed:true,keyboard,cases:outcomes.length}))
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve))}

@@ -39,7 +39,7 @@ pub(super) fn owner(m: &Model, face: usize) -> Result<(usize, bool)> {
     }
     Ok(uses[0])
 }
-pub(super) fn boundary(
+pub(crate) fn boundary(
     m: &Model,
     selected: &[usize],
 ) -> Result<(Vec<Vec<crate::Coedge>>, Vec<usize>)> {

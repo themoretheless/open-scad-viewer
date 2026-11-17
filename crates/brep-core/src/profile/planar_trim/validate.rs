@@ -87,7 +87,16 @@ impl Region {
                     if region.spans.len() >= MAX_SPANS {
                         return Err(limit());
                     }
-                    let piece = curve.trim(interval[0], interval[1])?;
+                    let unchanged_bezier = !curve.periodic
+                        && interval == d
+                        && curve.control_points.len() == curve.degree + 1
+                        && curve.knots[..=curve.degree].iter().all(|&t| t == d[0])
+                        && curve.knots[curve.degree + 1..].iter().all(|&t| t == d[1]);
+                    let piece = if unchanged_bezier {
+                        curve.clone()
+                    } else {
+                        curve.trim(interval[0], interval[1])?
+                    };
                     ids.push(region.spans.len());
                     region
                         .spans

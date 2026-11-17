@@ -22,6 +22,7 @@ import {previewMeshes as manufacturingMeshes} from '../app/mainModeling'
 import {faceAbsenceProven } from '../kernel/solidSelfIntersection'
 import type {NurbsSurfaceDistance} from '../kernel/nurbsSurface'
 import type {MainSolidJob} from '../kernel/mainSolidProtocol'
+import type {CuboidVertexSetbacks} from '../kernel/geometry/brep'
 import SceneObjectControls from '../components/SceneObjectControls.svt'
 import CommandActions from '../components/CommandActions.svt'
 import { workbenchCssVars, workbenchLayout } from '../ui/workbenchLayout'
@@ -298,17 +299,15 @@ const cornerActive = computed(() => operation.value === 'fillet' || operation.va
 const solidActive = computed(() => operation.value === 'extrude' || operation.value === 'revolve')
 const sketchEditWorker=createSolidPreviewWorker(),sketchEditPending=ref(false),sketchEditResult=shallowRef<DirectDocument|null>(null),sketchEditError=ref('')
 const sketchEditRevision=ref(0),sketchEditRetryVisible=ref(false)
-const sketchEditFailure=computed(()=>{
- const messages:Record<string,string>={
+const sketchEditMessages:Record<string,string>={
   'Use 2–64 instances and an angle up to 360 degrees.':'Задайте 2–64 экземпляра и угол от 0,01° до 360° по модулю.',
   'Radius exceeds the adjacent edges. Use a smaller radius.':'Радиус превышает длину соседних рёбер. Уменьшите радиус.',
   'Radius creates a self-intersection. Use a smaller radius.':'Радиус создаёт самопересечение. Уменьшите радиус.',
   'DogEar requires a right-angle corner.':'Для DogEar выберите прямой угол.',
   'Select a non-collinear corner.':'Выберите вершину, в которой рёбра не лежат на одной прямой.',
   'Radius must be at least 0.01 mm.':'Радиус должен быть не меньше 0,01 мм.',
- }
- return ru.value?messages[sketchEditError.value]??sketchEditError.value:sketchEditError.value
-})
+}
+const sketchEditFailure=computed(()=>ru.value?sketchEditMessages[sketchEditError.value]??sketchEditError.value:sketchEditError.value)
 let sketchEditGeneration=0
 function cancelSketchEdit(){sketchEditGeneration++;sketchEditWorker.cancel();sketchEditPending.value=false;sketchEditResult.value=null;sketchEditError.value=''}
 onUnmounted(()=>{cancelSketchEdit();sketchEditWorker.dispose()})
@@ -379,9 +378,9 @@ function setProfileTarget(id:string){
  if(index>0){const ids=[...surfaceInputs.value];[ids[0],ids[index]]=[ids[index],ids[0]];surfaceInputs.value=ids}
 }
 const pointTrimPick=shallowRef<{point:[number,number];matrix:NurbsScreenProjection;radius:number}|null>(null)
-const activePlane=ref<SketchPlane>(xyPlane()),advancedOp=ref<'nurbs-offset'|'nurbs-point-trim'|'instance-transform'|'instance-create'|'instance-place'|'instance-array'|'push'|'chamfer'|'edge-fillet'|'shell'|'split'|'offset'|'extend'|'curve'|'transform'|'loft'|'nurbs-loft'|'nurbs-sweep'|'nurbs-rebuild'|'nurbs-reduce'|'nurbs-surface-rebuild'|'nurbs-surface-reduce'|'nurbs-patch'|'nurbs-runout'|'nurbs-match'|'nurbs-prepare'|'nurbs-curve-match'|'profile-prepare'|'profile-union'|'profile-difference'|'profile-intersection'|null>(null)
+const activePlane=ref<SketchPlane>(xyPlane()),advancedOp=ref<'nurbs-offset'|'nurbs-point-trim'|'instance-transform'|'instance-create'|'instance-place'|'instance-array'|'push'|'chamfer'|'edge-fillet'|'shell'|'split'|'offset'|'extend'|'curve'|'transform'|'loft'|'sew-patches'|'nurbs-loft'|'nurbs-sweep'|'nurbs-rebuild'|'nurbs-reduce'|'nurbs-surface-rebuild'|'nurbs-surface-reduce'|'nurbs-patch'|'nurbs-runout'|'nurbs-match'|'nurbs-prepare'|'nurbs-curve-match'|'profile-prepare'|'profile-union'|'profile-difference'|'profile-intersection'|null>(null)
 const loftPreviewId=ref(''),surfaceInputs=ref<string[]>([]),surfaceReversed=ref<boolean[]>([])
-const advanced=ref({runoutPosition:90,runoutTangentLength:.1,runoutFlip:false,offsetJoin:'smooth' as 'smooth'|'bevel'|'trim-nonzero'|'trim-evenodd',patchPrepare:false,patchError:1e-6,profileGap:.01,curveEndA:'end' as 'start'|'end',curveEndB:'start' as 'start'|'end',curveAngle:1e-6,prepareOpenPeriodic:false,matchOrder:1 as 1|2,matchBoundaryA:'uMax' as SurfaceJetBoundary,matchBoundaryB:'uMin' as SurfaceJetBoundary,matchScale:1,matchReverse:false,matchError:1e-6,sweepMode:'translation' as 'translation'|'framed',sweepSections:24,sweepDeviation:.01,sweepNormalX:0,sweepNormalY:0,sweepNormalZ:1,sweepResult:'surface' as SweepResultMode,sweepTarget:'',sweepExtraTargets:[] as string[],surfaceAxis:'u' as 'u'|'v',rebuildControls:6,reduceDegree:1,maxError:.01,distance:2,radius:2,endRadius:3,filletMode:'constant' as 'constant'|'variable'|'corner'|'partial-preview',axis:'z' as 'x'|'y'|'z',x:0,y:0,z:0,angle:0,scale:1,cx:0,cy:0,start:0,sweep:180,end:'end' as 'start'|'end',arrayKind:'step' as 'step'|'extent'|'path',arrayCount:4,arrayAlign:false,profileExcludedRegions:[] as number[]})
+const advanced=ref({runoutPosition:90,runoutTangentLength:.1,runoutFlip:false,offsetJoin:'smooth' as 'smooth'|'bevel'|'trim-nonzero'|'trim-evenodd',patchPrepare:false,patchError:1e-6,profileGap:.01,curveEndA:'end' as 'start'|'end',curveEndB:'start' as 'start'|'end',curveAngle:1e-6,prepareOpenPeriodic:false,matchOrder:1 as 1|2,matchBoundaryA:'uMax' as SurfaceJetBoundary,matchBoundaryB:'uMin' as SurfaceJetBoundary,matchScale:1,matchReverse:false,matchError:1e-6,sweepMode:'translation' as 'translation'|'framed',sweepSections:24,sweepDeviation:.01,sweepNormalX:0,sweepNormalY:0,sweepNormalZ:1,sweepResult:'surface' as SweepResultMode,sweepTarget:'',sweepExtraTargets:[] as string[],surfaceAxis:'u' as 'u'|'v',rebuildControls:6,reduceDegree:1,maxError:.01,distance:2,radius:2,endRadius:3,filletMode:'constant' as 'constant'|'variable'|'corner'|'partial-preview'|'g2-rim-preview'|'cuboid-preview',axis:'z' as 'x'|'y'|'z',x:0,y:0,z:0,angle:0,scale:1,cx:0,cy:0,start:0,sweep:180,end:'end' as 'start'|'end',arrayKind:'step' as 'step'|'extent'|'path',arrayCount:4,arrayAlign:false,profileExcludedRegions:[] as number[]})
 const brepSegments=ref(4),filletSegments=ref(12)
 const revolveGeometry=ref<'faceted'|'exact'>('faceted')
 function setPickedEdge(index:number){edgeIndex.value=index;edgeIndexes.value=index>=0?[index]:[];advancedOp.value=null}
@@ -558,6 +557,92 @@ const selectedSurfacePair = computed(() => selectedIds.value.length === 2 && sel
 const profileBridgePanel=ref<InstanceType<typeof SurfacePairChecks>|null>(null)
 const frozenBodyPanel=ref<InstanceType<typeof FrozenGraphBodyPanel>|null>(null),frozenBodyDisplay=shallowRef<import('../kernel/frozenGraphBody').FrozenGraphDisplay|null>(null),frozenBodyEdge=ref<number|null>(null)
 function showFrozenBody(value:import('../kernel/frozenGraphBody').FrozenGraphDisplay|null){frozenBodyDisplay.value=value;if(value){mode.value='3d';if(!document.value.sketches.length)sketchPaneOpen.value=false;void nextTick(()=>fit('3d',false,true))}}
+const frozenBodySavePending=ref(false),savedFrozenPending=ref(false),savedFrozenError=ref('')
+type SavedFrozenDisplay={id:string;name:string;edges:import('../kernel/frozenGraphBody').FrozenGraphDisplay['display']['edges']}
+const savedFrozenDisplays=shallowRef<SavedFrozenDisplay[]>([])
+const savedFrozenWorker=createSolidPreviewWorker()
+const savedFrozenCache=new Map<string,{artifactText:string;edges:SavedFrozenDisplay['edges']}>()
+let savedFrozenGeneration=0
+async function refreshSavedFrozenBodies(){
+ const generation=++savedFrozenGeneration
+ savedFrozenWorker.cancel()
+ savedFrozenDisplays.value=[];savedFrozenError.value='';savedFrozenPending.value=false
+ const records=document.value.frozenGraphBodies??[]
+ const ids=new Set(records.map(record=>record.id))
+ for(const id of savedFrozenCache.keys())if(!ids.has(id))savedFrozenCache.delete(id)
+ if(!props.open||!records.length)return
+ const pending=[]
+ const ready:SavedFrozenDisplay[]=[]
+ for(const record of records){
+  const artifactText=JSON.stringify(record.artifact)
+  const cached=savedFrozenCache.get(record.id)
+  if(cached?.artifactText===artifactText)ready.push({id:record.id,name:record.name,edges:cached.edges})
+  else{
+   savedFrozenCache.delete(record.id)
+   pending.push({record,artifactText})
+  }
+ }
+ savedFrozenDisplays.value=ready
+ if(!pending.length)return
+ savedFrozenPending.value=true
+ try{
+  for(const {record,artifactText} of pending){
+   const result=await savedFrozenWorker.run({kind:'frozenGraphBodyDisplay',artifact:record.artifact,segments:8,options:{}})
+   if(generation!==savedFrozenGeneration)return
+   savedFrozenCache.set(record.id,{artifactText,edges:result.display.edges})
+   savedFrozenDisplays.value=[...savedFrozenDisplays.value,{id:record.id,name:record.name,edges:result.display.edges}]
+  }
+  mode.value='3d'
+  if(!document.value.sketches.length)sketchPaneOpen.value=false
+  void nextTick(()=>{if(generation===savedFrozenGeneration)fit('3d')})
+ }catch(e){if(generation===savedFrozenGeneration)savedFrozenError.value=e instanceof Error?e.message:String(e)}
+ finally{if(generation===savedFrozenGeneration)savedFrozenPending.value=false}
+}
+watch(()=>[props.open,JSON.stringify(document.value.frozenGraphBodies??[])].join('\n'),()=>void refreshSavedFrozenBodies(),{immediate:true})
+onUnmounted(()=>{savedFrozenGeneration++;savedFrozenWorker.dispose()})
+async function saveFrozenBody(artifact:import('../kernel/frozenGraphBody').FrozenGraphBody['artifact'],filename:string){
+ if(frozenBodySavePending.value)return
+ frozenBodySavePending.value=true
+ const record={id:crypto.randomUUID(),name:(filename.replace(/\.(?:json|gz)$/gi,'').slice(0,100)||label('Точное тело','Exact body')),artifact}
+ try{
+  if(await commitInWorker(()=>{const d=committedView();return {...d,frozenGraphBodies:[...d.frozenGraphBodies??[],record]}})){
+   if(frozenBodyDisplay.value?.artifact===artifact)frozenBodyPanel.value?.cancel()
+  }
+ }finally{frozenBodySavePending.value=false}
+}
+function removeSavedFrozenBody(id:string){
+ if(frozenBodySavePending.value)return
+ frozenBodySavePending.value=true
+ void commitInWorker(()=>{
+  const d=committedView()
+  if(!d.frozenGraphBodies?.some(body=>body.id===id))return
+  const remaining=d.frozenGraphBodies.filter(body=>body.id!==id)
+  const next={...d}
+  if(remaining.length)next.frozenGraphBodies=remaining
+  else delete next.frozenGraphBodies
+  return next
+ }).finally(()=>{frozenBodySavePending.value=false})
+}
+const frozenStepWorker=createSolidPreviewWorker(),frozenStepId=ref<string|null>(null)
+let frozenStepGeneration=0
+function cancelFrozenStep(){
+ frozenStepGeneration++
+ frozenStepWorker.cancel()
+ frozenStepId.value=null
+}
+watch(()=>props.open,open=>{if(!open)cancelFrozenStep()})
+onUnmounted(()=>{cancelFrozenStep();frozenStepWorker.dispose()})
+async function exportSavedFrozenStep(body:import('../app/directModeling').DirectFrozenGraphBody){
+ if(frozenStepId.value!==null)return
+ const generation=++frozenStepGeneration, snapshot=history.stateToken
+ frozenStepId.value=body.id;error.value=''
+ try{
+  const step=await frozenStepWorker.run({kind:'frozenGraphBodyExportStep',artifact:body.artifact,options:{}})
+  if(generation!==frozenStepGeneration||snapshot!==history.stateToken||!props.open)return
+  download(step,(body.name.replace(/[^\p{L}\p{N}_. -]/gu,'_')||'exact-body')+'.step')
+ }catch(e){if(generation===frozenStepGeneration)error.value=e instanceof Error?e.message:String(e)}
+ finally{if(generation===frozenStepGeneration)frozenStepId.value=null}
+}
 const sourceGraphDisplay=shallowRef<{lines:[number,number,number][][];witness:[number,number,number]|null}|null>(null)
 const profileBridgeSurfaces=computed(()=>selectedSurfacePair.value?selectedSurfacePair.value.map(id=>document.value.surfaces!.find(s=>s.id===id)!.surface) as [import('../kernel/nurbsSurface').NurbsSurface,import('../kernel/nurbsSurface').NurbsSurface]:null)
 type SolidTopology=import('../kernel/mainSolidProtocol').MainSolidResults['topology']
@@ -681,7 +766,7 @@ function beginAdvanced(kind:typeof advancedOp.value) {
  }
  boxSelect.value=false
  cancelCommand(); advancedOp.value=kind
- if(kind==='nurbs-offset'){loftPreviewId.value=crypto.randomUUID();mode.value='3d'}
+ if(kind==='nurbs-offset'||kind==='sew-patches'){loftPreviewId.value=crypto.randomUUID();mode.value='3d'}
  if(kind==='nurbs-point-trim'){
   pointTrimPick.value=null
   const points=selectedNurbsCurve.value?curvePoints(selectedNurbsCurve.value.curve):[],point=points[Math.floor(points.length/2)]??[0,0,0]
@@ -723,7 +808,7 @@ function chooseSketchFace() {
 }
 function resetWorkplane() { cancelGesture();activePlane.value=xyPlane();workplaneOutline.value=[];workplaneBodyId.value='';choosingSketchFace.value=false;selection.value='';extraSelection.value=[] }
 const { manifoldMetrics, manifoldMetricsPending, manifoldMetricsRevision, manifoldMetricsRetryVisible, manifoldMetricsExportPending, manifoldMetricsExportError, exportManifoldMetrics, volumeDistanceOpen, volumeContact, materialPathOpen, materialPathOverlay, measurementOpen, measureTarget, measureA, measureB, curveParameter, formatMeasurement, clearanceOpen, clearanceRevision, clearanceRetryVisible, measurementTarget, clearanceMeasurement, clearancePending, measurementPending, curvaturePending, vertexAValid, vertexBValid, curveParameterValid, measurementRevision, curvatureRevision, measurementRetryVisible, curvatureRetryVisible, measurement, curvatureMeasurement, edgeDistanceOpen, edgeDistanceA, edgeDistanceB, edgeDistanceBudget, edgeDistanceRevision, edgeDistanceRetryVisible, edgeDistancePending, edgeDistance, faceDistanceOpen, faceDistanceA, faceDistanceB, faceDistanceBudget, faceDistanceRevision, faceDistanceRetryVisible, faceDistancePending, faceDistance, shellDistanceOpen, shellDistanceBudget, shellDistanceRevision, shellDistanceRetryVisible, shellDistancePending, shellDistance } = useMeasurements({ document, edgeIndex, label, props, selectedBody, selectedBodies, selection })
-const { diagnosticPanel, diagnosticsOpen, sectionZ, sectionNormal, diagnosticsRevision, boundaryOpen, boundaryBudget, boundaryRevision, boundaryAgreementPending, boundaryIndex, boundaryResult, boundaryError, boundaryBudgetInvalid, boundaryDefects, boundarySelected, boundaryLine, faceContactsOpen, faceContactsBudget, faceContactsRevision, faceContactsPending, faceContactIndex, inspectWithinFaces, inspectExactBoundary, faceContactsResult, faceContactsError, faceContactsBudgetInvalid, faceContactDefects, faceContactSelected, faceContactPoint, sectionValidity, sectionInputInvalid, sectionErrorMessage, diagnosticsPending, diagnostics, intersectionInspection, intersectionPending, intersectionWork, intersectionIndex, selectedIntersection, selectedIntersectionLines, collapsedSectionPoints } = useDiagnostics({ document, label, props, selectedBody })
+const { diagnosticPanel, diagnosticsOpen, sectionZ, sectionNormal, diagnosticsRevision, boundaryOpen, boundaryBudget, boundaryRevision, boundaryAgreementPending, boundaryIndex, boundaryResult, boundaryError, boundaryBudgetInvalid, boundaryDefects, boundarySelected, boundaryLine, faceContactsOpen, faceContactsBudget, faceContactsRevision, faceContactsPending, faceContactIndex, inspectWithinFaces, inspectExactBoundary, faceContactsResult, faceContactsError, faceContactsBudgetInvalid, faceContactDefects, faceContactSelected, faceContactPoint, unresolvedFacePairs, unresolvedFacePairIndex, unresolvedFacePairLines, sectionValidity, sectionInputInvalid, sectionErrorMessage, diagnosticsPending, diagnostics, intersectionInspection, intersectionPending, intersectionWork, intersectionIndex, selectedIntersection, selectedIntersectionLines, collapsedSectionPoints } = useDiagnostics({ document, label, props, selectedBody })
 const brepMass=shallowRef<BrepMassProperties|null>(null)
 watch(selectedBody,()=>{brepMass.value=null})
 function measureSelectedBrep(){void runNativeBrep({kind:'mass',id:selection.value})}
@@ -748,31 +833,97 @@ const formatUpperMm=(mm:number)=>{if(mm===0)return '0';const [coefficient,power]
 const TOLERANT_NOTICE=(mm:number)=>label(`Точного решения для этой пары нет; кривая пересечения построена численно с допуском ${formatMm(mm)} мм.`,`No exact solution exists for this pair; the intersection curve was traced numerically within ${formatMm(mm)} mm.`)
 const {booleanPending,booleanKind,minkowskiDeviation,minkowskiProof,cancelBoolean,runBoolean,applyMinkowski,downloadMinkowskiProof,applyBrepBoolean,subtract,beginSubtract,subtractPick,subtractNames,applySubtract}=useBooleanOperations({document,snapDocument,selectedIds,selection,extraSelection,ru,mode,brepSegments,error,props,label,commit:commitWorkerResult,fit,cancelCommand,run,download,EMPTY_NOTICE,FALLBACK_NOTICE,TOLERANT_NOTICE,
  setNotice:message=>{notice.value=message},captureCommand:()=>captureCommand(),recordCommand:command=>{lastCommand.value=command},calculationFailure:(e,retry)=>{markError(e);return bodyCalculationFailure(e,retry)}})
+watch(subtract, (current, previous) => {
+ if(current || !previous)return
+ void nextTick(() => {
+  const root=workspace.value
+  const owner=root?.ownerDocument
+  if(owner && owner.activeElement===owner.body)root.focus()
+ })
+})
 const { rebuildPeriodic, nurbsRefitResult, nurbsReduction, curveMatchResult, surfaceMatchResult, seamPrepareResult, isNurbsMatch, surfacePreparation, preparationError, profilePreparationError, preparedProfileResult, profilePreparation, curveMatchError, curveMatch, curveMatchGuides, surfaceMatch, surfaceMatchLines, surfaceMatchError, resultAdvanced, bodyCalculationFailure, surfaceConstructionError } = useNurbsMatching({ advanced, advancedOp, bodyEditError: () => bodyEditError, document, edgeIndex, edgeIndexes, history, label, pointTrimPick, project, selectedBody, selectedNurbsCurve, selectedNurbsSurface, selection, surfaceInputLabel, surfaceInputs })
 const surfaceBuildResult=shallowRef<ReturnType<typeof buildSolidSurface>|null>(null)
 const invalidQuantities = ref<Record<string, boolean>>({})
 watch(()=>[advancedOp.value,advanced.value.sweep,selectedSketch.value?.analytic?.kind],()=>quantityValidity('curve.sweep-range',advancedOp.value!=='curve'||selectedSketch.value?.analytic?.kind!=='arc'||Number.isFinite(advanced.value.sweep)&&Math.abs(advanced.value.sweep)>=.1&&Math.abs(advanced.value.sweep)<=360),{flush:'sync'})
+const cuboidSetbacks=ref(Array.from({length:8},()=>[.75,.75,.75]))
+const cuboidVertex=ref(0)
+const cuboidPreviewActive=computed(()=>advancedOp.value==='edge-fillet'&&advanced.value.filletMode==='cuboid-preview')
+watch([cuboidVertex,cuboidPreviewActive],()=>{
+ for(const axis of [0,1,2])quantityValidity('cuboid.'+axis,true)
+},{flush:'sync'})
 const bodyEditRevision=ref(0),bodyEditRetryVisible=ref(false)
 watch(()=>props.open,open=>{if(!open)advancedOp.value=null},{flush:'sync'})
 const bodyEditWorker=createSolidPreviewWorker()
+watch(()=>props.open&&pickMode.value==='edge'&&edgeIndex.value>=0&&!!selectedBody.value?.brep,selected=>{
+ if(selected)bodyEditWorker.warmup()
+})
 let bodyEditGeneration=0,bodyEditApplyGeneration:number|null=null
 const chainProject=(point:[number,number,number])=>project(point,'3d')
 const currentChain=shallowRef<{curves:import('../kernel/solidNurbs').SolidNurbsCurve[];diagnostics:import('../kernel/curveOffsetDiagnostics').CurveOffsetDiagnostics}|null>(null)
 const curveOffsetState=shallowRef<Awaited<ReturnType<typeof import('../kernel/previewSolidCurveOffset').previewSolidCurveOffset>>|null>(null)
 const bodyEditPending=ref(false),bodyEditResult=shallowRef<DirectDocument|null>(null),bodyEditError=ref('')
 watch([previewError,bodyEditError,error],([solid,body,general])=>{if(!solid&&!body&&!general)clearErrorMark()})
-function cancelBodyEdit(){curveOffsetState.value=null;bodyEditApplyGeneration=null;bodyEditGeneration++;bodyEditWorker.cancel();bodyEditPending.value=false;bodyEditResult.value=null;preparedProfileResult.value=null;nurbsRefitResult.value=null;surfaceBuildResult.value=null;curveMatchResult.value=null;surfaceMatchResult.value=null;seamPrepareResult.value=null;bodyEditError.value=''}
+const circularRimQualification = shallowRef<import('../kernel/geometry/brep').CircularRimG2Preview['qualification']|null>(null)
+const circularRimCommitAllowed = computed(()=>circularRimQualification.value?.commitAllowed===true)
+const cuboidCommitAllowed=ref(false),cuboidQualificationPending=ref(false),cuboidQualificationRetry=ref(false)
+function cuboidRequestSetbacks():CuboidVertexSetbacks {
+ return cuboidSetbacks.value.map(row=>[...row]) as unknown as CuboidVertexSetbacks
+}
+async function checkCuboidPreview(){
+ if(!cuboidPreviewActive.value||bodyEditPending.value||!bodyEditResult.value||Object.keys(invalidQuantities.value).length)return
+ const source=document.value,body=selectedBody.value,generation=bodyEditGeneration
+ if(!body?.brep)return
+ cuboidCommitAllowed.value=false
+ cuboidQualificationRetry.value=false
+ cuboidQualificationPending.value=true
+ bodyEditPending.value=true
+ bodyEditRetryVisible.value=false
+ bodyEditError.value=''
+ try{
+  const result=await bodyEditWorker.run({kind:'cuboidBlendPreview',body,vertexSetbacks:cuboidRequestSetbacks(),qualify:true})
+  if(generation!==bodyEditGeneration)return
+  if(result.evidence.qualification.commitAllowed!==true)throw Error('Missing cuboid blend qualification.')
+  bodyEditResult.value={...source,bodies:source.bodies.map(item=>item.id===body.id?result.body:item)}
+  cuboidCommitAllowed.value=true
+ }catch(error){
+  if(generation!==bodyEditGeneration)return
+  bodyEditError.value=bodyCalculationFailure(error)
+  markError(new DirectInputError('DIRECT_CUBOID_PREVIEW',bodyEditError.value,'',[body.id]))
+  cuboidQualificationRetry.value=true
+  bodyEditRetryVisible.value=true
+ }finally{
+  if(generation===bodyEditGeneration){
+   cuboidQualificationPending.value=false
+   bodyEditPending.value=false
+  }
+ }
+}
+function retryBodyEdit(){
+ workspace.value?.focus()
+ if(cuboidQualificationRetry.value)void checkCuboidPreview()
+ else bodyEditRevision.value++
+}
+function cancelBodyEdit(){cuboidCommitAllowed.value=false;cuboidQualificationPending.value=false;cuboidQualificationRetry.value=false;circularRimQualification.value=null;curveOffsetState.value=null;bodyEditApplyGeneration=null;bodyEditGeneration++;bodyEditWorker.cancel();bodyEditPending.value=false;bodyEditResult.value=null;preparedProfileResult.value=null;nurbsRefitResult.value=null;surfaceBuildResult.value=null;curveMatchResult.value=null;surfaceMatchResult.value=null;seamPrepareResult.value=null;bodyEditError.value=''}
 onUnmounted(()=>{cancelBodyEdit();bodyEditWorker.dispose()})
 const invalidQuantitiesKey=computed(()=>JSON.stringify(invalidQuantities.value))
 const selectedIdsKey=computed(()=>selectedIds.value.join('\0'))
-watch(()=>[props.open,bodyEditRevision.value,advancedOp.value,document.value,selection.value,faceIndex.value,edgeIndex.value,edgeIndexes.value.join(','),openingFaces.value.join(','),surfaceInputs.value.join('\0'),selectedIdsKey.value,surfaceReversed.value.join(','),loftPreviewId.value,activeGroup.value,JSON.stringify(advanced.value),JSON.stringify(pointTrimPick.value),filletSegments.value,invalidQuantitiesKey.value],()=>{
+watch(()=>[props.open,bodyEditRevision.value,advancedOp.value,document.value,selection.value,faceIndex.value,edgeIndex.value,edgeIndexes.value.join(','),openingFaces.value.join(','),surfaceInputs.value.join('\0'),selectedIdsKey.value,surfaceReversed.value.join(','),loftPreviewId.value,activeGroup.value,JSON.stringify(advanced.value),JSON.stringify(pointTrimPick.value),filletSegments.value,invalidQuantitiesKey.value,cuboidPreviewActive.value?JSON.stringify(cuboidSetbacks.value):null],()=>{
  cancelBodyEdit()
  bodyEditRetryVisible.value=false
  if(!props.open||Object.keys(invalidQuantities.value).length||!(advancedOp.value==='nurbs-offset'||advancedOp.value==='nurbs-point-trim'||isSolidBodyEdit(advancedOp.value)||isSolidProfileEdit(advancedOp.value)||advancedOp.value==='profile-prepare'||isSolidNurbsRefit(advancedOp.value)||isSolidSurfaceBuild(advancedOp.value)||isNurbsMatch(advancedOp.value)||isSolidSceneEdit(advancedOp.value)))return
  const generation=bodyEditGeneration
  const operation=advancedOp.value
  const screenPick=pointTrimPick.value
- const options={...advanced.value,operation,id:selection.value,inputs:[...surfaceInputs.value],face:faceIndex.value,edges:edgeIndexes.value.length?[...edgeIndexes.value]:[edgeIndex.value],openings:openingFaces.value.length?[...openingFaces.value]:[faceIndex.value],segments:filletSegments.value}
+ const options={
+  ...advanced.value,
+  // Worker messages need plain arrays instead of reactive proxies.
+  sweepExtraTargets:[...advanced.value.sweepExtraTargets],
+  profileExcludedRegions:[...advanced.value.profileExcludedRegions],
+  operation,id:selection.value,inputs:[...surfaceInputs.value],face:faceIndex.value,
+  edges:edgeIndexes.value.length?[...edgeIndexes.value]:[edgeIndex.value],
+  openings:openingFaces.value.length?[...openingFaces.value]:[faceIndex.value],
+  segments:filletSegments.value,
+ }
  bodyEditPending.value=true
  // Coalesce synchronous command setup; invalidate immediately before rendering.
  queueMicrotask(async()=>{
@@ -829,6 +980,29 @@ watch(()=>[props.open,bodyEditRevision.value,advancedOp.value,document.value,sel
     if(generation===bodyEditGeneration){preparedProfileResult.value=result;activePlane.value=structuredClone(result.plane)}
     return
    }
+   if(operation==='edge-fillet' && options.filletMode==='cuboid-preview'){
+    const body=source.bodies.find(item=>item.id===options.id)
+    if(!body?.brep)throw new DirectInputError('DIRECT_BREP_REQUIRED',label('Выберите параллелепипед B-rep.','Select a B-rep cuboid.'),'',[])
+    const vertexSetbacks=cuboidRequestSetbacks()
+    const result=await bodyEditWorker.run({kind:'cuboidBlendPreview',body,vertexSetbacks})
+    if(generation===bodyEditGeneration){
+     bodyEditResult.value={...source,bodies:source.bodies.map(item=>item.id===body.id?result.body:item)}
+     bodyEditRetryVisible.value=false
+    }
+    return
+   }
+   if(operation==='edge-fillet' && options.filletMode==='g2-rim-preview') {
+    const body=source.bodies.find(body=>body.id===options.id)
+    if(!body?.brep)throw Error('Select a B-rep annular body.')
+    if(options.edges.every(edge=>edge<0))return
+    const result=await bodyEditWorker.run({kind:'circularRimG2Preview',body,edges:options.edges,setback:options.radius})
+    if(generation===bodyEditGeneration){
+     circularRimQualification.value=result.evidence.qualification
+     bodyEditResult.value={...source,bodies:source.bodies.map(item=>item.id===body.id?result.body:item)}
+     bodyEditRetryVisible.value=false
+    }
+    return
+   }
    if(operation==='edge-fillet' && options.filletMode==='partial-preview') {
     const body=source.bodies.find(body=>body.id===options.id)
     if(!body?.brep)throw Error('Select a B-rep annular body.')
@@ -841,7 +1015,12 @@ watch(()=>[props.open,bodyEditRevision.value,advancedOp.value,document.value,sel
     ?await bodyEditWorker.run({kind:'profileEdit',document:source,options:options as SolidProfileEditOptions})
     :await bodyEditWorker.run({kind:'bodyEdit',document:source,options:options as SolidBodyEditOptions})
    if(generation===bodyEditGeneration)bodyEditResult.value=result
-  }catch(e){if(generation===bodyEditGeneration){bodyEditError.value=bodyCalculationFailure(e);markError(e);bodyEditRetryVisible.value=true}}
+  }catch(e){if(generation===bodyEditGeneration){
+   bodyEditError.value=bodyCalculationFailure(e)
+   markError(cuboidPreviewActive.value && options.id
+    ?new DirectInputError('DIRECT_CUBOID_PREVIEW',bodyEditError.value,'',[options.id]):e)
+   bodyEditRetryVisible.value=true
+  }}
   finally{if(generation===bodyEditGeneration){bodyEditPending.value=false;if(bodyEditApplyGeneration===generation){bodyEditApplyGeneration=null;applyCommand()}}}
  })
 },{flush:'sync'})
@@ -981,7 +1160,7 @@ const {
   getNotice: () => notice.value,
   label,
 })
-const { advancedPolygons, advancedSurfacePolygons, advancedPreview, pointTrimPreviewPoints, pointTrimCut, patchBudgetCurve, patchGapPoints, applyAdvanced, axisVector, advancedBodyIds, advancedSurfaceIds, advancedSketches, advancedSketchDisplay, authoredEdges, bodyEdgesPending, cancelBodyEdges, refreshBodyEdges } = useAdvancedPreview({ onEdgeFeatureApplied: memory => { edgeFeatureMemory = memory }, activePlane, advanced, advancedOp, bodyEditError, bodyEditPending, bodyEditResult, commitInWorker, curvePoints, document, edgeIndex, edgeIndexes, error, extraSelection, faceIndex, isNurbsMatch, kernelReady: () => kernelReady, loftPreviewId, meshPolygons, openingFaces, pickMode, pickObject, profileLoops, props, resultAdvanced, run, samePlane, sceneBodies: () => sceneBodies, selectedBody, selectedIds, selection, surfaceBuildResult, surfaceConstructionError, surfaceInputs, surfacePolygons, surfaceReversed })
+const { advancedPolygons, advancedSurfacePolygons, advancedPreview, pointTrimPreviewPoints, pointTrimCut, patchBudgetCurve, patchGapPoints, applyAdvanced, axisVector, advancedBodyIds, advancedSurfaceIds, advancedSketches, advancedSketchDisplay, authoredEdges, bodyEdgesPending, cancelBodyEdges, refreshBodyEdges } = useAdvancedPreview({ cuboidCommitAllowed:()=>cuboidCommitAllowed.value&&!bodyEditPending.value, onEdgeFeatureApplied: memory => { edgeFeatureMemory = memory }, activePlane, advanced, advancedOp, bodyEditError, bodyEditPending, bodyEditResult, commitInWorker, curvePoints, document, edgeIndex, edgeIndexes, error, extraSelection, faceIndex, isNurbsMatch, kernelReady: () => kernelReady, loftPreviewId, meshPolygons, openingFaces, pickMode, pickObject, profileLoops, props, resultAdvanced, run, samePlane, sceneBodies: () => sceneBodies, selectedBody, selectedIds, selection, surfaceBuildResult, surfaceConstructionError, surfaceInputs, surfacePolygons, surfaceReversed })
 // Undoing a fillet or chamfer brings its body back; reselect the edge chain it consumed (C10).
 watch(document,()=>{
  if(!edgeFeatureMemory)return
@@ -1386,7 +1565,13 @@ watch(()=>[props.open,operation.value,document.value,selection.value,activeGroup
   try{
    const result=await sketchEditWorker.run({kind:'sketchEdit',document:document.value,options})
    if(generation===sketchEditGeneration)sketchEditResult.value=result
-  }catch(e){if(generation===sketchEditGeneration){sketchEditError.value=bodyCalculationFailure(e);sketchEditRetryVisible.value=true}}
+  }catch(e){
+   if(generation===sketchEditGeneration){
+    const message=e instanceof Error?e.message:''
+    sketchEditError.value=Object.hasOwn(sketchEditMessages,message)?message:bodyCalculationFailure(e)
+    sketchEditRetryVisible.value=true
+   }
+  }
   finally{if(generation===sketchEditGeneration)sketchEditPending.value=false}
  })
 },{flush:'sync'})
@@ -1771,6 +1956,7 @@ function fit(pane: Pane, selectedOnly=false, frozenOnly=false) {
     ...document.value.sketches.filter(item=>objectInView(item.id)&&(!selectedOnly||selectedIds.value.includes(item.id))).flatMap(item=>(retainedDisplay.value.get(item.id)??[item.points]).flat().map(p=>worldPoint(p,item.plane))),
     ...(document.value.curves ?? []).filter(item=>objectInView(item.id)&&(!selectedOnly||selectedIds.value.includes(item.id))).flatMap(item => item.curve.controlPoints),
     ...(frozenBodyDisplay.value?.display.edges??[]).filter(edge=>!selectedOnly||edge.edge===frozenBodyEdge.value).flatMap(edge=>edge.points),
+    ...savedFrozenDisplays.value.filter(item=>!selectedOnly||selectedIds.value.includes(item.id)).flatMap(item=>item.edges.flatMap(edge=>edge.points)),
     ...(document.value.surfaces ?? []).filter(item=>objectInView(item.id)&&(!selectedOnly||selectedIds.value.includes(item.id))).flatMap(item => item.surface.controlPoints.flat()),
   ]
   if (!points.length) { views.value[pane] = 160; centers.value[pane] = [0, 0]; return }
@@ -1820,6 +2006,7 @@ const commandHint = computed(() => {
   if (advancedOp.value === 'nurbs-point-trim') return label('Задайте точку и сохраняемый конец. Зелёный — результат; Enter применяет, Esc отменяет.','Set the cut point and retained endpoint. Green is the result; Enter applies, Esc cancels.')
   if (advancedOp.value === 'nurbs-curve-match') return label('Выберите концы A и B, проверьте угловой допуск. Enter — применить, Esc — отменить.','Choose endpoints A and B and check the angular tolerance. Enter applies; Esc cancels.')
   if (advancedOp.value === 'nurbs-match') return label('A — опорная поверхность, B — изменяемая. Проверьте границы и допуск перед применением.', 'A is the reference surface; B is edited. Check the boundaries and tolerance before applying.')
+  if (advancedOp.value === 'sew-patches') return label('Выберите открытые B-rep участки с Shift, затем проверьте замкнутое тело.', 'Shift-select open B-rep patches, then inspect the closed body.')
   if (advancedOp.value === 'loft') return label('Выберите сечения по порядку, затем проверьте результат.', 'Select sections in order, then inspect the result.')
   if (cornerActive.value) return label('Выберите вершину и задайте радиус.', 'Choose a vertex and enter the radius.')
   if (solidActive.value) return label('Задайте размер и проверьте предпросмотр.', 'Enter a dimension and inspect the preview.')
@@ -1850,7 +2037,7 @@ function quantityValidity(key: string, valid: boolean) { if (valid) delete inval
 // An identity instance transform would commit nothing; Apply waits for a changed value.
 const identityInstanceTransform = computed(() => advancedOp.value==='instance-transform' && !advanced.value.x && !advanced.value.y && !advanced.value.z && !advanced.value.angle && advanced.value.scale===1)
 const commandReady = computed(() => {
-  if((advancedOp.value==='edge-fillet' && advanced.value.filletMode==='partial-preview') || identityInstanceTransform.value)return false
+  if(cuboidPreviewActive.value && (!cuboidCommitAllowed.value || bodyEditPending.value) || (advancedOp.value==='edge-fillet' && (advanced.value.filletMode==='partial-preview' || advanced.value.filletMode==='g2-rim-preview' && (!circularRimCommitAllowed.value || bodyEditPending.value))) || identityInstanceTransform.value)return false
   if (nativeNurbsPending.value || gizmoPending.value || directTransformPending.value || sketchEditPending.value || booleanPending.value || Object.keys(invalidQuantities.value).length) return false
   if (subtract.value) return !!(subtract.value.a.length && subtract.value.b.length)
   if (advancedOp.value) return !!advancedPreview.value.document
@@ -1875,6 +2062,19 @@ const commandBlockedReason = computed(() => {
   if (nativeNurbsPending.value || gizmoPending.value || directTransformPending.value || sketchEditPending.value || booleanPending.value || previewPending.value || bodyEditPending.value) return label('Дождитесь предпросмотра.', 'Wait for the preview.')
   if (Object.keys(invalidQuantities.value).length) return label('Исправьте числовой ввод.', 'Correct the numeric input.')
   if (identityInstanceTransform.value) return label('Задайте смещение, поворот или масштаб.', 'Set an offset, rotation or scale.')
+  if(cuboidPreviewActive.value)return commandFailure.value||label('Проверьте геометрию перед применением. Esc — закрыть.','Check the geometry before applying. Esc to close.')
+  if (advancedOp.value==='edge-fillet' && advanced.value.filletMode==='g2-rim-preview') {
+    if (commandFailure.value) return label('Устраните ошибку предпросмотра.', 'Resolve the preview error.')
+    if (circularRimQualification.value?.boundaryAgreement==='exact') return label(
+      'Границы сшивки совпадают точно. Для применения нужно подтвердить отсутствие самопересечений тела. Esc — закрыть.',
+      'Sewn boundaries agree exactly. Apply requires verification that the body has no self-intersections. Esc to close.',
+    )
+    if (bodyEditResult.value) return label(
+      'Предпросмотр готов. Для применения нужно подтвердить точное совпадение границ сшивки и отсутствие самопересечений тела. Esc — закрыть.',
+      'Preview ready. Apply requires exact agreement along the sewn boundaries and verification that the body has no self-intersections. Esc to close.',
+    )
+    return label('Выберите полную внешнюю кромку для предпросмотра G2.', 'Select the complete outer rim for a G2 preview.')
+  }
   if (advancedOp.value === 'edge-fillet' && advanced.value.filletMode === 'partial-preview') return label('Частичный предпросмотр нельзя применить.', 'A partial preview cannot be applied.')
   if (subtract.value) return !subtract.value.a.length ? label('Выберите тела A.', 'Select target bodies A.') : label('Выберите режущие тела B.', 'Select cutting bodies B.')
   if (commandFailure.value) return commandFailure.value
@@ -2284,7 +2484,7 @@ function up(e: PointerEvent) {
   if (error.value && stringifyMeshJson(history.document) === stringifyMeshJson(before)) document.value = before
 }
 
-const { paletteOpen, notice, createOpen, dockOpen, dockTab, exactCardOpen, captureCommand, lastCommand, repeatEntry, repeatReason, repeatCommand, solidCommands, executeSolidCommand } = useCommandPalette({ applyMinkowski, addNurbs: kind => addNurbs(kind), addPrimitive: kind => addPrimitive(kind), advanced, advancedOp, appendBodies, applyBrepBoolean, baseZ, beginAdvanced, beginCorner, beginExtrude, beginSketch, beginSubtract, boxSelect, brepSegments, camera, canExtrudeSketch, cancelCommand, clearanceOpen, commandActive, commitDirectTransform, copyCount, copySweep, copyX, copyY, cornerRadius, diagnosticPanel, diagnosticsOpen, document, downloadProject, duplicate, edgeIndex, exportBlender, exportBodySvg, extraSelection, extrusionMode, faceSketch, filletSegments, fit, floorVisible, gizmoMode, height, kernelReady, kernelLoadError, profileBridgePanel, label, measureSelectedBrep, measureTarget, measurementOpen, mode, movingBody, operation, pickMode, pickObject, pointTrimCut, pointTrimPick, primitiveLabel: kind => primitiveLabel(kind), props, redoable, remove, restoringDraft, retessellateSelectedBrep, revolveAngle, revolveAxis, revolveGeometry, revolveOffset, revolveSegments, run, selectEdgeChain, selectedBody, selectedBrepBodies, selectedCurvePair, selectedFace, selectedIds, selectedNurbs, selectedNurbsCurve, selectedNurbsSurface, selectedSketch, selectedSurfacePair, selection, sendToMesh, showHelp, sketchPaneOpen, smoothDisplay, snapDocument, subtract, surfaceInputs, surfaceReversed, toggleSketchPane, tool, twoSelectedBodies, undo, undoable, workspace })
+const { paletteOpen, notice, createOpen, dockOpen, dockTab, exactCardOpen, captureCommand, lastCommand, repeatEntry, repeatReason, repeatCommand, solidCommands, executeSolidCommand } = useCommandPalette({ cuboidSetbacks, applyMinkowski, addNurbs: kind => addNurbs(kind), addPrimitive: kind => addPrimitive(kind), advanced, advancedOp, appendBodies, applyBrepBoolean, baseZ, beginAdvanced, beginCorner, beginExtrude, beginSketch, beginSubtract, boxSelect, brepSegments, camera, canExtrudeSketch, cancelCommand, clearanceOpen, commandActive, commitDirectTransform, copyCount, copySweep, copyX, copyY, cornerRadius, diagnosticPanel, diagnosticsOpen, document, downloadProject, duplicate, edgeIndex, exportBlender, exportBodySvg, extraSelection, extrusionMode, faceSketch, filletSegments, fit, floorVisible, gizmoMode, height, kernelReady, kernelLoadError, profileBridgePanel, label, measureSelectedBrep, measureTarget, measurementOpen, mode, movingBody, operation, pickMode, pickObject, pointTrimCut, pointTrimPick, primitiveLabel: kind => primitiveLabel(kind), props, redoable, remove, restoringDraft, retessellateSelectedBrep, revolveAngle, revolveAxis, revolveGeometry, revolveOffset, revolveSegments, run, selectEdgeChain, selectedBody, selectedBrepBodies, selectedCurvePair, selectedFace, selectedIds, selectedNurbs, selectedNurbsCurve, selectedNurbsSurface, selectedSketch, selectedSurfacePair, selection, sendToMesh, showHelp, sketchPaneOpen, smoothDisplay, snapDocument, subtract, surfaceInputs, surfaceReversed, toggleSketchPane, tool, twoSelectedBodies, undo, undoable, workspace })
 // Tests and the App shell drive the workspace through the same command list the palette shows.
 defineExpose({ solidCommands, executeSolidCommand })
 
@@ -2532,7 +2732,20 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
       <details class="file-menu" @keydown.esc="closeFileMenu" @toggle="sourceWallFileMenuToggle"><summary :title="label('Файл', 'File')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span>{{ label('Файл', 'File') }}</span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div>
         <button type="button" @click="openNewGroupFromMenu">{{ label('Новая группа из кода', 'New group from source') }}</button>
         <button :disabled="restoringDraft" @click="downloadProject">{{ label('Скачать проект JSON', 'Download JSON project') }}</button>
-        <FrozenGraphBodyPanel ref="frozenBodyPanel" :active="props.open&&!commandActive" :ru="ru" v-model:selected-edge="frozenBodyEdge" @display="showFrozenBody" @fit="fit('3d',false,true)" />
+        <FrozenGraphBodyPanel ref="frozenBodyPanel" :active="props.open&&!commandActive" :ru="ru" :saving="frozenBodySavePending" v-model:selected-edge="frozenBodyEdge" @display="showFrozenBody" @fit="fit('3d',false,true)" @save="saveFrozenBody" />
+        <ul v-if="document.frozenGraphBodies?.length" :aria-label="label('Точные тела проекта','Exact project bodies')">
+          <li v-for="body in document.frozenGraphBodies" :key="body.id">
+            <span>{{ body.name }}</span>
+            <button type="button" :disabled="frozenStepId!==null||restoringDraft" :aria-label="label('Экспорт STEP точного тела ','Export exact body STEP ')+body.name" @click="exportSavedFrozenStep(body)">STEP</button>
+            <button v-if="frozenStepId===body.id" type="button" @click="cancelFrozenStep">{{ label('Отменить экспорт STEP','Cancel STEP export') }}</button>
+            <button type="button" :disabled="frozenBodySavePending||commandActive" :aria-label="label('Удалить точное тело ','Remove exact body ')+body.name" @click="removeSavedFrozenBody(body.id)">{{ label('Удалить','Remove') }}</button>
+          </li>
+        </ul>
+        <p v-if="savedFrozenPending" role="status">{{ label('Восстанавливаю каркас точных тел…','Restoring exact body wireframes…') }}</p>
+        <template v-if="savedFrozenError">
+          <p role="alert">{{ label('Не удалось показать точное тело.','Could not display the exact body.') }} {{ savedFrozenError }}</p>
+          <button type="button" @click="refreshSavedFrozenBodies">{{ label('Повторить показ точных тел','Retry exact body display') }}</button>
+        </template>
         <label class="file-open">{{ label('Открыть Solid / RushGraph NURBS', 'Open Solid / RushGraph NURBS') }}<input type="file" accept=".json,application/json" @change="importFile"></label>
         <button type="button" @click="stlInput?.click()">{{ label('Импорт STL / OBJ / PLY / OFF / AMF / 3MF как тело', 'Import STL / OBJ / PLY / OFF / AMF / 3MF as body') }}</button>
         <ManifoldSettings :locale="locale" />
@@ -2828,6 +3041,11 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
               <g v-if="pane==='3d'&&frozenBodyDisplay" data-diagnostic="frozen-graph-body-wire" fill="none">
                 <polyline v-for="edge in frozenBodyDisplay.display.edges" :key="edge.edge" :data-native-edge="edge.edge" role="button" tabindex="0" :aria-label="label('Точное ребро ','Exact edge ')+(edge.edge+1)" :points="edge.points.map(p=>project(p,'3d').join(',')).join(' ')" :stroke="edge.edge===frozenBodyEdge?'#ffce73':'#77eac5'" :stroke-width="edge.edge===frozenBodyEdge?3:1.5" vector-effect="non-scaling-stroke" pointer-events="stroke" @pointerdown.stop="frozenBodyEdge=edge.edge" @keydown.enter.stop.prevent="frozenBodyEdge=edge.edge" @keydown.space.stop.prevent="frozenBodyEdge=edge.edge"><title>{{ label('Точное ребро ','Exact edge ')+(edge.edge+1) }}</title></polyline>
               </g>
+              <template v-if="pane==='3d'">
+                <g v-for="item in savedFrozenDisplays" :key="item.id" :data-saved-frozen-body="item.id" :aria-label="item.name" fill="none">
+                  <polyline v-for="edge in item.edges" :key="edge.edge" :points="edge.points.map(p=>project(p,'3d').join(',')).join(' ')" stroke="#77eac5" stroke-width="1.5" vector-effect="non-scaling-stroke" pointer-events="none"/>
+                </g>
+              </template>
               <g v-if="pane==='3d' && sourceGraphDisplay" data-diagnostic="source-graph-preview" pointer-events="none" fill="none" stroke="#77eac5" stroke-width="1.5">
                 <polyline v-for="(line,i) in sourceGraphDisplay.lines" :key="i" :points="line.map(p=>project(p,'3d').join(',')).join(' ')" vector-effect="non-scaling-stroke" />
                 <circle v-if="sourceGraphDisplay.witness" :cx="project(sourceGraphDisplay.witness,'3d')[0]" :cy="project(sourceGraphDisplay.witness,'3d')[1]" :r="views['3d']/100" fill="#ff647c" stroke="#ff647c" vector-effect="non-scaling-stroke" data-diagnostic="source-graph-radius-witness"><title>{{ label('Нарушение целевого радиуса','Target radius violation') }}</title></circle>
@@ -2905,6 +3123,7 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
                 <circle v-for="(point,i) in shellDistance.value.points" :key="i" :cx="project(point,'3d')[0]" :cy="project(point,'3d')[1]" :r="views['3d']/90" fill="#f4afee"/>
               </g>
               <circle v-if="pane==='3d' && curvatureMeasurement?.value" data-measurement="curvature" :cx="project(curvatureMeasurement.value.point,'3d')[0]" :cy="project(curvatureMeasurement.value.point,'3d')[1]" :r="views['3d']/90" fill="#77eac5" pointer-events="none"/>
+              <circle v-if="pane==='3d' && advancedOp==='nurbs-runout' && surfaceBuildResult?.runoutWitnessPoint" data-diagnostic="runout-curvature" :cx="project(surfaceBuildResult.runoutWitnessPoint,'3d')[0]" :cy="project(surfaceBuildResult.runoutWitnessPoint,'3d')[1]" r="6" fill="none" stroke="#ff647c" stroke-width="2" pointer-events="none" />
               <g v-if="pane==='3d' && patchGapPoints.length" data-diagnostic="patch-gap" pointer-events="none" fill="none" stroke="#ff647c" stroke-width="2">
                 <polyline :points="patchGapPoints.map(p=>project(p,'3d').join(',')).join(' ')" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" />
                 <circle v-for="(point,i) in patchGapPoints" :key="i" :cx="project(point,'3d')[0]" :cy="project(point,'3d')[1]" :r="views['3d']/100" vector-effect="non-scaling-stroke" />
@@ -2935,6 +3154,9 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
                 <line v-for="(s,i) in boundaryReport.value.samples" :key="i" :x1="project(s.a,'3d')[0]" :y1="project(s.a,'3d')[1]" :x2="project(s.b,'3d')[0]" :y2="project(s.b,'3d')[1]" stroke="#ff647c" stroke-width="1" vector-effect="non-scaling-stroke" />
               </g>
               <g v-if="pane==='3d' && faceContactPoint" data-diagnostic="face-contact" :data-faces="faceContactSelected?.faces.join(',')" pointer-events="none"><circle :cx="project(faceContactPoint,'3d')[0]" :cy="project(faceContactPoint,'3d')[1]" :r="views['3d']/100" fill="#ff647c" stroke="white" stroke-width="2" vector-effect="non-scaling-stroke" /></g>
+              <g v-if="pane==='3d' && unresolvedFacePairLines.length" data-diagnostic="unresolved-face-pair" pointer-events="none">
+                <polyline v-for="line in unresolvedFacePairLines" :key="line.key" :data-face="line.face+1" :points="line.points.map(p=>project(p,'3d').join(',')).join(' ')" fill="none" :stroke="line.side===0?'#ffc977':'#c18cff'" stroke-width="3" :stroke-dasharray="line.side===0?undefined:'4 3'" vector-effect="non-scaling-stroke" />
+              </g>
               <g v-if="pane==='3d' && boundaryLine" data-diagnostic="boundary-agreement" :data-edge="boundaryLine.edge" pointer-events="none"><polyline :points="boundaryLine.points.map(p=>project(p,'3d').join(',')).join(' ')" fill="none" stroke="#ff647c" stroke-width="5" vector-effect="non-scaling-stroke" /></g>
               <g v-if="pane==='3d' && diagnostics?.value" pointer-events="none" fill="none" stroke-width="2">
                 <polyline v-for="(defect,i) in diagnostics.value.defectLines" :key="'defect-'+i" :data-diagnostic="defect.kind" :points="defect.points.map(p=>project(p,'3d').join(',')).join(' ')" :stroke="defect.kind==='orientation'?'#c18cff':defect.kind==='non-manifold'?'#ff8c42':'#ff647c'" vector-effect="non-scaling-stroke" />
@@ -3002,7 +3224,7 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
               </template>
             </section>
             <div v-if="advancedOp && pane === (['offset','extend','curve','profile-prepare','profile-union','profile-difference','profile-intersection'].includes(advancedOp) ? '2d' : '3d')" class="operation-card">
-              <strong>{{ ({'nurbs-runout':label('G2 переход','G2 runout'),'nurbs-offset':label('Смещение NURBS-кривой','Offset NURBS curve'),'nurbs-point-trim':label('Обрезать NURBS по точке','Trim NURBS at point'),'profile-difference':label('Вычесть области профилей','Subtract profile regions'),'profile-intersection':label('Пересечь точные профили','Intersect exact profiles'),'profile-union':label('Объединить точные профили','Union exact profiles'),'profile-prepare':label('Собрать профиль','Prepare profile'),'nurbs-curve-match':label('Согласовать кривые G1','Match curves G1'),'nurbs-prepare':label('Подготовить границы','Prepare boundaries'),'nurbs-match':label('Согласовать поверхности G1/G2','Match surfaces G1/G2'),'instance-transform':label('Преобразовать экземпляр','Transform instance'),'instance-create':label('Создать связанный экземпляр','Create linked instance'),'instance-array':label('Массив связанных экземпляров','Linked instance array'),'instance-place':label('Разместить экземпляр','Place instance'),'nurbs-surface-rebuild':label('Перестроить поверхность','Rebuild surface'),'nurbs-rebuild':label('Перестроить кривую','Rebuild curve'),'nurbs-patch':label('Coons patch','Coons patch'),'nurbs-surface-reduce':label('Снизить степень поверхности','Reduce surface degree'),'nurbs-reduce':label('Снизить степень кривой','Reduce curve degree'),'nurbs-loft':label('Поверхность по сечениям','NURBS loft'),'nurbs-sweep':label('Перенос профиля по пути','Sweep'),loft:label('Линейчатый B-rep loft','Ruled B-rep loft'),push:label('Сдвиг грани','Push / Pull'),chamfer:label('Фаска ребра','Edge chamfer'),'edge-fillet':label('Скругление ребра','Edge fillet'),shell:label('Полое тело','Shell'),split:label('Разрез плоскостью','Plane split'),offset:label('Отступ контура','Offset'),extend:label('Продлить линию','Extend'),curve:label('Окружность / дуга','Circle / arc'),transform:label('Преобразовать выбор','Transform selection')})[advancedOp] }}</strong>
+              <strong>{{ ({'nurbs-runout':label('G2 переход','G2 runout'),'nurbs-offset':label('Смещение NURBS-кривой','Offset NURBS curve'),'nurbs-point-trim':label('Обрезать NURBS по точке','Trim NURBS at point'),'profile-difference':label('Вычесть области профилей','Subtract profile regions'),'profile-intersection':label('Пересечь точные профили','Intersect exact profiles'),'profile-union':label('Объединить точные профили','Union exact profiles'),'profile-prepare':label('Собрать профиль','Prepare profile'),'nurbs-curve-match':label('Согласовать кривые G1','Match curves G1'),'nurbs-prepare':label('Подготовить границы','Prepare boundaries'),'nurbs-match':label('Согласовать поверхности G1/G2','Match surfaces G1/G2'),'instance-transform':label('Преобразовать экземпляр','Transform instance'),'instance-create':label('Создать связанный экземпляр','Create linked instance'),'instance-array':label('Массив связанных экземпляров','Linked instance array'),'instance-place':label('Разместить экземпляр','Place instance'),'nurbs-surface-rebuild':label('Перестроить поверхность','Rebuild surface'),'nurbs-rebuild':label('Перестроить кривую','Rebuild curve'),'nurbs-patch':label('Coons patch','Coons patch'),'nurbs-surface-reduce':label('Снизить степень поверхности','Reduce surface degree'),'nurbs-reduce':label('Снизить степень кривой','Reduce curve degree'),'nurbs-loft':label('Поверхность по сечениям','NURBS loft'),'nurbs-sweep':label('Перенос профиля по пути','Sweep'),'sew-patches':label('Сшить грани B-rep','Sew B-rep patches'),loft:label('Линейчатый B-rep loft','Ruled B-rep loft'),push:label('Сдвиг грани','Push / Pull'),chamfer:label('Фаска ребра','Edge chamfer'),'edge-fillet':label('Скругление ребра','Edge fillet'),shell:label('Полое тело','Shell'),split:label('Разрез плоскостью','Plane split'),offset:label('Отступ контура','Offset'),extend:label('Продлить линию','Extend'),curve:label('Окружность / дуга','Circle / arc'),transform:label('Преобразовать выбор','Transform selection')})[advancedOp] }}</strong>
               <small v-if="advancedPreview.error" id="advanced-command-error" role="alert">{{ advancedPreview.error }}</small>
               <small v-if="selectedBody?.brep && (advancedOp==='chamfer' || advancedOp==='edge-fillet' && advanced.filletMode==='constant')">{{ label('Точный B-rep: скругление — полные выпуклые продольные цепочки призмы/корпуса или круговые рёбра фланца; фаска — связанные прямые выпуклые рёбра. Shift добавляет рёбра. При отказе уменьшите радиус или измените набор рёбер.', 'Exact B-rep: fillet complete convex longitudinal chains of a prism/enclosure or circular annular rims; chamfer connected straight convex edges. Shift adds edges. If refused, reduce the radius or change the edge selection.') }}</small>
               <small v-else-if="advancedOp === 'push'">{{ label('Сдвиг плоской грани выпуклого тела или торца цилиндра.', 'Move a planar face of a convex solid or a cylinder end cap.') }}</small>
@@ -3096,12 +3318,26 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
               </template>
               <small v-if="advancedOp==='offset' && selectedSketch?.retainedProfile">{{ label('Круглые сопряжения. Положительное значение добавляет материал, отрицательное удаляет. Отверстия изменяются вместе с областью.','Round joins. Positive values expand material; negative values shrink it. Holes follow the region offset.') }}</small>
               <label v-if="['push','shell','split','offset'].includes(advancedOp)">{{ advancedOp==='shell'?label('Толщина, мм','Thickness, mm'):label('Расстояние, мм','Distance, mm') }}<CadQuantityInput :aria-label="advancedOp==='shell'?label('Толщина, мм','Thickness, mm'):label('Расстояние, мм','Distance, mm')" data-field="distance" :aria-invalid="errorField==='distance'?'true':undefined" :aria-describedby="errorField==='distance'?'advanced-command-error':undefined" v-model="advanced.distance" kind="length" :locale="locale" @validity="quantityValidity('advanced.distance', $event)" step=".5" /></label>
-              <label v-if="advancedOp==='edge-fillet' && selectedBody?.brep">{{ label('Тип скругления','Fillet type') }}<select v-model="advanced.filletMode" :aria-label="label('Тип скругления','Fillet type')" @change="quantityValidity('endRadius',true)"><option value="constant">{{ label('Постоянный радиус','Constant radius') }}</option><option value="variable">{{ label('Радиус A → B','Radius A → B') }}</option><option value="corner">{{ label('Угол трёх рёбер','Three-edge corner') }}</option><option value="partial-preview">{{ label("Частичная дуга · просмотр", "Partial arc preview") }}</option></select></label>
+              <label v-if="advancedOp==='edge-fillet' && selectedBody?.brep">{{ label('Тип скругления','Fillet type') }}<select v-model="advanced.filletMode" :aria-label="label('Тип скругления','Fillet type')" @change="quantityValidity('endRadius',true)"><option value="constant">{{ label('Постоянный радиус','Constant radius') }}</option><option value="variable">{{ label('Радиус A → B','Radius A → B') }}</option><option value="corner">{{ label('Угол трёх рёбер','Three-edge corner') }}</option><option value="partial-preview">{{ label("Частичная дуга · просмотр", "Partial arc preview") }}</option><option value="g2-rim-preview">{{ label('Кольцо G2','G2 rim') }}</option><option value="cuboid-preview">{{ label('Параллелепипед G2 · просмотр','G2 cuboid preview') }}</option></select></label>
+              <template v-if="cuboidPreviewActive">
+                <button v-if="bodyEditResult && !cuboidCommitAllowed && !cuboidQualificationRetry" type="button" :disabled="bodyEditPending || Object.keys(invalidQuantities).length>0" @click="checkCuboidPreview">{{ label('Проверить геометрию','Check geometry') }}</button>
+                <small v-if="cuboidCommitAllowed" role="status">{{ label('Геометрия проверена. Enter — применить.','Geometry checked. Enter to apply.') }}</small>
+                <small>{{ label('Предпросмотр всех рёбер осевого параллелепипеда.', 'Preview all edges of an axis-aligned cuboid.') }}</small>
+                <label>{{ label('Вершина','Vertex') }}<select v-model.number="cuboidVertex" :aria-label="label('Вершина','Vertex')">
+                  <option v-for="corner in [0,1,2,3,4,5,6,7]" :key="corner" :value="corner">
+                    {{ ['X','Y','Z'].map((axis,i)=>axis+' '+(corner & (1<<i)?'max':'min')).join(' · ') }}
+                  </option>
+                </select></label>
+                <label v-for="(axis,i) in ['X','Y','Z']" :key="cuboidVertex+'-'+axis">{{ label('Отступ','Setback') }} {{ axis }}
+                  <CadQuantityInput :aria-label="label('Отступ','Setback')+' '+axis" v-model="cuboidSetbacks[cuboidVertex][i]" kind="length" :locale="locale" :min=".01" @validity="quantityValidity('cuboid.'+i,$event)" />
+                </label>
+              </template>
+              <small v-if="advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='g2-rim-preview'" role="status">{{ label('Выберите полную внешнюю кромку в плоскости Z = 0. Отступ измеряется на обеих гранях. Esc — закрыть.', 'Select a complete outer rim in the Z = 0 plane. Setback is measured on both faces. Esc to close.') }}</small>
               <small v-if="advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='partial-preview'" role="status">{{ label('Только предпросмотр: проверка геометрии не завершена. Выберите одну внешнюю дугу кольца. Esc — закрыть.', 'Preview only: geometry checks remain incomplete. Select one outer quarter-circle of an annular body. Esc to close.') }}</small>
               <small v-if="advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='variable'">{{ label('Одно прямое ребро параллелепипеда, в том числе повёрнутого. Радиус сечения меняется линейно от A к B; оба радиуса положительны и различны.','One straight edge of a cuboid, including rotated parts. Cross-section radius varies linearly from A to B; both radii must be positive and different.') }}</small>
               <small v-if="advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='corner'">{{ label('Три ребра у вершины с максимальными X, Y, Z осевого параллелепипеда. Общий радиус; сферическое сопряжение.','Three edges at the maximum X, Y, Z corner of an axis-aligned cuboid. Equal radius with a spherical corner blend.') }}</small>
               <label v-if="advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='variable'">{{ label('Радиус B, мм','Radius B, mm') }}<CadQuantityInput :aria-label="label('Радиус B, мм','Radius B, mm')" data-field="endRadius" :aria-invalid="errorField==='endRadius'?'true':undefined" :aria-describedby="errorField==='endRadius'?'advanced-command-error':undefined" v-model="advanced.endRadius" kind="length" :locale="locale" :min=".01" @validity="quantityValidity('endRadius',$event)" /></label>
-              <label v-if="['edge-fillet','chamfer','curve'].includes(advancedOp)">{{ advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='variable'?label('Радиус A, мм','Radius A, mm'):label('Радиус / размер, мм','Radius / size, mm') }}<CadQuantityInput :aria-label="advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='variable'?label('Радиус A, мм','Radius A, mm'):label('Радиус / размер, мм','Radius / size, mm')" data-field="radius" :aria-invalid="errorField==='radius'?'true':undefined" :aria-describedby="errorField==='radius'?'advanced-command-error':undefined" v-model="advanced.radius" kind="length" :locale="locale" @validity="quantityValidity('advanced.radius', $event)" :min=".01" :max="advancedOp==='curve'?1000000:undefined" step=".5" /></label>
+              <label v-if="!cuboidPreviewActive && ['edge-fillet','chamfer','curve'].includes(advancedOp)">{{ advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='variable'?label('Радиус A, мм','Radius A, mm'):advancedOp==='edge-fillet' && advanced.filletMode==='g2-rim-preview'?label('Отступ, мм','Setback, mm'):label('Радиус / размер, мм','Radius / size, mm') }}<CadQuantityInput :aria-label="advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='variable'?label('Радиус A, мм','Radius A, mm'):advancedOp==='edge-fillet' && advanced.filletMode==='g2-rim-preview'?label('Отступ, мм','Setback, mm'):label('Радиус / размер, мм','Radius / size, mm')" data-field="radius" :aria-invalid="errorField==='radius'?'true':undefined" :aria-describedby="errorField==='radius'?'advanced-command-error':undefined" v-model="advanced.radius" kind="length" :locale="locale" @validity="quantityValidity('advanced.radius', $event)" :min=".01" :max="advancedOp==='curve'?1000000:undefined" step=".5" /></label>
               <label v-if="advancedOp==='edge-fillet' && !selectedBody?.brep">{{ label('Грани скругления','Fillet segments') }}<input v-model.number="filletSegments" type="number" min="2" max="32" step="1"></label>
               <label v-if="advancedOp==='split'||advancedOp==='transform'||advancedOp==='instance-transform'">{{ label('Ось','Axis') }}<select v-model="advanced.axis"><option>x</option><option>y</option><option>z</option></select></label>
               <small v-if="advancedOp==='split'">{{ label('Обе части сохраняются отдельными телами. Пунктир — плоскость разреза.', 'Both halves remain separate bodies. The dashed outline is the cutting plane.') }}</small>
@@ -3134,8 +3370,8 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
                 <label>X<CadQuantityInput aria-label="X" v-model="advanced.x" kind="length" :locale="locale" @validity="quantityValidity('advanced.x', $event)" /></label><label>Y<CadQuantityInput aria-label="Y" v-model="advanced.y" kind="length" :locale="locale" @validity="quantityValidity('advanced.y', $event)" /></label><label>Z<CadQuantityInput aria-label="Z" v-model="advanced.z" kind="length" :locale="locale" @validity="quantityValidity('advanced.z', $event)" /></label>
                 <label>{{ label('Поворот, °','Rotation, °') }}<CadQuantityInput :aria-label="label('Поворот, °','Rotation, °')" v-model="advanced.angle" kind="angle" :locale="locale" @validity="quantityValidity('advanced.angle', $event)" /></label><label>{{ label('Масштаб','Scale') }}<CadQuantityInput :aria-label="label('Масштаб','Scale')" v-model="advanced.scale" kind="scalar" :locale="locale" @validity="quantityValidity('advanced.scale', $event)" :min=".01" step=".1" /></label>
               </template>
-              <small v-if="bodyEditPending" role="status">{{ label('Вычисление предпросмотра… Esc — отмена.', 'Calculating preview… Esc to cancel.') }}</small>
-              <button v-if="bodyEditRetryVisible" type="button" :disabled="bodyEditPending || Object.keys(invalidQuantities).length>0" @click="workspace?.focus(); bodyEditRevision++">{{ label('Повторить вычисление','Retry calculation') }}</button>
+              <small v-if="bodyEditPending" role="status">{{ cuboidQualificationPending?label('Проверка геометрии… Esc — отмена.','Checking geometry… Esc to cancel.'):label('Вычисление предпросмотра… Esc — отмена.', 'Calculating preview… Esc to cancel.') }}</small>
+              <button v-if="bodyEditRetryVisible" type="button" :disabled="bodyEditPending || Object.keys(invalidQuantities).length>0" @click="retryBodyEdit">{{ label('Повторить вычисление','Retry calculation') }}</button>
               <CommandActions :ready="commandReady" :reason="commandBlockedReason" :locale="locale" @apply="applyCommand" @cancel="cancelCommand" />
             </div>
 
@@ -3238,7 +3474,7 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
               <button v-if="solidPreviewRetryVisible" type="button" :disabled="previewPending || Object.keys(invalidQuantities).length>0" @click="solidPreviewRevision++">{{ label('Повторить вычисление','Retry calculation') }}</button>
               <CommandActions :ready="commandReady" :reason="commandBlockedReason" :locale="locale" @apply="applyCommand" @cancel="cancelCommand" />
             </div>
-            <div v-if="pane === '2d' && operation === 'array'" class="operation-card">
+            <div v-if="pane === '2d' && operation === 'array'" class="operation-card sketch-array-card">
               <strong>{{ label('Круговые копии', 'Circular copies') }}</strong><small>{{ label('Количество включает исходный эскиз', 'Count includes the original sketch') }}</small>
               <small v-if="sketchEditPending" role="status">{{ label('Вычисляется предпросмотр…','Computing preview…') }}</small>
               <small v-if="sketchEditError" role="alert">{{ sketchEditFailure }}</small>
@@ -3248,7 +3484,7 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
               <CommandActions :ready="commandReady" :reason="commandBlockedReason" :locale="locale" @apply="applyCommand" @cancel="cancelCommand" />
             </div>
             <div v-if="pane === '2d' && !document.sketches.length && !draft.length" class="empty-hint"><strong>{{ label('Начните с контура', 'Start with a contour') }}</strong><span>{{ label('Выберите фигуру сверху и нарисуйте её мышью', 'Choose a tool above and draw with the mouse') }}</span></div>
-            <div v-if="pane === '3d' && !frozenBodyDisplay && !advancedOp && !document.bodies.length && !(document.sourceBodies?.length) && !document.curves?.length && !document.surfaces?.length && !solidActive" class="empty-hint"><strong>{{ label('Из плоской фигуры — в объём', 'Turn a flat shape into a solid') }}</strong><span>{{ label('Выберите эскиз слева и нажмите «Выдавить»', 'Select a sketch on the left and press Extrude') }}</span></div>
+            <div v-if="pane === '3d' && !frozenBodyDisplay && !document.frozenGraphBodies?.length && !advancedOp && !document.bodies.length && !(document.sourceBodies?.length) && !document.curves?.length && !document.surfaces?.length && !solidActive" class="empty-hint"><strong>{{ label('Из плоской фигуры — в объём', 'Turn a flat shape into a solid') }}</strong><span>{{ label('Выберите эскиз слева и нажмите «Выдавить»', 'Select a sketch on the left and press Extrude') }}</span></div>
             <div v-if="pane === '3d' && subtract" class="operation-card subtract-card" role="dialog" aria-modal="false" aria-labelledby="subtract-card-title">
               <strong id="subtract-card-title">{{ label('Вычесть: A − B', 'Subtract: A − B') }}</strong>
               <button type="button" class="subtract-field" data-field="booleanA" :aria-invalid="errorField==='booleanA'||subtract.a.some(id=>invalidSceneIds.includes(id))?'true':undefined" :aria-pressed="subtract.active === 'a'" @click="subtract.active = 'a'">
@@ -3469,6 +3705,7 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
               <template v-if="'absenceProven' in faceContactsResult">
                 <p role="status">{{ faceContactsResult.absenceProven ? label('Отсутствие самопересечений подтверждено.','Absence of self-intersections is proven.') : label('Отсутствие самопересечений не доказано.','Absence of self-intersections is unproven.') }}</p>
                 <p v-if="faceContactsResult.boundaryEmbedding" data-testid="boundary-embedding-summary">{{ faceContactsResult.boundaryEmbedding.proven ? label('Границы согласованы, замкнуты и не пересекаются.','Boundary agreement, closure and absence of intersections are proven.') : label('Полная проверка границ не завершена.','Complete boundary proof is unresolved.') }}</p>
+                <p v-if="faceContactsResult.boundaryEmbedding?.localContactFaces?.length" data-testid="local-contact-faces">{{ label('Грани с точными границами и проверенной формой, допущенные к локальной проверке контактов: ','Faces with exact boundaries and verified geometry eligible for local contact checks: ')+faceContactsResult.boundaryEmbedding.localContactFaces.length }}</p>
                 <p v-if="faceContactsResult.allFacesInjective">{{ label('Все грани проверены на самоналожение.','All faces are proven free of self-overlap.') }}</p>
                 <p v-else>{{ label('Не проверены или не доказаны грани: ','Unvisited or unproven faces: ')+faceContactsResult.faces.filter(f=>!faceAbsenceProven(f)).map(f=>f.face+1).join(', ') }}</p>
                 <p v-if="faceContactsResult.faces.some(f=>f.quotientProof?.proven)">{{ label('Самоналожение исключено на гранях со схлопнутой границей: ','Self-overlap is excluded on faces with a collapsed boundary: ')+faceContactsResult.faces.filter(f=>f.quotientProof?.proven).map(f=>f.face+1).join(', ')+label('. Гладкость в конечной точке не подтверждена.','. Endpoint smoothness is unqualified.') }}</p>
@@ -3479,6 +3716,7 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
               <p v-else role="status">{{ label('Проверка неполна: границы и касания могут быть не определены. Увеличьте лимит или проверьте участки отдельно.','Incomplete: boundaries and tangencies may be unresolved. Increase the limit or inspect regions separately.') }}</p>
               <label v-if="faceContactDefects.length">{{ label('Найденный контакт','Detected contact') }}<select v-model.number="faceContactIndex" :aria-label="label('Найденный контакт','Detected contact')"><option v-for="(p,i) in faceContactDefects" :key="p.faces.join('-')" :value="i">{{ label('Грани ','Faces ')+p.faces.map(f=>f+1).join(' / ') }}</option></select></label>
               <output v-if="faceContactSelected?.witness">{{ label('Интервалы точки, мм: ','Point intervals, mm: ')+faceContactSelected.witness.pointIntervalMm.map((d,i)=>'XYZ'[i]+': ['+d[0]+', '+d[1]+']').join(' · ') }}</output>
+              <label v-if="unresolvedFacePairs.length">{{ label('Неопределённая пара граней','Unresolved face pair') }}<select v-model.number="unresolvedFacePairIndex" :aria-label="label('Неопределённая пара граней','Unresolved face pair')"><option :value="-1">{{ label('Выберите пару','Choose a pair') }}</option><option v-for="(pair,i) in unresolvedFacePairs" :key="pair.faces.join('-')" :value="i">{{ pair.faces.map(face=>face+1).join(' / ') }}</option></select></label>
               <small>{{ label('Красный маркер — найденная точка. Пригодность объёма требует отдельных проверок.','Red marker: detected point. Solid validity requires separate checks.') }}</small>
             </template>
             <p v-if="faceContactsError" id="face-contacts-error" role="alert">{{ faceContactsError }}</p>

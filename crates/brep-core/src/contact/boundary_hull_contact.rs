@@ -73,17 +73,19 @@ fn contact_controls(model: &Model, face: usize) -> Vec<&[f64]> {
         .iter()
         .all(|c| c.weights.iter().all(|w| w.is_finite() && *w > 0.));
     if positive
-        && crate::face_domain::affine_support(&f.surface)
         && outer_curves
             .iter()
             .map(|c| c.control_points.len())
             .sum::<usize>()
             <= 64
+        && (crate::face_domain::affine_support(&f.surface)
+            || nurbs_core::surface_injectivity::certify_affine_parameterization(&f.surface).is_some())
     {
+        let poles = &f.surface.control_points;
         let anchors = [
-            f.surface.control_points[0][0].as_slice(),
-            f.surface.control_points[1][0].as_slice(),
-            f.surface.control_points[0][1].as_slice(),
+            poles[0][0].as_slice(),
+            poles[poles.len() - 1][0].as_slice(),
+            poles[0][poles[0].len() - 1].as_slice(),
         ];
         let noncollinear = [[0, 1], [0, 2], [1, 2]].into_iter().any(|axes| {
             matches!(
@@ -135,6 +137,8 @@ fn contact_controls(model: &Model, face: usize) -> Vec<&[f64]> {
 mod extended_support;
 mod periodic_cap;
 mod periodic_partition;
+pub(crate) mod periodic_span_contact;
+pub(crate) mod planar_quadrant;
 pub(crate) use periodic_cap::disjoint as periodic_cap_disjoint;
 
 fn full_use(model: &Model, coedge: &crate::Coedge) -> bool {
@@ -143,6 +147,22 @@ fn full_use(model: &Model, coedge: &crate::Coedge) -> bool {
             && trim.pcurve_parameter == coedge.pcurve.domain()
     })
 }
+/// Uses retained trim hulls only after the caller proves exact lifts and winding.
+pub(crate) fn trimmed_axis_separated(model: &Model, faces: [usize; 2]) -> bool {
+    let bounds = faces.map(|face| {
+        let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
+        for point in contact_controls(model, face) {
+            for (range, &coordinate) in bounds.iter_mut().zip(point) {
+                range[0] = range[0].min(coordinate);
+                range[1] = range[1].max(coordinate);
+            }
+        }
+        bounds
+    });
+    bounds.iter().flatten().all(|range| range[0] <= range[1])
+        && bounds[0].iter().zip(bounds[1]).any(|(a, b)| a[1] < b[0] || b[1] < a[0])
+}
+
 pub(crate) fn certify(model: &Model, faces: [usize; 2]) -> Option<Certificate> {
     certify_original(model, faces).or_else(|| {
         extended_support::certify(model, faces).map(|c| Certificate {
@@ -551,8 +571,39 @@ fn bezier_plane_vertex_only(
 // If one net reaches the plane only at the shared vertex, every possible
 // surface contact is that vertex. No tolerance or sampled normal is used.
 fn certify_vertex_plane(model: &Model, faces: [usize; 2]) -> Option<Certificate> {
+    certify_vertex_plane_with_controls(model, faces, faces.map(|f| contact_controls(model, f)))
+}
+
+/// Restrict all possible contacts of the complete supports to a shared
+/// vertex. This establishes localization independently of trim validity.
+pub(crate) fn support_vertex_contact(model: &Model, faces: [usize; 2]) -> Option<usize> {
+    let nets = faces.map(|f| {
+        model.faces[f].surface.control_points.iter().flatten()
+            .map(Vec::as_slice).collect()
+    });
+    certify_vertex_plane_with_controls(model, faces, nets)?.vertex
+}
+
+/// Only marked faces may use trimmed bounds. Each marking requires an
+/// independently certified planar outer loop and exact whole-edge lifts.
+pub(crate) fn contact_vertex_with_planar_bounds(
+    model: &Model, faces: [usize; 2], planar: [bool; 2],
+) -> Option<usize> {
+    let nets = std::array::from_fn(|i| {
+        if planar[i] {
+            contact_controls(model, faces[i])
+        } else {
+            model.faces[faces[i]].surface.control_points.iter().flatten()
+                .map(Vec::as_slice).collect()
+        }
+    });
+    certify_vertex_plane_with_controls(model, faces, nets)?.vertex
+}
+
+fn certify_vertex_plane_with_controls(
+    model: &Model, faces: [usize; 2], nets: [Vec<&[f64]>; 2],
+) -> Option<Certificate> {
     use cad_predicates::Sign;
-    let nets = faces.map(|f| contact_controls(model, f));
     if nets.iter().any(|n| n.len() > 64) {
         return None;
     }

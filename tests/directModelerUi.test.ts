@@ -92,7 +92,7 @@ vi.mock('../src/kernel/solidPreviewWorker',async()=>{
  const {applySolidSceneEdit}=await import('../src/kernel/solidSceneEdit')
  const {applySolidBrepTool}=await import('../src/kernel/solidBrepTool')
  const {applySolidNurbsEdit}=await import('../src/kernel/solidNurbsEdit')
- return {createSolidPreviewWorker:()=>({run:(job:any,options:any)=>(job.kind==='sketchSnaps'?sketchSnapsWorkerRun(job):job.kind==='bodySnaps'?bodySnapsWorkerRun(job):job.kind==='faceSketch'?faceSketchWorkerRun(job):job.kind==='bodyEdges'?bodyEdgesWorkerRun(job):job.kind==='topology'?topologyWorkerRun(job):job.kind==='curveDisplay'?undefined:job.kind==='profileDisplay'?undefined:job.kind==='surfaceMesh'?surfaceDisplayWorkerRun(job):job.kind==='surfaceBoundary'?boundaryWorkerRun(job):['shellDistance','faceDistance','surfaceDistance','curveDistance','measureVertices','measureEdge','manifoldMetrics'].includes(job.kind)?measurementWorkerRun(job):job.kind==='primitive'?primitiveWorkerRun(job):job.kind==='displayMesh'?displayWorkerRun(job):previewWorkerRun(job,options))??Promise.resolve().then(()=>(job.kind==='sketchSnaps'?sketchSnapGeometry(structuredClone([job.sketch])):job.kind==='bodySnaps'?bodySnapGeometry(job.body):job.kind==='faceSketch'?prepareSolidFaceSketch(job.body,job.face):job.kind==='bodyEdges'?solidBodyEdges(job.body):job.kind==='topology'?solidTopology(job.mesh):job.kind==='curveDisplay'?sampleSolidNurbsCurve(job.curve):job.kind==='profileDisplay'?retainedProfileDisplay(job.profile):job.kind==='surfaceMesh'?tessellateSolidNurbsSurface(job.item):job.kind==='surfaceBoundary'?measureSurfaceBoundaries(job.a,job.b,job.options):job.kind==='shellDistance'?measureShellDistance(job.options):job.kind==='faceDistance'?measureFaceDistance(job.options):job.kind==='surfaceDistance'?measureNurbsSurfaceDistance(job.a,job.b,job.toleranceMm,job.maxCells):job.kind==='curveDistance'?measureNurbsCurveDistance(job.a,job.b,job.toleranceMm,job.maxCells):job.kind==='measureVertices'?measureSolidVertices(job.a,job.indexA,job.b,job.indexB):job.kind==='measureEdge'?measureSolidEdgeCurvature(job.body,job.edge,job.parameter):job.kind==='primitive'?addSolidPrimitive(job.document,job.options):job.kind==='rushGraphImport'?importSolidRushGraph(job.document,job.text,job.group):job.kind==='displayMesh'?prepareSolidDisplay(job.mesh,job.brep,job.segments):job.kind==='restoreDocument'?parseDirectDocument(job.text):job.kind==='brepTool'?applySolidBrepTool(job.document,job.options):job.kind==='nurbsEdit'?applySolidNurbsEdit(job.document,job.options):job.kind==='pointEdit'?applySolidPointEdit(job.document,job.options):job.kind==='sketchEdit'?applySolidSketchEdit(job.document,job.options):job.kind==='minkowski3d'?applySolidMinkowski(job.document,job.options):job.kind==='boolean'?applySolidBoolean(job.document,job.options):job.kind==='sceneEdit'?applySolidSceneEdit(typeof job.document==='string'?parseDirectDocument(job.document):job.document,job.options):job.kind==='curveMatch'?matchSolidCurve(...job.args):job.kind==='surfaceMatch'?matchSolidSurface(...job.args):job.kind==='seamPrepare'?prepareSolidSurfaceSeams(...job.args):job.kind==='surfaceBuild'?buildSolidSurface(job.document,job.options):job.kind==='nurbsRefit'?refitSolidNurbs(job.document,job.options):job.kind==='profilePrepare'?prepareSolidProfile(job.document,job.ids,job.tolerance):job.kind==='profileEdit'?applySolidProfileEdit(job.document,job.options):job.kind==='bodyEdit'?applySolidBodyEdit(job.document,job.options):job.kind==='revolve'?applySolidRevolve(job.document,job.options):applyDirectExtrusionProfile(job.document,job.options))),cancel:()=>{},dispose:()=>{}})}
+ return {createSolidPreviewWorker:()=>({run:(job:any,options:any)=>(job.kind==='sketchSnaps'?sketchSnapsWorkerRun(job):job.kind==='bodySnaps'?bodySnapsWorkerRun(job):job.kind==='faceSketch'?faceSketchWorkerRun(job):job.kind==='bodyEdges'?bodyEdgesWorkerRun(job):job.kind==='topology'?topologyWorkerRun(job):job.kind==='curveDisplay'?undefined:job.kind==='profileDisplay'?undefined:job.kind==='surfaceMesh'?surfaceDisplayWorkerRun(job):job.kind==='surfaceBoundary'?boundaryWorkerRun(job):['shellDistance','faceDistance','surfaceDistance','curveDistance','measureVertices','measureEdge','manifoldMetrics'].includes(job.kind)?measurementWorkerRun(job):job.kind==='primitive'?primitiveWorkerRun(job):job.kind==='displayMesh'?displayWorkerRun(job):previewWorkerRun(job,options))??Promise.resolve().then(()=>(job.kind==='sketchSnaps'?sketchSnapGeometry(structuredClone([job.sketch])):job.kind==='bodySnaps'?bodySnapGeometry(job.body):job.kind==='faceSketch'?prepareSolidFaceSketch(job.body,job.face):job.kind==='bodyEdges'?solidBodyEdges(job.body):job.kind==='topology'?solidTopology(job.mesh):job.kind==='curveDisplay'?sampleSolidNurbsCurve(job.curve):job.kind==='profileDisplay'?retainedProfileDisplay(job.profile):job.kind==='surfaceMesh'?tessellateSolidNurbsSurface(job.item):job.kind==='surfaceBoundary'?measureSurfaceBoundaries(job.a,job.b,job.options):job.kind==='shellDistance'?measureShellDistance(job.options):job.kind==='faceDistance'?measureFaceDistance(job.options):job.kind==='surfaceDistance'?measureNurbsSurfaceDistance(job.a,job.b,job.toleranceMm,job.maxCells):job.kind==='curveDistance'?measureNurbsCurveDistance(job.a,job.b,job.toleranceMm,job.maxCells):job.kind==='measureVertices'?measureSolidVertices(job.a,job.indexA,job.b,job.indexB):job.kind==='measureEdge'?measureSolidEdgeCurvature(job.body,job.edge,job.parameter):job.kind==='primitive'?addSolidPrimitive(job.document,job.options):job.kind==='rushGraphImport'?importSolidRushGraph(job.document,job.text,job.group):job.kind==='displayMesh'?prepareSolidDisplay(job.mesh,job.brep,job.segments):job.kind==='restoreDocument'?parseDirectDocument(job.text):job.kind==='brepTool'?applySolidBrepTool(job.document,job.options):job.kind==='nurbsEdit'?applySolidNurbsEdit(job.document,job.options):job.kind==='pointEdit'?applySolidPointEdit(job.document,job.options):job.kind==='sketchEdit'?applySolidSketchEdit(job.document,job.options):job.kind==='minkowski3d'?applySolidMinkowski(job.document,job.options):job.kind==='boolean'?applySolidBoolean(job.document,job.options):job.kind==='sceneEdit'?applySolidSceneEdit(typeof job.document==='string'?parseDirectDocument(job.document):job.document,job.options):job.kind==='curveMatch'?matchSolidCurve(...job.args):job.kind==='surfaceMatch'?matchSolidSurface(...job.args):job.kind==='seamPrepare'?prepareSolidSurfaceSeams(...job.args):job.kind==='surfaceBuild'?buildSolidSurface(job.document,job.options):job.kind==='nurbsRefit'?refitSolidNurbs(job.document,job.options):job.kind==='profilePrepare'?prepareSolidProfile(job.document,job.ids,job.tolerance):job.kind==='profileEdit'?applySolidProfileEdit(job.document,job.options):job.kind==='bodyEdit'?applySolidBodyEdit(job.document,job.options):job.kind==='revolve'?applySolidRevolve(job.document,job.options):applyDirectExtrusionProfile(job.document,job.options))),warmup:()=>{},cancel:()=>{},dispose:()=>{}})}
 })
 afterEach(()=>{previewWorkerRun.mockReset();downloadArtifactBytes.mockReset();displayWorkerRun.mockReset();primitiveWorkerRun.mockReset();measurementWorkerRun.mockReset();boundaryWorkerRun.mockReset();surfaceDisplayWorkerRun.mockReset();topologyWorkerRun.mockReset();bodyEdgesWorkerRun.mockReset();faceSketchWorkerRun.mockReset();bodySnapsWorkerRun.mockReset();sketchSnapsWorkerRun.mockReset()})
 const svgWorkerRun=vi.hoisted(()=>vi.fn())
@@ -2335,7 +2335,10 @@ it('rejects an old revolve preview after undo and reuses the latest completed re
 it('keeps only the newest body edit and ignores a result after Escape',async()=>{
  const {applySolidBodyEdit}=await import('../src/kernel/solidBodyEdit')
  const requests:Array<{job:any;resolve:(value:any)=>void;reject:(error:Error)=>void}>=[]
- previewWorkerRun.mockImplementation(job=>job.kind==='restoreDocument'?undefined:new Promise((resolve,reject)=>requests.push({job,resolve,reject})))
+ previewWorkerRun.mockImplementation(job=>job.kind==='restoreDocument'?undefined:new Promise((resolve,reject)=>{
+  // The real worker snapshots the whole request at the transport boundary.
+  requests.push({job:structuredClone(job),resolve,reject})
+ }))
  const ui=await mount();await ui.click('Cube');const before=ui.doc();await ui.click('Split')
  expect(ui.button('Apply · Enter').props.disabled).toBe(true)
  await commandKey(ui,'Enter');expect(ui.doc()).toEqual(before)
@@ -3861,10 +3864,10 @@ it('retries a failed body calculation without changing inputs or adding history 
  expect(ui.doc()).toEqual(before);expect(ui.button('Apply · Enter').props.disabled).toBe(true)
  await ui.click('Retry calculation');const retry=requests.at(-1)!
  expect(retry).not.toBe(failed);expect(retry.job).toEqual(failed.job)
- expect(ui.button('Retry calculation').props.disabled).toBe(true)
+ expect(ui.text(ui.all()[0])).not.toContain('Retry calculation')
  retry.resolve(applySolidBodyEdit(retry.job.document,retry.job.options));await flushClearance()
  expect(ui.doc()).toEqual(before);expect(ui.text(ui.all()[0])).not.toContain('worker unavailable')
- expect(ui.button('Retry calculation').props.disabled).toBe(false)
+ expect(ui.text(ui.all()[0])).not.toContain('Retry calculation')
  const count=requests.length;await commandKey(ui,'Enter');await flushClearance();expect(requests).toHaveLength(count)
  expect(ui.doc().bodies).toHaveLength(2);await ui.click('↶');expect(ui.doc()).toEqual(before)
 })
@@ -4537,7 +4540,7 @@ it.each(['en','ru'])('keeps the complete command registry identified and explain
  for(const selection of [null,'Cube','Profile']){
   if(selection)await ui.click(selection)
   const commands=ui.commands(),current=commands.map(c=>c.id)
-  expect(commands).toHaveLength(99);expect(new Set(current).size).toBe(current.length)
+  expect(commands).toHaveLength(100);expect(new Set(current).size).toBe(current.length)
   if(ids.length)expect(current).toEqual(ids);else ids=current
   for(const command of commands){
    expect(command.label.trim(),command.id).not.toBe('')
@@ -4547,6 +4550,7 @@ it.each(['en','ru'])('keeps the complete command registry identified and explain
  expect(ids).toContain('repeat')
  expect(ids).toContain('scene-panel')
  expect(ids).toContain('profile-bridge-check')
+ expect(ids).toContain('sew-patches')
  for(const kind of ['box','wedge','cylinder','frustum','tube','cone','sphere','torus'])expect(ids).toContain('add-'+kind)
 })
 
@@ -4854,16 +4858,27 @@ it('previews G2 runout roles, ignores late responses and keeps retry and history
  const position=ui.all().find(n=>n.props['aria-label']==='Seam position, %')!
  position.props['onUpdate:modelValue'](80);await flushClearance();expect(requests).toHaveLength(2)
  const response=(job:any)=>({document:{...job.document,surfaces:[...job.document.surfaces,{id:job.options.id,name:'Runout preview',surface:source,segmentsU:4,segmentsV:4}]},error:'',report:null,runoutReport:{withinTolerance:true,complete:true}})
+ const curvatureRefusal={
+  document:null,error:'RUNOUT_CURVATURE_LIMIT',report:null,runoutWitnessPoint:[0.5,0.5,0.1],
+  runoutReport:{complete:false,withinTolerance:false,fields:[{
+   patch:0,curvatureDecision:'exceeds',witnessUv:[0.5,0.5],witnessCurvature:[12,13],
+  }]},
+ }
+ const markers=()=>ui.all().filter(n=>n.props['data-diagnostic']==='runout-curvature')
  const latest=response(requests[1].job);requests[1].resolve(latest);await flushClearance()
- requests[0].reject(Error('stale runout failure'));await flushClearance()
+ requests[0].resolve(curvatureRefusal);await flushClearance()
+ expect(markers()).toHaveLength(0)
  expect(ui.doc()).toEqual(before);expect(ui.button('Apply · Enter').props.disabled).toBe(false)
  expect(ui.text(ui.all().find(n=>n.props['data-testid']==='runout-report')!)).toBe('G2 and curvature ≤10/mm confirmed')
  await commandKey(ui,'Enter');expect(ui.doc().surfaces).toHaveLength(3)
  const committed=ui.doc();await ui.click('↶');expect(ui.doc()).toEqual(before);await ui.click('↷');expect(ui.doc()).toEqual(committed)
  await ui.click('↶');await ui.click('G2 end transition');await flushClearance()
- requests[2].reject(Error('RUNOUT_TARGET'));await flushClearance();expect(ui.doc()).toEqual(before)
+ requests[2].resolve(curvatureRefusal);await flushClearance();expect(ui.doc()).toEqual(before)
+ expect(markers()).toHaveLength(1)
  await ui.click('Retry calculation');await flushClearance();expect(requests).toHaveLength(4)
- await commandKey(ui,'Escape');requests[3].resolve(response(requests[3].job));await flushClearance()
+ expect(markers()).toHaveLength(0)
+ await commandKey(ui,'Escape');requests[3].resolve(curvatureRefusal);await flushClearance()
+ expect(markers()).toHaveLength(0)
  expect(ui.doc()).toEqual(before);expect(ui.all().some(n=>n.props['data-testid']==='runout-report')).toBe(false)
 })
 
@@ -4885,11 +4900,16 @@ it.each(['en','ru'])('builds and restores a native G2 runout through the command
  ui.all().find(n=>n.tag==='select'&&n.props['aria-label']===(locale==='ru'?'Край исходной поверхности':'Source edge'))!.props['onUpdate:modelValue']('vMax');await nextTick()
  ui.all().find(n=>n.tag==='select'&&n.props['aria-label']===curveRole)!.props.onChange({target:{value:'native-runout-curve'}});await flushClearance()
  await vi.waitFor(()=>expect(ui.text(ui.all().find(n=>n.props['data-testid']==='runout-report')!)).toBe(locale==='ru'?'Кривизна превышает 10 мм⁻¹. Измените размер или форму перехода.':'Curvature exceeds 10/mm. Change the transition size or shape.'))
+ const witness=ui.all().find(n=>n.props['data-testid']==='runout-curvature-witness')
+ expect(witness).toBeDefined()
+ expect(ui.all().filter(n=>n.props['data-diagnostic']==='runout-curvature')).toHaveLength(1)
+ expect(ui.text(witness!)).toMatch(locale==='ru'?/^Участок \d+ · u=.* v=.* мм⁻¹$/:/^Patch \d+ · u=.* v=.* mm⁻¹$/)
  expect(ui.button(apply).props.disabled).toBe(true);expect(ui.doc()).toEqual(before)
  ui.all().find(n=>n.tag==='select'&&n.props['aria-label']===curveRole)!.props.onChange({target:{value:'wide-native-runout-curve'}})
  ui.all().find(n=>n.props['aria-label']===(locale==='ru'?'Положение шва, %':'Seam position, %'))!.props['onUpdate:modelValue'](50)
  quantityField(ui,locale==='ru'?'Длина касательных, мм':'Tangent length, mm').props['onUpdate:modelValue']('0.5 mm');await flushClearance()
  await vi.waitFor(()=>expect(ui.button(apply).props.disabled,ui.text(ui.all()[0])).toBe(false),{timeout:5000})
+ expect(ui.all().filter(n=>n.props['data-diagnostic']==='runout-curvature')).toHaveLength(0)
  expect(ui.doc()).toEqual(before)
  expect(ui.text(ui.all().find(n=>n.props['data-testid']==='runout-report')!)).toBe(locale==='ru'?'G2 и кривизна ≤10 мм⁻¹ подтверждены':'G2 and curvature ≤10/mm confirmed')
  await commandKey(ui,'Enter');const committed=ui.doc()
@@ -5138,7 +5158,7 @@ const MATRIX_STEPS=['palette','shortcut','exactInput','preview','apply','escape'
 // Known defects found by the matrix and recorded in the C2 roadmap row: "<command>:<step>".
 const MATRIX_KNOWN_FAILURES=new Set<string>([])
 type MatrixUi=Awaited<ReturnType<typeof mount>>
-type MatrixFixture={name:string;other:string;draft?:string;setup:(ui:MatrixUi)=>Promise<void>}
+type MatrixFixture={name:string;other:string;draft?:string|(()=>string);preferredFor?:string|readonly string[];setup:(ui:MatrixUi)=>Promise<void>}
 const MATRIX_FIXTURES:MatrixFixture[]=[
  {name:'empty selection',other:'Cube',setup:async()=>{}},
  {name:'closed sketch',other:'Cube',setup:async ui=>{await ui.click('Profile')}},
@@ -5153,6 +5173,36 @@ const MATRIX_FIXTURES:MatrixFixture[]=[
  {name:'NURBS curve',other:'Cube',setup:async ui=>{await ui.click('NURBS curve')}},
  {name:'NURBS surface',other:'Cube',setup:async ui=>{await ui.click('NURBS surface')}},
  // Seeded fixtures with inputs the commands accept; they replace the default draft, so `other` is a seeded object.
+ {name:'nested exact bodies',other:'Spare body',preferredFor:['brep-difference','brep-xor'],draft:()=>stringifyMeshJson({
+  version:1,sketches:[],bodies:[
+   matrixBox('Stock',[0,0,0],[8,8,4]),matrixBox('Cutter',[4,4,1],[6,6,3]),matrixBox('Spare body',[0,0,0],[2,2,2]),
+  ]}),
+  setup:async ui=>{
+   if(ui.doc().bodies.some(body=>body.id==='Cutter')){
+    await ui.click('Stock');await ui.click('Cutter',true)
+   }else{
+    await ui.click(ui.doc().bodies.find(body=>body.id!=='Spare body')!.name)
+    await ui.click('Spare body',true)
+   }
+  }},
+ {name:'open contour with a repairable gap',other:'Other profile',preferredFor:'profile-prepare',draft:matrixDraft({sketches:[
+  {id:'open-contour',name:'Open contour',closed:false,points:[[0,0],[10,0],[10,10],[0,10],[0,.001]]},
+  matrixRectangle('Other profile',20,20)]}),
+  setup:async ui=>{await ui.click('Open contour')}},
+ {name:'overlapping polygon profiles',other:'Other profile',preferredFor:'profile-intersection',draft:matrixDraft({sketches:[
+  matrixRectangle('Profile A',0,0),matrixRectangle('Profile B',1,1),matrixRectangle('Other profile',1.5,1.5)]}),
+  setup:async ui=>{
+   const sketches=ui.doc().sketches
+   if(sketches.some(sketch=>sketch.id==='profile-b')){
+    await ui.click('Profile A');await ui.click('Profile B',true)
+   }else{
+    await ui.click(sketches.find(sketch=>sketch.id!=='other-profile')!.name)
+    await ui.click('Other profile',true)
+   }
+  }},
+ {name:'polygon sections on separate planes',other:'Other profile',preferredFor:'loft',draft:matrixDraft({sketches:[
+  matrixRectangle('Lower section',0,0),{...matrixRectangle('Upper section',.5,.5),plane:{origin:[0,0,3],u:[1,0,0],v:[0,1,0]}},matrixRectangle('Other profile',8,8)]}),
+  setup:async ui=>{await ui.click('Lower section');await ui.click('Upper section',true)}},
  {name:'two NURBS curves',other:'Other curve',draft:matrixDraft({curves:[
   {id:'loft-a',name:'Section A',curve:{degree:1,knots:[0,0,1,1],controlPoints:[[0,0,0],[10,0,0]],weights:[1,1]}},
   {id:'loft-b',name:'Section B',curve:{degree:1,knots:[0,0,1,1],controlPoints:[[0,0,10],[10,0,10]],weights:[1,1]}},
@@ -5170,6 +5220,13 @@ const MATRIX_FIXTURES:MatrixFixture[]=[
  {name:'undo history',other:'Cube',setup:async ui=>{await ui.click('Box');await settle();await ui.click('↶');await settle()}},
 ]
 function matrixDraft(extra:Record<string,unknown>){return JSON.stringify({version:1,sketches:[],bodies:[],...extra})}
+function matrixBox(name:string,min:number[],max:number[]){
+ const brep=createBrepBox(min,max),{positions,indices}=tessellateNurbsBrep(brep,1)
+ return {id:name,name,brep,mesh:{positions,indices}}
+}
+function matrixRectangle(name:string,x:number,y:number){
+ return {id:name.toLowerCase().replaceAll(' ','-'),name,closed:true,points:[[x,y],[x+2,y],[x+2,y+2],[x,y+2]]}
+}
 function matrixSurfaces(){
  const surface={degreeU:3,degreeV:3,knotsU:[0,0,0,0,1,1,1,1],knotsV:[0,0,0,0,1,1,1,1],controlPoints:Array.from({length:4},(_,i)=>Array.from({length:4},(_,j)=>[i,j,.15*i*i+.1*i*j+.2*j*j])),weights:Array.from({length:4},(_,i)=>Array.from({length:4},(_,j)=>1+.03*i+.02*j+.01*i*j))}
  const a={id:'match-a',name:'Match reference',surface,segmentsU:4,segmentsV:4},b=structuredClone(a),c=structuredClone(a)
@@ -5184,7 +5241,8 @@ function matrixRunout(){
  return {surfaces:[{id:'source-runout',name:'Source runout',surface:source,segmentsU:4,segmentsV:4},{id:'end-runout',name:'End runout',surface:plane,segmentsU:4,segmentsV:4},{id:'other-surface',name:'Other surface',surface:other,segmentsU:4,segmentsV:4}],
   curves:[{id:'runout-curve',name:'Runout curve',curve:{degree:1,knots:[0,0,1,1],controlPoints:[[0,1,.1],[1,1,.1]],weights:[1,1]}}]}
 }
-const mountFixture=(fixture:MatrixFixture)=>mount({},fixture.draft)
+const mountFixture=(fixture:MatrixFixture)=>mount({},typeof fixture.draft==='function'?fixture.draft():fixture.draft)
+const matrixPreferredIds=(fixture:MatrixFixture)=>typeof fixture.preferredFor==='string'?[fixture.preferredFor]:fixture.preferredFor??[]
 // Jobs that only feed display, snapping or restore; a worker error there is not a command failure.
 const DISPLAY_JOBS=new Set(['restoreDocument','displayMesh','topology','bodyEdges','bodySnaps','sketchSnaps','surfaceMesh','curveDisplay','profileDisplay','faceSketch','surfaceBoundary'])
 const settle=async(ms=120)=>{await new Promise(resolve=>setTimeout(resolve,ms));await flushClearance()}
@@ -5226,7 +5284,8 @@ async function runSolidRow(id:string,fixture:MatrixFixture):Promise<MatrixRow>{
  if(kind==='modal'){
   const {enabled,reason}=await awaitApply(ui)
   const jobs=[...new Set(commandJobs())],marker=ui.all().some(n=>n.props['data-preview']!==undefined)
-  if(enabled)set('preview','pass',jobs.length?`worker ${jobs.join(',')}`:marker?'data-preview marker':'synchronous preview, Apply enabled')
+  if(id==='brep-difference'&&enabled)set('preview','skip','guided selection; geometry is computed on Apply')
+  else if(enabled)set('preview','pass',jobs.length?`worker ${jobs.join(',')}`:marker?'data-preview marker':'synchronous preview, Apply enabled')
   else set('preview',reason?'skip':'fail',reason?`Apply blocked for this fixture: ${reason}`:'Apply disabled without a stated reason')
   await commandKey(ui,'Escape');await settle(60)
   set('escape',!applyButton(ui)&&same(ui.doc(),before)?'pass':'fail',applyButton(ui)?'command still active':same(ui.doc(),before)?undefined:'document changed')
@@ -5346,10 +5405,11 @@ it('C2 matrix: drives every palette command through palette, shortcut, input, pr
   resetWorkers();const ui=await mountFixture(fixture);await fixture.setup(ui)
   for(const c of ui.commands()){
    if(!labels.has(c.id))labels.set(c.id,{label:c.label,reason:c.disabledReason})
-   if(c.enabled!==false&&!fixtureFor.has(c.id))fixtureFor.set(c.id,fixture)
+   if(c.enabled!==false&&(matrixPreferredIds(fixture).includes(c.id)||(!fixture.preferredFor&&!fixtureFor.has(c.id))))fixtureFor.set(c.id,fixture)
   }
   unmountAll()
  }
+ for(const fixture of MATRIX_FIXTURES)for(const id of matrixPreferredIds(fixture))expect(fixtureFor.get(id)).toBe(fixture)
  // Downloads and file handoff leave the modeler; Repeat is its own matrix step.
  const external=new Set(['bake','to-mesh','download-svg','download-blender','download-json','download-scad','repeat'])
  for(const [id,{label,reason}] of labels){
@@ -5359,7 +5419,17 @@ it('C2 matrix: drives every palette command through palette, shortcut, input, pr
    rows.push({source:'solid',id,label,kind:'skipped',fixture:'-',steps:Object.fromEntries(MATRIX_STEPS.map(step=>[step,{status:'skip' as const,note}]))})
    continue
   }
-  try{rows.push(await runSolidRow(id,fixture))}catch(error){
+  try{
+   const row=await runSolidRow(id,fixture)
+   if(matrixPreferredIds(fixture).includes(id)){
+    const steps=row.kind==='modal'&&id!=='brep-difference'?['preview','apply','undoRedo']:['apply','undoRedo']
+    for(const step of steps){
+     const cell=row.steps[step]
+     if(cell.status==='skip')row.steps[step]={status:'fail',note:cell.note}
+    }
+   }
+   rows.push(row)
+  }catch(error){
    rows.push({source:'solid',id,label,kind:'error',fixture:fixture.name,steps:Object.fromEntries(MATRIX_STEPS.map(step=>[step,{status:'fail' as const,note:String((error as Error).stack??error).split('\n').slice(0,3).join(' ').slice(0,240)}]))})
    unmountAll()
   }
@@ -5849,4 +5919,99 @@ it('marks the sweep deviation field when the framed sweep exceeds its budget',as
  const field=ui.all(ui.all().find(n=>n.tag==='label'&&ui.text(n).startsWith('Deviation budget, mm'))!).find(n=>n.tag==='input')!
  expect(field.props['aria-invalid']).toBe(true)
  expect(invalidRows(ui).length).toBe(2)
+})
+
+it('edits cuboid corner setbacks and keeps retry and Escape preview-only',async()=>{
+ const brep=createBrepBox([0,0,0],[8,16,32])
+ const body={id:'cuboid-preview-stock',name:'Cuboid preview stock',brep,mesh:tessellateNurbsBrep(brep,2)}
+ const ui=await mount({seedDocument:{version:1,sketches:[],bodies:[body]}})
+ await flushClearance()
+ const before=ui.doc()
+ await ui.click('Edges')
+ const edge=ui.all(ui.svg()).find(n=>n.props['data-topology-edge']===brep.topologyIds!.edges[0])!
+ edge.props.onPointerdown(ui.event(edge));await nextTick();await ui.click('Fillet 3D')
+ const requests:Array<{job:Extract<import('../src/kernel/mainSolidProtocol').MainSolidJob,{kind:'cuboidBlendPreview'}>;resolve:(value:unknown)=>void;reject:(error:Error)=>void}>=[]
+ previewWorkerRun.mockImplementation(job=>job.kind==='cuboidBlendPreview'
+  ?new Promise((resolve,reject)=>requests.push({job,resolve,reject})):undefined)
+ try{
+  ui.all().find(n=>n.tag==='select'&&n.props['aria-label']==='Fillet type')!.props['onUpdate:modelValue']('cuboid-preview')
+  await flushClearance()
+  expect(requests[0].job.vertexSetbacks).toHaveLength(8)
+  ui.all().find(n=>n.tag==='select'&&n.props['aria-label']==='Vertex')!.props['onUpdate:modelValue'](5)
+  await nextTick()
+  quantityField(ui,'Setback X').props['onUpdate:modelValue']('1.25')
+  await flushClearance()
+  expect(requests).toHaveLength(2)
+  expect(requests[1].job.vertexSetbacks[5]).toEqual([1.25,.75,.75])
+  expect(requests[1].job.vertexSetbacks[0]).toEqual([.75,.75,.75])
+  requests[1].reject(Error('Temporary preview failure'))
+  await flushClearance()
+  await ui.click('Retry calculation')
+  await flushClearance()
+  expect(requests[2].job.vertexSetbacks).toEqual(requests[1].job.vertexSetbacks)
+  expect(ui.button('Apply · Enter').props.disabled).toBe(true)
+  await ui.click('Cancel · Esc')
+  for(const request of [requests[0],requests[2]])request.resolve({body})
+  await flushClearance()
+  expect(ui.doc()).toEqual(before)
+  expect(ui.all().some(n=>n.tag==='select'&&n.props['aria-label']==='Vertex')).toBe(false)
+ }finally{previewWorkerRun.mockReset()}
+})
+
+it('applies only the qualified cuboid preview for the current setbacks and restores history',async()=>{
+ const brep=createBrepBox([0,0,0],[8,16,32])
+ const body={id:'cuboid-qualified-stock',name:'Cuboid qualified stock',brep,mesh:tessellateNurbsBrep(brep,2)}
+ const changedBrep=createBrepBox([0,0,0],[7,16,32])
+ const candidate={...body,brep:changedBrep,mesh:tessellateNurbsBrep(changedBrep,2)}
+ const ui=await mount({seedDocument:{version:1,sketches:[],bodies:[body]}})
+ await flushClearance()
+ const before=ui.doc()
+ await ui.click('Edges')
+ const edge=ui.all(ui.svg()).find(n=>n.props['data-topology-edge']===brep.topologyIds!.edges[0])!
+ edge.props.onPointerdown(ui.event(edge));await nextTick();await ui.click('Fillet 3D')
+ const requests:Array<(reply:unknown)=>void>=[]
+ const previewSetbacks:number[][][]=[]
+ previewWorkerRun.mockImplementation(job=>{
+  if(job.kind!=='cuboidBlendPreview')return undefined
+  if(job.qualify)return new Promise(resolve=>requests.push(resolve))
+  previewSetbacks.push(job.vertexSetbacks.map(row=>[...row]))
+  return Promise.resolve({body:candidate,evidence:{qualification:{status:'preview-only',commitAllowed:false}}})
+ })
+ try{
+  ui.all().find(n=>n.tag==='select'&&n.props['aria-label']==='Fillet type')!.props['onUpdate:modelValue']('cuboid-preview')
+  await flushClearance()
+  await ui.click('Check geometry')
+  await flushClearance()
+  expect(ui.button('Apply · Enter').props.disabled).toBe(true)
+  quantityField(ui,'Setback X').props['onUpdate:modelValue']('1.25')
+  await flushClearance()
+  const reply={body:candidate,evidence:{qualification:{status:'qualified',commitAllowed:true}}}
+  requests[0](reply)
+  await flushClearance()
+  expect(ui.button('Apply · Enter').props.disabled).toBe(true)
+  await ui.click('Check geometry')
+  await flushClearance()
+  requests[1](reply)
+  await flushClearance()
+  expect(ui.button('Apply · Enter').props.disabled).toBe(false)
+  await ui.click('Apply · Enter')
+  await flushClearance()
+  const after=ui.doc()
+  expect(after.bodies[0].brep?.vertices).toEqual(changedBrep.vertices)
+  await ui.click('↶');expect(ui.doc()).toEqual(before)
+  await ui.click('↷');expect(ui.doc()).toEqual(after)
+  await ui.click('↶');await flushClearance()
+  expect(ui.doc()).toEqual(before)
+  await ui.click('Repeat · Shift R')
+  await flushClearance()
+  quantityField(ui,'Setback X').props['onUpdate:modelValue']('1.5')
+  await flushClearance()
+  expect(previewSetbacks.at(-1)?.[0][0]).toBe(1.5)
+  await ui.click('Cancel · Esc')
+  await ui.click('Repeat · Shift R')
+  await flushClearance()
+  expect(previewSetbacks.at(-1)?.[0][0]).toBe(1.25)
+  expect(ui.button('Apply · Enter').props.disabled).toBe(true)
+  expect(ui.doc()).toEqual(before)
+ }finally{previewWorkerRun.mockReset()}
 })

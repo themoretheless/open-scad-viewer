@@ -43,7 +43,7 @@ pub struct Report {
     pub faces: Vec<Face>,
 }
 pub fn inspect(model: &Model, max_spans: usize) -> Result<Report> {
-    inspect_impl(model, max_spans, 0, true, &[])
+    inspect_impl(model, max_spans, 0, true, &[], false)
 }
 /// Independent shared budgets for contraction spans and oblique refinement.
 /// A successful alternative proves the same whole-chart injectivity property.
@@ -52,7 +52,10 @@ pub fn inspect_with_linear(
     max_spans: usize,
     max_linear_cells: usize,
 ) -> Result<Report> {
-    inspect_impl(model, max_spans, max_linear_cells, false, &[])
+    inspect_impl(model, max_spans, max_linear_cells, false, &[], false)
+}
+pub(crate) fn inspect_active(model: &Model, max_spans: usize) -> Result<Report> {
+    inspect_impl(model, max_spans, 0, true, &[], true)
 }
 fn inspect_impl(
     model: &Model,
@@ -60,8 +63,13 @@ fn inspect_impl(
     max_linear_cells: usize,
     legacy: bool,
     proposals: &[Option<[[i8; 3]; 2]>],
+    active_intervals: bool,
 ) -> Result<Report> {
-    model.validate_boundary_diagnostic_inputs()?;
+    if active_intervals {
+        model.validate_active_edge_geometry()?;
+    } else {
+        model.validate_boundary_diagnostic_inputs()?;
+    }
     if max_spans == 0 || max_spans > 100_000 || max_linear_cells > 100_000 {
         return Err(Error::new(
             "BREP_INJECTIVITY_BUDGET",
@@ -151,7 +159,7 @@ pub fn inspect_with_projections(
     max_linear_cells: usize,
     proposals: &[Option<[[i8; 3]; 2]>],
 ) -> Result<Report> {
-    inspect_impl(model, max_spans, max_linear_cells, false, proposals)
+    inspect_impl(model, max_spans, max_linear_cells, false, proposals, false)
 }
 
 pub(crate) fn declared_pole(model:&Model,face:usize)->Option<(usize,usize,usize)> {

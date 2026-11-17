@@ -62,10 +62,12 @@ export interface PeriodicStockIntersectionRequest {
   side: NurbsBrep
   stock: NurbsBrep
   toleranceUv: number
+  mixedVolumeErrorMm3?: number
 }
 
 export interface PeriodicStockIntersectionReport extends Omit<PeriodicBandReport, 'source'> {
   source: PeriodicStockIntersectionRequest & { op: 'brep_intersect_periodic_stock_band' }
+  mixedVolumeBoundsMm3?: [number, number]
 }
 
 const stockIntersectionOp = 'brep_intersect_periodic_stock_band' as const
@@ -74,21 +76,39 @@ export function periodicStockIntersectionSourceKey({
   side,
   stock,
   toleranceUv,
+  mixedVolumeErrorMm3,
 }: PeriodicStockIntersectionRequest): string {
-  return canonicalJson({ op: stockIntersectionOp, side, stock, toleranceUv })
+  return canonicalJson({
+    op: stockIntersectionOp, side, stock, toleranceUv,
+    ...(mixedVolumeErrorMm3 === undefined ? {} : { mixedVolumeErrorMm3 }),
+  })
 }
 
 export function validPeriodicStockIntersectionReport(
   value: unknown,
   sourceKey: string,
 ): value is PeriodicStockIntersectionReport {
-  return validBandSummary(value, sourceKey)
+  if (!validBandSummary(value, sourceKey)) return false
+  const report = value as PeriodicStockIntersectionReport
+  const error = report.source.mixedVolumeErrorMm3
+  const bounds = report.mixedVolumeBoundsMm3
+  if (error === undefined) return bounds === undefined
+  return (
+    Number.isFinite(error) && error > 0 &&
+    Array.isArray(bounds) && bounds.length === 2 && bounds.every(Number.isFinite) &&
+    bounds[0] > 0 && bounds[0] <= bounds[1] && bounds[1] - bounds[0] <= error &&
+    bounds[0] <= report.volumeBoundsMm3[1] && report.volumeBoundsMm3[0] <= bounds[1]
+  )
 }
 
 export function intersectPeriodicStockBand({
   side,
   stock,
   toleranceUv,
+  mixedVolumeErrorMm3,
 }: PeriodicStockIntersectionRequest): PeriodicStockIntersectionReport {
-  return callGeometryRust(stockIntersectionOp, { side, stock, toleranceUv })
+  return callGeometryRust(stockIntersectionOp, {
+    side, stock, toleranceUv,
+    ...(mixedVolumeErrorMm3 === undefined ? {} : { mixedVolumeErrorMm3 }),
+  })
 }

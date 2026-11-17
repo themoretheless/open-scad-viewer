@@ -55,6 +55,31 @@ fn actual_two_roots_publish_disjoint_world_arcs_and_both_original_trim_projectio
     );
 }
 #[test]
+fn multispan_atlas_builds_both_world_branches_and_paired_trims() {
+    let owner = ss::construct_qualified_ss_branches(&fixture::two_spans(), Default::default()).unwrap();
+    let ss::QualifiedSurfaceIntersection::RegularOpenArcs(o) = owner else {
+        panic!("expected paired open branches");
+    };
+    assert!(o.covers_entire_surfaces());
+    assert_eq!(o.branches().len(), 2);
+    assert_eq!(o.trims().len(), 4);
+    let mut roots = Vec::new();
+    for (i, trims) in o.trims().chunks_exact(2).enumerate() {
+        assert_eq!([trims[0].surface, trims[1].surface], [0, 1]);
+        let station = o.station(i, 0.5, 10_000).unwrap();
+        assert_eq!(station.free_axis(), ss::FiberAxis::FirstU);
+        let image = station.report().root_image.unwrap();
+        let v = if image[0][1] < 0.25 { 0.125 } else { 0.625 };
+        for ([lo, hi], value) in image.into_iter().zip([v, 0.375, v]) {
+            assert!(lo <= value && value <= hi);
+        }
+        roots.push(v);
+    }
+    roots.sort_by(f64::total_cmp);
+    assert_eq!(roots, vec![0.125, 0.625]);
+    o.reverify().unwrap();
+}
+#[test]
 fn nonlinear_original_world_arc_is_not_replaced_by_a_sampled_polyline() {
     let o = ss::assemble_physical_fiber_branches(components(&mixed::sources()), Default::default())
         .unwrap();

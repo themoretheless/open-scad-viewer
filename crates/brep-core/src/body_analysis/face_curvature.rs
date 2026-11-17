@@ -108,10 +108,12 @@ fn shape_bound(
         return Ok(None);
     }
     // An unresolved arithmetic enclosure cannot become a positive receipt.
-    match spectral_bounds(tensor) {
-        Ok(b) => Ok(b),
-        Err(_) => Ok(None),
-    }
+    let tensor_bound = spectral_bounds(tensor).ok().flatten();
+    Ok(match (tensor_bound, shape.principal_curvature_upper) {
+        (Some([lower, upper]), Some(tight)) if tight >= lower => Some([lower, upper.min(tight)]),
+        (None, Some(tight)) => Some([0., tight]),
+        (bound, _) => bound,
+    })
 }
 /// What every curvature probe of one face shares: the face and its trimmed
 /// domain, the admitted curvature maximum, work limits and the optional

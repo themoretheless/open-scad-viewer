@@ -135,3 +135,68 @@ pub fn partition_ruled_network(
         exact_work,
     })
 }
+
+/// A private cut of all original shell faces incident to one corner.
+pub struct CornerSection {
+    pub network: AutomaticNetwork,
+    pub corner_sectors: Vec<usize>,
+    pub rim_vertices: Vec<usize>,
+}
+
+/// Section the whole corner fan with a common cutter. Select the material
+/// sectors by their original vertex, and require one closed rim before the
+/// resulting sectors can be used by a replacement builder.
+pub fn partition_corner_fan(
+    source: &Model,
+    shell: usize,
+    vertex: usize,
+    cutter: &Model,
+    cutter_face: usize,
+    limits: super::CutLimits,
+) -> Result<CornerSection> {
+    source.validate()?;
+    let shell = source.shells.get(shell).filter(|shell| shell.closed)
+        .ok_or_else(|| invalid("Corner section requires a closed original shell"))?;
+    let edges_of = |model: &Model, face: usize| {
+        let f = &model.faces[face];
+        std::iter::once(f.outer).chain(f.holes.iter().copied()).flat_map(|w|
+            model.loops[w].coedges.iter().map(|c| c.edge)).collect::<Vec<_>>()
+    };
+    let contains_corner = |model: &Model, face: usize| {
+        edges_of(model, face).iter().any(|&e| model.edges[e].vertices.contains(&vertex))
+    };
+    let faces = shell.faces.iter().map(|f| f.face)
+        .filter(|&f| contains_corner(source, f)).collect::<Vec<_>>();
+    if faces.len() < 3 {
+        return Err(invalid("Expected at least three original corner supports"));
+    }
+    let network = partition_ruled_network(
+        source, &faces, cutter, cutter_face,
+        limits.tolerance_uv, limits.max_cells, limits.max_exact,
+    )?;
+    let mut corner_sectors = Vec::with_capacity(faces.len());
+    let mut incidents = BTreeMap::<usize, usize>::new();
+    let mut rim = BTreeSet::new();
+    for section in &network.sections {
+        let [a, b] = section.faces;
+        let sector = match [a, b].map(|f| contains_corner(&network.model, f)) {
+            [true, false] => a,
+            [false, true] => b,
+            _ => return Err(unproven("Section does not separate the corner on each support")),
+        };
+        corner_sectors.push(sector);
+        rim.extend(section.edges.iter().copied());
+        for edge in edges_of(&network.model, sector) {
+            *incidents.entry(edge).or_default() += 1;
+        }
+    }
+    if incidents.iter().any(|(e, n)| *n != if rim.contains(e) { 1 } else { 2 })
+        || rim.iter().any(|e| !incidents.contains_key(e))
+    {
+        return Err(unproven("Cut edges do not bound precisely the corner sectors"));
+    }
+    let rim_vertices = crate::region_replacement::closed_rim_vertex_cycle(
+        rim.into_iter().map(|edge| network.model.edges[edge].vertices),
+    ).map_err(|_| unproven("Corner cut does not have one simple closed rim"))?;
+    Ok(CornerSection { network, corner_sectors, rim_vertices })
+}

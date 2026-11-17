@@ -2,7 +2,7 @@
 import {computed} from 'svet'
 import CadQuantityInput from './CadQuantityInput.svt'
 import type {DirectDocument} from '../app/directModeling'
-import type {G2RunoutReport} from '../kernel/geometricG2'
+import {strongestRunoutCurvature,type G2RunoutReport} from '../kernel/geometricG2'
 import type {SurfaceJetBoundary} from '../kernel/nurbsConstructors'
 const props=defineProps<{label:(ru:string,en:string)=>string;locale:string;surfaces:NonNullable<DirectDocument['surfaces']>;curves:NonNullable<DirectDocument['curves']>;curveInvalid:boolean;planeInvalid:boolean;report?:G2RunoutReport}>()
 const inputs=defineModel<string[]>('inputs',{required:true})
@@ -20,6 +20,15 @@ const status=computed(()=>{
  if(r.seamWithinTolerance)return props.label('Кривизна или невырожденность не подтверждены. Измените параметры или повторите проверку.','Curvature or regularity unproven. Adjust parameters or retry.')
  return props.label('G2 не подтверждена. Измените параметры перехода.','G2 unproven. Adjust the transition parameters.')
 })
+const curvatureWitness=computed(()=>{
+ const strongest=strongestRunoutCurvature(props.report)
+ if(!strongest)return ''
+ const format=new Intl.NumberFormat(props.locale==='ru'?'ru':'en',{maximumSignificantDigits:8,useGrouping:false})
+ const interval=strongest.curvature.map(value=>format.format(value)).join(' … ')
+ const [u,v]=strongest.uv.map(value=>format.format(value))
+ const patch=strongest.patch+1
+ return props.label(`Участок ${patch} · u=${u}, v=${v} · ≈ ${interval} мм⁻¹`,`Patch ${patch} · u=${u}, v=${v} · ≈ ${interval} mm⁻¹`)
+})
 </script>
 <template>
  <section class="runout-controls">
@@ -31,6 +40,7 @@ const status=computed(()=>{
   <label><input v-model="flip" type="checkbox">{{ label('Обратить сторону перехода','Reverse transition side') }}</label>
   <label><input v-model="reverse" type="checkbox">{{ label('Обратить направление границы','Reverse boundary direction') }}</label>
   <output v-if="report" data-testid="runout-report" aria-live="polite">{{ status }}</output>
+  <small v-if="curvatureWitness" data-testid="runout-curvature-witness">{{ curvatureWitness }}</small>
  </section>
 </template>
 <style scoped>

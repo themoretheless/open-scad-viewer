@@ -229,7 +229,144 @@ fn construct(
         work.used,
     ))
 }
+/// An original root on a face of the requested parameter product.
+#[derive(Clone, Debug)]
+pub struct OriginalFiberBoundaryPort {
+    pub chart: usize,
+    pub point: QualifiedFiber,
+}
+
+/// Continuation of a chart endpoint in a second qualified chart.
+#[derive(Clone, Debug)]
+pub struct OriginalFiberEndpointContinuation {
+    pub chart: usize,
+    pub end: usize,
+    pub next: usize,
+    pub point: QualifiedFiber,
+}
+
+fn chart_endpoint(fiber: &QualifiedFiber, end: usize, work: &mut Work) -> Result<QualifiedFiber> {
+    check(work.used < work.max, "Chart endpoint rectangle budget exhausted")?;
+    let axis = fiber.free_axis();
+    let free = axis.index();
+    let mut domain = fiber.domain();
+    domain[free] = [domain[free][end]; 2];
+    let result = fiber.source().certify(domain, axis, FiberLimits {
+        max_rectangles: work.max - work.used,
+        preconditioner: None,
+    })?;
+    work.used += result.report().rectangles;
+    result.into_fiber()
+        .ok_or_else(|| crate::input("Original chart endpoint root remains unproved"))
+}
+
 impl QualifiedDiscoveredFiberComponents {
+    /// Enumerate the distinct boundary roots of one qualified component.
+    /// Unknowns lie strictly inside each chart, so a product face can
+    /// contain a root only at an outer endpoint of its free coordinate.
+    pub fn boundary_ports(
+        &self,
+        component: usize,
+        max_rectangles: usize,
+    ) -> Result<Vec<OriginalFiberBoundaryPort>> {
+        check(
+            (1..=100000).contains(&max_rectangles),
+            "Invalid boundary port rectangle allowance",
+        )?;
+        let indices = self.components().get(component)
+            .ok_or_else(|| crate::input("Unknown original root component"))?;
+        let product = self.owner().domain();
+        let mut work = Work { used: 0, max: max_rectangles };
+        let mut ports: Vec<OriginalFiberBoundaryPort> = Vec::new();
+        for &chart in indices {
+            let fiber = &self.owner().fibers()[chart];
+            let axis = fiber.free_axis();
+            let free = axis.index();
+            let domain = fiber.domain();
+            for end in 0..2 {
+                let parameter = domain[free][end];
+                if parameter != product[free][end] {
+                    continue;
+                }
+                let point = chart_endpoint(fiber, end, &mut work)?;
+                let endpoint = point.domain();
+                let bounds = root_box(&point)
+                    .ok_or_else(|| crate::input("Original boundary root enclosure is missing"))?;
+                let mut duplicate = false;
+                for port in &ports {
+                    let other = &port.point;
+                    let other_bounds = root_box(other)
+                        .ok_or_else(|| crate::input("Original boundary root enclosure is missing"))?;
+                    if separate(bounds, other_bounds).is_some() {
+                        continue;
+                    }
+                    let contains = |d: Box4, b: Box4| {
+                        (0..4).all(|k| d[k][0] <= b[k][0] && b[k][1] <= d[k][1])
+                    };
+                    check(
+                        other.free_axis() == axis
+                            && (contains(other.domain(), bounds) || contains(endpoint, other_bounds)),
+                        "Original boundary port identity or separation remains unproved",
+                    )?;
+                    duplicate = true;
+                    break;
+                }
+                if !duplicate {
+                    ports.push(OriginalFiberBoundaryPort { chart, point });
+                }
+            }
+        }
+        Ok(ports)
+    }
+
+    /// Prove that every endpoint away from the product boundary has a
+    /// continuation. A receiver certifies the same root by uniqueness inside
+    /// its domain. At an equal-clock split the other chart can extend from
+    /// the opposite side, including at a knot.
+    pub fn endpoint_continuations(
+        &self,
+        component: usize,
+        max_rectangles: usize,
+    ) -> Result<Vec<OriginalFiberEndpointContinuation>> {
+        check(
+            (1..=100000).contains(&max_rectangles),
+            "Invalid endpoint continuation rectangle allowance",
+        )?;
+        let indices = self.components().get(component)
+            .ok_or_else(|| crate::input("Unknown original root component"))?;
+        let atlas = self.owner();
+        let product = atlas.domain();
+        let mut work = Work { used: 0, max: max_rectangles };
+        let mut continuations = Vec::with_capacity(2 * indices.len());
+        for &chart in indices {
+            let fiber = &atlas.fibers()[chart];
+            let free = fiber.free_axis().index();
+            for end in 0..2 {
+                if fiber.domain()[free][end] == product[free][end] {
+                    continue;
+                }
+                let point = chart_endpoint(fiber, end, &mut work)?;
+                let bounds = root_box(&point)
+                    .ok_or_else(|| crate::input("Original endpoint root enclosure is missing"))?;
+                let next = indices.iter().copied().find(|&candidate| {
+                    let receiver = &atlas.fibers()[candidate];
+                    let axis = receiver.free_axis().index();
+                    let domain = receiver.domain();
+                    candidate != chart
+                        && (0..4).all(|k| {
+                            domain[k][0] <= bounds[k][0] && bounds[k][1] <= domain[k][1]
+                        })
+                        && ((domain[axis][0] < bounds[axis][0]
+                            && bounds[axis][1] < domain[axis][1])
+                            || (axis == free && domain[axis][1 - end] == bounds[axis][0]
+                                && domain[axis][0] < domain[axis][1]))
+                }).ok_or_else(|| crate::input("Original interior chart endpoint continuation remains unproved"))?;
+                continuations.push(OriginalFiberEndpointContinuation { chart, end, next, point });
+            }
+        }
+        Ok(continuations)
+    }
+
     pub fn owner(&self) -> &Arc<QualifiedDiscoveredFiberAtlas> {
         &self.owner
     }

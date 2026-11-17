@@ -154,6 +154,7 @@ try {
   const afterExpiry = normalize(JSON.parse(await winner.evaluate(key => localStorage.getItem(key), key)))
   assert.equal(afterExpiry.bodies.length, winnerBodies + 1)
   // The rejected text of the loser is listed in the conflict copies dialog.
+  await loser.bringToFront()
   await openMenu(loser)
   await region(loser).getByRole('button', { name: 'Конфликтные копии черновика…', exact: true }).click()
   const dialog = loser.getByRole('dialog', { name: 'Конфликтные копии черновика' })

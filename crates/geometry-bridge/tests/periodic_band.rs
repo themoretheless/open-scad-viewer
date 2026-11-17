@@ -65,6 +65,15 @@ fn stock_intersection_routes_both_operands_through_the_native_dispatch() {
     assert_eq!(report["boundaryEdges"], 0);
     let [lo, hi] = [0, 1].map(|k| report["volumeBoundsMm3"][k].as_f64().unwrap());
     assert!(lo > 0. && lo <= std::f64::consts::PI && std::f64::consts::PI <= hi);
+    let mut checked = request.clone();
+    checked["mixedVolumeErrorMm3"] = json!(0.4);
+    let mixed = dispatch(checked.clone()).unwrap();
+    assert_eq!(mixed["source"], checked);
+    let [mixed_lo, mixed_hi] = [0, 1].map(|k| mixed["mixedVolumeBoundsMm3"][k].as_f64().unwrap());
+    assert!(mixed_lo <= std::f64::consts::PI && std::f64::consts::PI <= mixed_hi);
+    assert!(mixed_hi - mixed_lo <= 0.4 && mixed_lo <= hi && lo <= mixed_hi);
+    checked["mixedVolumeErrorMm3"] = json!(0.);
+    assert!(dispatch(checked).is_err());
     let mut lateral = request;
     lateral["stock"] = json!(brep_core::cuboid([0., -2., 0.5], [2., 2., 1.5]).unwrap());
     assert!(dispatch(lateral).is_err());

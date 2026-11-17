@@ -143,13 +143,23 @@ fn union_bounds(bounds: impl IntoIterator<Item = AuditAabb>) -> Option<AuditAabb
 /// independently before composing signed measures. No geometry is fitted or
 /// healed; the returned topology is a strict subset of the source carriers.
 pub fn isolated_outward_shell(model: &Model, shell_id: usize, cavity_role: bool) -> Result<Model> {
+    isolate_shells(model, &[shell_id], cavity_role)
+}
+
+pub(crate) fn isolated_body(model: &Model, body: &crate::Body) -> Result<Model> {
+    let shells = std::iter::once(body.outer_shell)
+        .chain(body.inner_shells.iter().copied())
+        .collect::<Vec<_>>();
+    isolate_shells(model, &shells, false)
+}
+
+fn isolate_shells(model: &Model, ids: &[usize], reverse_uses: bool) -> Result<Model> {
     use std::collections::BTreeMap;
-    let source_shell = &model.shells[shell_id];
     let mut face_map = BTreeMap::new();
     let mut loop_map = BTreeMap::new();
     let mut edge_map = BTreeMap::new();
     let mut vertex_map = BTreeMap::new();
-    for use_ in &source_shell.faces {
+    for use_ in ids.iter().flat_map(|&id| &model.shells[id].faces) {
         let next_face = face_map.len();
         face_map.entry(use_.face).or_insert(next_face);
         let face = &model.faces[use_.face];
@@ -211,7 +221,7 @@ pub fn isolated_outward_shell(model: &Model, shell_id: usize, cavity_role: bool)
             face
         })
         .collect();
-    let shell = crate::Shell {
+    let shells = ids.iter().map(|&id| &model.shells[id]).map(|source_shell| crate::Shell {
         faces: source_shell
             .faces
             .iter()
@@ -219,21 +229,21 @@ pub fn isolated_outward_shell(model: &Model, shell_id: usize, cavity_role: bool)
                 face: face_map[&use_.face],
                 // Canonical recognition expects an outward shell. A cavity is
                 // deliberately stored with every canonical use inverted.
-                reversed: use_.reversed ^ cavity_role,
+                reversed: use_.reversed ^ reverse_uses,
             })
             .collect(),
         closed: source_shell.closed,
-    };
+    }).collect();
     let mut isolated = Model(
         brep_topology::Model {
             vertices,
             edges,
             loops,
             faces,
-            shells: vec![shell],
+            shells,
             bodies: vec![crate::Body {
                 outer_shell: 0,
-                inner_shells: vec![],
+                inner_shells: (1..ids.len()).collect(),
             }],
             tolerance_mm: model.tolerance_mm,
         },
@@ -432,32 +442,23 @@ fn supported_body_separation(model: &Model, left: usize, right: usize) -> Result
 
     let left = isolated_outward_shell(model, model.bodies[left].outer_shell, false)?;
     let right = isolated_outward_shell(model, model.bodies[right].outer_shell, false)?;
+    if let (Ok(Some(left)), Ok(Some(right))) = (
+        crate::stepped_prism::recognize(&left),
+        crate::stepped_prism::recognize(&right),
+    )
+        && layered_interiors_disjoint([&left, &right], 0., model.tolerance_mm).unwrap_or(false)
+    {
+        return Ok(true);
+    }
     if let Some((local_left, local_right, _)) = crate::prism_frame::localize(&left, &right)?
         && let (Some(left_layers), Some(right_layers)) = (
             crate::stepped_prism::recognize(&local_left)?,
             crate::stepped_prism::recognize(&local_right)?,
         )
     {
-        let mut disjoint = true;
-        for a in &left_layers {
-            for b in &right_layers {
-                if a.high + model.tolerance_mm < b.low || b.high + model.tolerance_mm < a.low {
-                    continue;
-                }
-                if !crate::planar_trim::boolean(
-                    &a.profile,
-                    &b.profile,
-                    "intersection",
-                    model.tolerance_mm,
-                )?
-                .is_empty()
-                {
-                    disjoint = false;
-                    break;
-                }
-            }
-        }
-        if disjoint {
+        if layered_interiors_disjoint(
+            [&left_layers, &right_layers], model.tolerance_mm, model.tolerance_mm,
+        )? {
             // The common rigid frame plus retained analytic profiles prove
             // that overlapping axial slabs have disjoint material.
             return Ok(true);
@@ -486,6 +487,26 @@ fn supported_body_separation(model: &Model, left: usize, right: usize) -> Result
         );
     }
     Ok(false)
+}
+
+fn layered_interiors_disjoint(
+    [left, right]: [&[crate::stepped_prism::Layer]; 2],
+    station_margin: f64,
+    tolerance: f64,
+) -> Result<bool> {
+    for a in left {
+        for b in right {
+            // Native shared stations have no volume. Localized stations
+            // require a gap because the frame may normalize nearby levels.
+            if a.high + station_margin <= b.low || b.high + station_margin <= a.low {
+                continue;
+            }
+            if !crate::planar_trim::boolean(&a.profile, &b.profile, "intersection", tolerance)?.is_empty() {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 /// A4 audit after imprint / empty-algebra authorship.

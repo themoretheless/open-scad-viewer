@@ -60,11 +60,16 @@ fn points(h: &Net) -> Vec<P> {
         .collect()
 }
 fn bounds(p: &[P], n: &P) -> (Q, Q) {
-    let v = p.iter().map(|p| dot(p, n)).collect::<Vec<_>>();
-    (
-        v.iter().min().unwrap().clone(),
-        v.iter().max().unwrap().clone(),
-    )
+    let mut projections = p.iter().map(|p| dot(p, n));
+    let first = projections.next().unwrap();
+    projections.fold((first.clone(), first), |(mut lo, mut hi), value| {
+        if value < lo {
+            lo = value;
+        } else if value > hi {
+            hi = value;
+        }
+        (lo, hi)
+    })
 }
 fn separates(a: &[P], b: &[P], n: &P) -> bool {
     if zero(n) {
@@ -74,15 +79,20 @@ fn separates(a: &[P], b: &[P], n: &P) -> bool {
     let (b0, b1) = bounds(b, n);
     a1 < b0 || b1 < a0
 }
+fn axis_bounds(points: &[P], axis: usize) -> (&Q, &Q) {
+    let first = &points[0][axis];
+    points[1..].iter().fold((first, first), |(lo, hi), point| {
+        let value = &point[axis];
+        (lo.min(value), hi.max(value))
+    })
+}
 /// A deliberately small set of exact separating axes. Failure only requests
 /// subdivision; no axis or floating-point proximity is treated as evidence.
 fn separated(a: &[P], b: &[P], work: &mut Work) -> Result<bool> {
     for k in 0..3 {
-        if separates(
-            a,
-            b,
-            &std::array::from_fn(|i| if i == k { Q::one() } else { Q::zero() }),
-        ) {
+        let (a0, a1) = axis_bounds(a, k);
+        let (b0, b1) = axis_bounds(b, k);
+        if a1 < b0 || b1 < a0 {
             return Ok(true);
         }
     }
@@ -135,11 +145,26 @@ fn separated(a: &[P], b: &[P], work: &mut Work) -> Result<bool> {
     }
     Ok(false)
 }
+fn swept_points(motion: &[Net; 2]) -> Vec<P> {
+    motion.iter().flat_map(points).collect()
+}
+fn spatial_bounds(points: &[P]) -> [[Q; 2]; 3] {
+    std::array::from_fn(|k| {
+        let (lo, hi) = axis_bounds(points, k);
+        [lo.clone(), hi.clone()]
+    })
+}
 fn disjoint(a: &[Net; 2], b: &[Net; 2], depth: u8, work: &mut Work) -> Result<bool> {
+    disjoint_with_points((a, &swept_points(a)), (b, &swept_points(b)), depth, work)
+}
+fn disjoint_with_points(
+    a: (&[Net; 2], &[P]),
+    b: (&[Net; 2], &[P]),
+    depth: u8,
+    work: &mut Work,
+) -> Result<bool> {
     work.charge(1)?;
-    let pa = a.iter().flat_map(points).collect::<Vec<_>>();
-    let pb = b.iter().flat_map(points).collect::<Vec<_>>();
-    if separated(&pa, &pb, work)? {
+    if separated(a.1, b.1, work)? {
         return Ok(true);
     }
     if depth == 4 {
@@ -147,27 +172,26 @@ fn disjoint(a: &[Net; 2], b: &[Net; 2], depth: u8, work: &mut Work) -> Result<bo
     }
     // Split the larger swept box; every child covers its full time interval.
     let diameter = |p: &[P]| {
-        (0..3)
-            .map(|k| {
-                p.iter().map(|p| p[k].clone()).max().unwrap()
-                    - p.iter().map(|p| p[k].clone()).min().unwrap()
-            })
-            .max()
-            .unwrap()
+        (0..3).map(|k| {
+            let (lo, hi) = axis_bounds(p, k);
+            hi - lo
+        }).max().unwrap()
     };
-    let (first, other, swap) = if diameter(&pa) >= diameter(&pb) {
+    let (first, other, swap) = if diameter(a.1) >= diameter(b.1) {
         (a, b, false)
     } else {
         (b, a, true)
     };
-    let x = bernstein::subdivide(&first[0], work)?;
-    let y = bernstein::subdivide(&first[1], work)?;
+    let x = bernstein::subdivide(&first.0[0], work)?;
+    let y = bernstein::subdivide(&first.0[1], work)?;
     for (x, y) in x.into_iter().zip(y) {
         let child = [x, y];
+        let points = swept_points(&child);
+        let child = (&child, points.as_slice());
         if !(if swap {
-            disjoint(other, &child, depth + 1, work)?
+            disjoint_with_points(other, child, depth + 1, work)?
         } else {
-            disjoint(&child, other, depth + 1, work)?
+            disjoint_with_points(child, other, depth + 1, work)?
         }) {
             return Ok(false);
         }
@@ -504,15 +528,28 @@ fn build(m: &Model, depth: u8, work: &mut Work) -> Result<(Vec<P>, Vec<Patch>)> 
         stations.insert(Q::new(i.into(), (1usize << depth).into()));
     }
     let stations = stations.into_iter().collect::<Vec<_>>();
-    if stations.len() > 33 || uses.len() * (stations.len() - 1).pow(2) > 512 {
-        return Err(fail("rational atlas chart cell budget exceeded"));
+    // Only full rectangles use the shared square grid. Trimmed faces
+    // generate their own cells, charged by the work and patch ledgers.
+    let rectangle_uses: Vec<_> = uses.iter().map(|u| rectangle(m, u.face).is_ok()).collect();
+    let rectangle_count = rectangle_uses.iter().filter(|&&rectangular| rectangular).count();
+    if stations.len() > 33 || rectangle_count * (stations.len() - 1).pow(2) > 512 {
+        return Err(fail(&format!(
+            "rational atlas chart cell budget exceeded: {} stations for {rectangle_count} rectangular uses",
+            stations.len(),
+        )));
     }
     let mut vertices = BTreeMap::<P, u32>::new();
     let mut patches = Vec::new();
-    for u in uses {
+    for (u, rectangular) in uses.into_iter().zip(rectangle_uses) {
         let s = &m.faces[u.face].surface;
-        if rectangle(m, u.face).is_err() {
-            let mut charts = trim::charts(m, u.face, work)?;
+        if !rectangular {
+            let mut charts = trim::charts(m, u.face, work).map_err(|error| {
+                fail(&format!(
+                    "face {} (degree {}×{}, controls {}×{}): {}",
+                    u.face, s.degree_u, s.degree_v, s.control_points.len(),
+                    s.control_points[0].len(), error.message,
+                ))
+            })?;
             for _ in 0..depth {
                 charts = charts
                     .iter()
@@ -591,7 +628,14 @@ fn checked_charts_recipe(
     depth: u8,
     normalize_images: bool,
 ) -> Result<(Certificate, Vec<Patch>)> {
-    let mut work = Work::default();
+    checked_charts_with_work(m, depth, normalize_images, Work::default())
+}
+fn checked_charts_with_work(
+    m: &Model,
+    depth: u8,
+    normalize_images: bool,
+    mut work: Work,
+) -> Result<(Certificate, Vec<Patch>)> {
     let (mut positions, mut patches) = build(m, depth, &mut work)?;
     if normalize_images && !conform::normalize_images(&positions, &mut patches, &mut work)? {
         return Err(fail(
@@ -712,13 +756,22 @@ fn checked_charts_recipe(
     for (v, incident) in stars.iter().enumerate() {
         boundary_pairs += star(v as u32, incident, &patches, &positions, &mut work)?;
     }
+    let hulls: Vec<_> = patches.iter().map(|patch| {
+        let points = swept_points(&patch.motion);
+        let bounds = spatial_bounds(&points);
+        (points, bounds)
+    }).collect();
     let mut pairs = 0;
     for (i, a) in patches.iter().enumerate() {
-        for b in &patches[i + 1..] {
+        let (a_points, a_bounds) = &hulls[i];
+        for (j, b) in patches.iter().enumerate().skip(i + 1) {
             if a.ids.iter().any(|id| b.ids.contains(id)) {
                 continue;
             }
-            if !disjoint(&a.motion, &b.motion, 0, &mut work)? {
+            let (b_points, b_bounds) = &hulls[j];
+            if a_bounds.iter().zip(b_bounds).any(|(a, b)| a[1] < b[0] || b[1] < a[0]) {
+                work.charge(1)?;
+            } else if !disjoint_with_points((&a.motion, a_points), (&b.motion, b_points), 0, &mut work)? {
                 return Err(fail("rational atlas disjoint chart homotopy is unproved"));
             }
             pairs += 1;

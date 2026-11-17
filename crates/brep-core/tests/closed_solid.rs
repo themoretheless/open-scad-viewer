@@ -4,6 +4,24 @@ use brep_core::{closed_solid as solid, healing_report::{AutoRepairOperation, Hea
 mod full_periodic_cylinder;
 
 #[test]
+fn closed_ss_search_skips_pairs_whose_world_bounds_meet_only_on_a_line() {
+    let first = full_periodic_cylinder::source();
+    let second = brep_core::transform::affine(&first, [
+        [1., 0., 0., 2.],
+        [0., 1., 0., 2.],
+        [0., 0., 1., 0.],
+        [0., 0., 0., 1.],
+    ]).unwrap();
+    let first = solid::qualify(first, policy()).unwrap().into_solid().unwrap();
+    let second = solid::qualify(second, policy()).unwrap().into_solid().unwrap();
+    let search = brep_core::mixed_root_model::QualifiedInteriorSsCensus::discover_closed_branches_between(
+        [&first, &second], Default::default(), 1,
+    );
+    let Err(error) = search else { panic!("A line cannot contain a closed SS branch") };
+    assert_eq!(error.message, "No overlapping face pair qualified for closed SS discovery");
+}
+
+#[test]
 fn periodic_cylinder_qualifies_as_closed_material_through_its_owned_rims() {
     let mut model = full_periodic_cylinder::source();
     let edge = &model.loops[0].coedges[1];
@@ -45,8 +63,470 @@ fn periodic_cylinder_qualifies_as_closed_material_through_its_owned_rims() {
     }
 }
 
+#[test]
+fn sews_independent_periodic_cylinder_patches_before_boolean() {
+    let source = full_periodic_cylinder::source();
+    let patches = [
+        open_patch(&source, &[0]),
+        open_patch(&source, &[1]),
+        open_patch(&source, &[2]),
+    ];
+    let admission = policy();
+    let repair = solid::ShellRepairPolicy {
+        establish_forest: admission,
+        establish_orientation: admission,
+        readmit: admission,
+    };
+    assert!(brep_core::ss_face_membership::assemble_exact_patch_solid(
+        &patches[..2], 64, repair,
+    ).is_err());
+    let cylinder = brep_core::ss_face_membership::assemble_exact_patch_solid(
+        &patches, 64, repair,
+    ).unwrap();
+    cylinder.reverify().unwrap();
+    assert_eq!(cylinder.model().bodies.len(), 1);
+    assert_eq!(cylinder.model().faces.len(), 3);
+    assert!(brep_topology::explorer::boundary_edges(&cylinder.model().0).is_empty());
+    assert!(cylinder.geometry().boundary.intersections.faces.faces[0].periodic_quotient);
+
+    let cutter = brep_core::cuboid([0., -2., -1.], [2., 2., 3.]).unwrap();
+    for (operation, kept_x) in [("intersection", 0.5), ("difference", -0.5)] {
+        let clipped = brep_core::operations::boolean(cylinder.model(), &cutter, operation)
+            .unwrap_or_else(|error| panic!("{operation}: {error}"));
+        let body = solid::qualify(clipped, admission).unwrap().into_solid().unwrap();
+        body.reverify().unwrap();
+        let volume = body.volume_bounds(solid::VolumeLimits {
+            axis: 2, origin: 1., absolute_error: 0.06,
+            cells: 100_000, spans: 200_000, domain_cells: 200_000,
+            algebra: Default::default(),
+        }).unwrap();
+        let [lo, hi] = volume.positive_volume.expect(volume.reason);
+        assert!(lo <= std::f64::consts::PI && std::f64::consts::PI <= hi);
+        for (x, inside) in [(kept_x, true), (-kept_x, false)] {
+            let classification = body.classify_point(
+                [x, 0., 1.], &[[0., 0., 1.]], 10_000, 100_000,
+            ).unwrap();
+            assert_eq!(classification.parity, Some(inside), "{operation}: x={x}");
+        }
+    }
+
+    let stock = brep_core::cuboid([0., -2., 0.], [2., 2., 2.]).unwrap();
+    let union = brep_core::operations::boolean(cylinder.model(), &stock, "union").unwrap();
+    assert_eq!(union.bodies.len(), 1);
+    assert!(brep_topology::explorer::boundary_edges(&union.0).is_empty());
+    assert!(union.edges.iter().any(|edge| edge.curve.degree == 2));
+    let audit = solid::qualify(union, admission).unwrap();
+    let boundary = &audit.geometry().boundary;
+    let union = audit.solid().unwrap_or_else(|| {
+        panic!(
+            "union admission: trim={}, exact={}, charts={}, pairs={:?}",
+            boundary.trim.all_valid,
+            boundary.agreement.all_equal,
+            boundary.intersections.faces.all_faces_injective,
+            boundary.intersections.pairs.pairs.iter().map(|p| (p.faces, p.reason)).collect::<Vec<_>>(),
+        )
+    });
+    let volume = union.volume_bounds(solid::VolumeLimits {
+        axis: 0, origin: 0., absolute_error: 0.06,
+        cells: 100_000, spans: 200_000, domain_cells: 200_000,
+        algebra: Default::default(),
+    }).unwrap();
+    let [lo, hi] = volume.positive_volume.expect(volume.reason);
+    assert!((lo..=hi).contains(&(16. + std::f64::consts::PI)));
+    for (point, inside) in [
+        ([-0.5, 0., 1.], true),
+        ([1.5, 0., 1.], true),
+        ([-0.5, 1.5, 1.], false),
+    ] {
+        assert_eq!(
+            union.classify_point(point, &[[0., 0., 1.]], 10_000, 100_000).unwrap().parity,
+            Some(inside),
+        );
+    }
+}
+
 #[path = "common/full_periodic_frustum.rs"]
 mod full_periodic_frustum;
+
+#[test]
+fn stepped_boolean_preserves_the_periodic_cylinder_profile() {
+    let cylinder = full_periodic_cylinder::source();
+    let stock = brep_core::cuboid([0., -2., 1.], [2., 2., 3.]).unwrap();
+    let retained_cylinder_volume = 1.5 * std::f64::consts::PI;
+    for (operation, expected) in [
+        ("union", 16. + retained_cylinder_volume),
+        ("difference", retained_cylinder_volume),
+    ] {
+        let model = brep_core::operations::boolean(&cylinder, &stock, operation)
+            .unwrap_or_else(|error| panic!("{operation}: {error}"));
+        assert_eq!(model.bodies.len(), 1);
+        assert!(brep_topology::explorer::boundary_edges(&model.0).is_empty());
+        let audit = solid::qualify(model, policy()).unwrap();
+        let boundary = &audit.geometry().boundary;
+        let body = audit.solid().unwrap_or_else(|| panic!(
+            "{operation}: trim={}, exact={}, charts={}, pairs={:?}",
+            boundary.trim.all_valid,
+            boundary.agreement.all_equal,
+            boundary.intersections.faces.all_faces_injective,
+            boundary.intersections.pairs.pairs.iter()
+                .filter(|p| p.reason == "pair-unresolved")
+                .map(|p| (p.faces, p.faces.map(|face| {
+                    let face = &audit.candidate().faces[face];
+                    face.surface.control_points.clone()
+                }))).collect::<Vec<_>>(),
+        ));
+        let volume = body.volume_bounds(solid::VolumeLimits {
+            axis: 0, origin: 0., absolute_error: 0.1,
+            cells: 200_000, spans: 400_000, domain_cells: 400_000,
+            algebra: Default::default(),
+        }).unwrap();
+        let [lo, hi] = volume.positive_volume.expect(volume.reason);
+        assert!((lo..=hi).contains(&expected), "{operation}: [{lo}, {hi}]");
+    }
+}
+
+#[test]
+fn periodic_profile_xor_keeps_independent_closed_shells() {
+    let cylinder = full_periodic_cylinder::source();
+    for (low, retained) in [(0., 1.), (1., 1.5)] {
+        let stock = brep_core::cuboid([0., -2., low], [2., 2., low + 2.]).unwrap();
+        let result = brep_core::operations::boolean(&cylinder, &stock, "xor")
+            .unwrap_or_else(|error| panic!("stock starts at {low}: {error}"));
+        assert_eq!(result.bodies.len(), 2);
+        assert!(brep_topology::explorer::boundary_edges(&result.0).is_empty());
+        brep_core::solid_audit::audit_solid(&result).unwrap();
+        let set = solid::qualify_material_set(result, policy()).unwrap();
+        assert_eq!(set.components().len(), 2);
+        for (solid, expected) in set.components().iter().zip([
+            retained * std::f64::consts::PI,
+            16. - (2. - retained) * std::f64::consts::PI,
+        ]) {
+            let volume = solid.volume_bounds(solid::VolumeLimits {
+                axis: 0, origin: 0., absolute_error: 0.1,
+                cells: 200_000, spans: 400_000, domain_cells: 400_000,
+                algebra: Default::default(),
+            }).unwrap();
+            let [lo, hi] = volume.positive_volume.expect(volume.reason);
+            assert!((lo..=hi).contains(&expected), "stock starts at {low}: [{lo}, {hi}]");
+        }
+    }
+    // Keep independent ownership and introduce a positive-volume overlap.
+    let mut model = brep_core::operations::boolean(
+        &cylinder, &brep_core::cuboid([10., -2., 1.], [12., 2., 3.]).unwrap(), "union",
+    ).unwrap();
+    translate_lump_x(&mut model, 1, -10.);
+    let error = solid::qualify_material_set(model, policy()).err().expect("overlap must refuse");
+    assert_eq!(error.message, "Component material interiors overlap");
+}
+
+#[test]
+fn material_set_preserves_cavity_and_admits_an_independent_insert() {
+    let outer = brep_core::cuboid([0.; 3], [4.; 3]).unwrap();
+    let inner = brep_core::cuboid([1.; 3], [3.; 3]).unwrap();
+    let hollow = brep_core::minkowski3d::curved::certify_enclosed_difference(&outer, &inner, 0)
+        .unwrap().into_model();
+    let insert = brep_core::cuboid([11., 1.5, 1.5], [12., 2.5, 2.5]).unwrap();
+    let mut model = brep_core::operations::boolean(&hollow, &insert, "union").unwrap();
+    assert_eq!(model.bodies.len(), 2);
+    assert_eq!(model.bodies[0].inner_shells.len(), 1);
+    translate_lump_x(&mut model, 1, -10.);
+    let set = solid::qualify_material_set(model.clone(), policy()).unwrap();
+    assert_eq!(set.components()[0].model().bodies[0].inner_shells, [1]);
+    for (component, expected) in set.components().iter().zip([56., 1.]) {
+        let volume = component.volume_bounds(solid::VolumeLimits {
+            axis: 0, origin: 0., absolute_error: 0.01,
+            cells: 100_000, spans: 200_000, domain_cells: 200_000,
+            algebra: Default::default(),
+        }).unwrap();
+        let [lo, hi] = volume.positive_volume.expect(volume.reason);
+        assert!((lo..=hi).contains(&expected));
+    }
+    translate_lump_x(&mut model, 1, -0.5);
+    let error = solid::qualify_material_set(model, policy()).err().expect("overlap must refuse");
+    assert_eq!(error.message, "Component material interiors overlap");
+
+    let tilted = brep_core::transform::affine(
+        &brep_core::cuboid([0.; 3], [0.5; 3]).unwrap(),
+        [
+            [1., 0., 0.5, 11.5],
+            [0., 1., 0., 1.5],
+            [0.5, 0., 1., 1.5],
+            [0., 0., 0., 1.],
+        ],
+    ).unwrap();
+    let mut model = brep_core::operations::boolean(&hollow, &tilted, "union").unwrap();
+    translate_lump_x(&mut model, 1, -10.);
+    let set = solid::qualify_material_set(model.clone(), policy()).unwrap();
+    assert_eq!(set.components().len(), 2);
+    translate_lump_x(&mut model, 1, -1.);
+    assert_eq!(
+        solid::qualify_material_set(model, policy()).err().expect("overlap must refuse").code,
+        "BREP_MATERIAL_SET_UNPROVED",
+    );
+}
+
+#[test]
+fn public_boolean_preserves_a_periodic_insert_inside_a_void() {
+    let outer = brep_core::cuboid([0.; 3], [4.; 3]).unwrap();
+    let inner = brep_core::cuboid([1.; 3], [3.; 3]).unwrap();
+    let hollow = brep_core::minkowski3d::curved::certify_enclosed_difference(&outer, &inner, 0)
+        .unwrap().into_model();
+    let insert = brep_core::transform::affine(
+        &full_periodic_cylinder::source(),
+        [
+            [0.25, 0., 0.125, 2.],
+            [0., 0.25, 0., 2.],
+            [0., 0., 0.5, 1.5],
+            [0., 0., 0., 1.],
+        ],
+    ).unwrap();
+    for (operation, bodies) in [("union", 2), ("xor", 2), ("difference", 1), ("intersection", 0)] {
+        let result = brep_core::operations::boolean(&hollow, &insert, operation)
+            .unwrap_or_else(|error| panic!("{operation}: {error}"));
+        assert_eq!(result.bodies.len(), bodies, "{operation}");
+        assert!(brep_topology::explorer::boundary_edges(&result.0).is_empty());
+        if let Some(body) = result.bodies.first() {
+            assert_eq!(body.inner_shells.len(), 1);
+        }
+        if bodies == 2 {
+            assert!(result.faces.iter().any(|f| f.surface == insert.faces[0].surface));
+        }
+        if operation == "difference" {
+            assert_eq!(result.0, hollow.0);
+        }
+    }
+    let reverse = brep_core::operations::boolean(&insert, &hollow, "difference").unwrap();
+    assert_eq!(reverse.0, insert.0);
+}
+
+#[test]
+fn public_boolean_creates_an_exact_periodic_cavity_in_material() {
+    let outer = brep_core::cuboid([0.; 3], [4.; 3]).unwrap();
+    let tool = brep_core::transform::affine(
+        &full_periodic_cylinder::source(),
+        [
+            [0.25, 0., 0.125, 2.],
+            [0., 0.25, 0., 2.],
+            [0., 0., 0.5, 1.5],
+            [0., 0., 0., 1.],
+        ],
+    ).unwrap();
+    let boolean = |a, b, operation| brep_core::operations::boolean(a, b, operation)
+        .unwrap_or_else(|e| panic!("{operation}: {e}"));
+    assert_eq!(boolean(&outer, &tool, "union").0, outer.0);
+    assert_eq!(boolean(&outer, &tool, "intersection").0, tool.0);
+    assert!(boolean(&tool, &outer, "difference").is_empty());
+    let result = boolean(&outer, &tool, "difference");
+    assert_eq!(result.0, boolean(&tool, &outer, "xor").0);
+    assert_eq!(result.bodies[0].inner_shells.len(), 1);
+    assert!(result.faces.iter().any(|face| face.surface == tool.faces[0].surface));
+    let body = solid::qualify(result, policy()).unwrap().into_solid().unwrap();
+    let volume = body.volume_bounds(solid::VolumeLimits {
+        axis: 2, origin: 2., absolute_error: 0.025,
+        cells: 200_000, spans: 300_000, domain_cells: 300_000,
+        algebra: Default::default(),
+    }).unwrap();
+    let [lo, hi] = volume.positive_volume.expect(volume.reason);
+    assert!((lo..=hi).contains(&(64. - std::f64::consts::PI / 16.)));
+
+    let block = brep_core::cuboid([1.; 3], [3.; 3]).unwrap();
+    let hollow_tool = boolean(&block, &tool, "difference");
+    let retained = boolean(&outer, &hollow_tool, "difference");
+    assert_eq!(retained.0, boolean(&hollow_tool, &outer, "xor").0);
+    assert_eq!(retained.bodies.len(), 2);
+    assert_eq!(retained.bodies[0].inner_shells.len(), 1);
+    assert!(retained.bodies[1].inner_shells.is_empty());
+    assert!(retained.faces.iter().any(|face| face.surface == tool.faces[0].surface));
+    let body = solid::qualify(retained, policy()).unwrap().into_solid().unwrap();
+    for (point, expected) in [([0.5; 3], true), ([1.25; 3], false), ([2.125, 2., 2.], true)] {
+        assert_eq!(
+            body.classify_point(point, &[[0., 0., 1.]], 10_000, 100_000).unwrap().parity,
+            Some(expected),
+        );
+    }
+    let volume = body.volume_bounds(solid::VolumeLimits {
+        axis: 2, origin: 2., absolute_error: 0.025,
+        cells: 200_000, spans: 300_000, domain_cells: 300_000,
+        algebra: Default::default(),
+    }).unwrap();
+    let [lo, hi] = volume.positive_volume.expect(volume.reason);
+    assert!((lo..=hi).contains(&(56. + std::f64::consts::PI / 16.)));
+
+    let core = brep_core::cuboid([2.0625, 1.9375, 1.9375], [2.1875, 2.0625, 2.0625]).unwrap();
+    let nested_tool = boolean(&hollow_tool, &core, "union");
+    assert_eq!(nested_tool.bodies.len(), 2);
+    let mut nested_policy = policy();
+    nested_policy.geometry.boundary.contacts.cells_per_pair = 128;
+    let admission = solid::qualify(nested_tool.clone(), nested_policy).unwrap();
+    assert!(admission.solid().is_some(), "nested tool boundary={}, pairs={:?}, roles={:?}",
+        admission.geometry().boundary.proven,
+        admission.geometry().boundary.intersections.pairs.pairs.iter()
+            .filter(|pair| pair.reason != "pair-disjoint" && pair.boundary.is_none())
+            .map(|pair| (pair.faces, pair.reason)).collect::<Vec<_>>(),
+        admission.geometry().nesting.as_ref().and_then(|nesting| nesting.roles_consistent),
+    );
+    let retained = boolean(&outer, &nested_tool, "difference");
+    assert_eq!(retained.0, boolean(&nested_tool, &outer, "xor").0);
+    assert_eq!(retained.bodies.len(), 2);
+    assert!(retained.bodies.iter().all(|body| body.inner_shells.len() == 1));
+    let body = solid::qualify(retained, nested_policy).unwrap().into_solid().unwrap();
+    assert_eq!(
+        body.classify_point([2.125, 2., 2.], &[[0., 0., 1.]], 10_000, 100_000).unwrap().parity,
+        Some(false),
+    );
+    let volume = body.volume_bounds(solid::VolumeLimits {
+        axis: 2, origin: 2., absolute_error: 0.025,
+        cells: 200_000, spans: 300_000, domain_cells: 300_000,
+        algebra: Default::default(),
+    }).unwrap();
+    let [lo, hi] = volume.positive_volume.expect(volume.reason);
+    assert!((lo..=hi).contains(&(56. + std::f64::consts::PI / 16. - 1. / 512.)));
+}
+
+fn translate_lump_x(model: &mut brep_core::Model, body: usize, dx: f64) {
+    let shell = model.bodies[body].outer_shell;
+    let edges = model.shells[shell].faces.iter()
+        .flat_map(|usage| &model.loops[model.faces[usage.face].outer].coedges)
+        .map(|coedge| coedge.edge).collect::<std::collections::BTreeSet<_>>();
+    let vertices = edges.iter().flat_map(|&edge| model.edges[edge].vertices)
+        .collect::<std::collections::BTreeSet<_>>();
+    for vertex in vertices { model.vertices[vertex].point[0] += dx; }
+    for edge in edges {
+        for p in &mut model.edges[edge].curve.control_points { p[0] += dx; }
+    }
+    let faces: Vec<_> = model.shells[shell].faces.iter().map(|usage| usage.face).collect();
+    for face in faces {
+        for p in model.faces[face].surface.control_points.iter_mut().flatten() { p[0] += dx; }
+    }
+    model.rebuild_topology_ids();
+}
+
+#[test]
+fn contained_boolean_assigns_tools_to_distinct_bodies() {
+    let boolean = |a, b, op| brep_core::operations::boolean(a, b, op).unwrap();
+    let left = brep_core::cuboid([0.; 3], [4.; 3]).unwrap();
+    let right = brep_core::cuboid([6., 0., 0.], [10., 4., 4.]).unwrap();
+    let stock = boolean(&left, &right, "union");
+    let curved = brep_core::transform::affine(&full_periodic_cylinder::source(), [
+        [0.25, 0., 0.125, 2.],
+        [0., 0.25, 0., 2.],
+        [0., 0., 0.5, 1.5],
+        [0., 0., 0., 1.],
+    ]).unwrap();
+    let block = brep_core::cuboid([7., 1., 1.], [9., 3., 3.]).unwrap();
+    // Reverse tool order to catch assignment based on body indices.
+    let tools = boolean(&block, &curved, "union");
+    assert_eq!(boolean(&stock, &tools, "union").0, stock.0);
+    assert_eq!(boolean(&stock, &tools, "intersection").0, tools.0);
+    let result = boolean(&stock, &tools, "difference");
+    assert_eq!(result.0, boolean(&tools, &stock, "xor").0);
+    assert_eq!(result.bodies.len(), 2);
+    assert_eq!(result.bodies[0].inner_shells, [3]);
+    assert_eq!(result.bodies[1].inner_shells, [2]);
+    let body = solid::qualify(result, policy()).unwrap().into_solid().unwrap();
+    let volume = body.volume_bounds(solid::VolumeLimits {
+        axis: 2, origin: 2., absolute_error: 0.025,
+        cells: 200_000, spans: 300_000, domain_cells: 300_000,
+        algebra: Default::default(),
+    }).unwrap();
+    let [lo, hi] = volume.positive_volume.expect(volume.reason);
+    assert!((lo..=hi).contains(&(120. - std::f64::consts::PI / 16.)));
+}
+
+#[test]
+fn mixed_containment_boolean_selects_material_and_void_independently() {
+    let outer = brep_core::cuboid([0.; 3], [8.; 3]).unwrap();
+    let void = brep_core::cuboid([3.; 3], [5.; 3]).unwrap();
+    let stock = brep_core::operations::boolean(&outer, &void, "difference").unwrap();
+    let cutter = brep_core::cuboid([1.; 3], [2.; 3]).unwrap();
+    let curved = brep_core::transform::affine(&full_periodic_cylinder::source(), [
+        [0.25, 0., 0.125, 4.],
+        [0., 0.25, 0., 4.],
+        [0., 0., 0.5, 3.5],
+        [0., 0., 0., 1.],
+    ]).unwrap();
+    let tools = brep_core::operations::boolean(&cutter, &curved, "union").unwrap();
+    for (op, bodies, expected) in [
+        ("intersection", 1, 1.),
+        ("union", 2, 504. + std::f64::consts::PI / 16.),
+        ("difference", 1, 503.),
+        ("xor", 2, 503. + std::f64::consts::PI / 16.),
+    ] {
+        let model = brep_core::operations::boolean(&stock, &tools, op)
+            .unwrap_or_else(|e| panic!("{op}: {e}"));
+        assert_eq!(model.bodies.len(), bodies, "{op}");
+        assert_eq!(model.faces.iter().any(|face| face.surface == curved.faces[0].surface), bodies == 2);
+        let solid = solid::qualify(model, policy()).unwrap().into_solid().unwrap();
+        let volume = solid.volume_bounds(solid::VolumeLimits {
+            axis: 2, origin: 4., absolute_error: 0.025,
+            cells: 200_000, spans: 300_000, domain_cells: 300_000,
+            algebra: Default::default(),
+        }).unwrap();
+        let [lo, hi] = volume.positive_volume.expect(volume.reason);
+        assert!((lo..=hi).contains(&expected), "{op}: [{lo}, {hi}]");
+    }
+    let reverse = brep_core::operations::boolean(&tools, &stock, "difference").unwrap();
+    assert_eq!(reverse.bodies.len(), 1);
+    assert_eq!(reverse.faces, curved.faces);
+}
+
+#[test]
+fn material_set_checks_actual_shells_when_both_enclosures_cross() {
+    let make_body = |x| {
+        brep_core::transform::affine(
+            &brep_core::cuboid([0.; 3], [1., 1., 2.]).unwrap(),
+            [
+                [1., 0., 1., x],
+                [0., 1., 0., 0.],
+                [0., 0., 1., 0.],
+                [0., 0., 0., 1.],
+            ],
+        ).unwrap()
+    };
+    let mut model = brep_core::operations::boolean(
+        &make_body(0.), &make_body(11.25), "union",
+    ).unwrap();
+    assert_eq!(model.bodies.len(), 2);
+    translate_lump_x(&mut model, 1, -10.);
+    // Each axis-aligned enclosure includes a point in the other body's
+    // interior. The separation is along the oblique x-z planes.
+    let set = solid::qualify_material_set(model.clone(), policy()).unwrap();
+    for (component, inside) in set.components().iter().zip([[2., 0.5, 1.75], [2., 0.5, 0.5]]) {
+        assert_eq!(
+            component.classify_point(inside, &[[0., 1., 0.]], 10_000, 100_000).unwrap().parity,
+            Some(true),
+        );
+    }
+    translate_lump_x(&mut model, 1, -0.5);
+    assert!(solid::qualify_material_set(model, policy()).is_err());
+}
+
+#[test]
+fn public_boolean_preserves_curved_operands_separated_by_an_oblique_plane() {
+    let shear = [
+        [1., 0., 1., 0.],
+        [0., 1., 0., 0.],
+        [0., 0., 1., 0.],
+        [0., 0., 0., 1.],
+    ];
+    let cylinder = brep_core::transform::affine(&full_periodic_cylinder::source(), shear).unwrap();
+    let stock = brep_core::transform::affine(
+        &brep_core::cuboid([1.25, -1., 0.], [2.25, 1., 2.]).unwrap(), shear,
+    ).unwrap();
+    for (operation, bodies) in [("union", 2), ("xor", 2), ("difference", 1), ("intersection", 0)] {
+        let result = brep_core::operations::boolean(&cylinder, &stock, operation)
+            .unwrap_or_else(|error| panic!("{operation}: {error}"));
+        assert_eq!(result.bodies.len(), bodies, "{operation}");
+        assert!(brep_topology::explorer::boundary_edges(&result.0).is_empty());
+        if operation == "difference" {
+            assert_eq!(result.0, cylinder.0);
+        }
+        if bodies == 2 {
+            assert_eq!(result.faces.len(), cylinder.faces.len() + stock.faces.len());
+            assert!(result.faces.iter().any(|f| f.surface == cylinder.faces[0].surface));
+        }
+    }
+}
 
 #[test]
 fn periodic_frusta_and_cone_admit_affine_material() {
@@ -237,11 +717,31 @@ fn periodic_cylinder_intersects_a_stock_box_between_two_original_planes() {
     let result = QualifiedRootShellPositiveFlux::intersect_periodic_stock_band(
         &cylinder, &stock, Default::default(), limits,
     ).unwrap();
-    let model = result.to_body().unwrap();
-    assert_eq!(model.topology().bodies.len(), 1);
-    assert!(model.topology().boundary_edges().is_empty());
+    let (model, mixed_bounds) = result.to_mixed_body_with_volume(
+        brep_core::mixed_root_model::RootBoundaryVolumeLimits {
+            axis: 2, origin: 1., absolute_error: 0.4,
+            arc_subdivisions: 32, cells: 32768, spans: 131072,
+            ..Default::default()
+        },
+    ).unwrap();
+    let topology = model.topology();
+    assert_eq!(topology.bodies.len(), 1);
+    assert_eq!(topology.faces.len(), 3);
+    assert_eq!(topology.edges.len(), 8);
+    assert!(topology.boundary_edges().is_empty());
+    assert!(topology.edges.iter().all(|edge| matches!(
+        edge.curve, brep_core::mixed_root_model::MixedEdge::Root(_)
+    )));
+    let original = result.to_body().unwrap();
+    let round_trip = model.to_root().unwrap();
+    for (before, after) in original.topology().edges.iter().zip(&round_trip.topology().edges) {
+        assert!(std::sync::Arc::ptr_eq(before.curve.curve(), after.curve.curve()));
+        assert_eq!(before.curve.start().phase(), after.curve.start().phase());
+        assert_eq!(before.curve.end().phase(), after.curve.end().phase());
+    }
     let [lo, hi] = result.report().signed_bounds;
     assert!(lo > 0. && lo <= std::f64::consts::PI && std::f64::consts::PI <= hi);
+    assert!(mixed_bounds[0] <= std::f64::consts::PI && std::f64::consts::PI <= mixed_bounds[1]);
     let lateral_model = brep_core::cuboid([0., -2., 0.5], [2., 2., 1.5]).unwrap();
     let lateral = source_box::qualify(&lateral_model, &stock_limits).unwrap();
     assert!(QualifiedRootShellPositiveFlux::intersect_periodic_stock_band(
@@ -281,6 +781,85 @@ fn public_boolean_clips_an_original_periodic_cylinder_at_a_lateral_box_face() {
                 Some(inside),
             );
         }
+    }
+}
+
+#[test]
+fn compound_boolean_clips_one_periodic_body_and_preserves_the_other() {
+    let source = full_periodic_cylinder::source();
+    let remote = brep_core::transform::affine(&source, [
+        [1., 0., 0., 10.],
+        [0., 1., 0., 0.],
+        [0., 0., 1., 0.],
+        [0., 0., 0., 1.],
+    ]).unwrap();
+    let stock = brep_core::operations::boolean(&source, &remote, "union").unwrap();
+    let cutter = brep_core::cuboid([0., -2., 0.], [2., 2., 2.]).unwrap();
+    let pi = std::f64::consts::PI;
+    for (op, bodies, expected) in [
+        ("intersection", 1, pi),
+        ("difference", 2, 3. * pi),
+        ("union", 2, 16. + 3. * pi),
+        ("xor", 3, 16. + 2. * pi),
+    ] {
+        let result = brep_core::operations::boolean(&stock, &cutter, op)
+            .unwrap_or_else(|error| panic!("{op}: {error}"));
+        assert_eq!(result.bodies.len(), bodies, "{op}");
+        assert!(brep_topology::explorer::boundary_edges(&result.0).is_empty());
+        assert_eq!(result.faces.iter().any(|face| face.surface == remote.faces[0].surface), bodies > 1);
+        let set = solid::qualify_material_set(result, policy()).unwrap();
+        let mut total = [0., 0.];
+        for body in set.components() {
+            let volume = body.volume_bounds(solid::VolumeLimits {
+                axis: 0, origin: 0., absolute_error: 0.1,
+                cells: 200_000, spans: 300_000, domain_cells: 300_000,
+                algebra: Default::default(),
+            }).unwrap();
+            let [lo, hi] = volume.positive_volume.expect(volume.reason);
+            total[0] = (total[0] + lo).next_down();
+            total[1] = (total[1] + hi).next_up();
+        }
+        assert!((total[0]..=total[1]).contains(&expected), "{op}: {total:?}");
+    }
+}
+
+#[test]
+fn compound_boolean_excludes_an_oblique_neighbor_with_overlapping_bounds() {
+    let cylinder = full_periodic_cylinder::source();
+    let oblique = brep_core::transform::affine(
+        &brep_core::cuboid([11., -0.5, 0.], [12., 0.5, 3.]).unwrap(),
+        [
+            [1., 0., -4., 0.],
+            [0., 1., 0., 0.],
+            [0., 0., 1., 0.],
+            [0., 0., 0., 1.],
+        ],
+    ).unwrap();
+    let stock = brep_core::operations::boolean(&cylinder, &oblique, "union").unwrap();
+    let cutter = brep_core::cuboid([0., -2., 0.], [2., 2., 2.]).unwrap();
+    for (op, bodies, expected) in [
+        ("intersection", 1, std::f64::consts::PI),
+        ("difference", 2, 3. + std::f64::consts::PI),
+        ("union", 2, 19. + std::f64::consts::PI),
+        ("xor", 3, 19.),
+    ] {
+        let result = brep_core::operations::boolean(&stock, &cutter, op)
+            .unwrap_or_else(|error| panic!("{op}: {error}"));
+        assert_eq!(result.bodies.len(), bodies, "{op}");
+        assert_eq!(result.faces.iter().any(|face| face.surface == oblique.faces[0].surface), bodies > 1);
+        let set = solid::qualify_material_set(result, policy()).unwrap();
+        let mut total = [0., 0.];
+        for body in set.components() {
+            let volume = body.volume_bounds(solid::VolumeLimits {
+                axis: 0, origin: 0., absolute_error: 0.1,
+                cells: 200_000, spans: 300_000, domain_cells: 300_000,
+                algebra: Default::default(),
+            }).unwrap();
+            let [lo, hi] = volume.positive_volume.expect(volume.reason);
+            total[0] = (total[0] + lo).next_down();
+            total[1] = (total[1] + hi).next_up();
+        }
+        assert!((total[0]..=total[1]).contains(&expected), "{op}: {total:?}");
     }
 }
 
@@ -379,7 +958,22 @@ fn independent_open_ss_networks_complete_both_intersection_bodies() {
             [0., 0., 1., 0.], [0., 0., 0., 1.],
         ]).unwrap();
         let combined = brep_core::operations::boolean(model, &translated, "union").unwrap();
-        solid::qualify(combined, policy()).unwrap().into_solid().unwrap()
+        let mut admission_policy = policy();
+        admission_policy.geometry.boundary.contacts.cells_per_pair = 1024;
+        admission_policy.geometry.boundary.contacts.domain_cells_per_pair = 10_000;
+        let admission = solid::qualify(combined, admission_policy).unwrap();
+        assert_eq!(admission.candidate().bodies.len(), 2);
+        let geometry = admission.geometry();
+        admission.solid().unwrap_or_else(|| {
+            panic!(
+                "Multi-body source admission failed: trim={}, edges={}, pairs={:?}, orientation={:?}",
+                geometry.boundary.trim.all_valid,
+                geometry.boundary.agreement.all_equal,
+                geometry.boundary.intersections.pairs.pairs.iter()
+                    .map(|pair| (pair.faces, pair.reason)).collect::<Vec<_>>(),
+                geometry.orientations.iter().map(|shell| shell.outward).collect::<Vec<_>>(),
+            )
+        }).clone()
     });
     let operands = solids.each_ref();
     let face_pairs = [[1, 1], [7, 7]];
@@ -590,6 +1184,101 @@ fn open_ss_network_selects_boolean_material_inside_its_actual_descendants() {
     let shell = solid::ShellRepairPolicy {
         establish_forest: policy(), establish_orientation: policy(), readmit: policy(),
     };
+    // The two directed differences at the SS rim are triangular prisms.
+    // The deeper component of B−A is detached from this rim.
+    let remaining_wedge = |section: &[[f64; 2]]| {
+        let wedge = brep_core::extrude_polygon(section, 0., 1.).unwrap();
+        let wedge = brep_core::transform::affine(&wedge, [
+            [1., 0., 0., 0.], [0., 0., -1., 1.],
+            [0., 1., 0., 0.], [0., 0., 0., 1.],
+        ]).unwrap();
+        let remaining: Vec<_> = wedge.faces.iter().enumerate().filter_map(|(id, face)| {
+            let poles = || face.surface.control_points.iter().flatten();
+            (!poles().all(|p| p[2] == 0.)
+                && !poles().all(|p| p[2] == p[0] - 0.5)).then_some(id)
+        }).collect();
+        assert_eq!(remaining.len(), 3);
+        open_patch(&wedge, &remaining)
+    };
+    let a_only = [remaining_wedge(&[[0., -0.5], [0.5, 0.], [0., 0.]])];
+    let b_only = [remaining_wedge(&[[0.5, 0.], [1., 0.], [1., 0.5]])];
+    let [difference_completion, xor_completion] = [
+        vec![a_only.as_slice()],
+        vec![a_only.as_slice(), b_only.as_slice()],
+    ];
+    for (operation, completion) in [
+        (solid::BooleanMaterialOp::Difference, difference_completion),
+        (solid::BooleanMaterialOp::Xor, xor_completion),
+    ] {
+        let results = network.discover_selected_ss_solids_with_networks(
+            &[], [&a, &b], operation, &directions, Default::default(),
+            &completion, 32, shell,
+        ).unwrap();
+        let automatic = network.complete_source_boolean_with_networks(
+            &[], [&a, &b], operation, &directions, Default::default(),
+            trim::OpenSSIntersectionCompletionLimits {
+                face_pairs: completion.len() * 25, polygon_tests_per_pair: 256, rim_pairs: 64,
+            },
+            shell,
+        ).unwrap_or_else(|error| panic!("Automatic {operation:?}: {error:?}"));
+        assert_eq!(results.len(), completion.len());
+        assert_eq!(automatic.len(), completion.len());
+        for result in results.into_iter().chain(automatic) {
+            assert_eq!(result.model().bodies.len(), 1);
+            assert!(brep_topology::explorer::boundary_edges(&result.model().0).is_empty());
+            let volume = result.volume_bounds(solid::VolumeLimits {
+                axis: 2, origin: 0., absolute_error: 1e-4, cells: 100_000, spans: 100_000,
+                domain_cells: 100_000, algebra: Default::default(),
+            }).unwrap().positive_volume.unwrap();
+            assert!(volume[0] <= 0.125 && 0.125 <= volume[1]);
+        }
+    }
+    let union_outline = brep_core::extrude_polygon(
+        &[[0., -2.5], [1., -1.5], [1., 0.5], [0.5, 0.], [0., 0.]], 0., 1.,
+    ).unwrap();
+    let union_outline = brep_core::transform::affine(&union_outline, [
+        [1., 0., 0., 0.], [0., 0., -1., 1.],
+        [0., 1., 0., 0.], [0., 0., 0., 1.],
+    ]).unwrap();
+    let side_faces: Vec<_> = union_outline.faces.iter().enumerate().filter_map(|(id, face)| {
+        let poles = || face.surface.control_points.iter().flatten();
+        (!poles().all(|p| p[2] == 0.)
+            && !poles().all(|p| p[2] == p[0] - 0.5)
+            && !poles().all(|p| p[2] == p[0] - 2.5)).then_some(id)
+    }).collect();
+    assert_eq!(side_faces.len(), 4);
+    let union_candidates = [
+        open_patch(&union_outline, &side_faces),
+        open_patch(b.model(), &[0]),
+    ];
+    let union = network.discover_selected_ss_solids_with_networks(
+        &[], [&a, &b], solid::BooleanMaterialOp::Union, &directions,
+        Default::default(), &[&union_candidates], 32, shell,
+    ).unwrap();
+    assert_eq!(union.len(), 1);
+    assert_eq!(union[0].model().faces.len(), 7);
+    assert!(brep_topology::explorer::boundary_edges(&union[0].model().0).is_empty());
+    let union_volume = union[0].volume_bounds(solid::VolumeLimits {
+        axis: 2, origin: 0., absolute_error: 1e-4, cells: 100_000, spans: 200_000,
+        domain_cells: 100_000, algebra: Default::default(),
+    }).unwrap().positive_volume.unwrap();
+    let expected_union = 2.125 + 1. / 36.;
+    assert!(union_volume[0] <= expected_union && expected_union <= union_volume[1]);
+    let automatic_union = network.complete_source_boolean_with_networks(
+        &[], [&a, &b], solid::BooleanMaterialOp::Union, &directions,
+        Default::default(), trim::OpenSSIntersectionCompletionLimits {
+            face_pairs: 25, polygon_tests_per_pair: 256, rim_pairs: 64,
+        },
+        shell,
+    ).unwrap();
+    assert_eq!(automatic_union.len(), 1);
+    assert!(brep_topology::explorer::boundary_edges(&automatic_union[0].model().0).is_empty());
+    let volume = automatic_union[0].volume_bounds(solid::VolumeLimits {
+        axis: 2, origin: 0., absolute_error: 1e-4, cells: 100_000, spans: 200_000,
+        domain_cells: 100_000, algebra: Default::default(),
+    }).unwrap().positive_volume.unwrap();
+    assert!(volume[0] <= expected_union && expected_union <= volume[1]);
+
     let assembled = network.assemble_selected_ss_solids(
         [&a, &b], solid::BooleanMaterialOp::Intersection, &directions, Default::default(),
         &[&completion], 32, shell,
@@ -646,6 +1335,39 @@ fn open_ss_network_selects_boolean_material_inside_its_actual_descendants() {
         &mixed, 32, shell,
     ).unwrap();
     assert_eq!(discovered[0].model().faces.len(), 7);
+    let inputs = [&a, &b];
+    let selected = network.discover_selected_ss_solids_with_networks(
+        &[], inputs, solid::BooleanMaterialOp::Intersection, &directions,
+        Default::default(), &[&mixed], 32, shell,
+    ).unwrap();
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0].model().0, discovered[0].model().0);
+    let seed = network.sew_boolean_patches(
+        inputs, solid::BooleanMaterialOp::Intersection, &directions, Default::default(),
+    ).unwrap();
+    let seed_ports: Vec<_> = brep_topology::explorer::boundary_edges(&seed[0].0)
+        .into_iter().map(|edge| rim_ports(&seed[0], edge)).collect();
+    let (slot, edge) = mixed.iter().enumerate().find_map(|(slot, patch)| {
+        brep_topology::explorer::boundary_edges(&patch.0).into_iter().find(|&edge| {
+            let [a, b] = rim_ports(patch, edge);
+            let curve = &patch.edges[edge].curve;
+            curve.degree == 1 && seed_ports.iter().any(|pair| *pair == [a, b] || *pair == [b, a])
+        }).map(|edge| (slot, edge))
+    }).unwrap();
+    let mut split_candidates = mixed.clone();
+    split_candidates[slot] = split_straight_rim(&mixed[slot], edge, 0.5);
+    let aligned = network.discover_selected_ss_solids_with_networks(
+        &[], inputs, solid::BooleanMaterialOp::Intersection, &directions,
+        Default::default(), &[&split_candidates], 4096, shell,
+    ).unwrap();
+    assert_eq!(aligned.len(), 1);
+    assert_eq!(aligned[0].model().edges.len(), selected[0].model().edges.len() + 1);
+    assert!(brep_topology::explorer::boundary_edges(&aligned[0].model().0).is_empty());
+    aligned[0].reverify().unwrap();
+    assert!(network.discover_selected_ss_solids_with_networks(
+        &[], inputs, solid::BooleanMaterialOp::Xor, &directions,
+        Default::default(), &[&mixed], 32, shell,
+    ).is_err());
     let volume = discovered[0].volume_bounds(solid::VolumeLimits {
         axis: 2, origin: 0., absolute_error: 1e-4, cells: 100_000, spans: 100_000,
         domain_cells: 100_000, algebra: Default::default(),
@@ -1108,6 +1830,211 @@ fn exact_patch_sewing_reverses_a_periodic_rim_clock() {
 }
 
 #[test]
+fn exact_patch_sewing_aligns_a_periodic_rim_to_split_cap_arcs() {
+    let source = full_periodic_cylinder::source();
+    let mut cap = open_patch(&source, &[1]);
+    for curve in [
+        &mut cap.0.edges[0].curve,
+        &mut cap.0.loops[0].coedges[0].pcurve,
+    ] {
+        curve.periodic = false;
+        curve.control_points.pop();
+        curve.weights.pop();
+        curve.knots = vec![0., 0., 0., 1., 1., 2., 2., 3., 3., 4., 4., 4.];
+    }
+    cap.rebuild_topology_ids();
+    let extended_rim = cap.edges[0].curve.clone();
+    let cut = brep_core::edge_partition::PcurveCut {
+        wire: 0, coedge: 0, parameter: 1.,
+    };
+    let mut cap = brep_core::edge_partition::partition_to_vertex(
+        &cap, 0, 1., &[cut], [0., 1., 0.], 1_000,
+    ).unwrap().model;
+
+    for edge in &mut cap.edges {
+        let [start, end] = edge.curve.domain();
+        // Give the one-span and three-span arcs their own affine clocks.
+        // A scale of two keeps all internal knots exactly representable.
+        for knot in &mut edge.curve.knots {
+            *knot = 8. + 2. * (*knot - start);
+        }
+        assert_eq!(edge.curve.domain(), [8., 8. + 2. * (end - start)]);
+    }
+    let arc = cap.edges.iter().position(|edge| edge.curve.domain() == [8., 10.]).unwrap();
+    cap.edges[arc].curve = extended_rim;
+    let use_ = cap.loops[0].coedges.iter_mut().find(|use_| use_.edge == arc).unwrap();
+    *use_ = use_.clone().with_trim(brep_topology::CoedgeTrim {
+        curve_parameter: [0., 1.],
+        pcurve_parameter: use_.pcurve.domain(),
+        periodic_lift: [[0; 2]; 2],
+    }).unwrap();
+    cap.rebuild_topology_ids();
+
+    let admission = policy();
+    let repair = solid::ShellRepairPolicy {
+        establish_forest: admission, establish_orientation: admission, readmit: admission,
+    };
+    let sew_directed_wall_trim = |reversed| {
+        let mut wall = open_patch(&source, &[0]);
+        let rim = &mut wall.0.loops[0].coedges[0];
+        rim.pcurve.knots = vec![-2., -2., 1., 6., 6.];
+        rim.pcurve.control_points = vec![vec![-2., 0.], vec![1., 0.], vec![6., 0.]];
+        rim.pcurve.weights = vec![1.; 3];
+        let mut pcurve_parameter = [0., 4.];
+        if reversed {
+            rim.pcurve = rim.pcurve.reverse().unwrap();
+            pcurve_parameter.reverse();
+        }
+        *rim = rim.clone().with_trim(brep_topology::CoedgeTrim {
+            curve_parameter: [0., 4.],
+            pcurve_parameter,
+            periodic_lift: [[0, 0], [1, 0]],
+        }).unwrap();
+        wall.rebuild_topology_ids();
+        let mut cap = cap.clone();
+        if reversed {
+            cap.edges[arc].curve = cap.edges[arc].curve.reverse().unwrap();
+            let use_ = cap.loops[0].coedges.iter_mut().find(|use_| use_.edge == arc).unwrap();
+            let mut trim = use_.trim().unwrap();
+            trim.curve_parameter = [4., 3.];
+            *use_ = use_.clone().with_trim(trim).unwrap();
+            cap.rebuild_topology_ids();
+        }
+        brep_core::ss_face_membership::assemble_exact_patch_solid(
+            &[wall, cap, open_patch(&source, &[2])], 64, repair,
+        ).unwrap()
+    };
+    let body = sew_directed_wall_trim(true);
+    let forward = sew_directed_wall_trim(false);
+    assert_eq!(body.model().0, forward.model().0);
+    assert_eq!(body.model().edges.len(), 4);
+    assert!(brep_topology::explorer::boundary_edges(&body.model().0).is_empty());
+    let contact = body.geometry().boundary.hull_contacts.iter()
+        .find(|contact| contact.faces == [0, 1]).unwrap();
+    assert_eq!(contact.edges.len(), 2);
+    for coedge in &body.model().loops[body.model().faces[0].outer].coedges {
+        if contact.edges.contains(&coedge.edge) {
+            let trim = coedge.trim().unwrap();
+            assert_eq!(trim.pcurve_parameter, coedge.pcurve.domain());
+            assert_eq!(trim.curve_parameter, body.model().edges[coedge.edge].curve.domain());
+            assert_eq!(trim.periodic_lift[1][0], i32::from(trim.pcurve_parameter[1] == 4.));
+        }
+    }
+    body.reverify().unwrap();
+    // The same mismatch can arrive in the opposite direction: a split
+    // wall and the source cap with one periodic UV curve.
+    let wall = open_patch(body.model(), &[0]);
+    let mut periodic_cap = open_patch(&source, &[1]);
+    let cap_use = &mut periodic_cap.0.loops[0].coedges[0];
+    assert!(cap_use.pcurve.periodic);
+    *cap_use = cap_use.clone().with_trim(brep_topology::CoedgeTrim {
+        curve_parameter: periodic_cap.0.edges[0].curve.domain(),
+        pcurve_parameter: cap_use.pcurve.domain(),
+        periodic_lift: [[0; 2]; 2],
+    }).unwrap();
+    periodic_cap.rebuild_topology_ids();
+    let joined = brep_core::ss_face_membership::assemble_exact_patch_solid(
+        &[wall, periodic_cap, open_patch(&source, &[2])], 64, repair,
+    ).unwrap();
+    assert_eq!(joined.model().edges.len(), 4);
+    assert!(joined.geometry().boundary.agreement.all_equal);
+    assert!(brep_topology::explorer::boundary_edges(&joined.model().0).is_empty());
+    let cap = &joined.model().faces[1];
+    let uses = &joined.model().loops[cap.outer].coedges;
+    assert_eq!(uses.len(), 2);
+    for coedge in uses {
+        let trim = coedge.trim().expect("each arc retains its authored trim");
+        assert_eq!(trim.curve_parameter, joined.model().edges[coedge.edge].curve.domain());
+        assert_eq!(trim.pcurve_parameter, coedge.pcurve.domain());
+        assert_eq!(trim.periodic_lift, [[0; 2]; 2]);
+    }
+    joined.reverify().unwrap();
+
+    let cutter = brep_core::cuboid([0., -2., -1.], [2., 2., 3.]).unwrap();
+    for operation in ["intersection", "difference"] {
+        let result = brep_core::operations::boolean(joined.model(), &cutter, operation).unwrap();
+        let result = solid::qualify(result, admission).unwrap().into_solid().unwrap();
+        result.reverify().unwrap();
+        let volume = result.volume_bounds(solid::VolumeLimits {
+            axis: 2, origin: 1., absolute_error: 0.06,
+            cells: 100_000, spans: 200_000, domain_cells: 200_000,
+            algebra: Default::default(),
+        }).unwrap();
+        let [lo, hi] = volume.positive_volume.expect(volume.reason);
+        assert!(lo <= std::f64::consts::PI && std::f64::consts::PI <= hi);
+    }
+}
+
+#[test]
+fn exact_patch_sewing_restricts_a_spatial_arc_across_its_native_seam() {
+    let source = full_periodic_cylinder::source();
+    let mut cap = open_patch(&source, &[1]);
+    let shift_phase = |original: &nurbs_core::curve::Curve| {
+        let mut shifted = original.clone();
+        for i in 0..shifted.control_points.len() {
+            let pole = (i + 2) % 8;
+            shifted.control_points[i] = original.control_points[pole].clone();
+            shifted.weights[i] = original.weights[pole];
+        }
+        shifted
+    };
+    let shifted = shift_phase(&cap.edges[0].curve);
+    let shifted_uv = shift_phase(&cap.loops[0].coedges[0].pcurve);
+    for curve in [&mut cap.0.edges[0].curve, &mut cap.0.loops[0].coedges[0].pcurve] {
+        curve.periodic = false;
+        curve.control_points.pop();
+        curve.weights.pop();
+        curve.knots = vec![0., 0., 0., 1., 1., 2., 2., 3., 3., 4., 4., 4.];
+    }
+    cap.rebuild_topology_ids();
+    let cut = brep_core::edge_partition::PcurveCut { wire: 0, coedge: 0, parameter: 2. };
+    let split = brep_core::edge_partition::partition_to_vertex(
+        &cap, 0, 2., &[cut], [-1., 0., 0.], 1_000,
+    ).unwrap();
+    let arc = split.child_edges[0];
+    let make_cap = |cross_spatial, cross_uv, window| {
+        let mut cap = split.model.clone();
+        if cross_spatial {
+            cap.edges[arc].curve = shifted.clone();
+        }
+        let curve_parameter = if cross_spatial { window } else { cap.edges[arc].curve.domain() };
+        let use_ = cap.loops[0].coedges.iter_mut().find(|use_| use_.edge == arc).unwrap();
+        if cross_uv {
+            use_.pcurve = shifted_uv.clone();
+        }
+        *use_ = use_.clone().with_trim(brep_topology::CoedgeTrim {
+            curve_parameter,
+            pcurve_parameter: if cross_uv { window } else { use_.pcurve.domain() },
+            periodic_lift: [[0; 2]; 2],
+        }).unwrap();
+        cap.rebuild_topology_ids();
+        cap
+    };
+
+    let admission = policy();
+    let repair = solid::ShellRepairPolicy {
+        establish_forest: admission, establish_orientation: admission, readmit: admission,
+    };
+    for (cross_spatial, cross_uv, window) in [
+        (true, false, [3., 5.]),
+        (false, true, [3., 5.]),
+        (true, true, [3., 5.]),
+        (true, true, [11., 13.]),
+        (true, true, [-5., -3.]),
+        (false, true, [-5., -3.]),
+    ] {
+        let cap = make_cap(cross_spatial, cross_uv, window);
+        let body = brep_core::ss_face_membership::assemble_exact_patch_solid(
+            &[open_patch(&source, &[0]), cap, open_patch(&source, &[2])], 64, repair,
+        ).unwrap();
+        assert_eq!(body.model().edges.len(), 4);
+        assert!(body.geometry().boundary.agreement.all_equal);
+        assert!(brep_topology::explorer::boundary_edges(&body.model().0).is_empty());
+        body.reverify().unwrap();
+    }
+}
+
+#[test]
 fn exact_patch_sewing_matches_a_periodic_rim_to_a_clamped_copy() {
     let source = full_periodic_cylinder::source();
     let wall = open_patch(&source, &[0]);
@@ -1175,6 +2102,200 @@ fn exact_patch_sewing_matches_a_periodic_rim_to_a_clamped_copy() {
     patches[1].rebuild_topology_ids();
     let error = assemble(&patches, 8, shell).err().unwrap();
     assert!(error.message.contains("rim has no mate"), "{error:?}");
+}
+
+fn rim_ports(patch: &brep_core::Model, edge: usize) -> [[f64; 3]; 2] {
+    patch.edges[edge].vertices.map(|vertex| patch.vertices[vertex].point)
+}
+
+fn split_straight_rim(patch: &brep_core::Model, edge: usize, fraction: f64) -> brep_core::Model {
+    let (wire, coedge, use_) = patch.loops.iter().enumerate().find_map(|(wire, loop_)| {
+        loop_.coedges.iter().enumerate().find(|(_, use_)| use_.edge == edge)
+            .map(|(coedge, use_)| (wire, coedge, use_))
+    }).unwrap();
+    let world = rim_ports(patch, edge);
+    let target = std::array::from_fn(|axis| {
+        world[0][axis] + fraction * (world[1][axis] - world[0][axis])
+    });
+    let directed = if use_.reversed { 1. - fraction } else { fraction };
+    let clock = |domain: [f64; 2], t| domain[0] + t * (domain[1] - domain[0]);
+    brep_core::edge_partition::partition_to_vertex(
+        patch, edge, clock(patch.edges[edge].curve.domain(), fraction),
+        &[brep_core::edge_partition::PcurveCut {
+            wire, coedge, parameter: clock(use_.pcurve.domain(), directed),
+        }],
+        target, 1000,
+    ).unwrap().model
+}
+
+#[test]
+fn exact_patch_rims_align_different_subdivisions_of_one_straight_edge() {
+    let source = brep_core::cuboid([0.; 3], [2.; 3]).unwrap();
+    let mut patches = [open_patch(&source, &[0]), open_patch(&source, &[1, 2, 3, 4, 5])];
+    let first = 0;
+    let end = rim_ports(&patches[0], first);
+    let second = brep_topology::explorer::boundary_edges(&patches[1].0).into_iter()
+        .find(|&edge| {
+            let pair = rim_ports(&patches[1], edge);
+            pair == end || pair == [end[1], end[0]]
+        }).unwrap();
+    patches[0] = split_straight_rim(&patches[0], first, 0.25);
+    let second_fraction = if rim_ports(&patches[1], second) == end { 0.75 } else { 0.25 };
+    patches[1] = split_straight_rim(&patches[1], second, second_fraction);
+
+    let shell = solid::ShellRepairPolicy {
+        establish_forest: policy(), establish_orientation: policy(), readmit: policy(),
+    };
+    let result = brep_core::ss_face_membership::assemble_exact_patch_solid(&patches, 128, shell)
+        .unwrap();
+    assert_eq!(result.model().bodies.len(), 1);
+    assert_eq!(result.model().edges.len(), 14);
+    assert_eq!(result.model().vertices.len(), 10);
+    assert!(brep_topology::explorer::boundary_edges(&result.model().0).is_empty());
+    result.reverify().unwrap();
+}
+
+#[test]
+fn exact_patch_rims_align_a_quadratic_restriction_in_the_original_clock() {
+    check_reclocked_quadratic_rim(false, false);
+}
+
+#[test]
+fn exact_patch_rims_align_a_multispan_restriction_with_a_port_inside_a_span() {
+    check_reclocked_quadratic_rim(true, false);
+}
+
+#[test]
+fn exact_patch_rims_close_a_nonmonotone_multispan_boundary() {
+    check_reclocked_quadratic_rim(true, true);
+}
+
+fn check_reclocked_quadratic_rim(multispan: bool, nonmonotone: bool) {
+    use nurbs_core::curve::Curve;
+
+    let arc = Curve {
+        degree: 2,
+        knots: vec![0., 0., 0., 1., 1., 1.],
+        control_points: vec![vec![-1., 0.], vec![0.25, -1.], vec![1., 0.]],
+        weights: vec![1.; 3],
+        periodic: false,
+    };
+    let sides = Curve::from_polyline(vec![
+        vec![1., 0.], vec![1., 1.], vec![-1., 1.], vec![-1., 0.],
+    ]).unwrap();
+    let body = brep_core::prism::extrude(&[vec![arc, sides]], 0., 1.).unwrap();
+    let body = if nonmonotone {
+        brep_core::transform::affine(&body, [
+            [1., 1.5, 0., 0.], [1., 2., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.],
+        ]).unwrap()
+    } else {
+        body
+    };
+    let cap = body.faces.iter().position(|face| {
+        face.surface.control_points.iter().flatten().all(|point| point[2] == 0.)
+    }).unwrap();
+    let rest: Vec<_> = (0..body.faces.len()).filter(|&face| face != cap).collect();
+    let mut cap = open_patch(&body, &[cap]);
+    let mut other = open_patch(&body, &rest);
+    let edge = cap.edges.iter().position(|edge| edge.curve.degree == 2).unwrap();
+    if multispan {
+        // Extrusion creates one edge per authored span. Insert the knot in
+        // the shared edge carriers afterward to retain one multispan edge.
+        let rim = cap.edges[edge].curve.clone();
+        let proxy = other.edges.iter_mut().find(|edge| edge.curve == rim).unwrap();
+        let [lo, hi] = rim.domain();
+        let refined = rim.insert(lo + (hi - lo) * 0.25, 1).unwrap();
+        cap.edges[edge].curve = refined.clone();
+        proxy.curve = refined;
+        cap.rebuild_topology_ids();
+        other.rebuild_topology_ids();
+    }
+    let (wire, coedge, use_) = cap.loops.iter().enumerate().find_map(|(wire, loop_)| {
+        loop_.coedges.iter().enumerate().find(|(_, use_)| use_.edge == edge)
+            .map(|(coedge, use_)| (wire, coedge, use_))
+    }).unwrap();
+    let [lo, hi] = cap.edges[edge].curve.domain();
+    let [u, v] = use_.pcurve.domain();
+    let t = lo * 0.5 + hi * 0.5;
+    if multispan {
+        let knots = &cap.edges[edge].curve.knots;
+        assert!(knots.iter().any(|&u| lo < u && u < hi));
+        assert!(!knots.contains(&t));
+    }
+    let point: [f64; 3] = cap.edges[edge].curve.evaluate(t).unwrap().point.try_into().unwrap();
+    let split = brep_core::edge_partition::partition_to_vertex(
+        &cap, edge, t, &[brep_core::edge_partition::PcurveCut {
+            wire, coedge, parameter: u * 0.5 + v * 0.5,
+        }], point, 1000,
+    ).unwrap();
+    let mut admission = policy();
+    admission.geometry.boundary.contacts.cells_per_pair = 256;
+    if nonmonotone {
+        admission.geometry.boundary.spans = 1000;
+    }
+    let repair = solid::ShellRepairPolicy {
+        establish_forest: admission, establish_orientation: admission, readmit: admission,
+    };
+    let mut changed = split.model;
+    if nonmonotone {
+        for (stage, model) in [("source", &body), ("split cap", &changed), ("uncut side", &other)] {
+            let agreement = brep_core::boundary_agreement::verify_exact(model, 1_000_000).unwrap();
+            assert!(agreement.all_equal, "{stage}: {:?}", agreement.uses);
+        }
+    }
+    let joined = brep_core::ss_face_membership::assemble_exact_patch_solid(
+        &[other.clone(), changed.clone()], 1024, repair,
+    ).unwrap();
+    assert_eq!(joined.model().bodies.len(), 1);
+    assert_eq!(joined.model().edges.len(), body.edges.len() + 1);
+    assert!(brep_topology::explorer::boundary_edges(&joined.model().0).is_empty());
+    joined.reverify().unwrap();
+    let proof = joined.geometry().boundary.intersections.pairs.pairs.iter().any(|pair| {
+        matches!(&pair.boundary, Some(brep_core::face_contacts::SharedBoundary::ExactHull(c))
+            if c.edges.len() == 2 && c.edges.iter().all(|&edge| joined.model().edges[edge].curve.degree == 2))
+    });
+    assert!(proof);
+    let volume = joined.volume_bounds(solid::VolumeLimits {
+        axis: 2, origin: 0., absolute_error: 0.03, cells: 200_000, spans: 200_000,
+        domain_cells: 400_000, algebra: Default::default(),
+    }).unwrap();
+    let volume = volume.positive_volume.unwrap_or_else(|| panic!("Volume: {} {:?}", volume.reason, volume.signed_bounds));
+    let expected = if nonmonotone { 4. / 3. } else { 8. / 3. };
+    assert!(volume[0] <= expected && expected <= volume[1]);
+    for edge in split.child_edges {
+        changed.edges[edge].vertices.reverse();
+        changed.edges[edge].curve = changed.edges[edge].curve.reverse().unwrap();
+        for coedge in changed.loops.iter_mut().flat_map(|wire| &mut wire.coedges) {
+            if coedge.edge == edge {
+                coedge.reversed = !coedge.reversed;
+            }
+        }
+    }
+    changed.rebuild_topology_ids();
+    let reversed = brep_core::ss_face_membership::assemble_exact_patch_solid(
+        &[other.clone(), changed.clone()], 1024, repair,
+    ).unwrap();
+    assert_eq!(reversed.model().0, joined.model().0);
+    reversed.reverify().unwrap();
+
+    for edge in split.child_edges {
+        let curve = &mut changed.edges[edge].curve;
+        let [lo, hi] = curve.domain();
+        for knot in &mut curve.knots {
+            *knot = 2. + 4. * (*knot - lo) / (hi - lo);
+        }
+    }
+    changed.rebuild_topology_ids();
+    #[cfg(feature = "codec")]
+    if nonmonotone && let Some(path) = std::env::var_os("CAD_EXACT_SEW_WASM_FIXTURE") {
+        let patches = value_codec::to_string(&[other.clone(), changed.clone()]).unwrap();
+        std::fs::write(path, patches).unwrap();
+    }
+    let reclocked = brep_core::ss_face_membership::assemble_exact_patch_solid(
+        &[other, changed], 1024, repair,
+    ).unwrap();
+    assert_eq!(reclocked.model().0, joined.model().0);
+    reclocked.reverify().unwrap();
 }
 
 #[test]

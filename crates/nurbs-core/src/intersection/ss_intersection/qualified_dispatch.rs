@@ -109,38 +109,44 @@ fn construct_closed_branches(
         &mut used,
         limits.proposal_rectangles,
     )?;
-    closed_proposals::prune(&mut charts);
+    closed_proposals::prune(&mut charts, 0);
     let mut round = 0;
+    let mut unchanged_report = None;
     let coverage = loop {
-        let attempted = if let Some(domain) = domain {
-            match fiber_coverage::cover_graph_fiber_box(&charts, domain, limits.coverage)? {
-                Some(reduced) => reduced,
-                None => cover_mixed_fiber_box(&charts, domain, limits.coverage)?,
-            }
+        let report = if let Some(report) = unchanged_report.take() {
+            report
         } else {
-            match cover_graph_fiber_surfaces(&charts, limits.coverage)? {
-                Some(reduced) => reduced,
-                None => cover_mixed_fiber_surfaces(&charts, limits.coverage)?,
+            let attempted = if let Some(domain) = domain {
+                match fiber_coverage::cover_graph_fiber_box(&charts, domain, limits.coverage)? {
+                    Some(reduced) => reduced,
+                    None => cover_mixed_fiber_box(&charts, domain, limits.coverage)?,
+                }
+            } else {
+                match cover_graph_fiber_surfaces(&charts, limits.coverage)? {
+                    Some(reduced) => reduced,
+                    None => cover_mixed_fiber_surfaces(&charts, limits.coverage)?,
+                }
+            };
+            let report = attempted.report().clone();
+            if let Some(coverage) = attempted.into_coverage() {
+                break coverage;
             }
+            report
         };
         let diagnostic = format!(
             "Closed intersection mixed root coverage remains unproved: {} charts, {:?}; proposal work {used}/{}, repair round {round}/{}",
             charts.len(),
-            attempted.report(),
+            report,
             limits.proposal_rectangles,
             limits.max_repairs
         );
-        let unresolved = attempted.report().unresolved_box;
-        if let Some(coverage) = attempted.into_coverage() {
-            break coverage;
-        }
         if round == limits.max_repairs
             || charts.len() == limits.max_charts
             || used == limits.proposal_rectangles
         {
             return Err(crate::input(&diagnostic));
         }
-        let Some(cell) = unresolved else {
+        let Some(cell) = report.unresolved_box else {
             return Err(crate::input(&diagnostic));
         };
         let (extra, work) = closed_proposals::repair(
@@ -156,12 +162,18 @@ fn construct_closed_branches(
         if extra.is_empty() {
             return Err(crate::input(&diagnostic));
         }
+        let original = charts.len();
         charts.extend(extra);
-        closed_proposals::prune(&mut charts);
+        let surviving = closed_proposals::prune(&mut charts, original);
+        let unchanged = surviving == original && charts.len() == original;
         // Compaction only removes charts after proving coverage by surviving
         // charts. Their finite UV bounds therefore stay inside the window.
         if charts.len() >= limits.max_charts.saturating_sub(8).max(1) {
             closed_proposals::compact(&mut charts, &mut used, limits.proposal_rectangles)?;
+        }
+        if unchanged && charts.len() == original {
+            // The next coverage attempt has exactly the same inputs.
+            unchanged_report = Some(report);
         }
         round += 1;
     };

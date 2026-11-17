@@ -47,10 +47,14 @@ pub enum FiberDiscoveryKind {
 pub struct FiberDiscoveryNode {
     domain: Box4,
     kind: Option<FiberDiscoveryKind>,
+    exclusion_axis: Option<FiberAxis>,
 }
 impl FiberDiscoveryNode {
     pub fn domain(&self) -> Box4 {
         self.domain
+    }
+    pub fn exclusion_axis(&self) -> Option<FiberAxis> {
+        self.exclusion_axis
     }
     pub fn kind(&self) -> Option<&FiberDiscoveryKind> {
         self.kind.as_ref()
@@ -115,20 +119,58 @@ fn attempt(
         .ok_or_else(|| crate::input("Original atlas work exceeded allowance"))?;
     Ok(Some(r))
 }
-fn expanded(cell: Box4, domain: Box4, free: usize) -> Box4 {
+fn expanded(cell: Box4, domain: Box4, free: usize, factor: f64) -> Box4 {
     std::array::from_fn(|a| {
         if a == free {
             cell[a]
         } else {
-            let half = (cell[a][1] - cell[a][0]) * 0.5;
+            let padding = (cell[a][1] - cell[a][0]) * factor;
             [
-                (cell[a][0] - half).max(domain[a][0]).min(cell[a][0]),
-                (cell[a][1] + half).min(domain[a][1]).max(cell[a][1]),
+                (cell[a][0] - padding).max(domain[a][0]).min(cell[a][0]),
+                (cell[a][1] + padding).min(domain[a][1]).max(cell[a][1]),
             ]
         }
     })
 }
-fn split(cell: Box4, root: Box4) -> Option<(usize, f64)> {
+fn span_limited_expansion(source: &FiberSources, cell: Box4, proposal: Box4) -> Box4 {
+    let first = source.first();
+    let second = source.second();
+    let knots = [&first.knots_u, &first.knots_v, &second.knots_u, &second.knots_v];
+    std::array::from_fn(|axis| {
+        let [lo, hi] = cell[axis];
+        let axis_knots = knots[axis];
+        let after_lo = axis_knots.partition_point(|&knot| knot <= lo);
+        let before_hi = axis_knots.partition_point(|&knot| knot < hi);
+        // A cell that already spans a knot cannot be restricted to a span.
+        if after_lo != before_hi {
+            return proposal[axis];
+        }
+        let lower = after_lo.checked_sub(1).and_then(|i| axis_knots.get(i));
+        let upper = axis_knots.get(before_hi);
+        [
+            lower.map_or(proposal[axis][0], |&knot| proposal[axis][0].max(knot)),
+            upper.map_or(proposal[axis][1], |&knot| proposal[axis][1].min(knot)),
+        ]
+    })
+}
+fn split(source: &FiberSources, cell: Box4, root: Box4) -> Option<(usize, f64)> {
+    let a = source.first();
+    let b = source.second();
+    let knots = [&a.knots_u, &a.knots_v, &b.knots_u, &b.knots_v];
+    let native = knots.into_iter().enumerate().filter_map(|(axis, knots)| {
+        let [lo, hi] = cell[axis];
+        let mid = lo * 0.5 + hi * 0.5;
+        let index = knots.partition_point(|&knot| knot < mid);
+        [index.checked_sub(1), Some(index)].into_iter().flatten()
+            .filter_map(|i| knots.get(i).copied())
+            .filter(|&t| lo < t && t < hi)
+            .map(|t| (axis, t, (t - lo).min(hi - t) / (root[axis][1] - root[axis][0])))
+            .max_by(|a, b| a.2.total_cmp(&b.2))
+    }).max_by(|a, b| a.2.total_cmp(&b.2).then_with(|| b.0.cmp(&a.0)));
+    if let Some((axis, parameter, _)) = native {
+        return Some((axis, parameter));
+    }
+
     let mut candidates: [(usize, f64); 4] =
         std::array::from_fn(|a| (a, (cell[a][1] - cell[a][0]) / (root[a][1] - root[a][0])));
     candidates.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -222,7 +264,8 @@ impl QualifiedDiscoveredFiberAtlas {
                     used[*index] = true;
                 }
                 FiberDiscoveryKind::Excluded(report) => {
-                    let fresh = attempt(&self.source, n.domain, FiberAxis::FirstU, work)?
+                    let axis = n.exclusion_axis.ok_or_else(|| crate::input("Missing discovery exclusion axis"))?;
+                    let fresh = attempt(&self.source, n.domain, axis, work)?
                         .ok_or_else(|| {
                             crate::input("Original discovery replay rectangle budget")
                         })?;
@@ -282,7 +325,7 @@ pub fn discover_fiber_box(
             unresolved_box: None,
         },
     };
-    let mut nodes = vec![FiberDiscoveryNode { domain, kind: None }];
+    let mut nodes = vec![FiberDiscoveryNode { domain, kind: None, exclusion_axis: None }];
     let mut fibers: Vec<QualifiedFiber> = Vec::new();
     let mut work = Work {
         used: 0,
@@ -296,14 +339,23 @@ pub fn discover_fiber_box(
             nodes[id].kind = Some(FiberDiscoveryKind::Fiber { index });
             continue;
         }
-        for round in 0..2 {
+        for round in 0..5 {
             for (free, &axis) in AXES.iter().enumerate() {
                 let proposal = if round == 0 {
                     cell
                 } else {
-                    expanded(cell, domain, free)
+                    let factor = if round <= 2 { 0.5 } else { 2. };
+                    let full = expanded(cell, domain, free, factor);
+                    let local = span_limited_expansion(source, cell, full);
+                    if round % 2 == 1 {
+                        local
+                    } else if full != local {
+                        full
+                    } else {
+                        continue;
+                    }
                 };
-                if round == 1 && proposal == cell {
+                if round != 0 && proposal == cell {
                     continue;
                 }
                 let Some(r) = attempt(source, proposal, axis, &mut work)? else {
@@ -314,10 +366,9 @@ pub fn discover_fiber_box(
                     failure = Some(("rectangle-budget", cell));
                     break 'cells;
                 }
-                // Only the first, unexpanded actual-cell attempt supplies an
-                // exclusion leaf, whose replay axis is retained by convention.
-                if round == 0 && free == 0 && r.report().status == FiberStatus::Excluded {
+                if round == 0 && r.report().status == FiberStatus::Excluded {
                     nodes[id].kind = Some(FiberDiscoveryKind::Excluded(r.report().clone()));
+                    nodes[id].exclusion_axis = Some(axis);
                     result.report.excluded_cells += 1;
                     continue 'cells;
                 }
@@ -344,7 +395,7 @@ pub fn discover_fiber_box(
             ));
             break;
         }
-        let Some((axis, parameter)) = split(cell, domain) else {
+        let Some((axis, parameter)) = split(source, cell, domain) else {
             failure = Some(("parameter-resolution", cell));
             break;
         };
@@ -356,10 +407,12 @@ pub fn discover_fiber_box(
         nodes.push(FiberDiscoveryNode {
             domain: a,
             kind: None,
+            exclusion_axis: None,
         });
         nodes.push(FiberDiscoveryNode {
             domain: b,
             kind: None,
+            exclusion_axis: None,
         });
         nodes[id].kind = Some(FiberDiscoveryKind::Split {
             axis,

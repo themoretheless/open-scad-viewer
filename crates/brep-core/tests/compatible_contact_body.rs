@@ -54,14 +54,17 @@ fn curved_nurbs_contact_body_is_g2_curvature_bounded_and_globally_embedded() {
     .unwrap();
     let saved_contacts = body.contact_edges();
     assert_ne!(saved_contacts[0], saved_contacts[1]);
+    let roots = body.retention().roots();
+    assert_eq!(
+        body.root_vertices().map(|vertex| body.model().1.vertices[vertex]),
+        roots.endpoint_identities(),
+    );
+    assert!(!body.model().1.edges.contains(&roots.model().1.edges[roots.middle_edge()]));
     for side in 0..2 {
         assert_eq!(body.model().edges[saved_contacts[side]].curve, contacts[side].curve);
     }
     // A valid closed G2 smoothing is not automatically a prescribed R1 fillet.
-    let radius = brep_core::fillet_radius::inspect_model_skins(
-        body.model(),
-        [body.patch_faces()[0]; 2],
-        saved_contacts,
+    let radius = body.inspect_contact_radius(
         contacts[0].curve.domain(),
         brep_core::fillet_radius::RadiusCheck {
             law: &nurbs_core::offset::fillet_surfaces::RadiusLaw::Constant(1.),

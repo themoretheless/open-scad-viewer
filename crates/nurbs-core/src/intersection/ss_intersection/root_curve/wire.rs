@@ -189,7 +189,7 @@ impl OriginalSsRootWire {
 mod winding;
 pub use winding::{OriginalSsWindingLimits,QualifiedOriginalSsWinding,qualify_original_ss_winding};
 mod path_parity;
-pub use path_parity::{OriginalSsPathLimits,QualifiedOriginalSsPathParity,qualify_original_ss_path_parity};
+pub use path_parity::{OriginalSsPathLimits,QualifiedOriginalSsPathParity,qualify_original_ss_path_box_parity,qualify_original_ss_path_parity};
 impl OriginalSsRootWire {
     /// One winding for every point of a closed UV query box, not just its
     /// midpoint. Entire original arcs must be separated from the whole box.

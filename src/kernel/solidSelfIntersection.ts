@@ -7,8 +7,8 @@ export interface FaceInjectivity {
  polarPMatrix?: (PolarProofEvidence&{sourceSurface:NurbsBrep['faces'][number]['surface']})|null;proven:boolean;projection:[number,number]|null;linearProjection?:[[number,number,number],[number,number,number]]|null;projectiveProjection?:number[][]|null;polarProjection?:number[][]|null;contractionUpper:number|null;spans:number
  reason:'global-polar-p-matrix'|'global-projection-contraction'|'global-linear-projection-contraction'|'global-projective-projection-contraction'|'global-polar-projection-contraction'|'collapsed-boundary-requires-quotient-proof'|'projection-not-proven'|'work-limit'|'periodic-domain'
 }
-export interface BoundaryAuditLimits {exactWork:number;trimPairs:number;trimCells:number;trimDomainCells:number}
-export interface BoundaryEmbeddingEvidence {proven:boolean;exactAgreement:boolean;exactJoins:boolean;exactWork:number;trimValid:boolean;positiveTrimWinding:boolean;trimPairs:number;trimCells:number;trimDomainCells:number;limits:BoundaryAuditLimits;sourceModel:NurbsBrep}
+export interface BoundaryAuditLimits {exactWork:number;trimPairs:number;trimCells:number;trimDomainCells:number;localContacts?:boolean}
+export interface BoundaryEmbeddingEvidence {proven:boolean;exactAgreement:boolean;exactJoins:boolean;exactWork:number;trimValid:boolean;positiveTrimWinding:boolean;trimPairs:number;trimCells:number;trimDomainCells:number;limits:BoundaryAuditLimits;sourceModel:NurbsBrep;localContactFaces?:number[]}
 export interface SelfIntersection extends Omit<FaceContacts,'scope'> {
  boundaryEmbedding?:BoundaryEmbeddingEvidence
  scope:'within-face-and-distinct-face-pairs';absenceProven:boolean;allFacesInjective:boolean
@@ -84,15 +84,22 @@ function polarCandidates(s:NurbsBrep['faces'][number]['surface']):number[][][]{
 const linearProjections=[[[1,1,0],[0,0,1]],[[1,-1,0],[0,0,1]],[[1,0,1],[0,1,0]],[[1,0,-1],[0,1,0]],[[0,1,1],[1,0,0]],[[0,1,-1],[1,0,0]]]
 export function validSelfIntersection(e:ReturnType<typeof selfIntersectionExpectation>,value:unknown):value is SelfIntersection {
  const r=value as SelfIntersection
+ if(!r||r.scope!=='within-face-and-distinct-face-pairs'||r.maxSpans!==e.maxSpans||!Array.isArray(r.faces)||r.faces.length!==e.domains.length)return false
  let admitted=false
+ let localContactFaces:ReadonlySet<number>|undefined
  if(e.boundaryAudit){
   const d=r?.boundaryEmbedding,l=e.boundaryAudit
   const work=(n:unknown,max:number)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=max
   if(!d||brepSourceSnapshot(d.sourceModel)!==e.sourceSnapshot||!d.limits||!Object.keys(l).every(k=>d.limits[k as keyof BoundaryAuditLimits]===l[k as keyof BoundaryAuditLimits])||![d.proven,d.exactAgreement,d.exactJoins,d.trimValid,d.positiveTrimWinding].every(n=>typeof n==='boolean')||!work(d.exactWork,l.exactWork)||!work(d.trimPairs,l.trimPairs)||!work(d.trimCells,l.trimCells)||!work(d.trimDomainCells,l.trimDomainCells))return false
   admitted=d.exactAgreement&&d.exactJoins&&d.trimValid&&d.positiveTrimWinding&&r.allFacesInjective
   if(d.proven&&(!admitted||!r.absenceProven))return false
+  if(l.localContacts){
+   const faces=d.localContactFaces
+   if(!Array.isArray(faces)||faces.some((face,i)=>!work(face,r.faces.length-1)||(i>0&&face<=faces[i-1])||!r.faces[face]||!faceAbsenceProven(r.faces[face])))return false
+   localContactFaces=new Set(faces)
+  }else if(d.localContactFaces!==undefined)return false
  }else if(r?.boundaryEmbedding!==undefined)return false
- if(!r||r.scope!=='within-face-and-distinct-face-pairs'||r.maxSpans!==e.maxSpans||!Array.isArray(r.faces)||r.faces.length!==e.domains.length||!validFaceContacts(e,{...r,scope:'distinct-face-pairs'},admitted))return false
+ if(!validFaceContacts(e,{...r,scope:'distinct-face-pairs'},admitted,localContactFaces))return false
  let used=0,all=true
  for(let i=0;i<r.faces.length;i++){
   const f=r.faces[i];if(!f||f.face!==i)return false

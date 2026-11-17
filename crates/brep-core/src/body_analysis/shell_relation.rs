@@ -98,14 +98,21 @@ pub(crate) fn inspect_certified_boundaries(a:&Model,b:&Model,tolerance_uv:f64,
 pub(crate) fn classify_exact_boundary_witnesses(a:&Model,b:&Model,report:&mut Report,
     tolerance_uv:f64,max_cells:usize,max_domains:usize)->Result<()> {
     let witness=|model:&Model|->Option<[f64;3]>{
-        let face=model.faces.get(model.shells[0].faces[0].face)?;
-        let edge=model.loops.get(face.outer)?.coedges.first()?.edge;
-        let curve=&model.edges.get(edge)?.curve;
-        let p=curve.degree;let n=curve.control_points.len();
-        if curve.periodic || curve.knots[..p+1].iter().any(|k|*k!=curve.knots[p])
-            || curve.knots[n..].iter().any(|k|*k!=curve.knots[n]) {return None;}
-        let pole=curve.control_points.first()?;
-        (pole.len()==3).then(||[pole[0],pole[1],pole[2]])
+        model.shells.first()?.faces.iter().find_map(|usage| {
+            let face = model.faces.get(usage.face)?;
+            model.loops.get(face.outer)?.coedges.iter().find_map(|coedge| {
+                let curve = &model.edges.get(coedge.edge)?.curve;
+                let p = curve.degree;
+                let n = curve.control_points.len();
+                if curve.periodic || curve.knots[..=p].iter().any(|k| *k != curve.knots[p])
+                    || curve.knots[n..].iter().any(|k| *k != curve.knots[n])
+                {
+                    return None;
+                }
+                let pole = curve.control_points.first()?;
+                (pole.len() == 3).then(|| [pole[0], pole[1], pole[2]])
+            })
+        })
     };
     let (Some(pa),Some(pb))=(witness(a),witness(b)) else {return Ok(());};
     let mut cells=max_cells-report.boundary.cells;

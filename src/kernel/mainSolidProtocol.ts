@@ -21,7 +21,8 @@ import type {OffsetContactBandOptions,OffsetContactBand,TrimmedOffsetContactBand
 import {wholeWallExpectation,type WholeWallOptions,type WholeWallResult} from './solidWholeWall'
 import {materialWallExpectation,type MaterialWallOptions,type MaterialWallResult} from './solidMaterialWall'
 import {materialExpectation,type MaterialOptions,type MaterialSegment,type MaterialChord} from './solidMaterialVolume'
-import type {solidPartialAnnularPreview} from './solidPartialAnnularPreview'
+import type {CuboidVertexSetbacks} from './geometry/brep'
+import type {solidCuboidBlendPreview,solidCircularRimG2Preview,solidPartialAnnularPreview} from './solidPartialAnnularPreview'
 import {type ProfileIntersectionReport,type ProfileIntersectionOptions} from './geometry/profileIntersections'
 import type {TrimmedOffsetOptions,offsetTrimmedSolidCurve} from './solidTrimmedCurveOffset'
 import {solidDistanceExpectation,type SolidDistanceOptions,type SolidDistanceResult} from './solidDistance'
@@ -145,6 +146,8 @@ export type MainSolidJob =
   | {kind:'profileIntersections';loops:NurbsCurve[][];options:Required<ProfileIntersectionOptions>}
   | {kind:'profilePrepare';document:DirectDocument;ids:string[];tolerance:number}
   | {kind:'profileEdit';document:DirectDocument;options:SolidProfileEditOptions}
+  | {kind:'circularRimG2Preview';body:DirectBody;edges:number[];setback:number}
+  | {kind:'cuboidBlendPreview';body:DirectBody;vertexSetbacks:CuboidVertexSetbacks;qualify?:boolean}
   | {kind:'partialAnnularPreview';body:DirectBody;edge:number;radius:number}
   | {kind:'bodyEdit';document:DirectDocument;options:SolidBodyEditOptions}
   | {kind:'revolve'; document:DirectDocument; options:SolidRevolveOptions}
@@ -165,10 +168,12 @@ export type MainSolidJob =
   | {kind:'latticeGraph'; mesh:LatticeGraphMesh; options:LighteningOptions}
   | {kind:'periodicBand';request:PeriodicBandRequest}
   | {kind:'periodicStockIntersection';request:PeriodicStockIntersectionRequest}
+  | {kind:'sewExactPatches';patches:NurbsBrep[];maxPairs:number;toleranceUv:number}
   | {kind:'closedSsNetworkBoolean';request:ClosedSsBooleanRequest}
   | {kind:'isolatedSsContact';request:IsolatedSsContactRequest}
   | {kind:'frozenGraphBodyDisplay';artifact:unknown;segments:number;options:FrozenGraphRestoreOptions}
   | {kind:'frozenGraphBodyRestore';artifact:unknown;options:FrozenGraphRestoreOptions}
+  | {kind:'frozenGraphBodyExportStep';artifact:unknown;options:FrozenGraphRestoreOptions}
   | {kind:'sourceGraphG2Preview';sources:[NurbsSurface,NurbsSurface];width:NurbsCurve;options:SourceGraphPreviewOptions}
   | {kind:'g2RunoutSurface';source:NurbsSurface;plane:NurbsSurface;targetPcurve:NurbsCurve;options:Parameters<typeof createG2RunoutSurface>[3]}
   | {kind:'transaction';document:DirectDocument;script:string}
@@ -243,6 +248,8 @@ export const MAIN_SOLID_JOB_KINDS:Readonly<Record<MainSolidJob['kind'],true>>={
  profilePrepare:true,
  profileEdit:true,
  bodyEdit:true,
+ circularRimG2Preview:true,
+ cuboidBlendPreview:true,
  partialAnnularPreview:true,
  revolve:true,
  extrusion:true,
@@ -263,9 +270,11 @@ export const MAIN_SOLID_JOB_KINDS:Readonly<Record<MainSolidJob['kind'],true>>={
 periodicBand:true,
 periodicStockIntersection:true,
 closedSsNetworkBoolean:true,
+sewExactPatches:true,
 isolatedSsContact:true,
 frozenGraphBodyDisplay:true,
 frozenGraphBodyRestore:true,
+frozenGraphBodyExportStep:true,
 sourceGraphG2Preview:true,
 g2RunoutSurface:true,
 transaction:true,
@@ -274,7 +283,7 @@ drawingSheets:true,
 animationFrames:true,
 animationSample:true,
 minkowski3d:true,}
-export interface MainSolidResults {closedSsNetworkBoolean:ClosedSsNetworkBooleanReport;isolatedSsContact:IsolatedSsContactReport;periodicBand:PeriodicBandReport;periodicStockIntersection:PeriodicStockIntersectionReport;frozenGraphBodyDisplay:FrozenGraphDisplay;frozenGraphBodyRestore:FrozenGraphBody;sourceGraphG2Preview:SourceGraphPreview;offsetDeviation:OffsetDeviationReport;profileBridgeChords:ProfileBridgeChordReport;expressionShellInspect:ExpressionInspectionResult;expressionShellRestore:ExpressionShellResult;sourceBodyRestore:SourceBodyResult;offsetContactQualification:OffsetContactQualification;offsetEnvelopeFit:OffsetEnvelopeFit;offsetEnvelope:OffsetEnvelope;offsetContactTangent:OffsetContactTangent;offsetSourceBoundary:OffsetSourceBoundary;trimmedOffsetContactBand:TrimmedOffsetContactBand;offsetContactBand:OffsetContactBand;wholeWall:WholeWallResult;materialWall:MaterialWallResult;materialSegment:MaterialSegment;materialChord:MaterialChord;partialAnnularPreview:ReturnType<typeof solidPartialAnnularPreview>;profileIntersections:ProfileIntersectionReport;trimmedCurveOffset:ReturnType<typeof offsetTrimmedSolidCurve>;curveChainInspection:import('./curveOffsetDiagnostics').CurveOffsetDiagnostics;solidDistance:SolidDistanceResult;selfIntersection:SelfIntersection;faceContacts:FaceContacts;boundaryAgreement:BoundaryAgreement;shellDistance:ShellDistanceResult;faceDistance:FaceDistanceResult;surfaceDistance:NurbsSurfaceDistance;curveDistance:NurbsCurveDistance;sketchSnaps:SnapGeometry;bodySnaps:SnapGeometry;faceSketch:ReturnType<typeof prepareSolidFaceSketch>;bodyEdges:ReturnType<typeof solidBodyEdges>;topology:ReturnType<typeof solidTopology>;curveDisplay:number[][];profileDisplay:[number,number][][];surfaceMesh:PolygonMesh;surfaceBoundary:SurfaceBoundaryReport;measureVertices:PointMeasurement;manifoldMetrics:KernelManifoldMetrics;meshManifold:MeshManifoldEntry[];meshRepair:MeshRepairResult;meshBoolean:MeshBooleanResult;meshImport:ImportedMesh;meshConvert:MeshConvertResult;meshExport:MeshExportArtifact;measureEdge:CurveMeasurement;primitive:DirectDocument;rushGraphImport:DirectDocument;displayMesh:DisplayMesh;restoreDocument:DirectDocument;brepTool:SolidBrepToolResult;nurbsEdit:DirectDocument;curveOffset:ReturnType<typeof offsetSolidCurve>;pointEdit:DirectDocument;sketchEdit:DirectDocument;boolean:SolidBooleanResult;sceneEdit:DirectDocument;curveMatch:ReturnType<typeof matchSolidCurve>;surfaceMatch:ReturnType<typeof matchSolidSurface>;seamPrepare:ReturnType<typeof prepareSolidSurfaceSeams>;surfaceBuild:ReturnType<typeof buildSolidSurface>;nurbsRefit:ReturnType<typeof refitSolidNurbs>;profilePrepare:ReturnType<typeof prepareSolidProfile>;profileEdit:DirectDocument;bodyEdit:DirectDocument;revolve:DirectDocument;extrusion:DirectDocument;meshContacts:ReturnType<typeof inspectSolidIntersections>;bondedSolid:BondedSolidResult; main:DirectDocument; cad:DirectDocument; inspect:CadPairReport[]; truss:TrussResponse;trussField:MeshData[];trussScreening:AxialScreeningRow[];printStrengthProfile:ValidatedPrintProfile;thermalStrength:ThermalStrengthResult;trussTopology:TrussTopologyResponse;structuralProfiles:StructuralProfileProperties[]; latticeGraph:NominalLatticeGraph; structuralSections:StructuralSections;minkowski3d:SolidMinkowskiResult;
+export interface MainSolidResults {sewExactPatches:NurbsBrep;closedSsNetworkBoolean:ClosedSsNetworkBooleanReport;isolatedSsContact:IsolatedSsContactReport;periodicBand:PeriodicBandReport;periodicStockIntersection:PeriodicStockIntersectionReport;frozenGraphBodyDisplay:FrozenGraphDisplay;frozenGraphBodyRestore:FrozenGraphBody;frozenGraphBodyExportStep:string;sourceGraphG2Preview:SourceGraphPreview;offsetDeviation:OffsetDeviationReport;profileBridgeChords:ProfileBridgeChordReport;expressionShellInspect:ExpressionInspectionResult;expressionShellRestore:ExpressionShellResult;sourceBodyRestore:SourceBodyResult;offsetContactQualification:OffsetContactQualification;offsetEnvelopeFit:OffsetEnvelopeFit;offsetEnvelope:OffsetEnvelope;offsetContactTangent:OffsetContactTangent;offsetSourceBoundary:OffsetSourceBoundary;trimmedOffsetContactBand:TrimmedOffsetContactBand;offsetContactBand:OffsetContactBand;wholeWall:WholeWallResult;materialWall:MaterialWallResult;materialSegment:MaterialSegment;materialChord:MaterialChord;circularRimG2Preview:ReturnType<typeof solidCircularRimG2Preview>;cuboidBlendPreview:ReturnType<typeof solidCuboidBlendPreview>;partialAnnularPreview:ReturnType<typeof solidPartialAnnularPreview>;profileIntersections:ProfileIntersectionReport;trimmedCurveOffset:ReturnType<typeof offsetTrimmedSolidCurve>;curveChainInspection:import('./curveOffsetDiagnostics').CurveOffsetDiagnostics;solidDistance:SolidDistanceResult;selfIntersection:SelfIntersection;faceContacts:FaceContacts;boundaryAgreement:BoundaryAgreement;shellDistance:ShellDistanceResult;faceDistance:FaceDistanceResult;surfaceDistance:NurbsSurfaceDistance;curveDistance:NurbsCurveDistance;sketchSnaps:SnapGeometry;bodySnaps:SnapGeometry;faceSketch:ReturnType<typeof prepareSolidFaceSketch>;bodyEdges:ReturnType<typeof solidBodyEdges>;topology:ReturnType<typeof solidTopology>;curveDisplay:number[][];profileDisplay:[number,number][][];surfaceMesh:PolygonMesh;surfaceBoundary:SurfaceBoundaryReport;measureVertices:PointMeasurement;manifoldMetrics:KernelManifoldMetrics;meshManifold:MeshManifoldEntry[];meshRepair:MeshRepairResult;meshBoolean:MeshBooleanResult;meshImport:ImportedMesh;meshConvert:MeshConvertResult;meshExport:MeshExportArtifact;measureEdge:CurveMeasurement;primitive:DirectDocument;rushGraphImport:DirectDocument;displayMesh:DisplayMesh;restoreDocument:DirectDocument;brepTool:SolidBrepToolResult;nurbsEdit:DirectDocument;curveOffset:ReturnType<typeof offsetSolidCurve>;pointEdit:DirectDocument;sketchEdit:DirectDocument;boolean:SolidBooleanResult;sceneEdit:DirectDocument;curveMatch:ReturnType<typeof matchSolidCurve>;surfaceMatch:ReturnType<typeof matchSolidSurface>;seamPrepare:ReturnType<typeof prepareSolidSurfaceSeams>;surfaceBuild:ReturnType<typeof buildSolidSurface>;nurbsRefit:ReturnType<typeof refitSolidNurbs>;profilePrepare:ReturnType<typeof prepareSolidProfile>;profileEdit:DirectDocument;bodyEdit:DirectDocument;revolve:DirectDocument;extrusion:DirectDocument;meshContacts:ReturnType<typeof inspectSolidIntersections>;bondedSolid:BondedSolidResult; main:DirectDocument; cad:DirectDocument; inspect:CadPairReport[]; truss:TrussResponse;trussField:MeshData[];trussScreening:AxialScreeningRow[];printStrengthProfile:ValidatedPrintProfile;thermalStrength:ThermalStrengthResult;trussTopology:TrussTopologyResponse;structuralProfiles:StructuralProfileProperties[]; latticeGraph:NominalLatticeGraph; structuralSections:StructuralSections;minkowski3d:SolidMinkowskiResult;
 g2RunoutSurface:ReturnType<typeof createG2RunoutSurface>;
 animationFrames:AssemblyFrameExport;
 drawingPdf:Uint8Array;
@@ -315,6 +324,8 @@ export type MainSolidExpectation =
   | {kind:'offsetContactTangent';fixedAxis:0|1;domains:[[[number,number],[number,number]],[[number,number],[number,number]]]}
   | {kind:'trimmedOffsetContactBand';fixedAxis:0|1;domains:[[[number,number],[number,number]],[[number,number],[number,number]]];maxPairs:number;maxCells:number;maxDomainCells:number;loopCounts:[number,number]}
   | {kind:'offsetSourceBoundary';trim:{kind:'trimmedOffsetContactBand';fixedAxis:0|1;domains:[[[number,number],[number,number]],[[number,number],[number,number]]];maxPairs:number;maxCells:number;maxDomainCells:number;loopCounts:[number,number]};addresses:[number,number,number][];toleranceMm:number;maxExactWork:number;maxAgreementCells:number}
+  | {kind:'circularRimG2Preview';id:string;bodyIdentity:string|undefined}
+  | {kind:'cuboidBlendPreview';id:string;bodyIdentity:string|undefined;qualify:boolean}
   | {kind:'partialAnnularPreview';id:string;bodyIdentity:string|undefined}
   | {kind:'trimmedCurveOffset';createdId:string;fillRule:'nonzero'|'evenodd';toleranceMm:number;intersectionToleranceMm:number}
   | {kind:'displayMesh';triangles:number}
@@ -355,10 +366,11 @@ export type MainSolidExpectation =
   | {kind:'trussTopology';nodes:number;members:number;cases:number}
   | {kind:'structuralSections';axis:'x'|'y'|'z';stations:number[]}
   | {kind:'bondedSolid';nodes:number;tets:number;bonds:number}
-  | {kind:Exclude<MainSolidJob['kind'],'offsetDeviation'|'periodicBand'|'periodicStockIntersection'|'closedSsNetworkBoolean'|'frozenGraphBodyDisplay'|'frozenGraphBodyRestore'|'sourceGraphG2Preview'|'profileBridgeChords'|'expressionShellInspect'|'expressionShellRestore'|'minkowski3d'|'g2RunoutSurface'|'surfaceBuild'|'sourceBodyRestore'|'offsetContactQualification'|'offsetEnvelopeFit'|'offsetEnvelope'|'offsetContactTangent'|'offsetSourceBoundary'|'trimmedOffsetContactBand'|'offsetContactBand'|'wholeWall'|'materialWall'|'materialSegment'|'materialChord'|'trimmedCurveOffset'|'curveChainInspection'|'solidDistance'|'selfIntersection'|'faceContacts'|'boundaryAgreement'|'shellDistance'|'faceDistance'|'surfaceDistance'|'curveDistance'|'sketchSnaps'|'bodySnaps'|'bodyEdges'|'topology'|'curveDisplay'|'profileDisplay'|'surfaceMesh'|'surfaceBoundary'|'displayMesh'|'brepTool'|'truss'|'trussField'|'trussScreening'|'printStrengthProfile'|'trussTopology'|'structuralSections'|'bondedSolid'|'meshContacts'|'meshManifold'|'meshRepair'|'meshBoolean'|'meshImport'|'meshConvert'|'meshExport'|'profilePrepare'|'profileIntersections'|'partialAnnularPreview'>}
+  | {kind:Exclude<MainSolidJob['kind'],'offsetDeviation'|'periodicBand'|'periodicStockIntersection'|'closedSsNetworkBoolean'|'sewExactPatches'|'frozenGraphBodyDisplay'|'frozenGraphBodyRestore'|'sourceGraphG2Preview'|'profileBridgeChords'|'expressionShellInspect'|'expressionShellRestore'|'minkowski3d'|'g2RunoutSurface'|'surfaceBuild'|'sourceBodyRestore'|'offsetContactQualification'|'offsetEnvelopeFit'|'offsetEnvelope'|'offsetContactTangent'|'offsetSourceBoundary'|'trimmedOffsetContactBand'|'offsetContactBand'|'wholeWall'|'materialWall'|'materialSegment'|'materialChord'|'trimmedCurveOffset'|'curveChainInspection'|'solidDistance'|'selfIntersection'|'faceContacts'|'boundaryAgreement'|'shellDistance'|'faceDistance'|'surfaceDistance'|'curveDistance'|'sketchSnaps'|'bodySnaps'|'bodyEdges'|'topology'|'curveDisplay'|'profileDisplay'|'surfaceMesh'|'surfaceBoundary'|'displayMesh'|'brepTool'|'truss'|'trussField'|'trussScreening'|'printStrengthProfile'|'trussTopology'|'structuralSections'|'bondedSolid'|'meshContacts'|'meshManifold'|'meshRepair'|'meshBoolean'|'meshImport'|'meshConvert'|'meshExport'|'profilePrepare'|'profileIntersections'|'partialAnnularPreview'|'circularRimG2Preview'|'cuboidBlendPreview'>}
   | {kind:'minkowski3d';createdId:string;bodyIds:string[];sourceSizes:[number,number][];sourceKinds:('brep'|'mesh')[]}
   | {kind:'periodicBand';sourceKey:string}
   | {kind:'periodicStockIntersection';sourceKey:string}
+  | {kind:'sewExactPatches';faces:number}
   | ({kind:'closedSsNetworkBoolean'} & ReturnType<typeof closedSsNetworkBooleanExpectation>)
   | {kind:'frozenGraphBodyDisplay';expected:FrozenGraphExpectation;segments:number}
   | {kind:'frozenGraphBodyRestore';expected:FrozenGraphExpectation}

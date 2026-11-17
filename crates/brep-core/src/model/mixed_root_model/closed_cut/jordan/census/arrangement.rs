@@ -380,7 +380,7 @@ impl QualifiedInteriorSsCensus {
         max_cells: usize,
     ) -> Result<Vec<(usize, QualifiedCensusMaterialRectangle)>> {
         let cut = self.parent(support)?;
-        let bounds = finite_face_cover(cut.source.model(), cut.face)?;
+        let bounds = finite_face_cover_tiles(cut.source.model(), cut.face)?;
         let side = [crate::closed_solid::BooleanSourceSide::First,
             crate::closed_solid::BooleanSourceSide::Second][support];
         discover_material_regions(bounds, faces.len(), support, max_cells, |probe| {
@@ -403,7 +403,7 @@ pub(super) fn discover_network_face_material(
     limits: CutMaterialLimits,
     max_cells: usize,
 ) -> Result<Vec<brep_topology::FaceUse>> {
-    let bounds = finite_face_cover(query.solids[support].model(), query.face)?;
+    let bounds = finite_face_cover_tiles(query.solids[support].model(), query.face)?;
     let retained = discover_material_regions(bounds, faces.len(), support, max_cells, |probe| {
         let signature = cuts.iter().map(|(cut, _)| {
             let report = cut.classify_rectangle(probe, limits.region)?;
@@ -426,7 +426,7 @@ pub(super) fn discover_network_face_material(
 }
 
 fn discover_material_regions<T>(
-    bounds: [[f64; 2]; 2],
+    bounds: Vec<[[f64; 2]; 2]>,
     face_count: usize,
     support: usize,
     max_cells: usize,
@@ -434,7 +434,7 @@ fn discover_material_regions<T>(
 ) -> Result<Vec<(usize, T)>> {
     // Include the split-axis choice in the queue so both normalized
     // parameters are refined regardless of their physical units.
-    let mut pending = std::collections::VecDeque::from([(bounds, 0)]);
+    let mut pending: std::collections::VecDeque<_> = bounds.into_iter().map(|tile| (tile, 0)).collect();
     let mut witnessed = std::collections::BTreeSet::new();
     let mut retained = Vec::new();
     for _ in 0..max_cells {
@@ -466,4 +466,21 @@ fn discover_material_regions<T>(
         "Boolean region witness search found {} of {} regions on support {}",
         witnessed.len(), face_count, support,
     )))
+}
+
+#[cfg(test)]
+mod material_tile_tests {
+    use super::*;
+
+    #[test]
+    fn material_witness_budget_is_shared_across_seam_tiles() {
+        let tiles = vec![[[0., 0.125], [0.25, 0.75]], [[0.875, 1.], [0.25, 0.75]]];
+        let qualify = |probe: [[f64; 2]; 2]| {
+            assert!(probe[0][1] <= 0.125 || probe[0][0] >= 0.875);
+            let side = usize::from(probe[0][0] >= 0.875);
+            Ok((side, side == 1, side))
+        };
+        assert!(discover_material_regions(tiles.clone(), 2, 0, 1, qualify).is_err());
+        assert_eq!(discover_material_regions(tiles, 2, 0, 2, qualify).unwrap(), [(1, 1)]);
+    }
 }

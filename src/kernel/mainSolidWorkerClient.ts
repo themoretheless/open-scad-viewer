@@ -6,6 +6,7 @@ import type {DirectDocument} from '../app/directModeling'
 import {validWorkerErrorField, validWorkerErrorTarget} from '../core/workerHandlerRuntime'
 
 export interface MainSolidPort {
+  warmup?():void
   onmessage: ((event:MessageEvent) => void)|null
   onerror: ((event:ErrorEvent) => void)|null
   onmessageerror: ((event:MessageEvent) => void)|null
@@ -50,12 +51,30 @@ export class MainSolidWorkerClient {
   private residentSerial=0
   constructor(private readonly factory:()=>MainSolidPort) {}
 
+  /** Start a private realm without creating a CAD job or touching the document. */
+  warmup():void {
+    if(this.closed||this.worker)return
+    try {
+      const worker=this.factory()
+      const discard=()=>{
+        if(this.worker===worker)this.worker=null
+        worker.terminate()
+      }
+      this.worker=worker
+      worker.onerror=discard
+      try {worker.warmup?.()} catch {discard()}
+    } catch { /* The next real request can retry startup. */ }
+  }
+
   run<K extends MainSolidJob['kind']>(job:Extract<MainSolidJob,{kind:K}>, options:MainSolidRunOptions={}):Promise<MainSolidResults[K]> {
     if(this.closed) return Promise.reject(new MainSolidWorkerError('CAD_DISPOSED','CAD worker is closed'))
     const signal=options.signal
     if(signal?.aborted) return Promise.reject(cancelled())
-    const timeoutMs=options.timeoutMs??120000
-    if(!Number.isFinite(timeoutMs)||timeoutMs<1||timeoutMs>120000) return Promise.reject(new RangeError('CAD timeout must be between 1 and 120000 ms'))
+    // A closed SS network can run several certified face-pair searches
+    // before assembly. Its size-optimized WASM build needs a longer wall clock.
+    const maxTimeoutMs=job.kind==='closedSsNetworkBoolean'?240000:120000
+    const timeoutMs=options.timeoutMs??maxTimeoutMs
+    if(!Number.isFinite(timeoutMs)||timeoutMs<1||timeoutMs>maxTimeoutMs) return Promise.reject(new RangeError(`CAD timeout must be between 1 and ${maxTimeoutMs} ms`))
     const onTiming=options.onTiming,onProgress=options.onProgress,started=onTiming?performance.now():0
     // postMessage snapshots the payload. Retain only response dimensions here,
     // avoiding a second host-side copy of potentially large CAD meshes.

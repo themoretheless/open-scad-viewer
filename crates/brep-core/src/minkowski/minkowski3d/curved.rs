@@ -708,10 +708,15 @@ pub use same_carrier::{
 };
 #[allow(unused_imports)]
 
-pub(crate) use same_carrier::seam_model_id;
+pub(crate) use same_carrier::{same_carrier_boundary, seam_model_id};
 
 mod intersection_graph;
 pub use intersection_graph::{
+    ExactMixedBooleanShell, ExactMixedShellCoedge, ExactMixedShellFace, certify_mixed_boolean_shell, author_mixed_boolean_model,
+    ExactMixedCoedge, ExactMixedCoedgeOrigin, ExactMixedContour, ExactMixedFaceContours, ExactMixedFaceRegion, certify_mixed_face_contours, certify_mixed_face_regions, ExactMixedRegionMaterial, certify_mixed_region_material,
+    ExactMixedEndpoint, ExactMixedFaceCut, ExactMixedFaceCutEnd, certify_mixed_face_cut_paths, OriginalMixedArcEvent, OriginalMixedArcPiece, OriginalMixedEndpoint, OriginalMixedIntersectionNetwork,
+    OriginalMixedNetworkArc, OriginalMixedNetworkVertex, certify_mixed_intersection_network,
+    certify_mixed_face_pair_events, certify_mixed_face_pair_pieces,
     GraphEndpoint, NurbsGraphLimits, NurbsGraphWork, NurbsIntersectionGraphCertificate,
     OriginalFacePairGraph, OriginalGraphEvent, OriginalGraphPiece, OriginalIntersectionArc,
     OriginalIntersectionCycle, OriginalRootKey, QualifiedNurbsIntersectionGraph,
@@ -728,7 +733,6 @@ pub use retained_boolean::{
     RetainedNurbsBooleanCertificate, RetainedRegionMaterial,
     certify_retained_nurbs_boolean, verify_retained_nurbs_boolean, author_retained_nurbs_boolean,
 };
-pub(crate) use retained_boolean::try_retained_nurbs_boolean;
 
 mod graph_order_boolean;
 pub use graph_order_boolean::{GraphOrderBooleanCertificate,CertifiedGraphOrderBoolean,certify_graph_order_boolean,verify_graph_order_boolean};

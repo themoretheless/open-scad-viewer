@@ -1,5 +1,5 @@
 import { MAX_DOCUMENT_CHARACTERS } from '../core/directDocumentLimits'
-import { inspectNurbsBrep, type NurbsBrep } from './geometry/brep'
+import { inspectPersistedNurbsBrep, type NurbsBrep } from './geometry/brep'
 
 /** Exact-content memoization: cloned bodies hit, mutated geometry must be inspected again. */
 export class BrepInspectionCache {
@@ -11,7 +11,7 @@ export class BrepInspectionCache {
   // Cover the admitted 200 independent objects plus 1000 instances without scan eviction.
   constructor(
     limits = { maxEntries: 1200, maxCharacters: MAX_DOCUMENT_CHARACTERS },
-    private readonly inspectModel: (model: NurbsBrep) => void = inspectNurbsBrep,
+    private readonly inspectModel: (model: NurbsBrep) => void = inspectPersistedNurbsBrep,
   ) {
     for (const limit of [limits.maxEntries, limits.maxCharacters]) {
       if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('Invalid B-rep inspection cache limit')

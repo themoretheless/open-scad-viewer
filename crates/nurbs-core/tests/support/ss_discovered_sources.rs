@@ -36,3 +36,15 @@ pub fn sources(z: &[f64], level: f64) -> FiberSources {
     };
     FiberSources::new(&a, &b).unwrap()
 }
+
+pub fn two_spans() -> FiberSources {
+    let template = sources(&[-1., 1.], 0.);
+    let mut a = template.first().clone();
+    a.knots_v = vec![0., 0., 0.25, 1., 1.];
+    for row in &mut a.control_points {
+        let x = row[0][0];
+        *row = vec![vec![x, 0., 1.], vec![x, 0.25, -1.], vec![x, 1., 1.]];
+    }
+    a.weights = vec![vec![1.; 3]; 2];
+    FiberSources::new(&a, template.second()).unwrap()
+}

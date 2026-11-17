@@ -123,12 +123,14 @@ pub(super) fn qualify_box(
         check(
             s.first() == source.first()
                 && s.second() == source.second()
-                && edge.start().phase() == [0; 4]
-                && edge.end().phase() == [0; 4]
+                && edge.start().phase()[2 * support..2 * support + 2] == [0; 2]
+                && edge.end().phase()[2 * support..2 * support + 2] == [0; 2]
                 && edge.start().kind() != OriginalSsPortKind::OriginalThirdSurface
                 && edge.end().kind() != OriginalSsPortKind::OriginalThirdSurface
-                && edge.start().kind() != OriginalSsPortKind::OriginalSourceNode
-                && edge.end().kind() != OriginalSsPortKind::OriginalSourceNode
+                && (edge.start().kind() != OriginalSsPortKind::OriginalSourceNode
+                    || edge.start().preserves_singular_node_uv(support)?)
+                && (edge.end().kind() != OriginalSsPortKind::OriginalSourceNode
+                    || edge.end().preserves_singular_node_uv(support)?)
                 && edge.start().kind() != OriginalSsPortKind::CollapsedPole
                 && edge.end().kind() != OriginalSsPortKind::CollapsedPole,
             "Original UV winding needs a common planar source chart without quotient junctions",
@@ -213,6 +215,13 @@ pub(super) fn qualify_box(
                 )?;
                 let mid = edge.curve().enclose([x; 2], remaining)?;
                 charge(&mut remaining, &mid)?;
+                check(
+                    !(0..2).all(|k| {
+                        let d = mid.uv[2 * support + k];
+                        query[k][0] <= d[0] && d[1] <= query[k][1]
+                    }),
+                    "Original UV winding query contains an interior boundary station",
+                )?;
                 let (left, right) = if edge.forward() {
                     ((lo, xq.clone()), (xq, hi))
                 } else {

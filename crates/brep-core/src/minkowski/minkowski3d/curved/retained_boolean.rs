@@ -166,23 +166,6 @@ pub fn author_retained_nurbs_boolean(
     })?;
     construct([a, b], operation, &p, graph)
 }
-pub(crate) fn try_retained_nurbs_boolean(
-    a: &Model,
-    b: &Model,
-    operation: &str,
-) -> Result<Option<Model>> {
-    match author_retained_nurbs_boolean(a, b, operation, NurbsGraphLimits::default()) {
-        Ok(r) => Ok(Some(r.into_model())),
-        Err(e)
-            if e.code == "MINKOWSKI_3D_REFUSED"
-                || e.code.ends_with("_UNPROVEN")
-                || e.code.ends_with("_REFUSED") =>
-        {
-            Ok(None)
-        }
-        Err(e) => Err(e),
-    }
-}
 pub fn verify_retained_nurbs_boolean(
     a: &Model,
     b: &Model,

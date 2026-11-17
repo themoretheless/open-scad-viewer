@@ -182,6 +182,15 @@ impl RootBrep {
         point: [f64; 2],
         limits: ss::OriginalSsPathLimits,
     ) -> Result<QualifiedRootPeriodicFaceMembership> {
+        self.qualify_periodic_face_box_from_exterior(face_id, point.map(|x| [x; 2]), limits)
+    }
+
+    pub(crate) fn qualify_periodic_face_box_from_exterior(
+        self: &Arc<Self>,
+        face_id: usize,
+        query: [[f64; 2]; 2],
+        limits: ss::OriginalSsPathLimits,
+    ) -> Result<QualifiedRootPeriodicFaceMembership> {
         let surface = &self
             .topology()
             .faces
@@ -199,8 +208,8 @@ impl RootBrep {
         };
         let ranges = crate::boolean_robustness::surface_uv_domains(surface);
         let [lo, hi] = ranges[transverse];
-        if !point.iter().all(|value| value.is_finite())
-            || !(lo <= point[transverse] && point[transverse] <= hi)
+        if !query.iter().all(|[a, b]| a.is_finite() && b.is_finite() && a <= b)
+            || !(lo <= query[transverse][0] && query[transverse][1] <= hi)
         {
             return Err(unproved(
                 "Periodic membership query leaves the finite native support",
@@ -209,6 +218,7 @@ impl RootBrep {
         let along = 1 - transverse;
         let [start, end] = ranges[along];
         let step = end * 0.25 - start * 0.25;
+        let point = query.map(|[a, b]| a * 0.5 + b * 0.5);
         // Oblique alternatives avoid running a straight path through an
         // exact contour joint when the query lies on a periodic shore.
         for reference in [lo - (hi - lo), hi + (hi - lo)] {
@@ -222,7 +232,7 @@ impl RootBrep {
                 if !from[along].is_finite() {
                     continue;
                 }
-                if let Ok(path) = self.qualify_periodic_face_path(face_id, from, point, limits) {
+                if let Ok(path) = self.qualify_periodic_face_path_box(face_id, from, query, limits) {
                     return Ok(QualifiedRootPeriodicFaceMembership { path });
                 }
             }
@@ -238,6 +248,21 @@ impl RootBrep {
         face_id: usize,
         from: [f64; 2],
         to: [f64; 2],
+        limits: ss::OriginalSsPathLimits,
+    ) -> Result<QualifiedRootPeriodicFacePath> {
+        if from == to {
+            return Err(unproved("Quotient path endpoints must differ"));
+        }
+        self.qualify_periodic_face_path_box(face_id, from, to.map(|value| [value; 2]), limits)
+    }
+
+    /// From a certified reference, transfer material to an entire UV box
+    /// using the face's complete quotient boundary. Work limits are per contour.
+    pub fn qualify_periodic_face_path_box(
+        self: &Arc<Self>,
+        face_id: usize,
+        from: [f64; 2],
+        target: [[f64; 2]; 2],
         limits: ss::OriginalSsPathLimits,
     ) -> Result<QualifiedRootPeriodicFacePath> {
         let t = self.topology();
@@ -286,8 +311,8 @@ impl RootBrep {
                 })
                 .collect::<Result<Vec<_>>>()?;
             let wire = ss::OriginalSsRootWire::new(edges)?;
-            paths.push(ss::qualify_original_ss_path_parity(
-                &wire, support, from, to, limits,
+            paths.push(ss::qualify_original_ss_path_box_parity(
+                &wire, support, from, target, limits,
             )?);
         }
         Ok(QualifiedRootPeriodicFacePath { closure, paths })

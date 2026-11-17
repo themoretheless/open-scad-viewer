@@ -179,3 +179,4 @@ mod graph_body;
 pub(crate) fn restore_graph_body(v: Value) -> Result<Value> {graph_body::restore(v)}
 
 pub(crate) fn display_graph_body(v: Value) -> Result<Value> {graph_body::display(v)}
+pub(crate) fn export_graph_body_step(v: Value) -> Result<Value> {graph_body::export_step(v)}

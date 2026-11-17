@@ -13,6 +13,28 @@ fn recipe()->VolumeRecipe{
  cuts:vec![RootCut{root:1,parameter:Q::new(1.into(),3.into())},RootCut{root:1,parameter:Q::new(2.into(),3.into())}],tolerance_mm:1e-7,bounds:VolumeBounds::new(Q::from_integer(0.into()),Q::from_integer(40.into())).unwrap()}
 }
 #[test]
+fn flat_core_profile_survives_binary_restore_and_rejects_profile_substitution() {
+ use brep_core::exact_graph_strip::transport::TransitionProfile;
+ let body=FrozenGraphVolume::construct_with_profile(
+  recipe(),Vec::new(),TransitionProfile::FlatCore,100,&mut budget(),
+ ).unwrap();
+ let artifact=body.export(4<<20).unwrap();
+ assert_eq!(artifact["recipe"]["profile"],"flat-core-eighteen/1");
+ let bytes=value_codec::encode_binary(&artifact).unwrap();
+ let decoded=value_codec::decode_binary(&bytes).unwrap();
+ let restored=FrozenGraphVolume::restore(&decoded,4<<20,100,&mut budget()).unwrap();
+ assert_eq!(restored.export(4<<20).unwrap(),artifact);
+ assert!(restored.body().qualification().embedding().globally_embedded());
+ let candidate=restored.body().step_candidate(&mut budget()).unwrap();
+ assert_eq!(candidate.bodies.len(),1);
+ assert_eq!(candidate.vertices.len(),restored.body().topology().vertices.len());
+ assert_eq!(candidate.faces.len(),restored.body().topology().faces.len());
+ assert_eq!(candidate.edges.len(),restored.body().topology().edges.len());
+ let mut substituted=artifact;
+ substituted["recipe"]["profile"]=json!("convex-core-six/1");
+ assert!(FrozenGraphVolume::restore(&substituted,4<<20,100,&mut budget()).is_err());
+}
+#[test]
 fn exact_body_roundtrips_binary_and_json_with_nondyadic_shared_root_cuts(){
  let r=recipe();let original=r.source.clone();let body=FrozenGraphVolume::construct(r,100,&mut budget()).unwrap();
  let artifact=body.export(4<<20).unwrap();

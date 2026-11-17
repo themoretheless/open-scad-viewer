@@ -441,55 +441,116 @@ fn finite_face_cover(
     model: &crate::Model,
     index: usize,
 ) -> Result<[[f64; 2]; 2]> {
+    let mut tiles = finite_face_cover_tiles(model, index)?.into_iter();
+    let first = tiles.next().ok_or_else(|| unproved("Missing finite SS cover"))?;
+    Ok(tiles.fold(first, |mut hull, tile| {
+        for (bound, [lo, hi]) in hull.iter_mut().zip(tile) {
+            bound[0] = bound[0].min(lo);
+            bound[1] = bound[1].max(hi);
+        }
+        hull
+    }))
+}
+
+fn finite_face_cover_tiles(model: &crate::Model, index: usize) -> Result<Vec<[[f64; 2]; 2]>> {
     let face = model.faces.get(index)
         .ok_or_else(|| unproved("Finite SS discovery face index is out of range"))?;
     let natural = crate::boolean_robustness::surface_uv_domains(&face.surface);
     let periodic = [face.surface.periodic_u, face.surface.periodic_v];
     let outer = &model.loops[face.outer].coedges;
-    if periodic.into_iter().any(|flag| flag) {
-        // A winding belt can have two open rim paths. The first path's hull
-        // need not enclose any of the material between those rims.
-        if !(1..=256).contains(&outer.len())
-            || outer.iter().any(|c| c.trim().is_some_and(|t| t.pcurve_parameter != c.pcurve.domain()))
-        {
-            return Ok(natural);
+    let periodic_face = periodic.into_iter().any(|flag| flag);
+    let active = if periodic_face || outer.iter().any(|coedge| coedge.trim().is_some()) {
+        if !(1..=256).contains(&outer.len()) {
+            return Ok(vec![natural]);
         }
-        let literal = outer.iter().map(|c| c.pcurve.clone()).collect::<Vec<_>>();
-        if nurbs_core::trim_domain::exact_loop_joins(&literal)? != Some(true) {
-            return Ok(natural);
+        let mut pieces = Vec::new();
+        for coedge in outer {
+            let Ok(active) = crate::profile::pcurve_trim::active_pcurves(coedge) else {
+                return Ok(vec![natural]);
+            };
+            pieces.extend(active);
         }
-    }
-    // The outer pcurve hull encloses the material. Periodic projection only
-    // changes a periodic coordinate. When the authored hull leaves a native
-    // period, its projected coverage can reach either end of that axis.
+        // A winding belt can have two open rim paths. Its first path
+        // alone does not enclose the material between the rims.
+        if periodic_face && !matches!(nurbs_core::trim_domain::exact_loop_joins(&pieces), Ok(Some(true))) {
+            return Ok(vec![natural]);
+        }
+        Some(pieces)
+    } else {
+        None
+    };
+    // The active outer pcurve hull encloses the material in the lifted chart.
     let mut hull = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
-    for coedge in outer {
-        for point in &coedge.pcurve.control_points {
-            for k in 0..2 {
-                hull[k][0] = hull[k][0].min(point[k]);
-                hull[k][1] = hull[k][1].max(point[k]);
+    let extend = |curve: &crate::Curve| {
+        for point in &curve.control_points {
+            for (bound, &coordinate) in hull.iter_mut().zip(point) {
+                bound[0] = bound[0].min(coordinate);
+                bound[1] = bound[1].max(coordinate);
             }
         }
+    };
+    if let Some(active) = &active {
+        active.iter().for_each(extend);
+    } else {
+        outer.iter().map(|coedge| &coedge.pcurve).for_each(extend);
     }
-    let cover = std::array::from_fn(|k| {
+    let ranges = std::array::from_fn::<_, 2, _>(|k| {
         let [lo, hi] = natural[k];
-        if periodic[k] && (hull[k][0] < lo || hull[k][1] > hi) {
-            natural[k]
+        if periodic[k] {
+            periodic_cover_ranges(hull[k], natural[k]).unwrap_or_else(|| vec![natural[k]])
         } else {
-            [hull[k][0].max(lo), hull[k][1].min(hi)]
+            vec![[hull[k][0].max(lo), hull[k][1].min(hi)]]
         }
     });
-    Ok(if cover.iter().all(|[lo, hi]| lo < hi) { cover } else { natural })
+    if ranges.iter().flatten().any(|[lo, hi]| lo >= hi) {
+        return Ok(vec![natural]);
+    }
+    Ok(ranges[0].iter().flat_map(|&u| ranges[1].iter().map(move |&v| [u, v])).collect())
+}
+
+fn periodic_cover_ranges(active: [f64; 2], native: [f64; 2]) -> Option<Vec<[f64; 2]>> {
+    use num_rational::BigRational as Q;
+    use num_traits::ToPrimitive;
+    if active[0] >= native[0] && active[1] <= native[1] && active[0] <= active[1] {
+        return Some(vec![active]);
+    }
+    let [lo, hi] = [Q::from_float(native[0])?, Q::from_float(native[1])?];
+    let [start, end] = [Q::from_float(active[0])?, Q::from_float(active[1])?];
+    let period = &hi - &lo;
+    let width = end - &start;
+    if width < Q::from_integer(0.into()) || width >= period {
+        return None;
+    }
+    let turns = ((&start - &lo) / &period).floor();
+    let start = start - turns * &period;
+    let end = &start + width;
+    let round = |value: &Q, lower: bool| {
+        let rounded = value.to_f64()?;
+        let represented = Q::from_float(rounded)?;
+        Some(if lower && &represented > value {
+            rounded.next_down()
+        } else if !lower && &represented < value {
+            rounded.next_up()
+        } else {
+            rounded
+        })
+    };
+    let start = round(&start, true)?.max(native[0]);
+    if end <= hi {
+        Some(vec![[start, round(&end, false)?.min(native[1])]])
+    } else {
+        Some(vec![
+            [native[0], round(&(end - period), false)?.min(native[1])],
+            [start, native[1]],
+        ])
+    }
 }
 
 #[cfg(test)]
 mod finite_cover_tests {
     use super::*;
 
-    #[test]
-    fn finite_ss_cover_keeps_the_transverse_trim_of_a_wrapped_periodic_face() {
-        let mut model = crate::cuboid([0.; 3], [1.; 3]).unwrap();
-        let face = &mut model.0.faces[0];
+    pub(super) fn periodic_test_wall() -> crate::Surface {
         let profile = nurbs_core::curve::Curve {
             degree: 1,
             knots: vec![-0.25, 0., 0.25, 0.5, 0.75, 1., 1.25],
@@ -498,7 +559,14 @@ mod finite_cover_tests {
             weights: vec![1.; 5],
             periodic: true,
         };
-        face.surface = nurbs_core::surface::extrude(&profile, [0., 0., 1.]).unwrap();
+        nurbs_core::surface::extrude(&profile, [0., 0., 1.]).unwrap()
+    }
+
+    #[test]
+    fn finite_ss_cover_keeps_the_transverse_trim_of_a_wrapped_periodic_face() {
+        let mut model = crate::cuboid([0.; 3], [1.; 3]).unwrap();
+        let face = &mut model.0.faces[0];
+        face.surface = periodic_test_wall();
         let wire = face.outer;
         let original = model.loops[wire].clone();
         for (start, end, expected_u) in [
@@ -514,9 +582,53 @@ mod finite_cover_tests {
                 }
             }
             assert_eq!(finite_face_cover(&model, 0).unwrap(), [expected_u, [0.25, 0.75]]);
+            let expected_tiles = if start == 0.25 {
+                vec![[[0.25, 0.75], [0.25, 0.75]]]
+            } else {
+                vec![[[0., 0.25], [0.25, 0.75]], [[0.75, 1.], [0.25, 0.75]]]
+            };
+            assert_eq!(finite_face_cover_tiles(&model, 0).unwrap(), expected_tiles);
+            for coedge in &mut model.loops[wire].coedges {
+                let start = coedge.pcurve.control_points[0].clone();
+                let end = coedge.pcurve.control_points[1].clone();
+                coedge.pcurve = crate::line(
+                    start.iter().zip(&end).map(|(a, b)| 2. * a - b).collect(),
+                    start.iter().zip(&end).map(|(a, b)| 2. * b - a).collect(),
+                );
+                coedge.pcurve.knots = vec![-1., -1., 2., 2.];
+                *coedge = coedge.clone().with_trim(brep_topology::CoedgeTrim {
+                    curve_parameter: [0., 1.],
+                    pcurve_parameter: [0., 1.],
+                    periodic_lift: [[0; 2]; 2],
+                }).unwrap();
+            }
+            assert_eq!(finite_face_cover(&model, 0).unwrap(), [expected_u, [0.25, 0.75]]);
+            assert_eq!(finite_face_cover_tiles(&model, 0).unwrap(), expected_tiles);
         }
         model.loops[wire].coedges.pop();
         assert_eq!(finite_face_cover(&model, 0).unwrap(), [[0., 1.]; 2]);
+    }
+
+    #[test]
+    fn periodic_cover_projects_shifted_intervals_and_full_periods() {
+        assert_eq!(periodic_cover_ranges([10.25, 10.75], [0., 1.]), Some(vec![[0.25, 0.75]]));
+        assert_eq!(periodic_cover_ranges([-9.25, -8.75], [0., 1.]), Some(vec![[0., 0.25], [0.75, 1.]]));
+        assert_eq!(periodic_cover_ranges([10.25, 11.25], [0., 1.]), None);
+    }
+
+    #[test]
+    fn periodic_cover_excludes_an_untrimmed_carrier_contact() {
+        let wall = periodic_test_wall();
+        let box_model = crate::cuboid([0.75, 0.25, 0.25], [1.25, 0.75, 0.75]).unwrap();
+        let plane = box_model.faces.iter().map(|face| &face.surface).find(|surface| {
+            surface.control_points.iter().flatten().all(|point| point[1] == 0.25)
+        }).unwrap();
+        let plane_domain = crate::boolean_robustness::surface_uv_domains(plane);
+        let search = nurbs_core::surface_contact_search::search_chart_rectangles;
+        assert!(!search(&wall, plane, [[[0., 1.]; 2], plane_domain], 256).unwrap().absence_proven);
+        for u in periodic_cover_ranges([0.875, 1.125], [0., 1.]).unwrap() {
+            assert!(search(&wall, plane, [[u, [0., 1.]], plane_domain], 256).unwrap().absence_proven);
+        }
     }
 }
 
@@ -544,25 +656,24 @@ fn finite_face_world_bounds(model: &crate::Model, face: usize) -> [[f64; 2]; 3] 
     let surface = &model.faces[face].surface;
     let hull = carrier_bounds(std::iter::once(surface));
     let natural = crate::boolean_robustness::surface_uv_domains(surface);
-    let Ok([u, v]) = finite_face_cover(model, face) else {
+    let Ok(tiles) = finite_face_cover_tiles(model, face) else {
         return hull;
     };
-    if [u, v] == natural {
+    if tiles.as_slice() == [natural] {
         return hull;
     }
-    let enclosure = Interval::new(u[0], u[1]).and_then(|u| {
-        evaluate_surface_interval(surface, u, Interval::new(v[0], v[1])?)
-    });
-    let Ok(values) = enclosure else {
-        return hull;
-    };
-    let [x, y, z] = values.as_slice() else {
-        return hull;
-    };
-    let tightened = std::array::from_fn(|axis| {
-        let range = [x, y, z][axis];
-        [range.lo.max(hull[axis][0]), range.hi.min(hull[axis][1])]
-    });
+    let mut tightened = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
+    for [u, v] in tiles {
+        let enclosure = Interval::new(u[0], u[1]).and_then(|u| {
+            evaluate_surface_interval(surface, u, Interval::new(v[0], v[1])?)
+        });
+        let Ok(values) = enclosure else { return hull };
+        let [x, y, z] = values.as_slice() else { return hull };
+        for ((bound, original), range) in tightened.iter_mut().zip(hull).zip([x, y, z]) {
+            bound[0] = bound[0].min(range.lo.max(original[0]));
+            bound[1] = bound[1].max(range.hi.min(original[1]));
+        }
+    }
     if tightened.iter().all(|[lo, hi]| lo <= hi) { tightened } else { hull }
 }
 
@@ -573,19 +684,34 @@ fn overlapping_face_pairs(
     if max_pair_attempts == 0 {
         return Err(unproved("Automatic closed SS discovery needs a face-pair budget"));
     }
+    use nurbs_core::analysis::exact_affine_hull::{SurfaceAffineHull, classify_surface_affine_hull};
     let bounds = solids.map(|solid| {
         (0..solid.model().faces.len())
-            .map(|face| finite_face_world_bounds(solid.model(), face))
+            .map(|face| {
+                let model = solid.model();
+                let planar = classify_surface_affine_hull(&model.faces[face].surface, 4096)
+                    .is_ok_and(|report| matches!(report.hull, SurfaceAffineHull::Plane(_)));
+                (finite_face_world_bounds(model, face), planar)
+            })
             .collect::<Vec<_>>()
     });
     use std::{cmp::Reverse, collections::BinaryHeap};
     let mut pairs = BinaryHeap::new();
-    for (first, a) in bounds[0].iter().enumerate() {
-        for (second, b) in bounds[1].iter().enumerate() {
+    for (first, (a, a_planar)) in bounds[0].iter().enumerate() {
+        for (second, (b, b_planar)) in bounds[1].iter().enumerate() {
+            // Distinct planes intersect in at most a line. Coincident
+            // planes have no transverse SS branch. Neither can consume a
+            // closed-branch attempt; assembly still checks their contacts.
+            if *a_planar && *b_planar {
+                continue;
+            }
             let overlap: [f64; 3] = std::array::from_fn(|axis| {
                 a[axis][1].min(b[axis][1]) - a[axis][0].max(b[axis][0])
             });
-            if overlap.iter().all(|width| *width >= 0.) {
+            // A finite embedded loop cannot lie in a point or line.
+            if overlap.iter().all(|width| *width >= 0.)
+                && overlap.iter().filter(|&&width| width > 0.).count() >= 2
+            {
                 // Rank by relative overlap. A long side wall with only a
                 // narrow common strip should not outrank two matching caps.
                 let mut relative: [f64; 3] = std::array::from_fn(|axis| {

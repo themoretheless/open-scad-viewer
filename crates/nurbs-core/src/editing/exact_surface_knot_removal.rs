@@ -63,3 +63,30 @@ pub fn simplify(source:&Surface,axis:Axis,max_work:u64)->Result<SimplificationRe
     }
     Ok(report)
 }
+
+/// Simplify only naturally clamped, nonperiodic axes under one algebra budget.
+/// Every committed removal preserves the entire parameterized tensor surface.
+pub fn simplify_clamped_axes(source: &Surface, max_work: u64) -> Result<(Surface, usize, u64)> {
+    source.validate()?;
+    check(max_work <= cad_predicates::MAX_WORK, "Exact tensor edit exceeds its work ceiling")?;
+    let mut surface = source.clone();
+    let mut removed = 0;
+    let mut used = 0;
+    for axis in [Axis::U, Axis::V] {
+        let (knots, degree, count, periodic) = match axis {
+            Axis::U => (&surface.knots_u, surface.degree_u, surface.control_points.len(), surface.periodic_u),
+            Axis::V => (&surface.knots_v, surface.degree_v, surface.control_points[0].len(), surface.periodic_v),
+        };
+        if used == max_work || periodic || count == degree + 1
+            || !knots[..=degree].iter().all(|&k| k == knots[degree])
+            || !knots[count..].iter().all(|&k| k == knots[count])
+        {
+            continue;
+        }
+        let proof = simplify(&surface, axis, max_work - used)?;
+        used += proof.work_used;
+        removed += proof.removed;
+        surface = proof.surface;
+    }
+    Ok((surface, removed, used))
+}

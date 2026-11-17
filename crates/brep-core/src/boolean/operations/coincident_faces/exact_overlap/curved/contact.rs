@@ -101,7 +101,11 @@ fn select_fragments(
                             .iter()
                             .sum::<i64>()
                             != 0;
-                        inside != (operation == PlanarOperation::Difference && side == 0)
+                        match operation {
+                            PlanarOperation::Intersection => inside,
+                            PlanarOperation::Difference => inside == (side == 1),
+                            PlanarOperation::Union => !inside,
+                        }
                     };
                     if !keep {
                         continue;

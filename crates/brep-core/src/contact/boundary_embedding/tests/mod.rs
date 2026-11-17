@@ -284,3 +284,41 @@ fn trimmed_plane_hulls_require_complete_exact_boundary_prerequisites() {
     assert!(!incomplete.proven);
     assert_eq!(format!("{model:?}"), before);
 }
+
+#[test]
+fn admission_verdict_matches_full_audit_on_success_and_refusals() {
+    let model = crate::cuboid([0.; 3], [1.; 3]).unwrap();
+    let full = limits();
+    let mut truncated_contacts = full;
+    truncated_contacts.contacts.pairs = 1;
+    let mut truncated_lifts = full;
+    truncated_lifts.exact_work = 1;
+
+    for (limits, expected_admission) in [
+        (full, Admission::Proven),
+        (truncated_contacts, Admission::EmbeddingUnqualified),
+        (truncated_lifts, Admission::BoundaryUnqualified),
+    ] {
+        let expected = expected_admission == Admission::Proven;
+        assert_eq!(inspect(&model, 1e-8, limits).unwrap().proven, expected);
+        assert_eq!(is_proven(&model, 1e-8, limits).unwrap(), expected);
+        assert_eq!(admission(&model, 1e-8, limits).unwrap(), expected_admission);
+    }
+}
+
+#[test]
+fn local_contact_evidence_does_not_admit_nonexact_body() {
+    let mut model = crate::cuboid([0.; 3], [1.; 3]).unwrap();
+    model.edges[0].curve.control_points[0][0] += 1e-10;
+    let report = inspect_local_contacts(&model, 1e-8, limits()).unwrap();
+    assert!(!report.agreement.all_equal);
+    assert!(!report.proven);
+    let affected: Vec<_> = report.agreement.uses.iter()
+        .filter(|entry| entry.edge == 0)
+        .map(|entry| entry.face)
+        .collect();
+    assert_eq!(affected.len(), 2);
+    assert!(!report.hull_contacts.is_empty());
+    assert!(report.hull_contacts.iter().all(|contact|
+        contact.faces.iter().all(|face| !affected.contains(face))));
+}

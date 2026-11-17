@@ -12,6 +12,7 @@ pub mod nurbs_step_solid;
 pub mod nurbs_step_trimmed;
 pub mod source_exchange_step;
 mod step_v3_export;
+pub use step_v3_export::export_active_step_candidate;
 pub mod step_pmi;
 mod step_part21;
 pub mod step_interchange;

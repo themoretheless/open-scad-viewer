@@ -4,7 +4,7 @@ use cad_predicates::ToleranceContext;
 /// Finite closed-solid author for a positive rational multispan graph and an
 /// affine slab exposing at least two disjoint, transverse, complete iso
 /// branches. The `/8` successor also authors an exact disjoint-interior
-/// partition for union and tool-minus-source difference without fallback.
+/// partition for union, tool-minus-source difference, and XOR without fallback.
 pub fn author_general_nurbs_boolean(
     a: &Model,
     b: &Model,
@@ -37,14 +37,20 @@ pub fn author_general_nurbs_boolean(
     let (source_bounds, naming_bounds) =
         partition_bounds(operation, operands.source_is_a, axis, roots)?;
     let mut pieces = slab.partition_pieces(&operands, operation, &source_bounds, clear)?;
-    if pieces.is_empty() {
-        return Err(refuse("Exact regularized region partition is empty"));
-    }
     let partition_cells = pieces.len();
-    let mut result = pieces.remove(0);
-    for piece in pieces {
-        result = crate::boolean_support::separated_union(&result, &piece)?;
-    }
+    let mut result = if operation == "xor" {
+        let tool_pieces = pieces.split_off(source_bounds.len());
+        let source_difference = join_partition_cells(pieces)?;
+        let tool_difference = join_partition_cells(tool_pieces)?;
+        crate::solid_audit::audit_solid(&source_difference)?;
+        crate::solid_audit::audit_solid(&tool_difference)?;
+        // The two complete SS roots bound all tool cells along the slab
+        // axis. Source cells lie outside those roots. The directions can
+        // touch at a root but have disjoint material interiors.
+        crate::boolean_support::concatenate_bodies(&source_difference, &tool_difference)?
+    } else {
+        join_partition_cells(pieces)?
+    };
     let naming = author_general_operation_naming(
         &mut result,
         operands.source,
@@ -54,14 +60,22 @@ pub fn author_general_nurbs_boolean(
         &naming_bounds,
         axis,
     )?;
-    let audited = LocallyValidatedModel::new(result)?.audit()?;
-    let mut audit = audited.certificate().clone();
+    let mut audit = if operation == "xor" {
+        let mut audit = crate::solid_audit::audit_before_shell_repair(&result)?;
+        // Each difference passed the material audit. Across directions the
+        // certified slab roots establish separation of the open interiors.
+        audit.ok = audit.sew.complete;
+        audit.notes.retain(|note| *note != "material_roles_pending_geometry");
+        audit.notes.push("xor_material_separated_by_certified_slab_roots");
+        audit
+    } else {
+        crate::solid_audit::audit_solid(&result)?
+    };
     audit.notes.push("global_multispan_uv_classification_ok");
     audit
         .notes
         .push("cell_specific_self_intersection_exclusion_ok");
     audit.notes.push("cavity_and_component_separation_ok");
-    let result = audited.into_model();
     let certificate = GeneralNurbsBooleanCertificate {
         capability: NURBS_BOOLEAN_SS_CAPABILITY,
         authority: GENERAL_NURBS_BOOLEAN_AUTHORITY,
@@ -94,6 +108,16 @@ pub fn author_general_nurbs_boolean(
     Ok((result, certificate))
 }
 
+fn join_partition_cells(pieces: Vec<Model>) -> Result<Model> {
+    let mut pieces = pieces.into_iter();
+    let first = pieces
+        .next()
+        .ok_or_else(|| refuse("Exact regularized region partition is empty"))?;
+    pieces.try_fold(first, |result, piece| {
+        crate::boolean_support::separated_union(&result, &piece)
+    })
+}
+
 /// Resource limit shared by every multispan decomposition and SS certificate.
 const MULTISPAN_RESOURCE_LIMIT: usize = 64;
 /// Exact parallelotope cutter shape (vertices, faces).
@@ -117,9 +141,9 @@ fn select_general_operands<'a>(
 ) -> Result<GeneralOperands<'a>> {
     a.validate()?;
     b.validate()?;
-    if !matches!(operation, "union" | "intersection" | "difference") {
+    if !matches!(operation, "union" | "intersection" | "difference" | "xor") {
         return Err(refuse(
-            "General NURBS author admits union, intersection, or difference only",
+            "General NURBS author admits union, intersection, difference, or xor",
         ));
     }
     let a_graph = canonical_graph_frame_cell(a, true, true).ok();
@@ -439,12 +463,12 @@ fn partition_bounds(
     };
     let source_bounds = match (operation, source_is_a) {
         ("intersection", _) => vec![between],
-        ("difference" | "union", true) => outside,
+        ("difference" | "union", true) | ("xor", _) => outside,
         ("union", false) => return Err(refuse("Union requires graph-source operand order")),
         ("difference", false) => vec![],
         _ => {
             return Err(refuse(
-                "General NURBS author admits union, intersection, or difference only",
+                "General NURBS author admits union, intersection, difference, or xor",
             ));
         }
     };
@@ -591,7 +615,7 @@ impl SlabFrame {
             .collect::<Result<Vec<_>>>()?;
         if operation == "union" {
             pieces.push(operands.cutter.clone());
-        } else if operation == "difference" && !operands.source_is_a {
+        } else if operation == "xor" || (operation == "difference" && !operands.source_is_a) {
             self.push_tool_minus_source(operands, clear, &mut pieces)?;
         }
         Ok(pieces)

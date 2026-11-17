@@ -3,6 +3,7 @@ import { stringifyMeshJson } from '../exchange/meshJson'
 import {loadProjectStepModel, saveProjectStepModel} from './cadStepIndexedDb'
 import {parseDirectDocument, type DirectBody, type DirectDocument} from '../app/directModeling'
 import {warmGeometryKernel} from './geometry/kernel'
+import {hasActiveBrepIntervals} from './geometry/brep/core'
 
 /** Validate the complete addition before replacing the independently retained original. */
 export async function prepareSolidStepImport(text: string, current: DirectDocument) {
@@ -33,6 +34,6 @@ export async function exportSolidStepCurrent(body:DirectBody) {
   if(!body.brep)throw Error('Current STEP export requires an exact B-rep body. Export this mesh as STL or OBJ.')
   const model=structuredClone(body.brep)
   await warmGeometryKernel()
-  const {exportDirectStepV9}=await import('./cadNurbsStep')
-  return exportDirectStepV9(model).text
+  const {exportActiveStep,exportDirectStepV9}=await import('./cadNurbsStep')
+  return (hasActiveBrepIntervals(model) ? exportActiveStep(model) : exportDirectStepV9(model)).text
 }

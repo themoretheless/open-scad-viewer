@@ -20,6 +20,19 @@ impl QualifiedSsRootNode {
     pub fn world(&self) -> &[Q; 3] {
         &self.world
     }
+    /// Exact native parameters on both original supports, before blowup.
+    pub fn native_uv(&self) -> [Q; 4] {
+        let original = self.source.original().original();
+        let [a, b] = [original.source().first(), original.source().second()];
+        let knots = [&a.knots_u, &a.knots_v, &b.knots_u, &b.knots_v];
+        let spans = original.spans();
+        std::array::from_fn(|axis| {
+            // The ideal already admitted these finite original span endpoints.
+            let low = Q::from_float(knots[axis][spans[axis]]).unwrap();
+            let high = Q::from_float(knots[axis][spans[axis] + 1]).unwrap();
+            &low + (high - &low) * &self.center[axis]
+        })
+    }
     pub fn work(&self) -> usize {
         self.work
     }

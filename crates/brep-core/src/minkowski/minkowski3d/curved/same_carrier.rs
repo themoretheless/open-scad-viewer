@@ -2,6 +2,7 @@
 //! Different carriers or nonlinear changes of UV coordinates are not inferred.
 use super::*;
 mod plan;
+pub(crate) use plan::boundary as same_carrier_boundary;
 #[derive(Clone, Debug, PartialEq)]
 pub struct SameCarrierMergeCertificate {
     pub version: u32,

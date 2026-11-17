@@ -269,3 +269,40 @@ fn transposed_original_charts_share_roots_and_close_the_same_material_cut() {
     assert!(out.cells <= 100000 && out.exact_work <= 1000000);
     assert_eq!(source, before);
 }
+
+#[test]
+fn sectioning_a_corner_includes_all_three_original_supports() {
+    let source = brep_core::cuboid([0.; 3], [8.; 3]).unwrap();
+    let vertex = source.vertices.iter().position(|v| v.point == [0.; 3]).unwrap();
+    let cutter = brep_core::cuboid([-4., -4., 0.], [12., 12., 1.]).unwrap();
+    let face = cutter.faces.iter().position(|f| f.surface.control_points.iter()
+        .flatten().all(|p| p[2] == 0.)).unwrap();
+    let cutter = brep_core::transform::affine(&cutter, [
+        [1., 0., 0., 0.],
+        [0., 1., 0., 0.],
+        [-1., -1., 1., 4.],
+        [0., 0., 0., 1.],
+    ]).unwrap();
+    let limits = face_cut::CutLimits {
+        tolerance_uv: 1e-8,
+        max_cells: 100_000,
+        max_exact: 1_000_000,
+    };
+    let section = face_cut::partition_corner_fan(&source, 0, vertex, &cutter, face, limits)
+        .unwrap();
+    assert_eq!(section.corner_sectors.len(), 3);
+    assert_eq!(section.rim_vertices.len(), 3);
+    assert_eq!(section.network.root_vertices.len(), 3);
+    let normals = brep_core::region_replacement::inspect_corner_rim_normals(&section).unwrap();
+    assert_eq!(normals.len(), 3);
+    assert!(normals.iter().all(|end| end.retained_faces[0] != end.retained_faces[1]
+        && end.unsigned_normal_gap_lower.unwrap() > 1.
+        && end.decision == brep_core::region_replacement::EndNormalDecision::ExpandEndRegion));
+    for (_, _, root) in section.network.root_vertices {
+        assert!(section.rim_vertices.contains(&root));
+        assert_eq!(section.network.sections.iter()
+            .filter(|section| section.endpoints.contains(&root)).count(), 2);
+    }
+    let far = source.vertices.iter().position(|v| v.point == [8.; 3]).unwrap();
+    assert!(face_cut::partition_corner_fan(&source, 0, far, &cutter, face, limits).is_err());
+}

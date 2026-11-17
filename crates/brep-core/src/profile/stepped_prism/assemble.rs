@@ -216,10 +216,42 @@ pub(crate) fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Mo
         .chain(&lb)
         .map(|l| l.profile.clone())
         .collect::<Vec<_>>();
+    let periodic = [a, b].into_iter().flat_map(|model| &model.faces)
+        .any(|face| face.surface.periodic_u || face.surface.periodic_v);
+    if periodic && let [first, second] = profiles.as_slice() {
+        let exact = (|| {
+            use crate::boolean::operations::{intersect_planar_pcurves, subtract_planar_pcurves};
+            let cells = [
+                Cell { profile: subtract_planar_pcurves([first, second], 4096)?, membership: 1 },
+                Cell { profile: subtract_planar_pcurves([second, first], 4096)?, membership: 2 },
+                Cell { profile: intersect_planar_pcurves([first, second], 4096)?, membership: 3 },
+            ];
+            let model = assemble_layers([&la, &lb], &cells, operation, tolerance, true)?;
+            crate::solid_audit::audit_solid(&model)?;
+            Ok::<_, Error>(model)
+        })();
+        if let Ok(mut result) = exact {
+            result.inherit_topology_ids(&[a, b]);
+            return Ok(Some(result));
+        }
+    }
     let cells = partition(&profiles, tolerance)?;
+    let mut result = assemble_layers([&la, &lb], &cells, operation, tolerance, false)?;
+    result.inherit_topology_ids(&[a, b]);
+    result.validate()?;
+    Ok(Some(result))
+}
+
+fn assemble_layers(
+    [la, lb]: [&[Layer]; 2],
+    cells: &[Cell],
+    operation: &str,
+    tolerance: f64,
+    exact: bool,
+) -> Result<Model> {
     let mut levels = la
         .iter()
-        .chain(&lb)
+        .chain(lb)
         .flat_map(|l| [l.low, l.high])
         .collect::<Vec<_>>();
     levels.sort_by(f64::total_cmp);
@@ -230,7 +262,7 @@ pub(crate) fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Mo
     let mut parts = Vec::new();
     let mut face_count = 0;
     for bounds in levels.windows(2) {
-        for cell in &cells {
+        for cell in cells.iter().filter(|cell| !cell.profile.is_empty()) {
             let inside = |layers: &[Layer], offset: usize| {
                 layers.iter().enumerate().any(|(i, l)| {
                     l.low <= bounds[0]
@@ -238,8 +270,8 @@ pub(crate) fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Mo
                         && cell.membership & (1 << (offset + i)) != 0
                 })
             };
-            let ia = inside(&la, 0);
-            let ib = inside(&lb, la.len());
+            let ia = inside(la, 0);
+            let ib = inside(lb, la.len());
             let selected = match operation {
                 "union" => ia || ib,
                 "difference" => ia && !ib,
@@ -258,7 +290,11 @@ pub(crate) fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Mo
                         "Stepped prism requires each occupied Z slab to be at least 0.00001 mm high",
                     ));
                 }
-                let part = prism::extrude(&cell.profile, bounds[0], bounds[1])?;
+                let part = if exact {
+                    prism::extrude_exact_profile(&cell.profile, bounds[0], bounds[1])?
+                } else {
+                    prism::extrude(&cell.profile, bounds[0], bounds[1])?
+                };
                 face_count += part.faces.len();
                 if face_count > 256 {
                     return Err(limit());
@@ -267,8 +303,83 @@ pub(crate) fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Mo
             }
         }
     }
-    let mut result = assemble(parts, tolerance)?;
-    result.inherit_topology_ids(&[a, b]);
-    result.validate()?;
-    Ok(Some(result))
+    let mut model = assemble(parts, tolerance)?;
+    if exact && !model.is_empty() {
+        coalesce_exact_caps(&mut model)?;
+    }
+    Ok(model)
+}
+
+fn coalesce_exact_caps(model: &mut Model) -> Result<()> {
+    use crate::minkowski3d::curved::{bounded_component, same_carrier_boundary};
+    // Exact extrusion authors cap pcurves directly in world XY. Extending
+    // their identity charts to one rectangle preserves every lift and allows
+    // cancellation between neighboring material cells on the same station.
+    let bounds = model.vertices.iter().fold(
+        [[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]],
+        |[lo, hi], vertex| {
+            [
+                std::array::from_fn(|i| lo[i].min(vertex.point[i])),
+                std::array::from_fn(|i| hi[i].max(vertex.point[i])),
+            ]
+        },
+    );
+    let mut bounds = bounds;
+    for face in &model.faces {
+        if prism::planar_cap_z(&face.surface).is_some() {
+            // Arc controls can lie outside the vertex bounds.
+            bounds[0][0] = bounds[0][0].min(face.surface.knots_u[0]);
+            bounds[0][1] = bounds[0][1].min(face.surface.knots_v[0]);
+            bounds[1][0] = bounds[1][0].max(*face.surface.knots_u.last().unwrap());
+            bounds[1][1] = bounds[1][1].max(*face.surface.knots_v.last().unwrap());
+        }
+    }
+    let [[x0, y0], [x1, y1]] = bounds;
+    for face in &mut model.faces {
+        if let Some(z) = prism::planar_cap_z(&face.surface) {
+            let mut cap = prism::cap_surface(bounds, z);
+            cap.knots_u = vec![x0, x0, x1, x1];
+            cap.knots_v = vec![y0, y0, y1, y1];
+            face.surface = cap;
+        }
+    }
+    model.rebuild_topology_ids();
+    loop {
+        let mut visited = BTreeSet::new();
+        let mut merged = None;
+        for usage in model.shells.iter().flat_map(|shell| &shell.faces) {
+            let face = &model.faces[usage.face];
+            if visited.contains(&usage.face) || prism::planar_cap_z(&face.surface).is_none() {
+                continue;
+            }
+            let group = bounded_component(model, usage.face)?;
+            visited.extend(group.iter().copied());
+            if group.len() < 2 {
+                continue;
+            }
+            let (mut loops, _) = same_carrier_boundary(model, &group)?;
+            let profiles = loops.iter().map(|wire| {
+                wire.iter().map(|coedge| coedge.pcurve.clone()).collect::<Vec<_>>()
+            }).collect::<Vec<_>>();
+            let proof = crate::profile_certificate::certify(&profiles, model.tolerance_mm)?;
+            let mut outer = None;
+            for (index, (&depth, &orientation)) in proof.nesting_depth.iter()
+                .zip(&proof.orientation).enumerate()
+            {
+                match (depth, orientation) {
+                    (0, 1) if outer.is_none() => outer = Some(index),
+                    (1, -1) => {}
+                    _ => return Err(unsupported("Merged cap trim must have one outer loop")),
+                }
+            }
+            loops.swap(0, outer.ok_or_else(|| unsupported("Merged cap has no outer loop"))?);
+            merged = Some(crate::region_replacement::replace(
+                model, &group, &face.surface, &loops, usage.reversed,
+                model.tolerance_mm, 100_000, 1_000_000,
+            )?.model);
+            break;
+        }
+        let Some(next) = merged else { return Ok(()) };
+        *model = next;
+    }
 }

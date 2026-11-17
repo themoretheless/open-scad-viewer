@@ -234,12 +234,23 @@ pub fn propose_binary_corner_patch_network(
     stop: f64,
     handle: f64,
 ) -> Result<CornerPatchNetwork> {
+    binary_corner_patch_network(radius, far_radii, stop, handle, 2f64.powi(32))
+}
+
+/// A shared dyadic grid keeps different-degree boundaries compatible.
+pub(super) fn binary_corner_patch_network(
+    radius: f64,
+    far_radii: [f64; 3],
+    stop: f64,
+    handle: f64,
+    grid: f64,
+) -> Result<CornerPatchNetwork> {
     let mut out = propose_corner_patch_network(radius, far_radii, stop, handle)?;
     check(
         radius <= 100. && stop <= 100.,
         "Binary-compatible family is limited to 100 mm",
     )?;
-    let quant = |v: f64| -> i64 { (v * 4294967296. / 2205.).round() as i64 };
+    let quant = |v: f64| -> i64 { (v * grid / 2205.).round() as i64 };
     let r = quant(radius);
     let h = quant(radius * handle * 2f64.sqrt());
     check(
@@ -257,12 +268,12 @@ pub fn propose_binary_corner_patch_network(
                         "Binary cap exceeds exact integer allowance",
                     )?;
                     out.caps[f].control_points[i][j][k] =
-                        numerator as f64 * (1. / 2251799813685248.);
+                        numerator as f64 * (1. / (524288. * grid));
                 }
             }
         }
     }
-    let stop_i = 5 * (stop * 4294967296. / 5.).round() as i64;
+    let stop_i = 5 * (stop * grid / 5.).round() as i64;
     let r_i = 2205 * r;
     let h_i = 2205 * h;
     check(stop_i > r_i, "Quantisation collapsed the axial strip")?;
@@ -278,9 +289,9 @@ pub fn propose_binary_corner_patch_network(
                 let (rr, hh) = if v < 3 { (r_i, h_i) } else { (far_i, far_h) };
                 let profile = [0, 0, 0, rr - 2 * hh, rr - hh, rr];
                 let p = &mut out.strips[axis].control_points[u][v];
-                p[axis] = ((r_i * (5 - v as i64) + stop_i * v as i64) / 5) as f64 / 4294967296.;
-                p[(axis + 1) % 3] = profile[5 - u] as f64 / 4294967296.;
-                p[(axis + 2) % 3] = profile[u] as f64 / 4294967296.;
+                p[axis] = ((r_i * (5 - v as i64) + stop_i * v as i64) / 5) as f64 / grid;
+                p[(axis + 1) % 3] = profile[5 - u] as f64 / grid;
+                p[(axis + 2) % 3] = profile[u] as f64 / grid;
             }
         }
     }

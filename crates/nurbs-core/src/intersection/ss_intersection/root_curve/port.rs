@@ -23,17 +23,63 @@ pub struct QualifiedOriginalSsPort {
     limits: OriginalSsCurveLimits,
     third: Option<(Arc<QualifiedSsThirdSurfacePoint>, [usize; 2], [[Q; 2]; 4])>,
 }
+// A period flag alone cannot identify two native node coordinates. Verify
+// the original boundary maps before accepting a nonzero deck translation.
+fn node_period_delta(
+    source: &FiberSources,
+    target: &FiberSources,
+    a: &QualifiedSsRootNode,
+    b: &QualifiedSsRootNode,
+    coordinate: usize,
+) -> Result<Option<i32>> {
+    let same_surface = if coordinate < 2 {
+        source.first() == target.first()
+    } else {
+        source.second() == target.second()
+    };
+    if !same_surface {
+        return Ok(None);
+    }
+    let delta = &b.native_uv()[coordinate] - &a.native_uv()[coordinate];
+    if delta == Q::zero() {
+        return Ok(Some(0));
+    }
+    let Some(period) = membership::native_period(source, coordinate)? else {
+        return Ok(None);
+    };
+    Ok([-2, -1, 1, 2]
+        .into_iter()
+        .find(|&shift| period.clone() * Q::from_integer(shift.into()) == delta))
+}
+
 impl QualifiedOriginalSsPort {
     pub fn point(&self) -> &Arc<OriginalSsRootPoint> {
         &self.point
     }
-    /// Infer the unique certified deck shift that puts a regular source
-    /// selector inside the target's native graph. Refuse ambiguous lifts.
+    /// Infer the unique certified deck shift that puts a source selector
+    /// inside the target's native graph. Refuse ambiguous lifts.
     pub fn bind_with_inferred_phase(
         point: Arc<OriginalSsRootPoint>,
         target: Arc<OriginalSsRootCurve>,
         limits: OriginalSsCurveLimits,
     ) -> Result<Self> {
+        if let (Some(a), Carrier::Blowup(chart)) = (point.source_node()?, &target.carrier) {
+            let b = chart.source().node();
+            if a.world() == b.world() && chart.exact_node_parameter().is_some() {
+                let mut phase = [0; 4];
+                for (coordinate, shift) in phase.iter_mut().enumerate() {
+                    *shift = node_period_delta(
+                        point.curve.source(),
+                        target.source(),
+                        a,
+                        b,
+                        coordinate,
+                    )?
+                    .ok_or_else(|| crate::input("No proved native phase for original SS node"))?;
+                }
+                return bind_original_ss_port(point, target, phase, limits);
+            }
+        }
         let phase = membership::infer_phase(&point, &target, limits)?;
         bind_original_ss_port(point, target, phase, limits)
     }
@@ -49,6 +95,29 @@ impl QualifiedOriginalSsPort {
     }
     pub fn kind(&self) -> OriginalSsPortKind {
         self.kind
+    }
+    /// A world-space node join preserves a support's UV only if both
+    /// selectors use the same surface and agree after the certified phase shift.
+    pub fn preserves_singular_node_uv(&self, support: usize) -> Result<bool> {
+        check(support < 2, "Invalid singular-port surface support")?;
+        if self.kind != OriginalSsPortKind::OriginalSourceNode {
+            return Ok(false);
+        }
+        let (Some(source), Carrier::Blowup(target)) =
+            (self.point.source_node()?, &self.target.carrier)
+        else {
+            return Ok(false);
+        };
+        let a = self.point.curve.source();
+        let b = self.target.source();
+        for coordinate in 2 * support..2 * support + 2 {
+            if node_period_delta(a, b, source, target.source().node(), coordinate)?
+                != Some(self.phase[coordinate])
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
     /// Sealed original triple witness and explicit surface roles, if present.
     pub fn third_surface_binding(&self) -> Option<(&Arc<QualifiedSsThirdSurfacePoint>, [usize;2])> {
@@ -147,16 +216,27 @@ pub fn bind_original_ss_port(
             third: None,
         });
     }
-    if phase == [0;4] {
-        if let Some(a)=point.source_node()? {
-            if let Carrier::Blowup(b)=&target.carrier {
-                if let Some(parameter)=b.node_parameter() {
-                    if a.world()==b.source().node().world() {
-                        return Ok(QualifiedOriginalSsPort{parameter:[membership::q(parameter)?,membership::q(parameter)?],point,target,phase,
-                            kind:OriginalSsPortKind::OriginalSourceNode,limits,third:None});
-                    }
+    if let (Some(a), Carrier::Blowup(chart)) = (point.source_node()?, &target.carrier) {
+        let b = chart.source().node();
+        if let Some(parameter) = chart.exact_node_parameter().filter(|_| a.world() == b.world()) {
+            if phase != [0; 4] {
+                for (coordinate, &shift) in phase.iter().enumerate() {
+                    check(
+                        node_period_delta(point.curve.source(), target.source(), a, b, coordinate)?
+                            == Some(shift),
+                        "Original SS node does not match the requested native phase",
+                    )?;
                 }
             }
+            return Ok(QualifiedOriginalSsPort {
+                parameter: [parameter.clone(), parameter],
+                point,
+                target,
+                phase,
+                kind: OriginalSsPortKind::OriginalSourceNode,
+                limits,
+                third: None,
+            });
         }
     }
     if phase == [0; 4] {

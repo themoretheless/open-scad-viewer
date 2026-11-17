@@ -38,6 +38,71 @@ impl QualifiedRootPeriodicChordSplit {
     }
 }
 
+impl RootFacePathSplit {
+    /// Classify both trimmed children against a closed operand with a
+    /// whole-region proof. Boxes touching the opposing boundary require
+    /// additional intersection authority and can exhaust this cover.
+    pub fn boolean_contributions(
+        &self,
+        solid: &QualifiedClosedSolid,
+        directions: &[[f64; 3]],
+        geometry: ss::OriginalSsCurveLimits,
+        limits: SurfaceMaterialBoxLimits,
+        operation: BooleanMaterialOp,
+        source_side: BooleanSourceSide,
+    ) -> Result<[RootPeriodicBooleanContribution; 2]> {
+        let source = self.output();
+        let classify = |child: usize| -> Result<_> {
+            let face = &source.topology().faces[child];
+            let surface = &face.surface;
+            if surface.periodic_u || surface.periodic_v {
+                return Err(unproved(
+                    "SS path material cover requires a nonperiodic chart",
+                ));
+            }
+            let root =
+                winding::lifted_loop_bounds(source, child, face.outer, &mut geometry.clone())?;
+            let natural = crate::boolean_robustness::surface_uv_domains(surface);
+            let pending = native_images(surface, root, natural)?;
+            if let [rectangle] = pending.as_slice()
+                && let Some(inside) = crate::closed_solid::open_boundary_material(
+                    solid, surface, *rectangle, directions, limits,
+                )
+            {
+                return Ok(operation.face_disposition(source_side, inside));
+            }
+            let (_, _, inside) = cover_face_material(
+                surface,
+                pending,
+                solid,
+                directions,
+                limits,
+                64,
+                None,
+                |rectangle| {
+                    QualifiedRootFaceRegion::qualify(
+                        source.clone(),
+                        child,
+                        rectangle,
+                        ss::OriginalSsWindingLimits {
+                            geometry,
+                            ..Default::default()
+                        },
+                    )
+                    .is_ok_and(|proof| proof.region() != &RootFaceRegion::InsideSupport)
+                },
+            )?;
+            Ok(operation.face_disposition(source_side, inside))
+        };
+        let [first, second] = self.face_children();
+        let dispositions = [classify(first)?, classify(second)?];
+        Ok([
+            periodic_contribution(source, first, dispositions[0])?,
+            periodic_contribution(source, second, dispositions[1])?,
+        ])
+    }
+}
+
 #[derive(Clone)]
 pub struct QualifiedRootPeriodicChildMaterial {
     split: QualifiedRootPeriodicChordSplit,

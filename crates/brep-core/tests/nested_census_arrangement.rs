@@ -437,6 +437,21 @@ fn two_ss_face_pairs_build_two_intersection_bodies() {
 }
 
 #[test]
+fn automatic_closed_ss_search_does_not_spend_attempts_on_two_planes() {
+    let setup = |min, max| {
+        solid::qualify(brep_core::cuboid(min, max).unwrap(), policy::policy())
+            .unwrap().into_solid().unwrap()
+    };
+    let first = setup([0.; 3], [2.; 3]);
+    let second = setup([1.; 3], [3.; 3]);
+    let result = mixed::QualifiedInteriorSsCensus::discover_closed_branches_between(
+        [&first, &second], Default::default(), 1,
+    );
+    let Err(error) = result else { panic!("Planar carriers cannot form a closed SS branch") };
+    assert_eq!(error.message, "No overlapping face pair qualified for closed SS discovery");
+}
+
+#[test]
 fn automatic_ss_network_shares_one_original_face() {
     let stock = brep_core::cuboid([0., 0., -10.], [8., 1., 0.]).unwrap();
     let graph = graph::above_body();
@@ -447,15 +462,24 @@ fn automatic_ss_network_shares_one_original_face() {
         [0., 0., 0., 1.],
     ]).unwrap();
     let opposing = brep_core::operations::boolean(&graph, &shifted, "union").unwrap();
+    #[cfg(feature = "codec")]
+    if let Some(path) = std::env::var_os("OSV_CLOSED_SS_NETWORK_REQUEST") {
+        let request = value_codec::json!({
+            "op": "brep_assemble_closed_ss_network_boolean",
+            "operation": "intersection",
+            "a": &stock, "b": &opposing,
+            "toleranceMm": 1e-9, "toleranceUv": 1e-6, "volumeErrorMm3": 2e-3
+        });
+        std::fs::write(path, value_codec::to_string(&request).unwrap()).unwrap();
+    }
     let mut policy = policy::policy();
     policy.geometry.boundary.contacts.cells_per_pair = 1024;
     policy.geometry.boundary.contacts.domain_cells_per_pair = 10000;
-    let a = solid::qualify(stock, policy).unwrap().into_solid().unwrap();
-    let b = solid::qualify(opposing, policy).unwrap().into_solid().unwrap();
     let (censuses, result, [lo, hi]) =
-        mixed::QualifiedInteriorSsCensus::assemble_closed_ss_network_boolean_between(
-            [&a, &b],
+        brep_core::operations::closed_ss_boolean(
+            [stock, opposing],
             solid::BooleanMaterialOp::Intersection,
+            policy,
             &[[0., 0., 1.], [1., 0.317, 0.173], [0.239, 1., 0.419]],
             1e-9,
             mixed::ClosedSsBooleanLimits {
@@ -466,6 +490,7 @@ fn automatic_ss_network_shares_one_original_face() {
                 },
                 ..Default::default()
             },
+            true,
         ).unwrap();
     assert_eq!(censuses.len(), 2);
     let [first, second] = [censuses[0].face_indices(), censuses[1].face_indices()];

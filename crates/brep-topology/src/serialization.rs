@@ -140,6 +140,9 @@ impl<P: value_codec::Serialize> value_codec::Serialize for Coedge<P> {
         if let Some(trim) = self.trim {
             object.insert("trim".into(), value_codec::Serialize::to_value(&trim));
         }
+        if self.edge_interval().is_some() {
+            object.insert("definesEdgeInterval".into(), value_codec::Value::Bool(true));
+        }
         value_codec::Value::Object(object)
     }
 }
@@ -169,15 +172,22 @@ impl<'de, P: value_codec::Deserialize<'de>> value_codec::Deserialize<'de> for Co
             .remove("trim")
             .map(value_codec::Deserialize::from_value)
             .transpose()?;
+        let defines_edge_interval = object
+            .remove("definesEdgeInterval")
+            .map(value_codec::Deserialize::from_value)
+            .transpose()?
+            .unwrap_or(false);
         if let Some(key) = object.keys().next() {
             return Err(value_codec::error(format!("Unknown field {key}")));
         }
-        Ok(Self {
-            edge,
-            reversed,
-            pcurve,
-            trim,
-        })
+        let coedge = Self::new(edge, reversed, pcurve);
+        match (trim, defines_edge_interval) {
+            (Some(trim), true) => coedge.with_edge_interval(trim),
+            (Some(trim), false) => coedge.with_trim(trim),
+            (None, false) => Ok(coedge),
+            (None, true) => return Err(value_codec::error("Active edge interval requires a trim")),
+        }
+        .map_err(|e| value_codec::error(e.to_string()))
     }
 }
 
@@ -507,5 +517,36 @@ impl<
             bodies,
             tolerance_mm,
         })
+    }
+}
+
+#[cfg(test)]
+mod active_edge_interval_tests {
+    use super::*;
+
+    #[test]
+    fn active_interval_round_trips_and_requires_incident_agreement() {
+        let trim = CoedgeTrim {
+            curve_parameter: [0.25, 0.75],
+            pcurve_parameter: [0., 1.],
+            periodic_lift: [[0; 2]; 2],
+        };
+        let first = Coedge::new(0, false, 1_u32).with_edge_interval(trim).unwrap();
+        let second = Coedge::new(0, true, 2_u32).with_edge_interval(trim).unwrap();
+        let serialized = value_codec::to_string(&first).unwrap();
+        let restored: Coedge<u32> = value_codec::from_str(&serialized).unwrap();
+        assert_eq!(restored, first);
+        let mut model = Model::<(), (), u32> {
+            vertices: vec![],
+            edges: vec![Edge { degenerate: false, vertices: [0, 1], curve: () }],
+            loops: vec![Loop { coedges: vec![restored, second] }],
+            faces: vec![],
+            shells: vec![],
+            bodies: vec![],
+            tolerance_mm: 1e-8,
+        };
+        assert_eq!(model.edge_intervals().unwrap(), [Some([0.25, 0.75])]);
+        model.loops[0].coedges[1] = Coedge::new(0, true, 2).with_trim(trim).unwrap();
+        assert!(model.edge_intervals().is_err());
     }
 }

@@ -16,7 +16,7 @@ export interface DirectDocumentDelta {
   collections: Record<string, unknown[]>
 }
 
-const COLLECTIONS: ReadonlySet<string> = new Set(['sketches', 'bodies', 'curves', 'surfaces', 'sourceBodies'])
+const COLLECTIONS: ReadonlySet<string> = new Set(['sketches', 'bodies', 'curves', 'surfaces', 'sourceBodies', 'frozenGraphBodies'])
 type Item = { id: string }
 const itemsById = (value: unknown): Map<string, Item> => {
   const map = new Map<string, Item>()

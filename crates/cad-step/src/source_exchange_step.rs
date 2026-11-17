@@ -14,7 +14,7 @@ pub struct Candidate {
 fn invalid(message: &str) -> Error {
     Error::new("BREP_SOURCE_EXCHANGE_STEP", message)
 }
-fn trim(w: &mut Writer, curve: usize, t: [f64; 2]) -> usize {
+pub(crate) fn emit_parameter_trim(w: &mut Writer, curve: usize, t: [f64; 2]) -> usize {
     w.emit(format!("TRIMMED_CURVE('',#{curve},(PARAMETER_VALUE({:.17E})),(PARAMETER_VALUE({:.17E})),.{sense}.,.PARAMETER.)",t[0],t[1],sense=if t[0]<t[1] {"T"} else {"F"}))
 }
 /// Native authority comes only from a private Body, original recipes and fresh
@@ -50,7 +50,7 @@ pub fn prepare<E: endpoints::ExchangeCarrier>(
         let edge = restriction.edge();
         let numeric = &trims.edges()[index];
         let carrier = emit_curve_source(&mut w, edge.world());
-        let curve = trim(&mut w, carrier, numeric.canonical());
+        let curve = emit_parameter_trim(&mut w, carrier, numeric.canonical());
         let mut pcurves = Vec::new();
         for slot in 0..2 {
             let address = shell.uses()[index][slot];
@@ -63,7 +63,7 @@ pub fn prepare<E: endpoints::ExchangeCarrier>(
             if edge.restriction_reversed(slot) {
                 t.reverse();
             }
-            let pc = trim(&mut w, source, t);
+            let pc = emit_parameter_trim(&mut w, source, t);
             let rep = w.emit(format!(
                 "DEFINITIONAL_REPRESENTATION('',(#{pc}),#{context2})"
             ));
@@ -101,7 +101,7 @@ pub fn prepare<E: endpoints::ExchangeCarrier>(
             ));
         };
         let curve = emit_curve_source(&mut w, source.curve());
-        let trimmed = trim(&mut w, curve, [a, b]);
+        let trimmed = emit_parameter_trim(&mut w, curve, [a, b]);
         let rep = w.emit(format!(
             "DEFINITIONAL_REPRESENTATION('',(#{trimmed}),#{context2})"
         ));

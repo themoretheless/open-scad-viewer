@@ -31,6 +31,7 @@ pub(super) fn certify(model: &Model, faces: [usize; 2]) -> Option<Certificate> {
             plane.control_points[1][0].as_slice(),
             plane.control_points[0][1].as_slice(),
         ];
+        let mut segments = [Vec::new(), Vec::new()];
         for rim in &model.loops[wall.outer].coedges {
             let pcurve = &rim.pcurve;
             if !super::full_use(model, rim)
@@ -46,17 +47,32 @@ pub(super) fn certify(model: &Model, faces: [usize; 2]) -> Option<Certificate> {
                 continue;
             }
             let [a, b] = [0, 1].map(|i| &pcurve.control_points[i]);
-            if [a[periodic], b[periodic]] != domain[periodic]
-                && [b[periodic], a[periodic]] != domain[periodic]
-            {
-                continue;
-            }
             let Some(end) = domain[transverse]
                 .iter()
                 .position(|&value| a[transverse] == value && b[transverse] == value)
             else {
                 continue;
             };
+            let mut interval = [a[periodic], b[periodic]];
+            interval.sort_by(f64::total_cmp);
+            if domain[periodic][0] <= interval[0]
+                && interval[0] < interval[1]
+                && interval[1] <= domain[periodic][1]
+            {
+                segments[end].push((interval, rim.edge));
+            }
+        }
+        for (end, spans) in segments.iter_mut().enumerate() {
+            spans.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+            let mut next = domain[periodic][0];
+            if !spans.iter().all(|&([lo, hi], _)| {
+                let joined = lo == next;
+                next = hi;
+                joined
+            }) || next != domain[periodic][1] {
+                continue;
+            }
+            let rim_parameter = domain[transverse][end];
             let (boundary_knots, first_interior_knot) = if end == 0 {
                 (
                     &knots[transverse][..=degree[transverse]],
@@ -68,8 +84,8 @@ pub(super) fn certify(model: &Model, faces: [usize; 2]) -> Option<Certificate> {
                     knots[transverse][count[transverse] - 1],
                 )
             };
-            if first_interior_knot == a[transverse]
-                || boundary_knots.iter().any(|&knot| knot != a[transverse])
+            if first_interior_knot == rim_parameter
+                || boundary_knots.iter().any(|&knot| knot != rim_parameter)
             {
                 continue;
             }
@@ -99,7 +115,7 @@ pub(super) fn certify(model: &Model, faces: [usize; 2]) -> Option<Certificate> {
                 return Some(Certificate {
                     faces,
                     contact_enclosure,
-                    edges: vec![rim.edge],
+                    edges: spans.iter().map(|&(_, edge)| edge).collect(),
                     vertex: None,
                     joined_proof: None,
                     polar_join: None,

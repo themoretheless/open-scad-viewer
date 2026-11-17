@@ -294,7 +294,17 @@ fn diagnose_inner(v: Value, combined: bool) -> Result<Value> {
             let trim_pairs: usize = field(audit, "trimPairs")?;
             let trim_cells: usize = field(audit, "trimCells")?;
             let trim_domain_cells: usize = field(audit, "trimDomainCells")?;
-            let audited = brep_core::boundary_embedding::inspect(
+            let local_contacts = if audit.get("localContacts").is_some() {
+                field::<bool>(audit, "localContacts")?
+            } else {
+                false
+            };
+            let inspect = if local_contacts {
+                brep_core::boundary_embedding::inspect_local_contacts
+            } else {
+                brep_core::boundary_embedding::inspect
+            };
+            let audited = inspect(
                 &model,
                 tolerance_uv,
                 brep_core::boundary_embedding::Limits {
@@ -313,6 +323,9 @@ fn diagnose_inner(v: Value, combined: bool) -> Result<Value> {
                 "trimPairs":audited.trim.pairs,"trimCells":audited.trim.cells,
                 "trimDomainCells":audited.trim.domain_cells,
                 "limits":audit,"sourceModel":model}));
+            if local_contacts {
+                embedding_evidence.as_mut().unwrap()["localContactFaces"] = json!(audited.local_contact_faces);
+            }
             audited.intersections
         } else {
             brep_core::self_intersection::inspect(&model, tolerance_uv, max_spans, limits)?

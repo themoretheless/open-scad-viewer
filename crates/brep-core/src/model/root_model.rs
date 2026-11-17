@@ -244,13 +244,13 @@ mod winding;
 pub use winding::QualifiedRootLoopWinding;
 
 mod face_split;
-pub use face_split::RootFaceChordSplit;
+pub use face_split::{RootFaceChordSplit, RootFacePathBoundaryCut, RootFacePathSplit};
 
 mod hole_assignment;
 pub use hole_assignment::{RootHoleAssignmentLimits,QualifiedRootHoleAssignment};
 
 mod chord_boundary;
-pub use chord_boundary::{RootChordBoundaryLimits,QualifiedRootChordBoundary};
+pub use chord_boundary::{qualify_root_face_path_boundary, RootChordBoundaryLimits,QualifiedRootChordBoundary};
 
 mod face_region;
 mod periodic_face_path;
@@ -270,6 +270,7 @@ mod periodic_material;
 pub use periodic_material::{QualifiedRootPeriodicChildMaterial, QualifiedRootPeriodicFaceMaterial, RootPeriodicBooleanContribution};
 
 mod sew;
+pub(crate) use sew::same_port as same_root_port;
 
 mod shell_charts;
 pub use shell_charts::{QualifiedRootShellCharts, QualifiedRootShellContacts};
@@ -278,3 +279,6 @@ mod shell_flux;
 mod periodic_band;
 pub use periodic_band::RootPeriodicBandLimits;
 pub use shell_flux::{QualifiedRootShellPositiveFlux, RootShellFluxLimits, RootShellFluxReport};
+
+pub(crate) use face_region::{overlapping_period_offsets, visit_period_offsets};
+pub(crate) use winding::{face_periods, translate as translate_uv_box};

@@ -191,6 +191,64 @@ pub(crate) fn section_krawczyk_parameterized(
         contraction_upper: contraction,
     })
 }
+/// Exclusion of the whole parameter product, using one coordinate as
+/// an interval-valued driver. Point-section exclusions cannot do this.
+pub(crate) fn excludes_cell(
+    a: &mut PreparedSurface<'_>,
+    b: &mut PreparedSurface<'_>,
+    [first, second]: [[[f64; 2]; 2]; 2],
+) -> Result<bool> {
+    // An interval derivative for one span need not cover a jump at
+    // its upper endpoint. Leave seam and discontinuity cells unresolved.
+    let may_jump = |s: &Surface, d: [[f64; 2]; 2]| {
+        let axes = [
+            (&s.knots_u, s.degree_u, s.control_points.len(), s.periodic_u),
+            (&s.knots_v, s.degree_v, s.control_points[0].len(), s.periodic_v),
+        ];
+        axes.into_iter().zip(d).any(|((knots, degree, end, periodic), [_, high])| {
+            if high == knots[end] {
+                return periodic;
+            }
+            let first = knots.partition_point(|&k| k < high);
+            let last = knots.partition_point(|&k| k <= high);
+            last - first > degree
+        })
+    };
+    if may_jump(a.surface, first) || may_jump(b.surface, second) {
+        return Ok(false);
+    }
+    let (Some(sa), Some(sb)) = (span(a.surface, first), span(b.surface, second)) else {
+        return Ok(false);
+    };
+    let ja = a.jacobian(sa, first)?;
+    let jb = b.jacobian(sb, second)?;
+    let mut jac = [[I::point(0.); 4]; 3];
+    for k in 0..3 {
+        jac[k] = [ja[k][0], ja[k][1], I::point(0.).sub(jb[k][0])?, I::point(0.).sub(jb[k][1])?];
+    }
+    let domain = [first[0], first[1], second[0], second[1]];
+    let center = domain.map(|d| d[0] * 0.5 + d[1] * 0.5);
+    let ac = a.bounds([[center[0]; 2], [center[1]; 2]])?;
+    let bc = b.bounds([[center[2]; 2], [center[3]; 2]])?;
+    let mut residual = [I::point(0.); 3];
+    for k in 0..3 {
+        residual[k] = ac[k].sub(bc[k])?;
+    }
+    for fixed in 0..4 {
+        let free: [usize; 3] = std::array::from_fn(|k| k + usize::from(k >= fixed));
+        let partial = jac.map(|row| free.map(|i| row[i]));
+        let slope = jac.map(|row| row[fixed]);
+        let d = domain[fixed];
+        let displacement = I::new(d[0], d[1])?.sub(I::point(center[fixed]))?;
+        if matches!(section_krawczyk_parameterized(
+            free.map(|i| domain[i]), partial, residual, Some((slope, displacement)),
+        )?, SectionVerdict::Excluded) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Every interval is in the original natural parameter domain. Boxes crossing
 /// an interior knot return Unresolved and must be split by the caller.
 pub fn certify(

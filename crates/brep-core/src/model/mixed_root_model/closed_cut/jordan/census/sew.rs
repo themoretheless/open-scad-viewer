@@ -31,6 +31,26 @@ impl Default for ClosedSsBooleanLimits {
     }
 }
 
+impl crate::root_model::QualifiedRootShellPositiveFlux {
+    /// Transfer one admitted root body and independently certify its volume
+    /// in the mixed Boolean integrator.
+    pub fn to_mixed_body_with_volume(
+        &self,
+        limits: RootBoundaryVolumeLimits,
+    ) -> Result<(MixedBrep, [f64; 2])> {
+        let model = self.to_mixed_body()?;
+        let topology = model.topology();
+        let report = volume::shell_volume(topology, &topology.shells[0].faces, None, limits)?;
+        let bounds = report.signed_bounds.filter(|[lo, _]| report.accuracy_proven && *lo > 0.)
+            .ok_or_else(|| unproved(&format!("Mixed root body volume remains unresolved: {report:?}")))?;
+        let [lo, hi] = self.report().signed_bounds;
+        if bounds[1] < lo || hi < bounds[0] {
+            return Err(unproved("Root and mixed body volume intervals are disjoint"));
+        }
+        Ok((model, bounds))
+    }
+}
+
 enum RegionSearch {
     Provided([Vec<MaterialSeed>; 2]),
     Automatic { cells_per_support: usize },
@@ -112,7 +132,8 @@ struct RootSewIndex {
 }
 
 impl RootSewIndex {
-    fn insert_edge(&mut self, topology: &mut MixedTopology, edge: &ss::OriginalSsRootEdge) -> Result<usize> {
+    fn insert_edge(&mut self, topology: &mut MixedTopology, edge: &ss::OriginalSsRootEdge) -> Result<(usize, bool)> {
+        use crate::root_model::same_root_port;
         let vertices = [edge.start(), edge.end()].map(|port| {
             let point = port.point();
             // Literal curve identity is required by same_selector. The map
@@ -128,11 +149,15 @@ impl RootSewIndex {
             candidates.push(id);
             id
         });
-        let candidates = self.edges_by_vertices.entry(vertices).or_default();
+        let mut key = vertices;
+        key.sort_unstable();
+        let candidates = self.edges_by_vertices.entry(key).or_default();
         for &id in candidates.iter() {
             if let MixedEdge::Root(old) = &topology.edges[id].curve {
-                if old.curve().same_definition(edge.curve())? {
-                    return Ok(id);
+                let same = same_root_port(old.start(), edge.start()) && same_root_port(old.end(), edge.end());
+                let swapped = same_root_port(old.start(), edge.end()) && same_root_port(old.end(), edge.start());
+                if (same || swapped) && old.curve().same_definition(edge.curve())? {
+                    return Ok((id, !same));
                 }
             }
         }
@@ -143,7 +168,7 @@ impl RootSewIndex {
             curve: MixedEdge::Root(edge.clone()),
         });
         candidates.push(id);
-        Ok(id)
+        Ok((id, false))
     }
 }
 
@@ -172,10 +197,10 @@ fn classify_uncut_faces(
             tolerance_uv,
         )?;
         let s = &face.surface;
-        let cover = finite_face_cover(source.model(), id)?;
-        let mut pending = vec![cover];
+        let mut pending: Vec<_> = finite_face_cover_tiles(source.model(), id)?
+            .into_iter().rev().map(|tile| (tile, tile)).collect();
         let mut disposition = None;
-        while let Some(mut cell) = pending.pop() {
+        while let Some((mut cell, cover)) = pending.pop() {
             *max_carrier_cells = max_carrier_cells.checked_sub(1)
                 .ok_or_else(|| unproved("Boolean carrier cover exhausted"))?;
             if domain.classify(cell, material.boolean.domain_cells)?.location == Location::Outside {
@@ -201,7 +226,7 @@ fn classify_uncut_faces(
             let mut right = cell;
             cell[axis][1] = mid;
             right[axis][0] = mid;
-            pending.extend([right, cell]);
+            pending.extend([(right, cover), (cell, cover)]);
         }
         match disposition {
             Some(BooleanFaceDisposition::Discard) => (),
@@ -285,6 +310,16 @@ impl QualifiedInteriorSsCensus {
             ) {
                 Ok(census) => {
                     let census = Arc::new(census);
+                    if allow_network && !censuses.is_empty() {
+                        censuses.push(census);
+                        match Self::assemble_multi_face_boolean(
+                            solids, &censuses, operation, directions, tolerance_mm, limits,
+                        ) {
+                            Ok((body, volume)) => return Ok((censuses, body, volume)),
+                            Err(error) => network_failure = Some(error),
+                        }
+                        continue;
+                    }
                     match census.assemble_automatic_paired_boolean(
                         operation, directions, tolerance_mm, limits.material,
                         limits.arrangement, limits.volume, limits.max_carrier_cells,
@@ -294,14 +329,6 @@ impl QualifiedInteriorSsCensus {
                         Err(error) => {
                             if allow_network {
                                 censuses.push(census);
-                                if censuses.len() > 1 {
-                                    match Self::assemble_multi_face_boolean(
-                                        solids, &censuses, operation, directions, tolerance_mm, limits,
-                                    ) {
-                                        Ok((body, volume)) => return Ok((censuses, body, volume)),
-                                        Err(error) => network_failure = Some(error),
-                                    }
-                                }
                             }
                             error
                         }
@@ -392,12 +419,26 @@ impl QualifiedInteriorSsCensus {
                 if budget == 0 {
                     return Err(unproved("Cut-face separation work exhausted"));
                 }
-                let report = if [a, b].iter().any(|s| s.periodic_u || s.periodic_v) {
-                    let covers = [
-                        finite_face_cover(models[0], indices[0])?,
-                        finite_face_cover(models[1], indices[1])?,
-                    ];
-                    contact::search_chart_rectangles(a, b, covers, budget)?
+                let require_absence = |absence_proven| {
+                    if absence_proven { Ok(()) } else {
+                        Err(unproved(&format!(
+                            "Unmatched cut-face pair {indices:?} has no complete separation proof"
+                        )))
+                    }
+                };
+                if [a, b].iter().any(|s| s.periodic_u || s.periodic_v) {
+                    let first = finite_face_cover_tiles(models[0], indices[0])?;
+                    let second = finite_face_cover_tiles(models[1], indices[1])?;
+                    for first in first {
+                        for &second in &second {
+                            if budget == 0 {
+                                return Err(unproved("Cut-face separation work exhausted"));
+                            }
+                            let report = contact::search_chart_rectangles(a, b, [first, second], budget)?;
+                            require_absence(report.absence_proven)?;
+                            budget -= report.cells;
+                        }
+                    }
                 } else {
                     if domain_budget == 0 {
                         return Err(unproved("Cut-face trim separation work exhausted"));
@@ -408,17 +449,13 @@ impl QualifiedInteriorSsCensus {
                     let second = crate::face_domain::FaceDomain::new(
                         models[1], indices[1], tolerance_uv,
                     )?;
-                    contact::search_trimmed_with_control_hulls(
+                    let report = contact::search_trimmed_with_control_hulls(
                         a, b, [&first.region, &second.region], budget, domain_budget,
-                    )?
-                };
-                if !report.absence_proven {
-                    return Err(unproved(&format!(
-                        "Unmatched cut-face pair {indices:?} has no complete separation proof"
-                    )));
+                    )?;
+                    require_absence(report.absence_proven)?;
+                    budget -= report.cells;
+                    domain_budget -= report.domain_cells;
                 }
-                budget -= report.cells;
-                domain_budget -= report.domain_cells;
             }
         }
         let [(a, a_layouts), (b, b_layouts)] = [
@@ -983,18 +1020,19 @@ impl QualifiedInteriorSsCensus {
                     if c.trim().is_some() || pcurve.support != support {
                         return Err(unproved("Foreign paired root projection"));
                     }
-                    let id = root_index.insert_edge(&mut t, edge)?;
+                    let (id, reversed) = root_index.insert_edge(&mut t, edge)?;
+                    let reversed = c.reversed ^ reversed;
                     while incidence.len() <= id {
                         incidence.push(Vec::new());
                     }
-                    incidence[id].push((support, c.reversed));
+                    incidence[id].push((support, reversed));
                     coedges.push(brep_topology::Coedge::new(
                         id,
-                        c.reversed,
+                        reversed,
                         MixedPcurve::Root(crate::root_model::RootPcurve {
                             world_edge: id,
                             support,
-                            reversed: c.reversed,
+                            reversed,
                         }),
                     ));
                 }

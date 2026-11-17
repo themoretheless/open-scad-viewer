@@ -197,8 +197,8 @@ impl Build {
         self.face(s, segments)
     }
 }
-/// Build a single closed proposal on the exact canonical 10 mm cube. No
-/// general arbitrary-B-rep trimming is claimed. All shared curves and vertices
+/// Build a closed proposal at the origin corner of a canonical cuboid.
+/// All shared curves and vertices
 /// have explicit construction roles. Source plane geometry and identities are
 /// retained; their UV clocks are reparameterised to physical coordinate units.
 pub fn propose_corner_patch_body(
@@ -206,9 +206,12 @@ pub fn propose_corner_patch_body(
     net: &CornerPatchNetwork,
 ) -> Result<CornerPatchBody> {
     source.validate()?;
+    let extent = std::array::from_fn(|axis| source.vertices.iter()
+        .map(|v| v.point[axis]).fold(0., f64::max));
     check(
-        source.0 == crate::cuboid([0.; 3], [10.; 3])?.0,
-        "This constructor requires the canonical 10 mm cube",
+        extent.iter().all(|&length| length.is_finite() && length > 0.)
+            && source.0 == crate::cuboid([0.; 3], extent)?.0,
+        "This constructor requires a canonical origin-anchored cuboid",
     )?;
     check(
         net.caps.len() == 3
@@ -236,7 +239,7 @@ pub fn propose_corner_patch_body(
     let radius = net.strips[0].control_points[0][0][0];
     let stop = net.strips[0].control_points[0][5][0];
     check(
-        radius > 0. && stop > radius && stop < 10.,
+        radius > 0. && stop > radius && extent.iter().all(|&length| stop < length),
         "Corner reaches another original cube corner",
     )?;
     let empty = brep_topology::Model {
@@ -296,10 +299,10 @@ pub fn propose_corner_patch_body(
         let (a, z, c) = if e.vertices.contains(&0) {
             let other = *e.vertices.iter().find(|&&v| v != 0).unwrap();
             let axis = (0..3)
-                .find(|&k| source.vertices[other].point[k] == 10.)
+                .find(|&k| source.vertices[other].point[k] == extent[k])
                 .unwrap();
             let d = e.curve.domain();
-            let t = d[0] + (d[1] - d[0]) * stop / 10.;
+            let t = d[0] + (d[1] - d[0]) * stop / extent[axis];
             if e.vertices[0] == 0 {
                 (stops[axis], originals[&other], e.curve.trim(t, d[1])?)
             } else {
@@ -327,9 +330,9 @@ pub fn propose_corner_patch_body(
     }
     let original_node = |axis_a: usize, axis_b: Option<usize>| -> usize {
         let mut p = [0.; 3];
-        p[axis_a] = 10.;
+        p[axis_a] = extent[axis_a];
         if let Some(k) = axis_b {
-            p[k] = 10.;
+            p[k] = extent[k];
         }
         let i = source.vertices.iter().position(|v| v.point == p).unwrap();
         originals[&i]
@@ -346,7 +349,7 @@ pub fn propose_corner_patch_body(
                     .then_some((k, x))
             })
             .unwrap();
-        if plane.1 == 10. {
+        if plane.1 == extent[plane.0] {
             let mut seg = Vec::new();
             for c in &source.loops[sf.outer].coedges {
                 let oe = &source.edges[c.edge];
@@ -558,5 +561,415 @@ pub fn propose_corner_patch_body(
         strip_faces,
         stop_faces,
         smooth_edges,
+    })
+}
+
+/// Connect the same corner construction at all eight cuboid vertices.
+/// The edge strips have a constant profile and terminate on adjacent curved
+/// corners. All saved edges are in the G2 verification scope.
+pub fn propose_closed_cuboid_blend(source: &Model, radius: f64, handle: f64) -> Result<Model> {
+    propose_closed_cuboid_blend_with_profiles(source, radius, [radius; 3], handle)
+}
+
+/// Blend an axis-aligned cuboid with independent control profiles for
+/// its three edge directions. The middle Bernstein row carries the specified
+/// profile; the first and last three rows retain the corner profile and its
+/// G2 endpoint jets. The parameters are setbacks of polynomial profiles.
+pub fn propose_closed_cuboid_blend_with_profiles(
+    source: &Model,
+    corner_setback: f64,
+    profile_setbacks: [f64; 3],
+    handle: f64,
+) -> Result<Model> {
+    closed_cuboid_blend(source, [corner_setback; 8], [[1.; 3]; 8], handle, Some((profile_setbacks, 4..=4)))
+}
+
+/// Specify measured setbacks at the parameter midpoint of each edge direction.
+/// The first and last three Bernstein rows still carry the corner jets.
+/// The requested setbacks are subject to the binary construction grid.
+pub fn propose_closed_cuboid_blend_with_midpoint_setbacks(
+    source: &Model,
+    corner_setback: f64,
+    midpoint_setbacks: [f64; 3],
+    handle: f64,
+) -> Result<Model> {
+    // The three varying degree-eight Bernstein rows have combined weight
+    // (56 + 70 + 56) / 256 at the midpoint.
+    let control_weight = 182. / 256.;
+    let controls = midpoint_setbacks.map(|midpoint| {
+        corner_setback + (midpoint - corner_setback) / control_weight
+    });
+    check(
+        controls.iter().all(|&value| value.is_finite() && value > 0. && value <= corner_setback),
+        "Midpoint setbacks must preserve a positive interior profile within the corner setback",
+    )?;
+    closed_cuboid_blend(source, [corner_setback; 8], [[1.; 3]; 8], handle, Some((controls, 3..=5)))
+}
+
+/// Specify one setback per cuboid vertex. Bit 0 selects the maximum X
+/// plane, bit 1 selects maximum Y and bit 2 selects maximum Z.
+pub fn propose_closed_cuboid_blend_with_corner_setbacks(
+    source: &Model,
+    corner_setbacks: [f64; 8],
+    handle: f64,
+) -> Result<Model> {
+    closed_cuboid_blend(source, corner_setbacks, [[1.; 3]; 8], handle, None)
+}
+
+/// Construct a cuboid blend with a distinct setback along each axis at every
+/// corner. World setbacks are the vertex setback times each axis factor.
+/// The axis factors are shared by the whole cuboid. This affine construction
+/// changes the principal curvatures, which require qualification in world space.
+pub fn propose_closed_cuboid_blend_with_axis_setbacks(
+    source: &Model,
+    corner_setbacks: [f64; 8],
+    axis_factors: [f64; 3],
+    handle: f64,
+) -> Result<Model> {
+    source.validate()?;
+    let extent: [f64; 3] = std::array::from_fn(|axis| {
+        source.vertices.iter().map(|v| v.point[axis]).fold(0., f64::max)
+    });
+    check(
+        axis_factors.iter().all(|x| x.is_finite() && *x > 0.)
+            && extent.iter().all(|x| x.is_finite() && *x > 0.)
+            && source.0 == crate::cuboid([0.; 3], extent)?.0,
+        "Axis setbacks require a canonical cuboid and positive finite factors",
+    )?;
+    let local_extent = std::array::from_fn(|axis| extent[axis] / axis_factors[axis]);
+    check(
+        (0..3).all(|axis| local_extent[axis] * axis_factors[axis] == extent[axis]),
+        "Axis scaling must preserve the original cuboid extents",
+    )?;
+    let local_stock = crate::cuboid([0.; 3], local_extent)?;
+    let local = propose_closed_cuboid_blend_with_corner_setbacks(
+        &local_stock, corner_setbacks, handle,
+    )?;
+    let matrix = std::array::from_fn(|r| std::array::from_fn(|c| {
+        if r != c { 0. } else if r == 3 { 1. } else { axis_factors[r] }
+    }));
+    let mut world = crate::transform::affine(&local, matrix)?;
+    world.inherit_topology_ids(&[source]);
+    world.refresh_change_set(&[source]);
+    let closure = crate::watertight::inspect_with_exact(&world, 1_000_000, 1_000_000)?;
+    check(closure.closure.status == crate::watertight::Closure::WithinTolerance,
+        "Scaled blend has an unproven edge lift")?;
+    Ok(world)
+}
+
+/// Specify the three directional setbacks independently at each vertex.
+/// Vertex order uses bit 0 for maximum X, bit 1 for maximum Y and bit 2
+/// for maximum Z. Each corner uses its own scaled polynomial profile.
+pub fn propose_closed_cuboid_blend_with_vertex_axis_setbacks(
+    source: &Model,
+    setbacks: [[f64; 3]; 8],
+    handle: f64,
+) -> Result<Model> {
+    closed_cuboid_blend(source, [1.; 8], setbacks, handle, None)
+}
+
+fn closed_cuboid_blend(
+    source: &Model,
+    corner_setbacks: [f64; 8],
+    axis_factors: [[f64; 3]; 8],
+    handle: f64,
+    interior_profile: Option<([f64; 3], std::ops::RangeInclusive<usize>)>,
+) -> Result<Model> {
+    source.validate()?;
+    let min: [f64; 3] = std::array::from_fn(|axis| {
+        source.vertices.iter().map(|v| v.point[axis]).fold(f64::INFINITY, f64::min)
+    });
+    let max: [f64; 3] = std::array::from_fn(|axis| {
+        source.vertices.iter().map(|v| v.point[axis]).fold(f64::NEG_INFINITY, f64::max)
+    });
+    let extent: [f64; 3] = std::array::from_fn(|axis| max[axis] - min[axis]);
+    check(
+        corner_setbacks.iter().zip(axis_factors).all(|(&r, factors)| {
+            r.is_finite() && r > 0. && (0..3).all(|axis| {
+                factors[axis].is_finite() && factors[axis] > 0.
+                    && extent[axis] > 2. * r * factors[axis]
+            })
+        })
+            && source.0 == crate::cuboid(min, max)?.0,
+        "Closed blend requires an axis-aligned cuboid and nonoverlapping setbacks",
+    )?;
+    // Leave mantissa room for reflected cap poles at the far stock planes.
+    let nets = corner_setbacks.into_iter().map(|radius| {
+        let profile = interior_profile.as_ref().map_or([radius; 3], |(s, _)| *s);
+        super::corner_patch_network::binary_corner_patch_network(
+            radius, profile, 2. * radius, handle, 2f64.powi(24),
+        )
+    }).collect::<Result<Vec<_>>>()?;
+    let place = |corner: usize, point: &[f64]| -> [f64; 3] {
+        std::array::from_fn(|axis| {
+            let coordinate = point[axis] * axis_factors[corner][axis];
+            if corner & (1 << axis) == 0 {
+                min[axis] + coordinate
+            } else {
+                max[axis] - coordinate
+            }
+        })
+    };
+    let place_surface = |corner, surface: &Surface| {
+        let mut s = surface.clone();
+        for p in s.control_points.iter_mut().flatten() {
+            *p = place(corner, p).to_vec();
+        }
+        s
+    };
+    let mut builder = Build::empty(source.tolerance_mm);
+    let mut nodes = [[usize::MAX; 7]; 8];
+    let mut corners = Vec::new();
+    let uv = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+    for (corner, ids) in nodes.iter_mut().enumerate() {
+        let net = &nets[corner];
+        for (face, cap) in net.caps.iter().enumerate() {
+            let surface = place_surface(corner, cap);
+            let roles = net.cap_nodes[face];
+            let mut points = Vec::new();
+            for i in 0..4 {
+                let pole = side(&surface, i)?.control_points[0].clone();
+                points.push((roles[i], pole));
+            }
+            corners.push((corner, surface, roles));
+            for (role, pole) in points {
+                // Roles can recur on two or three charts of the same corner.
+                if ids[role] == usize::MAX {
+                    ids[role] = builder.node(pole.try_into().unwrap());
+                }
+            }
+        }
+    }
+    for (corner, surface, roles) in corners {
+        let segments = (0..4)
+            .map(|i| {
+                Ok((
+                    nodes[corner][roles[i]],
+                    nodes[corner][roles[(i + 1) % 4]],
+                    side(&surface, i)?,
+                    line(uv[i], uv[(i + 1) % 4])?,
+                ))
+            })
+            .collect::<Result<_>>()?;
+        builder.face(surface, segments)?;
+    }
+    for axis in 0..3 {
+        let low = (axis + 2) % 3;
+        let high = (axis + 1) % 3;
+        for corner in (0..8).filter(|c| c & (1 << axis) == 0) {
+            let end = corner | (1 << axis);
+            let mut surface = nets[corner].strips[axis].clone();
+            let end_surface = &nets[end].strips[axis];
+            let radius = corner_setbacks[corner];
+            let different_ends = radius != corner_setbacks[end]
+                || axis_factors[corner] != axis_factors[end];
+            let varying = different_ends || interior_profile.as_ref()
+                .is_some_and(|(setback, _)| setback[axis] != radius);
+            let degree = if varying { 8 } else { 1 };
+            surface.degree_v = degree;
+            surface.knots_v = vec![0.; degree + 1];
+            surface.knots_v.extend(vec![1.; degree + 1]);
+            for (row, end_row) in surface.control_points.iter_mut().zip(&end_surface.control_points) {
+                let start = place(corner, &row[0]);
+                let finish = place(end, &end_row[0]);
+                check(start[axis] < finish[axis], "Quantised corner setbacks overlap")?;
+                let profile = place(corner, &row[5]);
+                *row = (0..=degree).map(|j| {
+                    if j == degree { return finish.to_vec(); }
+                    let mut point = if interior_profile.as_ref().is_some_and(|(_, rows)| rows.contains(&j)) {
+                        profile
+                    } else if different_ends && j >= 5 {
+                        finish
+                    } else if different_ends && j == 4 {
+                        std::array::from_fn(|k| (start[k] + finish[k]) * 0.5)
+                    } else {
+                        start
+                    };
+                    point[axis] = start[axis] + (finish[axis] - start[axis]) * (j as f64 / degree as f64);
+                    point.to_vec()
+                }).collect();
+            }
+            surface.weights = vec![vec![1.; degree + 1]; surface.control_points.len()];
+            let start_curve = surface.iso(Axis::V, 0.)?;
+            let end_curve = surface.iso(Axis::V, 1.)?;
+            let path = [
+                (corner, low),
+                (corner, 3 + axis),
+                (corner, high),
+                (end, high),
+                (end, 3 + axis),
+                (end, low),
+            ];
+            let uv = [[0., 0.], [0.5, 0.], [1., 0.], [1., 1.], [0.5, 1.], [0., 1.]];
+            let curves = [
+                start_curve.trim(0., 0.5)?,
+                start_curve.trim(0.5, 1.)?,
+                surface.iso(Axis::U, 1.)?,
+                end_curve.trim(0.5, 1.)?.reverse()?,
+                end_curve.trim(0., 0.5)?.reverse()?,
+                surface.iso(Axis::U, 0.)?.reverse()?,
+            ];
+            let segments = curves
+                .into_iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let (a, v) = path[i];
+                    let (b, w) = path[(i + 1) % 6];
+                    Ok((nodes[a][v], nodes[b][w], c, line(uv[i], uv[(i + 1) % 6])?))
+                })
+                .collect::<Result<_>>()?;
+            builder.face(surface, segments)?;
+        }
+    }
+    let mut orientations = vec![None; builder.m.faces.len()];
+    for face_use in &source.shells[0].faces {
+        let face = &source.faces[face_use.face];
+        let fixed = (0..3)
+            .find(|&axis| {
+                face.surface
+                    .control_points
+                    .iter()
+                    .flatten()
+                    .all(|p| p[axis] == face.surface.control_points[0][0][axis])
+            })
+            .unwrap();
+        let fixed_bit = usize::from(face.surface.control_points[0][0][fixed] == max[fixed]) << fixed;
+        let along = (fixed + 1) % 3;
+        let across = (fixed + 2) % 3;
+        let path = [0, 1 << along, (1 << along) | (1 << across), 1 << across]
+            .map(|c| nodes[c | fixed_bit][fixed]);
+        let index = builder.plane_face(face.surface.clone(), &path, &BTreeMap::new())?;
+        orientations.resize(builder.m.faces.len(), None);
+        orientations[index] = Some(face_use.reversed);
+    }
+    let mut uses = vec![Vec::new(); builder.m.edges.len()];
+    for (f, face) in builder.m.faces.iter().enumerate() {
+        for c in &builder.m.loops[face.outer].coedges {
+            uses[c.edge].push((f, c.reversed));
+        }
+    }
+    for _ in 0..builder.m.faces.len() {
+        for pair in &uses {
+            let [(a, ra), (b, rb)] = pair.as_slice() else {
+                return Err(Error::new(
+                    "BREP_CORNER_PATCH_BODY",
+                    "Closed blend edge needs two uses",
+                ));
+            };
+            let flip = ra == rb;
+            match (orientations[*a], orientations[*b]) {
+                (Some(a), Some(b)) => {
+                    check(a ^ b == flip, "Contradictory closed blend orientation")?
+                }
+                (Some(a), None) => orientations[*b] = Some(a ^ flip),
+                (None, Some(b)) => orientations[*a] = Some(b ^ flip),
+                _ => {}
+            }
+        }
+    }
+    check(
+        orientations.iter().all(Option::is_some),
+        "Disconnected closed blend",
+    )?;
+    builder.m.shells.push(Shell {
+        closed: true,
+        faces: orientations
+            .into_iter()
+            .enumerate()
+            .map(|(face, orientation)| FaceUse {
+                face,
+                reversed: orientation.unwrap(),
+            })
+            .collect(),
+    });
+    builder.m.bodies.push(Body {
+        outer_shell: 0,
+        inner_shells: vec![],
+    });
+    builder.m.inherit_topology_ids(&[source]);
+    builder.m.refresh_change_set(&[source]);
+    builder.m.validate()?;
+    let closure = crate::watertight::inspect_with_exact(&builder.m, 1_000_000, 1_000_000)?;
+    check(
+        closure.closure.status == crate::watertight::Closure::WithinTolerance,
+        "Closed blend has an unproven edge lift",
+    )?;
+    Ok(builder.m)
+}
+
+/// Measurements and coverage for an admitted, closed cuboid blend.
+#[derive(Debug)]
+pub struct CuboidBlendQualification {
+    pub seams: usize,
+    pub faces: usize,
+    pub face_pairs: usize,
+    pub curvature_upper: f64,
+}
+
+/// Check the actual saved world geometry over the entire trimmed boundary.
+/// The builder's control profiles and sample curvature do not grant admission.
+pub fn qualify_closed_cuboid_blend(model: &Model) -> Result<CuboidBlendQualification> {
+    use crate::{boundary_embedding, face_contacts, face_curvature};
+    use crate::sweep_smoothness::geometric::{Tolerances, inspect_edges_with_graph_work};
+
+    model.validate()?;
+    check(
+        model.bodies.len() == 1 && model.shells.len() == 1 && model.shells[0].closed
+            && model.faces.len() == 42 && model.edges.len() == 96,
+        "Expected a closed cuboid blend with 42 faces and 96 seams",
+    )?;
+    let embedding = boundary_embedding::inspect_with_linear(
+        model,
+        1e-8,
+        boundary_embedding::Limits {
+            exact_work: 1_000_000,
+            trim_pairs: 10_000,
+            trim_cells: 100_000,
+            trim_domain_cells: 1_000_000,
+            spans: 1024,
+            contacts: face_contacts::Limits {
+                pairs: 1000,
+                cells: 1_000_000,
+                domain_cells: 1_000_000,
+                cells_per_pair: 1000,
+                domain_cells_per_pair: 10_000,
+            },
+        },
+        100_000,
+    )?;
+    check(embedding.proven, "Cuboid blend boundary embedding remains unproven")?;
+
+    let tolerances = Tolerances { position: model.tolerance_mm, normal: 1e-5, curvature: 1e-4 };
+    for edge in 0..model.edges.len() {
+        let seams = inspect_edges_with_graph_work(
+            model, &[edge], tolerances, 1024, 1_000_000, 100_000_000,
+        )?;
+        if !seams.report.complete || !seams.report.within_tolerance {
+            return Err(Error::new("BREP_CORNER_PATCH_BODY", &format!("Cuboid blend G2 unproven on edge {edge}")));
+        }
+    }
+
+    let mut curvature_upper: f64 = 0.;
+    for face in 0..model.faces.len() {
+        let field = face_curvature::inspect(
+            model,
+            face,
+            10.,
+            1e-8,
+            face_curvature::Limits { cells: 8000, domain_cells: 100_000, shape_cells: 12_000 },
+            &[],
+        )?;
+        let Some(upper) = field.absolute_curvature_upper.filter(|&upper| upper <= 10.)
+            .filter(|_| field.decision == face_curvature::Decision::Within) else {
+            return Err(Error::new("BREP_CORNER_PATCH_BODY",
+                &format!("Cuboid blend curvature limit unproven on face {face}: {}", field.reason)));
+        };
+        curvature_upper = curvature_upper.max(upper);
+    }
+    Ok(CuboidBlendQualification {
+        seams: model.edges.len(),
+        faces: model.faces.len(),
+        face_pairs: embedding.intersections.pairs.total_pairs,
+        curvature_upper,
     })
 }

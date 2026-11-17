@@ -2,7 +2,7 @@
 // service-worker CACHE_VERSION derived from the emitted files.
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 
 export const CACHE_VERSION_PLACEHOLDER = '__CACHE_VERSION__'
 export const SERVICE_WORKER_FILE = 'sw.js'
@@ -71,7 +71,7 @@ export function pwaBuildPlugin() {
     name: 'pwa-build',
     apply: 'build',
     configResolved(config) {
-      outDir = join(config.root, config.build.outDir)
+      outDir = resolve(config.root, config.build.outDir)
     },
     transformIndexHtml: {
       order: 'post',

@@ -22,6 +22,7 @@ pub struct Report {
 pub(crate) struct Shape {
     pub normal: [I; 3],
     pub tensor: [[I; 3]; 3],
+    principal_upper: Option<f64>,
 }
 pub(crate) fn from_jets(j: &jets::Jets) -> Result<Option<Shape>> {
     let u = j[1][0];
@@ -76,7 +77,21 @@ pub(crate) fn from_jets(j: &jets::Jets) -> Result<Option<Shape>> {
             }
         }
     }
-    Ok(Some(Shape { normal, tensor }))
+    let principal_upper = orthonormal_upper(e, f, area, determinant, second).ok();
+    Ok(Some(Shape { normal, tensor, principal_upper }))
+}
+// Orthogonalize S_v against S_u. In the resulting orthonormal basis the
+// shape operator is symmetric 2x2, so absolute row sums bound its spectrum.
+// This avoids interval expansion from forming a world-space tensor via G^-1 twice.
+fn orthonormal_upper(e: I, f: I, area: I, determinant: I, second: [[I; 2]; 2]) -> Result<f64> {
+    let [[l, m], [_, n]] = second;
+    let q = f.div(e)?;
+    let a = l.div(e)?;
+    let b = m.sub(q.mul(l)?)?.div(area)?;
+    let c = n.sub(I::point(2.).mul(q)?.mul(m)?)?
+        .add(q.mul(q)?.mul(l)?)?.mul(e)?.div(determinant)?;
+    let mag = |x: I| x.lo.abs().max(x.hi.abs());
+    Ok((mag(a).max(mag(c)) + mag(b)).next_up())
 }
 /// Recover the world graph derivatives through a proved nonsingular XY chart.
 /// This avoids subtracting independent wide tangent boxes to prove a nearly
@@ -177,6 +192,7 @@ pub fn at(surface: &Surface, parameter: [f64; 2], sides: [Side; 2]) -> Result<Re
 
 pub struct RegionReport {
     pub shape: Report,
+    pub principal_curvature_upper: Option<f64>,
     pub cells: usize,
 }
 /// Whole natural-UV rectangle on the original representation, including
@@ -258,6 +274,7 @@ fn rectangle_bounds_impl(
             tensor: None,
         },
         cells,
+        principal_curvature_upper: None,
     };
     for (degree, knots, axis) in [
         (surface.degree_u, &surface.knots_u, 0),
@@ -329,6 +346,8 @@ fn rectangle_bounds_impl(
                 return Ok(missing(Status::RegularityNotProven, cells));
             };
             if let Some(current) = &mut result {
+                current.principal_upper = current.principal_upper.zip(shape.principal_upper)
+                    .map(|(a, b)| a.max(b));
                 for i in 0..3 {
                     current.normal[i].lo = current.normal[i].lo.min(shape.normal[i].lo);
                     current.normal[i].hi = current.normal[i].hi.max(shape.normal[i].hi);
@@ -354,6 +373,7 @@ fn rectangle_bounds_impl(
             tensor: Some(shape.tensor.map(|r| r.map(|x| [x.lo, x.hi]))),
         },
         cells,
+        principal_curvature_upper: shape.principal_upper,
     })
 }
 

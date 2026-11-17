@@ -826,6 +826,7 @@ pub use original_pairs::OriginalPairAudit;
 
 #[path = "exact_graph_strip/volume.rs"]
 mod volume;
+mod step_candidate;
 pub use volume::{VolumeBounds,VolumeQualification,NativeVolume};
 
 #[path = "exact_graph_strip/normal_radius.rs"]

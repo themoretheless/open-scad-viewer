@@ -267,6 +267,7 @@ fn export_step_direct_impl(
     allow_degenerate: bool,
     capability: &'static str,
     semantic: Option<&StepSemanticMetadata>,
+    active_intervals: Option<&[Option<[f64; 2]>]>,
 ) -> Result<(String, FeatureCertificate, StepV3Report)> {
     if let Some(semantic) = semantic {
         semantic.presentation.validate_for_model(model)?;
@@ -274,7 +275,7 @@ fn export_step_direct_impl(
     }
     // /6 exchanges the authored chart directly, including its original face
     // senses. Other routes mirror reversed faces into canonical forward charts.
-    let canonical = (capability != STEP_INTERCHANGE_V6_CAPABILITY)
+    let canonical = (active_intervals.is_none() && capability != STEP_INTERCHANGE_V6_CAPABILITY)
         .then(|| canonical_face_senses(model))
         .transpose()?;
     let model = canonical.as_ref().unwrap_or(model);
@@ -315,11 +316,17 @@ fn export_step_direct_impl(
     let curves3: Vec<_> = model
         .edges
         .iter()
-        .map(|e| {
-            if ap242_composition {
+        .enumerate()
+        .map(|(i, e)| {
+            let carrier = if ap242_composition {
                 emit_curve_v5(&mut w, &e.curve)
             } else {
                 emit_curve(&mut w, &e.curve)
+            };
+            if let Some(Some(interval)) = active_intervals.map(|rows| rows[i]) {
+                crate::source_exchange_step::emit_parameter_trim(&mut w, carrier, interval)
+            } else {
+                carrier
             }
         })
         .collect();
@@ -340,6 +347,14 @@ fn export_step_direct_impl(
                 emit_curve_v5(&mut w, &c.pcurve)
             } else {
                 emit_curve(&mut w, &c.pcurve)
+            };
+            let curve2 = if active_intervals.is_some() {
+                c.trim().filter(|trim| trim.pcurve_parameter != c.pcurve.domain())
+                    .map_or(curve2, |trim| crate::source_exchange_step::emit_parameter_trim(
+                        &mut w, curve2, trim.pcurve_parameter,
+                    ))
+            } else {
+                curve2
             };
             let reference = if let Some(context) = pcurve_context {
                 w.emit(format!(
@@ -405,14 +420,15 @@ fn export_step_direct_impl(
             }
         }
         let sc = w.emit(format!(
-            "{}('',#{},({}),.PCURVE_S1.)",
+            "{}('',#{},({}),.{})",
             if ap242_composition && seam {
                 "SEAM_CURVE"
             } else {
                 "SURFACE_CURVE"
             },
             curves3[i],
-            refs_text(&pcurves_by_edge[i])
+            refs_text(&pcurves_by_edge[i]),
+            if active_intervals.is_some_and(|ranges| ranges[i].is_some()) { "CURVE_3D." } else { "PCURVE_S1." }
         ));
         edge_entities.push(w.emit(format!(
             "EDGE_CURVE('',#{},#{},#{sc},.T.)",
@@ -687,7 +703,7 @@ pub(crate) fn export_step_direct(
     allow_degenerate: bool,
     capability: &'static str,
 ) -> Result<(String, FeatureCertificate, StepV3Report)> {
-    export_step_direct_impl(model, ap242_composition, allow_degenerate, capability, None)
+    export_step_direct_impl(model, ap242_composition, allow_degenerate, capability, None, None)
 }
 
 pub fn export_step_v3(model: &Model) -> Result<(String, FeatureCertificate, StepV3Report)> {
@@ -744,6 +760,28 @@ pub fn export_step_v9(model: &Model) -> Result<(String, StepV8Certificate, StepV
     Ok((text, certificate, report))
 }
 
+/// AP242 candidate using the active 3D and UV parameter intervals. Preserve
+/// original charts and face senses, as their trim clocks are still active.
+pub fn export_active_step_candidate(model: &Model) -> Result<String> {
+    model.validate_active_edge_geometry()?;
+    let intervals = model.0.edge_intervals()?;
+    if !intervals.iter().any(Option::is_some)
+        || model.bodies.is_empty()
+        || model.shells.iter().any(|shell| !shell.closed)
+        || model.faces.iter().any(|f| f.surface.periodic_u || f.surface.periodic_v)
+        || model.edges.iter().any(|e| e.degenerate || e.curve.periodic)
+        || model.loops.iter().flat_map(|wire| &wire.coedges).any(|c| c.trim().is_some_and(|trim| {
+            trim.periodic_lift != [[0; 2]; 2] || c.edge_interval().is_none() || c.pcurve.periodic
+        }))
+    {
+        return Err(refuse("Active STEP candidate requires a closed nonperiodic body with explicit shared edge intervals"));
+    }
+    let (text, _, _) = export_step_direct_impl(
+        model, true, false, STEP_INTERCHANGE_V9_CAPABILITY, None, Some(&intervals),
+    )?;
+    Ok(text)
+}
+
 pub fn export_step_v9_with_metadata(
     model: &Model,
     semantic: &StepSemanticMetadata,
@@ -761,6 +799,7 @@ pub fn export_step_v9_with_metadata(
         true,
         STEP_INTERCHANGE_V9_CAPABILITY,
         Some(semantic),
+        None,
     )?;
     Ok((text, certificate, report))
 }

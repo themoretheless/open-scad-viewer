@@ -5,12 +5,14 @@ import type {DirectDocument} from '../src/app/directModeling'
 import type {SolidSceneEditOptions} from '../src/kernel/solidSceneEdit'
 import type {TrussModel, TrussResponse} from '../src/kernel/trussAnalysis'
 import type {ClosedSsBooleanRequest} from '../src/kernel/closedSsBoolean'
+import {createBrepBox} from '../src/kernel/geometry/brep'
 
 class Port implements MainSolidPort {
   onmessage:MainSolidPort['onmessage']=null
   onerror:MainSolidPort['onerror']=null
   onmessageerror:MainSolidPort['onmessageerror']=null
   terminate=vi.fn()
+  warmup=vi.fn()
   postMessage=vi.fn<(message:MainSolidRequest)=>void>()
   reply(value:object){const {version,id,job}=this.postMessage.mock.lastCall![0];this.onmessage?.({data:{version,id,kind:job.kind,...value}} as MessageEvent)}
 }
@@ -19,6 +21,38 @@ function setup(){const ports:Port[]=[];const client=new MainSolidWorkerClient(()
 const model=():TrussModel=>({nodesMm:[[0,0,0],[10,0,0]],members:[{nodes:[0,1],youngMpa:2000,areaMm2:2}],restrained:[[true,true,true],[false,true,true]],forcesN:[[0,0,0],[100,0,0]]})
 const response=():TrussResponse=>({displacementsMm:[[0,0,0],[0.25,0,0]],reactionsN:[[-100,0,0],[0,0,0]],axialForcesN:[100],axialStressesMpa:[50],maxDeflectionMm:0.25,maxRelativeResidual:0,freeDofs:1})
 afterEach(()=>{clients.splice(0).forEach(c=>c.dispose());vi.useRealTimers()})
+
+it('uses the warmed realm for the next job and still discards it when an active job is cancelled',async()=>{
+  const {client,ports}=setup()
+  client.warmup()
+  client.warmup()
+  expect(ports).toHaveLength(1)
+  expect(ports[0].warmup).toHaveBeenCalledTimes(1)
+  expect(ports[0].postMessage).not.toHaveBeenCalled()
+
+  const pending=expect(client.run({kind:'inspect',bodies:[]})).rejects.toMatchObject({code:'CAD_CANCELLED'})
+  expect(ports).toHaveLength(1)
+  client.cancel()
+  await pending
+  expect(ports[0].terminate).toHaveBeenCalledOnce()
+
+  const retry=client.run({kind:'inspect',bodies:[]})
+  expect(ports).toHaveLength(2)
+  ports[1].reply({ok:true,result:[]})
+  await expect(retry).resolves.toEqual([])
+})
+
+it('retries startup when an idle warmup worker fails to load',async()=>{
+  const {client,ports}=setup()
+  client.warmup()
+  ports[0].onerror?.({message:'module load failed'} as ErrorEvent)
+  expect(ports[0].terminate).toHaveBeenCalledOnce()
+
+  const result=client.run({kind:'inspect',bodies:[]})
+  expect(ports).toHaveLength(2)
+  ports[1].reply({ok:true,result:[]})
+  await expect(result).resolves.toEqual([])
+})
 
 it('reuses the CAD realm for truss and inspection and retains typed failures',async()=>{
   const {client,ports}=setup()
@@ -40,6 +74,28 @@ it('settles superseded work once and ignores captured late callbacks',async()=>{
   stale({data:{version:1,id:1,kind:'truss',ok:true,result:response()}} as MessageEvent)
   ports[1].reply({ok:true,result:response()})
   await expect(next).resolves.toEqual(response())
+})
+
+it('rejects open sewing replies and discards a cancelled result before retrying',async()=>{
+  const {client,ports}=setup()
+  const model=createBrepBox([0,0,0],[1,1,1])
+  const job:Extract<MainSolidJob,{kind:'sewExactPatches'}>={kind:'sewExactPatches',patches:[model],maxPairs:1024,toleranceUv:1e-8}
+  const open=client.run(job)
+  ports[0].reply({ok:true,result:{...model,shells:model.shells.map(shell=>({...shell,closed:false}))}})
+  await expect(open).rejects.toMatchObject({code:'CAD_PROTOCOL'})
+
+  const cancelled=expect(client.run(job)).rejects.toMatchObject({code:'CAD_CANCELLED'})
+  const previous=ports.at(-1)!
+  const deliver=previous.onmessage!
+  const request=previous.postMessage.mock.lastCall![0]
+  client.cancel()
+  await cancelled
+  expect(previous.terminate).toHaveBeenCalledOnce()
+
+  const retry=client.run(job)
+  deliver({data:{version:request.version,id:request.id,kind:job.kind,ok:true,result:model}} as MessageEvent)
+  ports.at(-1)!.reply({ok:true,result:model})
+  await expect(retry).resolves.toEqual(model)
 })
 
 it('ignores old IDs on a warm realm and snapshots response dimensions',async()=>{
@@ -85,6 +141,41 @@ it('binds a closed SS Boolean reply to the dispatched operand and volume axis',a
   const second=client.run({kind:'closedSsNetworkBoolean',request})
   ports[0].reply({ok:true,result})
   await expect(second).rejects.toMatchObject({code:'CAD_PROTOCOL'})
+
+  request.volumeAxis=0
+  const sharedEdge=structuredClone(result)
+  sharedEdge.bodies=2
+  sharedEdge.faces=4
+  sharedEdge.topology.loops.push([{edge:0,reversed:false}],[{edge:0,reversed:true}])
+  sharedEdge.topology.faces.push({outer:2,holes:[]},{outer:3,holes:[]})
+  sharedEdge.topology.shells.push([{face:2,reversed:false},{face:3,reversed:false}])
+  sharedEdge.topology.bodies.push({outerShell:1,innerShells:[]})
+  const third=client.run({kind:'closedSsNetworkBoolean',request})
+  ports[1].reply({ok:true,result:sharedEdge})
+  await expect(third).rejects.toMatchObject({code:'CAD_PROTOCOL'})
+
+  const openWire=structuredClone(result)
+  openWire.topology.vertices=2
+  openWire.topology.edges[0].vertices=[0,1]
+  const fourth=client.run({kind:'closedSsNetworkBoolean',request})
+  ports[2].reply({ok:true,result:openWire})
+  await expect(fourth).rejects.toMatchObject({code:'CAD_PROTOCOL'})
+})
+
+it('gives closed SS networks their own bounded worker deadline', async () => {
+  vi.useFakeTimers()
+  const {client, ports}=setup()
+  const empty={toleranceMm:1e-7,vertices:[],edges:[],loops:[],shells:[],bodies:[],faces:[]}
+  const request:ClosedSsBooleanRequest={
+    a:empty,b:empty,operation:'intersection',toleranceMm:1e-7,toleranceUv:1e-8,volumeErrorMm3:0.001,
+  }
+  await expect(client.run({kind:'inspect',bodies:[]},{timeoutMs:120001})).rejects.toBeInstanceOf(RangeError)
+  const pending=expect(client.run({kind:'closedSsNetworkBoolean',request})).rejects.toMatchObject({code:'CAD_TIMEOUT'})
+  await vi.advanceTimersByTimeAsync(120000)
+  expect(ports[0].terminate).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(120000)
+  await pending
+  expect(ports[0].terminate).toHaveBeenCalledTimes(1)
 })
 
 it('binds periodic stock intersection to both dispatched bodies', async () => {
@@ -106,6 +197,19 @@ it('binds periodic stock intersection to both dispatched bodies', async () => {
   const third = client.run({kind: 'periodicStockIntersection', request})
   ports[1].reply({ok: true, result: {...result, volumeBoundsMm3: new Array(2)}})
   await expect(third).rejects.toMatchObject({code: 'CAD_PROTOCOL'})
+
+  const checked = {...request, mixedVolumeErrorMm3: 0.4}
+  const checkedResult = {
+    ...result,
+    source: {...result.source, mixedVolumeErrorMm3: 0.4},
+    mixedVolumeBoundsMm3: [3.0, 3.2],
+  }
+  const fourth = client.run({kind: 'periodicStockIntersection', request: checked})
+  ports[2].reply({ok: true, result: checkedResult})
+  await expect(fourth).resolves.toEqual(checkedResult)
+  const fifth = client.run({kind: 'periodicStockIntersection', request: checked})
+  ports[2].reply({ok: true, result: {...checkedResult, mixedVolumeBoundsMm3: [3.2, 3.3]}})
+  await expect(fifth).rejects.toMatchObject({code: 'CAD_PROTOCOL'})
 })
 
 it.each([
@@ -490,4 +594,27 @@ it('carries the optional field and target ids of a coded refusal and rejects mal
     ports.at(-1)!.reply({ok:false,error:{name:'Error',code:'BREP_INVALID_INPUT',message:'x',...bad}})
     await expect(run,JSON.stringify(bad)).rejects.toMatchObject({code:'CAD_PROTOCOL'})
   }
+})
+
+it('keeps a preview-only G2 rim and rejects an inconsistent commit qualification', async () => {
+  const {client, ports} = setup()
+  const brep = createBrepBox([0, 0, 0], [2, 2, 2])
+  const body = {id: 'rim', name: 'Rim', brep, mesh: {positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2]}}
+  const request = {kind: 'circularRimG2Preview', body, edges: [0], setback: 1} as const
+  const job: MainSolidJob = {...request, edges: [...request.edges]}
+  const qualification = {status: 'preview-only', commitAllowed: false, globalEmbeddingProof: 'unqualified', boundaryAgreement: 'within-tolerance'}
+  const result = {body, sourceBodyIdentity: brep.topologyIds!.bodies[0], evidence: {model: brep, qualification}}
+
+  const preview = client.run(job)
+  ports[0].reply({ok: true, result})
+  await expect(preview).resolves.toEqual(result)
+
+  const exactBoundary = {...result, evidence: {model: brep, qualification: {...qualification, boundaryAgreement: 'exact'}}}
+  const pendingEmbedding = client.run(job)
+  ports[0].reply({ok: true, result: exactBoundary})
+  await expect(pendingEmbedding).resolves.toEqual(exactBoundary)
+
+  const invalid = client.run(job)
+  ports[0].reply({ok: true, result: {...result, evidence: {model: brep, qualification: {...qualification, commitAllowed: true}}}})
+  await expect(invalid).rejects.toMatchObject({code: 'CAD_PROTOCOL'})
 })

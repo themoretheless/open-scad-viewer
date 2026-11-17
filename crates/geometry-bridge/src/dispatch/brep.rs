@@ -8,6 +8,7 @@ const OPS: &[&str] = &[
     "brep_qualify_periodic_band", "brep_intersect_periodic_stock_band",
     "brep_qualify_isolated_ss_contact",
     "brep_assemble_closed_ss_boolean", "brep_assemble_closed_ss_network_boolean",
+    "brep_sew_exact_patches",
     "brep_profile_normalize","brep_profile_cleanup","brep_nurbs_bezier_profiles_extrude",
     "minkowski_3d_certify",
     "minkowski_3d_verify",
@@ -52,6 +53,7 @@ const OPS: &[&str] = &[
     "brep_source_graph_g2_preview",
     "brep_frozen_graph_body_restore",
     "brep_frozen_graph_body_display",
+    "brep_frozen_graph_body_export_step",
     "brep_geometric_g2_audit",
     "brep_g2_annular_cylinder",
 
@@ -89,6 +91,7 @@ fn handle(v: Value) -> Result<Value> {
         "brep_qualify_isolated_ss_contact" => closed_ss::qualify_isolated_contact(v),
         "brep_assemble_closed_ss_boolean" => closed_ss::assemble_boolean(v, false),
         "brep_assemble_closed_ss_network_boolean" => closed_ss::assemble_boolean(v, true),
+        "brep_sew_exact_patches" => closed_ss::sew_exact_patches(v),
         "brep_partition_all_closed_ss" => closed_ss::network(v),
         "brep_boundary_certificate" => cad_boundary_certificate::inspect(v),
         "brep_nurbs_bezier_profiles_extrude"=>extrude_profiles(v),
@@ -99,6 +102,7 @@ fn handle(v: Value) -> Result<Value> {
         "brep_source_graph_g2_preview" => cad_runout::source_graph_preview(v),
         "brep_frozen_graph_body_restore" => cad_runout::restore_graph_body(v),
         "brep_frozen_graph_body_display" => cad_runout::display_graph_body(v),
+        "brep_frozen_graph_body_export_step" => cad_runout::export_graph_body_step(v),
         "brep_geometric_g2_audit" => cad_geometric_g2::diagnose(v),
         "brep_g2_annular_cylinder" => cad_geometric_g2::create_annular_cylinder(v),
 

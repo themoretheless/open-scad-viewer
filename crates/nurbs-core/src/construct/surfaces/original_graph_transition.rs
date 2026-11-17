@@ -323,6 +323,29 @@ pub fn build_convex_g2(sources: [&Surface; 2], width: &Curve, b: &mut Budget) ->
     build_profile(sources, width, vec![Q::one(), ratio(2,3), ratio(1,3),
         ratio(7,15), ratio(1,3), ratio(2,3), Q::one()], b)
 }
+/// G2 profile with nearly constant bending over the central half.
+/// For x = 2v - 1, the second derivative is
+/// 4 + 30*x^14 - 34*x^16. It vanishes at both supports, is nonnegative,
+/// and integrates to 4, giving endpoint slopes -2 and 2.
+pub fn build_flat_core_g2(sources: [&Surface; 2], width: &Curve, b: &mut Budget) -> Result<Patch> {
+    let x_squared = [Q::one(), -Q::one(), Q::one()];
+    let mut x14 = vec![Q::one()];
+    for _ in 0..7 {
+        x14 = product(&x14, &x_squared, b)?;
+    }
+    let x16 = product(&x14, &x_squared, b)?;
+    let x14 = elevate(&x14, 16, b)?;
+    let mut slope = vec![ratio(2, 1) * -Q::one()];
+    for (a, c) in x14.iter().zip(&x16) {
+        let bending = ratio(4, 1) + a * ratio(30, 1) - c * ratio(34, 1);
+        slope.push(b.keep(slope.last().unwrap() + bending / ratio(17, 1))?);
+    }
+    let mut profile = vec![Q::one()];
+    for derivative in slope {
+        profile.push(b.keep(profile.last().unwrap() + derivative / ratio(18, 1))?);
+    }
+    build_profile(sources, width, profile, b)
+}
 fn build_profile(sources: [&Surface; 2], width: &Curve, profile:Vec<Q>, b: &mut Budget) -> Result<Patch> {
     for s in sources {
         s.validate()?;

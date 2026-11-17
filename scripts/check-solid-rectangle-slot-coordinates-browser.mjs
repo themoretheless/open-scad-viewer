@@ -72,7 +72,7 @@ try {
  async function closeMenu(){if(await menu.evaluate(e=>e.parentElement.open))await activate(menu)}
  async function ready(){await page.waitForFunction(()=>!document.body.innerText.includes('Восстанавливаю геометрию'));await solid.getByRole('status',{name:'history-restore',exact:true}).waitFor({state:'hidden'});await solid.getByRole('status',{name:'primitive-build',exact:true}).waitFor({state:'hidden'});await solid.getByRole('status',{name:'display-refinement',exact:true}).waitFor({state:'hidden'})}
  async function exportDoc(file){await ready();if(await menu.evaluate(e=>!e.parentElement.open))await activate(menu);const pending=page.waitForEvent('download');await activate(solid.getByRole('button',{name:'Скачать проект JSON',exact:true}));const download=await pending;await download.saveAs(path.join(directory,file));await closeMenu();return JSON.parse(await readFile(path.join(directory,file),'utf8'))}
- async function command(name){await closeMenu();await activate(solid.getByRole('button',{name:'Команда… Ctrl K',exact:true}));const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});if(keyboard){await search.press('ControlOrMeta+A');await search.pressSequentially(name)}else await search.fill(name);await search.press('Enter')}
+ async function command(name){await closeMenu();await activate(page.getByRole('button',{name:'Команды',exact:true}));const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});if(keyboard){await search.press('ControlOrMeta+A');await search.pressSequentially(name)}else await search.fill(name);if(keyboard)await search.press('Enter');else await page.getByRole('listbox',{name:'Commands / Команды',exact:true}).getByRole('option').first().click()}
 
  const facePlane=process.argv.includes('--face-plane'),rotated=process.argv.includes('--rotated-plane');let plane=rotated?{origin:[5,10,15],u:[0,1,0],v:[0,0,1]}:{origin:[0,0,0],u:[1,0,0],v:[0,1,0]}
  const seed={version:1,sketches:rotated?[{id:'plane-seed',name:'Rotated plane',closed:false,points:[[0,0],[1,0]],plane}]:[],bodies:[]}
@@ -108,7 +108,7 @@ try {
  assert.deepEqual(await exportDoc('slot-late-cancelled.json'),before);assert.equal(await solid.locator('[data-preview="numeric-slot"]').count(),0)
  const gestureSpecs=[]
  for(let i=0;i<10;i++){
-  await command('Rectangle');await input('Начальная координата X',String(20+2*i)+' mm');await input('Начальная координата Y','-5 mm');await input('Размер прямоугольника Ширина','10 mm');await input('Размер прямоугольника Высота','6 mm');await activate(rectangle)
+  await command('Rectangle');await input('Начальная координата X',String(20+2*i)+' mm');await input('Начальная координата Y','-5 mm');await input('Размер прямоугольника Ширина','10 mm');await input('Размер прямоугольника Высота','6 mm');await activate(rectangle);await rectangle.waitFor({state:'hidden'})
   await command('Slot');await input('Начальная координата X',String(2*i)+' mm');await input('Начальная координата Y','0 mm');await input('Конечная координата X',String(2*i+(diagonal?3:10))+' mm');await input('Конечная координата Y',diagonal?'4 mm':'0 mm');await input('Ширина паза, мм','0.4 cm');await slotReady()
   const requests=await page.evaluate(()=>window.__slotRequests)
   if(gestureSlots){
@@ -130,11 +130,12 @@ try {
  assert.ok(pointerNominalDeviationMm<1e-4)
  // Extrude the last rectangle and retained slot and export their CURRENT B-rep.
  const parts=[]
+ await activate(solid.getByRole('tab',{name:'Сцена',exact:true}))
  async function download(name,file){await ready();if(await menu.evaluate(e=>!e.parentElement.open))await activate(menu);const pending=page.waitForEvent('download');await activate(solid.getByRole('button',{name,exact:true}));await (await pending).saveAs(path.join(directory,file));await closeMenu();return readFile(path.join(directory,file))}
  function bounds(local){const n=[plane.u[1]*plane.v[2]-plane.u[2]*plane.v[1],plane.u[2]*plane.v[0]-plane.u[0]*plane.v[2],plane.u[0]*plane.v[1]-plane.u[1]*plane.v[0]],points=[];for(const x of [local[0][0],local[1][0]])for(const y of [local[0][1],local[1][1]])for(const z of [0,7])points.push(plane.origin.map((p,k)=>p+plane.u[k]*x+plane.v[k]*y+n[k]*z));return [points[0].map((_,k)=>Math.min(...points.map(p=>p[k]))),points[0].map((_,k)=>Math.max(...points.map(p=>p[k])))]}
  const lastGesture=gestureSpecs.at(-1),slotBounds=gestureSlots?[[Math.min(lastGesture.a[0],lastGesture.b[0])-2,Math.min(lastGesture.a[1],lastGesture.b[1])-2],[Math.max(lastGesture.a[0],lastGesture.b[0])+2,Math.max(lastGesture.a[1],lastGesture.b[1])+2]]:[[16,-2],[diagonal?23:30,diagonal?6:2]],slotArea=(gestureSlots?Math.hypot(lastGesture.b[0]-lastGesture.a[0],lastGesture.b[1]-lastGesture.a[1]):length)*4+4*Math.PI
  for(const [kind,sketch,local,area] of [['rectangle',after.sketches.at(-2),[[38,-5],[48,1]],60],['slot',after.sketches.at(-1),slotBounds,slotArea]]){
-  await activate(solid.getByRole('button',{name:sketch.name,exact:true}));await command('Extrude');await activate(solid.getByRole('button',{name:'Новое',exact:true}));await input('Высота, мм','7 mm');await activate(solid.getByRole('button',{name:'Готово · Enter',exact:true}));await ready()
+  await activate(solid.getByRole('button',{name:sketch.name,exact:true}));await command('Extrude');await activate(solid.getByRole('radio',{name:'Новое',exact:true}));await input('Высота, мм','7 mm');await activate(solid.getByRole('button',{name:'Готово · Enter',exact:true}));await ready()
   const file=kind+'.step',step=await download('STEP выбранного тела · текущая геометрия',file);parts.push({name:'Numeric '+kind,file,sha256:createHash('sha256').update(step).digest('hex'),expected:{volumeMm3:area*7,boundsMm:bounds(local)}})
  }
  await writeFile(path.join(directory,'manifest.json'),JSON.stringify({schema:'cad-roadmap-step/1',units:'mm',toleranceMm:1e-6,relativeVolumeTolerance:1e-8,parts},null,2)+'\n')

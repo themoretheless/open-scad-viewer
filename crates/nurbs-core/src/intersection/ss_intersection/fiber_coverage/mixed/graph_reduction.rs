@@ -464,6 +464,7 @@ fn split_parameter(bounds: &[Q; 2], chart_bounds: impl Iterator<Item = Q>) -> Q 
 }
 fn split_at(n: &Net, axis: usize, parameter: &Q) -> [Net; 2] {
     let complement = Q::from_integer(1.into()) - parameter;
+    let midpoint = *parameter == complement;
     let (nu, nv) = (n.len(), n[0].len());
     let mut out = [vec![vec![Q::zero(); nv]; nu], vec![vec![Q::zero(); nv]; nu]];
     for line in 0..if axis == 0 { nv } else { nu } {
@@ -486,7 +487,13 @@ fn split_at(n: &Net, axis: usize, parameter: &Q) -> [Net; 2] {
                 out[1][line][count - step - 1] = p[count - step - 1].clone();
             }
             for k in 0..count - step - 1 {
-                p[k] = &p[k] * &complement + &p[k + 1] * parameter;
+                p[k] = if p[k] == p[k + 1] {
+                    p[k].clone()
+                } else if midpoint {
+                    (&p[k] + &p[k + 1]) * parameter
+                } else {
+                    &p[k] * &complement + &p[k + 1] * parameter
+                };
             }
         }
     }

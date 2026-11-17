@@ -187,11 +187,23 @@ pub struct ExactUse {
     pub point_witness: Option<ExactPointWitness>,
 }
 #[derive(Clone, Debug)]
+pub struct TrimmedJoinIssue {
+    pub face: usize,
+    pub wire: usize,
+    pub edges: [usize; 2],
+    pub vertex: usize,
+    pub uv_parameters: [f64; 2],
+    /// False is an exact mismatch; None means insufficient evidence.
+    pub equal: Option<bool>,
+}
+
+#[derive(Clone, Debug)]
 pub struct ExactReport {
     pub all_equal: bool,
     /// Endpoint closure alone does not establish simple trim regions.
     pub joins: Vec<(usize, usize, Option<bool>)>,
     pub all_joins_exact: bool,
+    pub trimmed_join_issues: Vec<TrimmedJoinIssue>,
     pub work: u64,
     pub uses: Vec<ExactUse>,
 }
@@ -210,6 +222,16 @@ impl ExactReport {
 /// not a certificate of valid trim regions, embedding or solid volume.
 pub fn verify_exact(model: &Model, max_work: u64) -> Result<ExactReport> {
     model.validate_boundary_diagnostic_inputs()?;
+    verify_exact_validated(model, max_work)
+}
+
+/// Verify edge lifts using the declared active intervals of shared carriers.
+pub(crate) fn verify_exact_active_edges(model: &Model, max_work: u64) -> Result<ExactReport> {
+    model.validate_active_edge_geometry()?;
+    verify_exact_validated(model, max_work)
+}
+
+fn verify_exact_validated(model: &Model, max_work: u64) -> Result<ExactReport> {
     if max_work == 0 || max_work > cad_predicates::MAX_WORK {
         return Err(Error::new("BREP_AGREEMENT_BUDGET","Exact boundary work must be in 1..1000000"));
     }
@@ -220,7 +242,7 @@ pub fn verify_exact(model: &Model, max_work: u64) -> Result<ExactReport> {
         .flat_map(|f| std::iter::once(&f.outer).chain(&f.holes))
         .map(|&w| model.loops[w].coedges.len())
         .sum();
-    let mut report=ExactReport{all_equal:true,joins:Vec::with_capacity(total_wires),all_joins_exact:true,work:0,uses:Vec::with_capacity(total_coedges)};
+    let mut report=ExactReport{all_equal:true,joins:Vec::with_capacity(total_wires),all_joins_exact:true,trimmed_join_issues:Vec::new(),work:0,uses:Vec::with_capacity(total_coedges)};
     let mut curves = Vec::new();
     let mut jobs=Vec::new();
     for (face_id,face) in model.faces.iter().enumerate() {
@@ -241,6 +263,21 @@ pub fn verify_exact(model: &Model, max_work: u64) -> Result<ExactReport> {
                     &curves, &ranges, max_work - report.work,
                 )?;
                 report.work += joins.work_used;
+                for (i, equal) in joins.joins.into_iter().enumerate() {
+                    if equal == Some(true) {
+                        continue;
+                    }
+                    let next = (i + 1) % coedges.len();
+                    let end = &coedges[i];
+                    report.trimmed_join_issues.push(TrimmedJoinIssue {
+                        face: face_id,
+                        wire,
+                        edges: [end.edge, coedges[next].edge],
+                        vertex: model.edges[end.edge].vertices[usize::from(!end.reversed)],
+                        uv_parameters: [ranges[i][1], ranges[next][0]],
+                        equal,
+                    });
+                }
                 joins.closed
             };
             report.all_joins_exact &= closed==Some(true);

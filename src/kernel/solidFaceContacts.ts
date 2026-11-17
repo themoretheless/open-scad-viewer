@@ -32,7 +32,7 @@ export function faceContactExpectation(model:NurbsBrep,toleranceUv:number,limits
 }
 const integer=(x:unknown,max=Number.MAX_SAFE_INTEGER):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0&&x<=max
 const interval=(x:unknown):x is Interval=>Array.isArray(x)&&x.length===2&&x.every(Number.isFinite)&&x[0]<=x[1]
-export function validFaceContacts(e:ReturnType<typeof faceContactExpectation>,value:unknown,exactBoundaryAdmitted=false):value is FaceContacts {
+export function validFaceContacts(e:ReturnType<typeof faceContactExpectation>,value:unknown,exactBoundaryAdmitted=false,localContactFaces?:ReadonlySet<number>):value is FaceContacts {
  const r=value as FaceContacts
  if(!r||r.method!=='interval-trimmed-face-contacts'||r.scope!=='distinct-face-pairs'||r.solidGeometryStatus!=='not-certified'||r.toleranceUv!==e.toleranceUv||!r.limits||!Object.keys(e.limits).every(k=>r.limits[k as keyof FaceContactLimits]===e.limits[k as keyof FaceContactLimits])||!Array.isArray(r.pairs))return false
  const total=e.domains.length*(e.domains.length-1)/2
@@ -68,7 +68,7 @@ export function validFaceContacts(e:ReturnType<typeof faceContactExpectation>,va
     if(c.edge!==null){if(!integer(c.edge)||!e.domains[a].edges.includes(c.edge)||!e.domains[b].edges.includes(c.edge))return false}
     else if(!integer(c.vertex)||!e.domains[a].vertices.includes(c.vertex)||!e.domains[b].vertices.includes(c.vertex))return false
    }else if(c.kind==='exact-hull'){
-    if(!exactBoundaryAdmitted||!Array.isArray(c.faces)||c.faces.length!==2||c.faces[0]!==a||c.faces[1]!==b||!Array.isArray(c.edges)||new Set(c.edges).size!==c.edges.length||!c.edges.every(edge=>integer(edge)&&e.domains[a].edges.includes(edge)&&e.domains[b].edges.includes(edge))||!Array.isArray(c.contactEnclosure)||c.contactEnclosure.length!==3||!c.contactEnclosure.every(interval))return false
+    if((!exactBoundaryAdmitted&&!(localContactFaces?.has(a)&&localContactFaces.has(b)))||!Array.isArray(c.faces)||c.faces.length!==2||c.faces[0]!==a||c.faces[1]!==b||!Array.isArray(c.edges)||new Set(c.edges).size!==c.edges.length||!c.edges.every(edge=>integer(edge)&&e.domains[a].edges.includes(edge)&&e.domains[b].edges.includes(edge))||!Array.isArray(c.contactEnclosure)||c.contactEnclosure.length!==3||!c.contactEnclosure.every(interval))return false
     if(c.vertex!==null&&(!integer(c.vertex)||!e.domains[a].vertices.includes(c.vertex)||!e.domains[b].vertices.includes(c.vertex)))return false
     if(c.edges.length===0&&c.vertex===null)return false
     if([c.joinedProof,c.polarJoin,c.sourceJoin].filter(v=>v!=null).length>1)return false

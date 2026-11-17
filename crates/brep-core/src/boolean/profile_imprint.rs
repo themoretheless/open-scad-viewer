@@ -93,6 +93,7 @@ fn local_boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Model>>
             let exact = match operation {
                 "intersection" => Some(crate::boolean::operations::intersect_planar_pcurves(sources, 4096)),
                 "difference" => Some(crate::boolean::operations::subtract_planar_pcurves(sources, 4096)),
+                "union" => Some(crate::boolean::operations::union_planar_pcurves(sources, 4096)),
                 _ => None,
             };
             if let Some(Ok(loops)) = exact {
@@ -120,6 +121,11 @@ fn local_boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Model>>
         }
     }
     let same_height = pa.z_min == pb.z_min && pa.z_max == pb.z_max;
+    if same_height && periodic && operation == "xor"
+        && let Ok(Some(result)) = crate::stepped_prism::boolean(a, b, operation)
+    {
+        return Ok(Some(result));
+    }
     let through_cut = operation == "difference" && pb.z_min <= pa.z_min && pb.z_max >= pa.z_max;
     if same_height || through_cut {
         let loops = planar(operation)?;

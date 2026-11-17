@@ -667,6 +667,12 @@ impl QualifiedRootShellPositiveFlux {
         RootBrep::from_topology(topology)
     }
 
+    /// Publish the certified body in the mixed Boolean topology. The SS
+    /// graphs and their endpoint selectors are retained by the transfer.
+    pub fn to_mixed_body(&self) -> Result<crate::mixed_root_model::MixedBrep> {
+        crate::mixed_root_model::MixedBrep::from_root(&self.to_body()?)
+    }
+
     pub fn reverify(&self) -> Result<()> {
         self.contacts.reverify(self.limits.winding.geometry)?;
         let report = match &self.band_measure {

@@ -77,6 +77,25 @@ pub fn rational_bspline_trimmed_boundary_identity(
                     .add(&delta_uv.mul(&t.sub(&clock[0], ctx)?, ctx)?, ctx)
             })
             .collect::<Result<Vec<_>, Reason>>()?;
+        // Equal bases and clocks give the same restricted curve directly.
+        // Avoid extracting two identical rational spans at interior roots.
+        if degrees[0] == degrees[1]
+            && raw[..nc] == raw[nc..k]
+            && raw[k..k + knots[0].len()] == raw[k + knots[0].len()..tail]
+            && a[0].mul(&span, ctx)?.sub(&b[0], ctx)?.sign() == Sign::Zero
+            && a[1].mul(&span, ctx)?.sub(&b[1], ctx)?.sign() == Sign::Zero
+            && a[0].sub(&a[1], ctx)?.sign() != Sign::Zero
+            && basis(&points[0], &ks[0], degrees[0], ctx)?
+        {
+            for parameter in &a {
+                if parameter.sub(&dc[0], ctx)?.sign() == Sign::Negative
+                    || dc[1].sub(parameter, ctx)?.sign() == Sign::Negative
+                {
+                    return Ok(missing());
+                }
+            }
+            return Ok(BezierIdentity::Equal);
+        }
         let starts = [a[0].clone(), b[0].clone()];
         let ends = [a[1].clone(), b[1].clone()];
         let den = [Expansion::scalar(1.), span];

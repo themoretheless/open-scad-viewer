@@ -59,7 +59,14 @@ impl QualifiedPairedRootSolid {
         limits: RootSolidPointLimits,
     ) -> Result<RootSolidPointReport> {
         let topology = self.model().topology();
-        shell_point(topology, &topology.shells[0], point, directions, limits, false)
+        shell_point(
+            topology,
+            &topology.shells[0],
+            point,
+            directions,
+            limits,
+            false,
+        )
     }
 }
 
@@ -71,6 +78,89 @@ pub(in super::super) fn shell_point(
     limits: RootSolidPointLimits,
     mixed: bool,
 ) -> Result<RootSolidPointReport> {
+    let domain_limits = validate_point_limits(point, directions, limits)?;
+    let mut work = point_work();
+    let out = empty_point_report();
+    let rational_tolerance = mixed.then_some(limits.tolerance_uv);
+    let Some(mut domains) = domain::Domains::from_shell(
+        topology,
+        &shell.faces,
+        rational_tolerance,
+        domain_limits,
+        &mut work,
+    )?
+    else {
+        return Ok(out);
+    };
+    classify_shell_rays(
+        topology,
+        shell,
+        point,
+        directions,
+        limits,
+        out,
+        work,
+        |face, uv, work| {
+            let classification = domains.classify(face, uv, domain_limits, work)?;
+            if classification.is_none() {
+                domains.classify_box(face, uv, domain_limits, work)
+            } else {
+                Ok(classification)
+            }
+        },
+    )
+}
+
+impl ClosedCutCandidate {
+    /// Classify against the refined shell containing the cut face. Parity
+    /// refers to this shell, including when it bounds a cavity.
+    pub fn classify_refined_shell_point(
+        &self,
+        point: [f64; 3],
+        directions: &[[f64; 3]],
+        limits: RootSolidPointLimits,
+    ) -> Result<RootSolidPointReport> {
+        self.own_refined_shell()?
+            .classify_point(point, directions, limits)
+    }
+}
+
+impl RefinedCutShell<'_> {
+    pub fn classify_point(
+        &self,
+        point: [f64; 3],
+        directions: &[[f64; 3]],
+        limits: RootSolidPointLimits,
+    ) -> Result<RootSolidPointReport> {
+        let domain_limits = validate_point_limits(point, directions, limits)?;
+        let out = empty_point_report();
+        let mut work = point_work();
+        let Some(mut domains) = RefinedShellDomains::new(self.cut, domain_limits, &mut work)?
+        else {
+            return Ok(out);
+        };
+        let topology = self.model.topology();
+        let shell = &topology.shells[self.shell];
+        classify_shell_rays(
+            topology,
+            shell,
+            point,
+            directions,
+            limits,
+            out,
+            work,
+            |index, uv, work| {
+                domains.classify(self.source_faces[index], uv, domain_limits, work, true)
+            },
+        )
+    }
+}
+
+fn validate_point_limits(
+    point: [f64; 3],
+    directions: &[[f64; 3]],
+    limits: RootSolidPointLimits,
+) -> Result<RootBoundaryVolumeLimits> {
     if !point.iter().all(|x| x.is_finite())
         || !(1..=16).contains(&directions.len())
         || directions
@@ -87,16 +177,19 @@ pub(in super::super) fn shell_point(
     {
         return Err(unproved("Invalid root-solid point query or work allowance"));
     }
-    let domain_limits = RootBoundaryVolumeLimits {
+    Ok(RootBoundaryVolumeLimits {
         arc_subdivisions: limits.arc_subdivisions,
         band_queries: limits.band_queries,
         winding_queries: limits.winding_queries,
         winding: limits.winding,
         geometry: limits.geometry,
         ..Default::default()
-    };
+    })
+}
+
+fn point_work() -> RootBoundaryVolumeReport {
     // Only domain work counters are used; this does not perform or infer a volume.
-    let mut work = RootBoundaryVolumeReport {
+    RootBoundaryVolumeReport {
         signed_bounds: None,
         accuracy_proven: false,
         cells: 0,
@@ -106,8 +199,11 @@ pub(in super::super) fn shell_point(
         seeds: 0,
         propagations: 0,
         reason: "point-domain-work",
-    };
-    let mut out = RootSolidPointReport {
+    }
+}
+
+fn empty_point_report() -> RootSolidPointReport {
+    RootSolidPointReport {
         parity: None,
         attempts: Vec::new(),
         cells: 0,
@@ -117,14 +213,26 @@ pub(in super::super) fn shell_point(
         seeds: 0,
         propagations: 0,
         reason: "root-band-work-unproved",
-    };
-    let rational_tolerance = mixed.then_some(limits.tolerance_uv);
-    let Some(mut domains) = domain::Domains::from_shell(
-        topology, &shell.faces, rational_tolerance, domain_limits, &mut work,
-    )? else {
-        return Ok(out);
-    };
-    let surfaces: Vec<_> = shell.faces.iter()
+    }
+}
+
+fn classify_shell_rays(
+    topology: &MixedTopology,
+    shell: &brep_topology::Shell,
+    point: [f64; 3],
+    directions: &[[f64; 3]],
+    limits: RootSolidPointLimits,
+    mut out: RootSolidPointReport,
+    mut work: RootBoundaryVolumeReport,
+    mut classify: impl FnMut(
+        usize,
+        [[f64; 2]; 2],
+        &mut RootBoundaryVolumeReport,
+    ) -> Result<Option<bool>>,
+) -> Result<RootSolidPointReport> {
+    let surfaces: Vec<_> = shell
+        .faces
+        .iter()
         .map(|use_| &topology.faces[use_.face].surface)
         .collect();
     for (i, &direction) in directions.iter().enumerate() {
@@ -142,12 +250,7 @@ pub(in super::super) fn shell_point(
             (cells / remaining).max(1),
             (queries / remaining).max(1),
             |face, uv, _| {
-                let mut classification =
-                    domains.classify(face, uv, domain_limits, &mut work)?;
-                if classification.is_none() {
-                    classification =
-                        domains.classify_box(face, uv, domain_limits, &mut work)?;
-                }
+                let classification = classify(face, uv, &mut work)?;
                 let location = match classification {
                     Some(true) => Location::Inside,
                     Some(false) => Location::Outside,

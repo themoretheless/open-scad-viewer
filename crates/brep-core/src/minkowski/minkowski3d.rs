@@ -106,9 +106,11 @@ fn guard(p: &P) -> Result<()> {
 #[derive(Default)]
 struct Work(usize);
 impl Work {
+    const LIMIT: usize = 4_000_000;
+
     fn charge(&mut self, n: usize) -> Result<()> {
         self.0 = self.0.saturating_add(n);
-        if self.0 > 4_000_000 {
+        if self.0 > Self::LIMIT {
             return Err(fail("exact predicate work budget exceeded"));
         }
         Ok(())

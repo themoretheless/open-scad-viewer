@@ -32,7 +32,7 @@ try {
  })
  const origin=`http://127.0.0.1:${server.address().port}`
  await page.goto(origin)
- await page.getByRole('combobox',{name:'Тема',exact:true}).selectOption(theme)
+ if(theme!=='system')await page.getByRole('combobox',{name:'Тема',exact:true}).selectOption(theme)
  let tabPresses=0
  async function tabTo(locator){
   for(let i=0;i<250;i++){
@@ -71,7 +71,9 @@ try {
 
  await openMenu();await solid.locator('input[accept=".json,application/json"]').setInputFiles({name:'empty.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(original))})
  if(await menu.evaluate(e=>e.parentElement.open))await activate(menu)
- async function command(name){await activate(solid.getByRole('button',{name:'Команда… Ctrl K',exact:true}));const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});await search.fill(name);await search.press('Enter')}
+ await solid.getByRole('status',{name:'history-restore',exact:true}).waitFor({state:'hidden'})
+ await activate(solid.getByRole('tab',{name:'Сцена',exact:true}))
+ async function command(name){await activate(page.getByRole('button',{name:'Команды',exact:true}));const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});await search.fill(name);await search.press('Enter')}
  const apply=solid.getByRole('button',{name:'Готово · Enter',exact:true})
  const before=await download('Скачать проект JSON','before.json')
  if(await menu.evaluate(e=>e.parentElement.open))await activate(menu)
@@ -102,7 +104,8 @@ try {
   if(kind==='mixed'){
    const delta=changed.sketches[0].points[0].map((x,i)=>x-before.sketches[0].points[0][i]);assert.ok(Math.hypot(...delta)>0.1)
    for(let j=0;j<before.bodies[0].mesh.positions.length;j++)assert.ok(Math.abs(changed.bodies[0].mesh.positions[j]-before.bodies[0].mesh.positions[j]-(j%3===2?0:delta[j%3]))<1e-7)
-   assert.deepEqual(changed.bodies[0].brep.topologyIds,before.bodies[0].brep.topologyIds)
+   const normalizeTopology=({localTolerancesMm={},sewedEdges=[],...ids})=>({...ids,localTolerancesMm,sewedEdges})
+   assert.deepEqual(normalizeTopology(changed.bodies[0].brep.topologyIds),normalizeTopology(before.bodies[0].brep.topologyIds))
   }else{
    assert.deepEqual(changed.bodies,before.bodies)
    if(kind==='vertex'){assert.notDeepEqual(changed.sketches[0].points[0],before.sketches[0].points[0]);assert.deepEqual(changed.sketches[0].points.slice(1),before.sketches[0].points.slice(1))}

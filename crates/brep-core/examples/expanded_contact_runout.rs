@@ -30,7 +30,16 @@ fn main() {
         for width in &proposal.width_segments {
             let law=nurbs_core::original_graph_transition::SourceContactCurvatureLaw::new(supports[0],width,&mut budget).unwrap();
             source_laws.push((exact_panels.len(),law));
-            let patch=if std::env::args().any(|a|a=="--convex-g2"){nurbs_core::original_graph_transition::build_convex_g2(supports,width,&mut budget).unwrap()}else if std::env::args().any(|a|a=="--quadratic-core-g2"){nurbs_core::original_graph_transition::build_quadratic_core_g2(supports,width,&mut budget).unwrap()}else{nurbs_core::original_graph_transition::build(supports,width,&mut budget).unwrap()};
+            let build = if std::env::args().any(|a| a == "--flat-core-g2") {
+                nurbs_core::original_graph_transition::build_flat_core_g2
+            } else if std::env::args().any(|a| a == "--convex-g2") {
+                nurbs_core::original_graph_transition::build_convex_g2
+            } else if std::env::args().any(|a| a == "--quadratic-core-g2") {
+                nurbs_core::original_graph_transition::build_quadratic_core_g2
+            } else {
+                nurbs_core::original_graph_transition::build
+            };
+            let patch = build(supports, width, &mut budget).unwrap();
             assert_eq!(patch.contact_jets(),[true;2]);
             let (_display,error)=patch.preview(&mut budget).unwrap();
             preview_error=preview_error.max(error);exact_panels.push(patch);
@@ -111,18 +120,25 @@ fn main() {
             println!("source_owned_aligned_wall_witness {:?} exact_minimum={:?} unconstrained_thickness=false shared_coefficients={}",witness.as_ref().map(|w|(w.axis(),w.faces(),w.length_mm(),w.endpoint_uv(),w.endpoints(),w.excluded_faces().len())),witness.as_ref().and_then(|w|wall.exact_minimum_with(w)),budget.used());
             #[cfg(feature="codec")]
             if std::env::args().any(|a|a=="--frozen-graph-body") {
-                use brep_core::exact_graph_strip::{VolumeBounds,transport::{FrozenGraphVolume,RootCut,VolumeRecipe}};
+                use brep_core::exact_graph_strip::{VolumeBounds,transport::{FrozenGraphVolume,RootCut,TransitionProfile,VolumeRecipe}};
                 use num_rational::BigRational as Q;
-                assert!(std::env::args().any(|a|a=="--convex-g2"));
-                let frozen=FrozenGraphVolume::construct(VolumeRecipe{source:source.clone(),supports:plan.edges[0].supports,widths:proposal.width_segments.clone(),cuts:vec![RootCut{root:1,parameter:Q::new(1.into(),3.into())},RootCut{root:1,parameter:Q::new(2.into(),3.into())},RootCut{root:21,parameter:Q::new(1.into(),3.into())}],tolerance_mm:1e-7,bounds:VolumeBounds::new(Q::from_integer(0.into()),Q::from_integer(40.into())).unwrap()},351,&mut budget).unwrap();
+                let profile = if std::env::args().any(|a|a=="--flat-core-g2") {
+                    TransitionProfile::FlatCore
+                } else {
+                    assert!(std::env::args().any(|a|a=="--convex-g2"));
+                    TransitionProfile::Convex
+                };
+                let mut freeze_budget = nurbs_core::original_graph_transition::Budget::new(10_000_000).unwrap();
+                let frozen=FrozenGraphVolume::construct_with_profile(VolumeRecipe{source:source.clone(),supports:plan.edges[0].supports,widths:proposal.width_segments.clone(),cuts:vec![RootCut{root:1,parameter:Q::new(1.into(),3.into())},RootCut{root:1,parameter:Q::new(2.into(),3.into())},RootCut{root:21,parameter:Q::new(1.into(),3.into())}],tolerance_mm:1e-7,bounds:VolumeBounds::new(Q::from_integer(0.into()),Q::from_integer(40.into())).unwrap()},Vec::new(),profile,351,&mut freeze_budget).unwrap();
                 assert_eq!(frozen.body().volume(),native.volume());
                 let artifact=frozen.export(4<<20).unwrap();
                 let bytes=value_codec::encode_binary(&artifact).unwrap();
                 let decoded=value_codec::decode_binary(&bytes).unwrap();
-                let restored=FrozenGraphVolume::restore(&decoded,4<<20,351,&mut budget).unwrap();
+                let mut restore_budget = nurbs_core::original_graph_transition::Budget::new(10_000_000).unwrap();
+                let restored=FrozenGraphVolume::restore(&decoded,4<<20,351,&mut restore_budget).unwrap();
                 assert_eq!(restored.export(4<<20).unwrap(),artifact);
                 let top=restored.body().topology();
-                println!("source_owned_frozen_graph_body format={} binary_bytes={} faces={} edges={} vertices={} bodies={} exact_volume_equal=true exact_geometry_equal=true all_pairs_reproved={} application_admitted=false shared_coefficients={}",brep_core::exact_graph_strip::transport::FORMAT,bytes.len(),top.faces.len(),top.edges.len(),top.vertices.len(),top.bodies.len(),restored.body().qualification().embedding().globally_embedded(),budget.used());
+                println!("source_owned_frozen_graph_body format={} binary_bytes={} faces={} edges={} vertices={} bodies={} exact_volume_equal=true exact_geometry_equal=true all_pairs_reproved={} application_admitted=false freeze_coefficients={} restore_coefficients={}",brep_core::exact_graph_strip::transport::FORMAT,bytes.len(),top.faces.len(),top.edges.len(),top.vertices.len(),top.bodies.len(),restored.body().qualification().embedding().globally_embedded(),freeze_budget.used(),restore_budget.used());
             }
             return;
         }
@@ -401,6 +417,38 @@ fn main() {
             std::process::exit(2);
         }
     };
+    let [skin_face] = local_body.patch_faces() else {
+        panic!("Expected one saved transition face for this fixture");
+    };
+    let saved_contacts = contacts.each_ref().map(|contact| {
+        let mut matches = retention.plan().regions.iter()
+            .flat_map(|region| region.cut_edges.iter().copied())
+            .filter(|&edge| retention.plan().model.edges[edge].curve == contact.curve);
+        let edge = matches.next().expect("Missing original contact cut edge");
+        assert!(matches.next().is_none(), "Contact cut edge is ambiguous");
+        local_body.source_edges()[edge].expect("Contact cut edge was lost during sewing")
+    });
+    let saved_radius = fillet_radius::inspect_model_skin_interval(
+        local_body.model(),
+        [*skin_face; 2],
+        saved_contacts,
+        [0., 2.],
+        [0.5, 1.5],
+        fillet_radius::RadiusCheck {
+            law: &RadiusLaw::Constant(1.),
+            sides: [1., -1.],
+            tolerance_mm: 1e-7,
+            max_cells: 100000,
+            max_exact: 1000000,
+        },
+    );
+    match saved_radius {
+        Ok(report) => println!(
+            "saved_central_radius={:?} reason={} center_gap_mm={:?}",
+            report.decision, report.reason, report.maximum_center_gap_mm,
+        ),
+        Err(error) => println!("saved_central_radius_unproven={error}"),
+    }
     if saved_graph {
         assert_eq!(source, before);
         if saved_global {

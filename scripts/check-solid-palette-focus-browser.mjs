@@ -19,7 +19,7 @@ const errors=[]
 try{
  const {playwright}=await loadQualificationPlaywrightPackage()
  browser=await playwright.chromium.launch({headless:true})
- page=await browser.newPage();page.on('pageerror',e=>errors.push(String(e)))
+ page=await browser.newPage({viewport:{width:1440,height:1100}});page.on('pageerror',e=>errors.push(String(e)))
  await page.goto(`http://127.0.0.1:${server.address().port}`)
  const solid=page.getByRole('region',{name:'Solid — CAD-лепка',exact:true})
  const trigger=page.getByRole('button',{name:'Команды',exact:true})
@@ -27,6 +27,9 @@ try{
  let tabs=0
  async function tabTo(locator){for(let i=0;i<500;i++){if(await locator.evaluate(e=>e===document.activeElement))return;await page.keyboard.press('Tab');tabs++}throw Error('Unreachable focus target')}
  async function focused(locator){await locator.waitFor({state:'visible'});try {await page.waitForFunction(el=>el===document.activeElement,await locator.elementHandle(),{timeout:5000})}catch(error){console.error('Focus mismatch',await page.evaluate(()=>({active:document.activeElement?.tagName,label:document.activeElement?.getAttribute('aria-label'),dialogs:document.querySelectorAll('[role=dialog]').length})));throw error}}
+ await solid.waitFor()
+ await solid.getByRole('status',{name:'history-restore',exact:true}).waitFor({state:'hidden'})
+ await page.waitForFunction(()=>!document.body.innerText.includes('Восстанавливаю геометрию'))
  await tabTo(trigger)
  for(let i=0;i<3;i++){
   console.log('Escape cycle',i)
@@ -40,7 +43,7 @@ try{
  await page.keyboard.press('Enter');await focused(search)
  await page.keyboard.insertText('Box');await page.keyboard.press('Enter')
  await search.waitFor({state:'detached'});await focused(solid)
- await solid.locator('[data-body]').first().waitFor({state:'visible'})
+ await solid.getByText('Куб · 3D',{exact:true}).waitFor({state:'visible'})
  await page.keyboard.press('ControlOrMeta+k');await focused(search)
  await page.keyboard.press('Escape');await focused(solid)
  assert.deepEqual(errors,[])

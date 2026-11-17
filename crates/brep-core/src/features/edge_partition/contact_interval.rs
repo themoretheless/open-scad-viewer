@@ -33,6 +33,8 @@ fn refuse(s: &str) -> Error { Error::new("BREP_CONTACT_INTERVAL_UNPROVEN", s) }
 /// No material is removed; transition construction/G2/radius remain separate.
 pub struct ContactInterval {
     split: shared::Split,
+    middle_edge: usize,
+    endpoints: [usize; 2],
     skin: Surface,
     contacts: [Contact; 2],
     shell: usize,
@@ -47,11 +49,12 @@ pub struct ContactInterval {
     cells: usize,
 }
 impl ContactInterval {
+    pub(crate) fn shell(&self) -> usize { self.shell }
     pub fn model(&self) -> &Model { self.split.model() }
     /// Original complete contact curves, in original support-face order.
     pub fn contacts(&self) -> &[Contact; 2] { &self.contacts }
-    pub fn middle_edge(&self) -> usize { self.split.edges()[1] }
-    pub fn endpoints(&self) -> [usize; 2] { [self.split.vertices()[0], self.split.vertices()[1]] }
+    pub fn middle_edge(&self) -> usize { self.middle_edge }
+    pub fn endpoints(&self) -> [usize; 2] { self.endpoints }
     pub fn endpoint_identities(&self) -> [TopoId; 2] {
         self.endpoints().map(|v| self.model().1.vertices[v])
     }
@@ -77,7 +80,7 @@ impl ContactInterval {
         )?;
         if actual.model() != self.model() || actual.bands != self.bands
             || actual.bounds != self.bounds || actual.errors != self.errors
-            || actual.endpoints() != self.endpoints() {
+            || actual.endpoints() != self.endpoints() || actual.middle_edge() != self.middle_edge() {
             return Err(refuse("Saved contact interval differs from fresh original reconstruction"));
         }
         Ok(())
@@ -87,8 +90,8 @@ impl ContactInterval {
 /// original uses once at the two clock roots. Representatives are authoring
 /// proposals only; every original-world and saved lift is requalified by Split,
 /// and the actual common vertices are bounded against the entire root images.
-/// Currently requires two disjoint interior roots; full-edge/end-touching
-/// intervals need their own endpoint-role transaction. This is not solid trimming.
+/// An exact domain endpoint keeps its original vertex; an interior root
+/// creates a shared split vertex. At least one interior root is required.
 pub fn between_contacts(
     edge: EdgeContacts<'_>,
     key: &str,
@@ -126,8 +129,13 @@ pub fn between_contacts(
         .ok_or_else(|| refuse("Fresh contact branch has no common source-clock interval"))?;
     let original = &source.edges[request.edge].curve;
     let domain = original.domain();
-    if !(domain[0] < bands[0][0] && bands[0][1] < bands[1][0] && bands[1][1] < domain[1]) {
-        return Err(refuse("Need two separated strictly interior contact-clock roots"));
+    // Only a singleton outward enclosure can prove equality with the domain end.
+    let source_ends = std::array::from_fn::<_, 2, _>(|i| bands[i] == [domain[i]; 2]);
+    if bands[0][1] >= bands[1][0]
+        || (0..2).any(|i| !source_ends[i]
+            && !(domain[0] < bands[i][0] && bands[i][1] < domain[1]))
+        || source_ends == [true; 2] {
+        return Err(refuse("Need separated roots with at least one strictly interior root"));
     }
     let mut cells = branch.cells;
     let mut bounds = [[[0.; 2]; 3]; 2];
@@ -140,26 +148,37 @@ pub fn between_contacts(
         let b = interval_eval::evaluate_interval(original, I::new(bands[i][0], bands[i][1])?)?;
         bounds[i] = std::array::from_fn(|k| [b[k].lo, b[k].hi]);
     }
-    let parameters = bands.map(|band| super::root_representative(band, domain));
-    if parameters.iter().zip(bands).any(|(&p, b)| p < b[0] || p > b[1])
-        || !(domain[0] < parameters[0] && parameters[0] < parameters[1] && parameters[1] < domain[1]) {
-        return Err(refuse("No ordered interior representatives inside original root bands"));
-    }
+    let parameters: Vec<_> = bands.iter().zip(source_ends)
+        .filter(|(_, original)| !original)
+        .map(|(&band, _)| {
+            let parameter = super::root_representative(band, domain);
+            if parameter < band[0] || parameter > band[1] {
+                return Err(refuse("No representative inside original root band"));
+            }
+            Ok(parameter)
+        }).collect::<Result<_>>()?;
     let remaining = shared::Limits { max_cells: limits.refinement.max_cells.saturating_sub(cells),
         ..limits.refinement };
     if remaining.max_cells == 0 { return Err(refuse("No work remains for shared refinement")); }
     let split = shared::split_with_uv_tolerance(source, request.edge, &parameters, key,
         tolerance_uv, remaining)?;
     cells += split.evidence().cells;
-    if split.edges().len() != 3 || split.vertices().len() != 2
-        || split.model().edges[split.edges()[1]].vertices != [split.vertices()[0], split.vertices()[1]] {
+    if split.edges().len() != parameters.len() + 1 || split.vertices().len() != parameters.len() {
+        return Err(refuse("Shared split lost contact root roles"));
+    }
+    let middle_edge = split.edges()[usize::from(!source_ends[0])];
+    let endpoints = [
+        if source_ends[0] { source.edges[request.edge].vertices[0] } else { split.vertices()[0] },
+        if source_ends[1] { source.edges[request.edge].vertices[1] } else { *split.vertices().last().unwrap() },
+    ];
+    if split.model().edges[middle_edge].vertices != endpoints {
         return Err(refuse("Middle edge lost common root endpoint roles"));
     }
     let tolerance = source.1.local_tolerances_mm.get(&source.1.edges[request.edge])
         .copied().unwrap_or(source.tolerance_mm).min(source.tolerance_mm);
     let mut errors = [0.; 2];
     for i in 0..2 {
-        let saved = split.model().vertices[split.vertices()[i]].point;
+        let saved = split.model().vertices[endpoints[i]].point;
         let mut squared = I::point(0.);
         for k in 0..3 {
             let delta = I::point(saved[k]).sub(I::new(bounds[i][k][0], bounds[i][k][1])?)?;
@@ -170,6 +189,6 @@ pub fn between_contacts(
             return Err(refuse("Saved shared vertex is not bounded to the entire original contact root"));
         }
     }
-    Ok(ContactInterval { split, skin: skin.clone(), contacts: contacts.map(Clone::clone),
+    Ok(ContactInterval { split, middle_edge, endpoints, skin: skin.clone(), contacts: contacts.map(Clone::clone),
         shell, request, key: key.into(), tolerance_uv, limits, branch, bands, bounds, errors, cells })
 }

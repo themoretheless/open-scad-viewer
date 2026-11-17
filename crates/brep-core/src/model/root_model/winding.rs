@@ -75,7 +75,7 @@ fn endpoint(
         r,
     )
 }
-pub(super) fn translate(bounds: Box2, shift: &[Q; 2]) -> Result<Box2> {
+pub(crate) fn translate(bounds: Box2, shift: &[Q; 2]) -> Result<Box2> {
     let mut translated = bounds;
     for (axis, offset) in shift.iter().enumerate() {
         if offset.is_zero() {
@@ -90,7 +90,7 @@ pub(super) fn translate(bounds: Box2, shift: &[Q; 2]) -> Result<Box2> {
     Ok(translated)
 }
 
-pub(super) fn face_periods(surface: &Surface) -> [Q; 2] {
+pub(crate) fn face_periods(surface: &Surface) -> [Q; 2] {
     let period = |knots: &[f64], degree: usize, count: usize| {
         Q::from_float(knots[count]).unwrap() - Q::from_float(knots[degree]).unwrap()
     };

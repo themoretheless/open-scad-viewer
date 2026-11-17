@@ -333,13 +333,13 @@ pub(super) fn sew_selected_shells<'a>(
                 let mut wire = source.loops[*loop_id].clone();
                 for coedge in &mut wire.coedges {
                     let old_id = coedge.edge;
-                    let edge_id = if let Some(id) = edges[old_id] {
-                        id
+                    let (edge_id, reversed) = if let Some(binding) = edges[old_id] {
+                        binding
                     } else {
                         let old = &source.edges[old_id];
-                        let id = match &old.curve {
+                        let binding = match &old.curve {
                             MixedEdge::Root(root) => root_index.insert_edge(&mut target, root)?,
-                            MixedEdge::Rational(_) => {
+                            MixedEdge::Rational(_) | MixedEdge::RestrictedRim(_) => {
                                 let mut edge = old.clone();
                                 edge.vertices = old.vertices.map(|vertex| {
                                     *vertices[vertex].get_or_insert_with(|| {
@@ -348,15 +348,17 @@ pub(super) fn sew_selected_shells<'a>(
                                     })
                                 });
                                 target.edges.push(edge);
-                                target.edges.len() - 1
+                                (target.edges.len() - 1, false)
                             }
                         };
-                        edges[old_id] = Some(id);
-                        id
+                        edges[old_id] = Some(binding);
+                        binding
                     };
                     coedge.edge = edge_id;
+                    coedge.reversed ^= reversed;
                     if let MixedPcurve::Root(pcurve) = &mut coedge.pcurve {
                         pcurve.world_edge = edge_id;
+                        pcurve.reversed = coedge.reversed;
                     }
                 }
                 *loop_id = target.loops.len();
@@ -464,11 +466,11 @@ fn shell_is_inside(
             };
             point.enclose(limits.point.geometry)?.world
         }
+        MixedPcurve::RestrictedRim(_) => {
+            return Err(unproved("Containment requires a restricted rim witness"));
+        }
         MixedPcurve::Rational(pcurve) => {
-            use nurbs_core::{
-                curve_distance,
-                interval_eval::{Interval, evaluate_surface_interval},
-            };
+            use nurbs_core::{curve_distance, interval_eval::Interval};
             let range = coedge
                 .trim()
                 .map_or_else(|| pcurve.domain(), |trim| trim.pcurve_parameter);
@@ -477,26 +479,7 @@ fn shell_is_inside(
                 .find(|&i| pcurve.knots[i] <= parameter && parameter < pcurve.knots[i + 1])
                 .ok_or_else(|| unproved("Containment pcurve witness has no active span"))?;
             let uv = curve_distance::enclosure(pcurve, span, Interval::point(parameter))?;
-            let surface = &face.surface;
-            let u = Interval::new(
-                uv[0].lo.max(surface.knots_u[surface.degree_u]),
-                uv[0].hi.min(surface.knots_u[surface.control_points.len()]),
-            )?;
-            let v = Interval::new(
-                uv[1].lo.max(surface.knots_v[surface.degree_v]),
-                uv[1]
-                    .hi
-                    .min(surface.knots_v[surface.control_points[0].len()]),
-            )?;
-            if surface.periodic_u && (uv[0].lo < u.lo || uv[0].hi > u.hi)
-                || surface.periodic_v && (uv[1].lo < v.lo || uv[1].hi > v.hi)
-            {
-                return Err(unproved("Containment witness crosses a periodic seam"));
-            }
-            let image: [Interval; 3] = evaluate_surface_interval(surface, u, v)?
-                .try_into()
-                .map_err(|_| unproved("Containment witness must be spatial"))?;
-            image.map(|coordinate| [coordinate.lo, coordinate.hi])
+            witness_surface_bounds(&face.surface, [[uv[0].lo, uv[0].hi], [uv[1].lo, uv[1].hi]])?
         }
     };
     let (report, _, _) =
@@ -504,4 +487,70 @@ fn shell_is_inside(
     report
         .parity
         .ok_or_else(|| unproved("Shell containment witness parity unresolved"))
+}
+
+fn witness_surface_bounds(surface: &crate::Surface, uv: [[f64; 2]; 2]) -> Result<[[f64; 2]; 3]> {
+    use nurbs_core::interval_eval::{Interval, evaluate_surface_interval};
+
+    let native = crate::boolean_robustness::surface_uv_domains(surface);
+    let ranges = |axis: usize| {
+        let [lo, hi] = uv[axis];
+        let [first, last] = native[axis];
+        if [surface.periodic_u, surface.periodic_v][axis] && (lo < first || hi > last) {
+            if nurbs_core::periodic_trim::verify_surface_seam_identity(surface, axis)?.is_none() {
+                return Err(unproved("Containment witness has no exact periodic seam identity"));
+            }
+            return super::super::periodic_cover_ranges(uv[axis], native[axis])
+                .ok_or_else(|| unproved("Containment witness does not fit in one period"));
+        }
+        Ok(vec![[lo.max(first), hi.min(last)]])
+    };
+    let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
+    let [u_ranges, v_ranges] = [ranges(0)?, ranges(1)?];
+    for [u0, u1] in u_ranges {
+        for &[v0, v1] in &v_ranges {
+            let image: [Interval; 3] =
+                evaluate_surface_interval(surface, Interval::new(u0, u1)?, Interval::new(v0, v1)?)?
+                    .try_into()
+                    .map_err(|_| unproved("Containment witness must be spatial"))?;
+            for (bound, value) in bounds.iter_mut().zip(image) {
+                bound[0] = bound[0].min(value.lo);
+                bound[1] = bound[1].max(value.hi);
+            }
+        }
+    }
+    Ok(bounds)
+}
+
+#[cfg(test)]
+mod containment_witness_tests {
+    use super::*;
+
+    #[test]
+    fn wrapped_containment_witness_encloses_both_sides_and_accepts_an_exact_seam_point() {
+        let wall = super::super::super::finite_cover_tests::periodic_test_wall();
+        let bounds = witness_surface_bounds(&wall, [[0.875, 1.125], [0.25, 0.75]]).unwrap();
+        let translated = witness_surface_bounds(&wall, [[-0.125, 0.125], [0.25, 0.75]]).unwrap();
+        assert_eq!(bounds, translated);
+        for point in [[0., 0.5, 0.25], [0.5, 0., 0.75], [0., 0., 0.5]] {
+            assert!(bounds.iter().zip(point).all(|([lo, hi], value)| *lo <= value && value <= *hi));
+        }
+        assert!(bounds[0][1] < 0.6 && bounds[1][1] < 0.6);
+        assert_eq!(
+            witness_surface_bounds(&wall, [[2., 2.], [0.5, 0.5]]).unwrap(),
+            witness_surface_bounds(&wall, [[0., 0.], [0.5, 0.5]]).unwrap(),
+        );
+        let directions = [[0., 0., 1.], [1., 0.317, 0.173]];
+        for (min, max, expected) in [
+            ([-1.; 3], [2.; 3], true),
+            ([2.; 3], [3.; 3], false),
+        ] {
+            let target = MixedBrep::from_legacy(&crate::cuboid(min, max).unwrap()).unwrap();
+            let topology = target.topology();
+            let (proof, _, _) = super::super::volume::shell_material_box(
+                topology, &topology.shells[0], bounds, &directions, Default::default(), true,
+            ).unwrap();
+            assert_eq!(proof.parity, Some(expected));
+        }
+    }
 }

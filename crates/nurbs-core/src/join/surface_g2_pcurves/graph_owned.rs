@@ -41,6 +41,32 @@ fn spans(s: &Surface, box_: [[f64; 2]; 2]) -> Option<Vec<[usize; 2]>> {
             .collect(),
     )
 }
+// A shared exact translation and axis reflection preserves both residual norms.
+fn local_graph_supports(s: [&Surface; 2], p: &Curve) -> Option<[Surface; 2]> {
+    let [a, b] = p.domain();
+    let mid = p.evaluate(a * 0.5 + b * 0.5).ok()?.point;
+    let normal = s[1].evaluate(mid[0], mid[1]).ok()?.unit_normal()?;
+    let anchor = &s[1].control_points[0][0];
+    let mut local = s.map(Clone::clone);
+    for support in &mut local {
+        for point in support.control_points.iter_mut().flatten() {
+            for k in 0..3 {
+                let x = point[k];
+                let y = anchor[k];
+                let difference = x - y;
+                let virtual_y = x - difference;
+                let virtual_x = difference + virtual_y;
+                let residual = (x - virtual_x) + (virtual_y - y);
+                if !difference.is_finite() || residual != 0. {
+                    return None;
+                }
+                point[k] = if normal[k].is_sign_negative() { -difference } else { difference };
+            }
+        }
+    }
+    Some(local)
+}
+
 /// Non-affine stored candidate XY components are bounded along each original
 /// seam cell and corrected without replacing their coordinates. Supported source and
 /// candidate bases must be C2 at internal knots and pcurves clamped. Each
@@ -114,7 +140,15 @@ pub fn inspect_owned_graph_oriented(
     let mut last_bound_failure = None;
     let mut pending_range = None;
     if positions.proven && positions.cells < max_cells && max_coefficients > 0 {
-        let mut pair = Pair::new(s[0], s[1], max_coefficients)?;
+        let frame_work = s.iter().map(|s| s.control_points.len() * s.control_points[0].len() * 18)
+            .sum::<usize>();
+        let local = (frame_work <= max_coefficients / 4)
+            .then(|| local_graph_supports(s, p[1])).flatten();
+        let spent = if frame_work <= max_coefficients / 4 { frame_work } else { 0 };
+        let chart = local.as_ref().map_or(s, |s| [&s[0], &s[1]]);
+        let mut pair = Pair::new(chart[0], chart[1], max_coefficients - spent)?;
+        pair.work += spent;
+        pair.max_work += spent;
         let mut stack = vec![[0., 1.]];
         let mut all = true;
         let mut orientation = None;

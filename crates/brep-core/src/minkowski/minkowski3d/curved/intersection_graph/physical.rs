@@ -51,8 +51,12 @@ pub(super) fn construct(build: &mut Build<'_>, faces: [usize; 2]) -> Result<Phys
             },
         )?;
         build.work.rectangles += discovered.report().rectangles;
+        let report = discovered.report().clone();
         let Some(atlas) = discovered.into_atlas() else {
-            reasons.push("original coverage".into());
+            reasons.push(format!(
+                "original coverage: {} after {} cells and {} rectangles, unresolved product {:?}",
+                report.reason, report.cells, report.rectangles, report.unresolved_box,
+            ));
             continue;
         };
         let linked = ss::connect_discovered_fiber_atlas(

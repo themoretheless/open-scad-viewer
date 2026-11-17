@@ -50,6 +50,17 @@ fn automatic_two_root_components_connect_closed_chart_endpoints_and_separate_all
     assert!(low.rectangles() <= 1);
 }
 #[test]
+fn native_knot_spans_keep_the_two_parameter_components_separate() {
+    let atlas = ss::discover_fiber_surfaces(&fixture::two_spans(), Default::default())
+        .unwrap().into_atlas().unwrap();
+    let owner = ss::connect_discovered_fiber_atlas(Arc::new(atlas), Default::default())
+        .unwrap().into_components().unwrap();
+    assert_eq!(owner.components().len(), 2);
+    assert!(!owner.separations().is_empty());
+    assert_eq!(owner.components().iter().map(Vec::len).sum::<usize>(), owner.owner().fibers().len());
+    owner.reverify().unwrap();
+}
+#[test]
 fn automatic_nonlinear_component_needs_no_authored_bridge() {
     let atlas = Arc::new(
         ss::discover_fiber_surfaces(&mixed::sources(), FiberDiscoveryLimits::default())

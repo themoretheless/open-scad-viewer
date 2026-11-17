@@ -154,9 +154,9 @@ function validClosedNetworkShells(topology: ClosedSsNetworkBooleanReport['topolo
   }
   const usedFaces = new Set<number>()
   const usedLoops = new Set<number>()
-  const usedEdges = new Set<number>()
+  const edgeOwners = new Map<number, number>()
   const usedVertices = new Set<number>()
-  for (const shell of topology.shells) {
+  for (const [shellIndex, shell] of topology.shells.entries()) {
     const incidence = new Map<number, number[]>()
     for (const use of shell) {
       if (usedFaces.has(use.face)) return false
@@ -165,9 +165,15 @@ function validClosedNetworkShells(topology: ClosedSsNetworkBooleanReport['topolo
       for (const loop of [face.outer, ...face.holes]) {
         if (usedLoops.has(loop)) return false
         usedLoops.add(loop)
-        for (const coedge of topology.loops[loop]) {
+        const wire = topology.loops[loop]
+        for (const [index, coedge] of wire.entries()) {
           const edge = topology.edges[coedge.edge]
-          usedEdges.add(coedge.edge)
+          const next = wire[(index + 1) % wire.length]
+          const nextEdge = topology.edges[next.edge]
+          if (edge.vertices[Number(!coedge.reversed)] !== nextEdge.vertices[Number(next.reversed)]) return false
+          const owner = edgeOwners.get(coedge.edge)
+          if (owner !== undefined && owner !== shellIndex) return false
+          edgeOwners.set(coedge.edge, shellIndex)
           edge.vertices.forEach(id => usedVertices.add(id))
           if (edge.degenerate) continue
           const counts = incidence.get(coedge.edge) ?? [0, 0]
@@ -182,7 +188,7 @@ function validClosedNetworkShells(topology: ClosedSsNetworkBooleanReport['topolo
     usedShells.size === topology.shells.length &&
     usedFaces.size === topology.faces.length &&
     usedLoops.size === topology.loops.length &&
-    usedEdges.size === topology.edges.length &&
+    edgeOwners.size === topology.edges.length &&
     usedVertices.size === topology.vertices
   )
 }

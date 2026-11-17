@@ -474,3 +474,26 @@ fn a_plane_cutting_a_control_hull_cannot_discard_its_interior_controls() {
     model.faces[0].surface.control_points[1][0][0] = -3.;
     assert!(certify(&model, [0, 2]).is_none());
 }
+
+#[test]
+fn tilted_degree_elevated_affine_face_encloses_only_its_retained_trim_hull() {
+    use nurbs_core::{surface::Axis, surface_edit::elevate};
+
+    let prism = crate::extrude_polygon(&[[0., 0.], [1., 0.], [0., 1.]], 0., 1.).unwrap();
+    let mut prism = crate::transform::affine(&prism, [
+        [1., 0., 0., 0.], [0., 1., 0., 0.],
+        [1., 1., 1., 0.], [0., 0., 0., 1.],
+    ]).unwrap();
+    let face = prism.faces.iter().position(|face| {
+        face.surface.control_points.iter().flatten().all(|p| p[2] == p[0] + p[1])
+    }).unwrap();
+    let elevated = elevate(&prism.faces[face].surface, Axis::U, 2).unwrap();
+    assert!(elevated.control_points.iter().flatten().any(|p| p[0] + p[1] > 1.));
+    prism.faces[face].surface = elevated;
+
+    let hull = super::contact_controls(&prism, face);
+    assert!(hull.iter().all(|p| p[0] + p[1] <= 1.));
+    prism.faces[face].surface.control_points[1][0][2] += 0.125;
+    let hull = super::contact_controls(&prism, face);
+    assert!(hull.iter().any(|p| p[0] + p[1] > 1.));
+}

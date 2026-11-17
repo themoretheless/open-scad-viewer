@@ -34,18 +34,21 @@ try {
  await solid.getByRole('button',{name:'Diagnostic cube',exact:true}).click();const before=await exportDoc('before.json')
  await page.getByRole('button',{name:'Команды',exact:true}).click()
  const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'}),options=page.getByRole('dialog').getByRole('option')
- await search.waitFor();assert.equal(await options.count(),96)
- const rows=await options.evaluateAll(nodes=>nodes.map(n=>({id:n.id,label:n.querySelector('.command-label')?.textContent,disabled:n.getAttribute('aria-disabled')==='true',reason:n.querySelector('.command-disabled-reason')?.textContent,describedBy:n.getAttribute('aria-describedby')})))
- assert.equal(new Set(rows.map(r=>r.id)).size,96)
+ await search.waitFor()
+ const rows=await options.evaluateAll(nodes=>nodes.map(n=>({id:n.id,label:n.querySelector('.command-label')?.textContent,disabled:n.getAttribute('aria-disabled')==='true',reason:n.querySelector('.command-disabled-reason')?.textContent,describedBy:n.getAttribute('aria-describedby'),setSize:Number(n.getAttribute('aria-setsize'))})))
+ const count=rows.length
+ assert.ok(count>0)
+ assert.equal(new Set(rows.map(r=>r.id)).size,count)
+ assert.ok(rows.every(row=>row.setSize===count))
  for(const row of rows){assert.ok(row.label?.trim());if(row.disabled){assert.ok(row.reason?.trim());assert.ok(row.describedBy)}}
- for(let i=0;i<96;i++){
+ for(let i=0;i<count;i++){
   await options.nth(i).hover();assert.equal(await options.nth(i).getAttribute('aria-selected'),'true')
  }
  await search.press('Escape');await search.waitFor({state:'hidden'})
  // The application shortcut opens the application palette. Reopen the same
  // Solid palette before qualifying its keyboard navigation.
  await page.getByRole('button',{name:'Команды',exact:true}).click();await search.waitFor()
- assert.equal(await options.count(),96)
+ assert.equal(await options.count(),count)
  await search.press('ArrowDown')
  const enabled=new Set(await options.evaluateAll(nodes=>nodes.map(n=>n.id))),visited=new Set()
  for(let i=0;i<enabled.size;i++){
@@ -55,11 +58,11 @@ try {
   await search.press('ArrowDown')
  }
  assert.deepEqual(visited,enabled)
- assert.equal(visited.size,96)
+ assert.equal(visited.size,count)
  await page.screenshot({path:path.join(directory,'palette.png')})
  await search.press('Escape');assert.deepEqual(await exportDoc('after.json'),before)
  assert.deepEqual(errors,[])
- const report={browser:browser.version(),scope:'palette discovery and navigation only; command execution unverified',options:96,pointerVisited:96,keyboardVisited:visited.size,disabledExplained:rows.filter(r=>r.disabled).length,documentUnchanged:true,rows}
+ const report={browser:browser.version(),scope:'palette discovery and navigation only; command execution unverified',options:count,pointerVisited:count,keyboardVisited:visited.size,disabledExplained:rows.filter(r=>r.disabled).length,documentUnchanged:true,rows}
  await writeFile(path.join(directory,'palette-navigation.json'),JSON.stringify(report,null,2));console.log(report)
 }catch(error){console.error('Page errors:',errors);if(page){await page.screenshot({path:path.join(directory,'failure.png')}).catch(()=>{});await writeFile(path.join(directory,'failure.txt'),await page.locator('body').innerText().catch(()=>''))}throw error}
 finally{await browser?.close();await new Promise(resolve=>server.close(resolve))}

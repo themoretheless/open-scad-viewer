@@ -97,6 +97,15 @@ const profiles=Object.freeze({
     }),
     exactJsChunkBytes:Object.freeze({}),
   }),
+  // Runtime v14 with qualified cuboid G2. Measured 19,214,979 raw WASM bytes,
+  // 6,849,074 packed geometry bytes and 12,825,733 total asset bytes.
+  '2441cd586ae5f7517c5ffb687ad1acf2ed1e38344993b7633a7ac2e55343ce79':Object.freeze({
+    version:19,geometryChunkBytes:6_858_000,totalAssetBytes:12_836_000,rawGeometryBytes:19_224_000,
+    namedJsChunkBytes:Object.freeze({
+      index:256_600,DirectModeler:520_200,geometryBuildEngine:335_200,wasmStreaming:196_700,workerHandlerRuntime:115_200,
+    }),
+    exactJsChunkBytes:Object.freeze({}),
+  }),
 })
 
 export function selectGeometryDeliveryBudget(wasmSha256){

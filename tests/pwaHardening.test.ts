@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createContext, runInContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import {
@@ -6,6 +8,7 @@ import {
   CONTENT_SECURITY_POLICY,
   deriveCacheVersion,
   findInlineScripts,
+  pwaBuildPlugin,
   stampServiceWorker,
 } from '../scripts/pwa-build.mjs'
 
@@ -83,6 +86,27 @@ describe('service worker cache bound', () => {
 })
 
 describe('CACHE_VERSION derivation', () => {
+  it('stamps an absolute build directory outside the project root', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'pwa-build-'))
+    try {
+      const project = join(directory, 'project')
+      const outDir = join(directory, 'output')
+      mkdirSync(project)
+      mkdirSync(outDir)
+      const index = Buffer.from('<html>')
+      writeFileSync(join(outDir, 'index.html'), index)
+      const worker = join(outDir, 'sw.js')
+      writeFileSync(worker, swSource)
+
+      const plugin = pwaBuildPlugin()
+      plugin.configResolved({ root: project, build: { outDir } })
+      plugin.closeBundle()
+      expect(readFileSync(worker, 'utf8')).toBe(stampServiceWorker(swSource, deriveCacheVersion([['index.html', index]])))
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   const build = (): [string, Buffer][] => [
     ['index.html', Buffer.from('<html>')],
     ['assets/index-abc.js', Buffer.from('console.log(1)')],

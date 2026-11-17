@@ -1,7 +1,7 @@
 import {callNurbsRust} from './geometry/nurbs'
 export interface FrozenGraphRestoreOptions {maxBytes?:number;maxWork?:number;maxPairs?:number}
 export type FrozenGraphFormat='native-convex-graph-volume/1'|'native-convex-graph-volume/2'
-export interface FrozenGraphExpectation {format:FrozenGraphFormat;geometryText:string;maxBytes:number;maxWork:number;maxPairs:number}
+export interface FrozenGraphExpectation {format:FrozenGraphFormat;geometryText:string;recipeText:string;maxBytes:number;maxWork:number;maxPairs:number}
 export interface FrozenGraphBody {
  representation:'native-exact-graph-body'
  artifact:{format:FrozenGraphFormat;recipe:unknown;geometry:Record<string,unknown>}
@@ -12,14 +12,14 @@ export interface FrozenGraphBody {
 }
 export function frozenGraphExpectation(artifact:unknown,options:FrozenGraphRestoreOptions={}):FrozenGraphExpectation {
  const a=artifact as FrozenGraphBody['artifact']
- if((a?.format!=='native-convex-graph-volume/1'&&a?.format!=='native-convex-graph-volume/2')||!a.geometry||typeof a.geometry!=='object')throw Error('Invalid frozen graph body artifact')
- return {format:a.format,geometryText:JSON.stringify(a.geometry),maxBytes:options.maxBytes??4*1024*1024,maxWork:options.maxWork??10_000_000,maxPairs:options.maxPairs??10000}
+ if((a?.format!=='native-convex-graph-volume/1'&&a?.format!=='native-convex-graph-volume/2')||!a.geometry||typeof a.geometry!=='object'||!a.recipe||typeof a.recipe!=='object')throw Error('Invalid frozen graph body artifact')
+ return {format:a.format,geometryText:JSON.stringify(a.geometry),recipeText:JSON.stringify(a.recipe),maxBytes:options.maxBytes??4*1024*1024,maxWork:options.maxWork??10_000_000,maxPairs:options.maxPairs??10000}
 }
 /** Exact native artifact; no rounded B-rep conversion or document publication. */
 export function restoreFrozenGraphBody(artifact:unknown,options:FrozenGraphRestoreOptions={},checkAbort?:()=>void):FrozenGraphBody {
  checkAbort?.();const expected=frozenGraphExpectation(artifact,options)
- const {geometryText:_,format:__,...limits}=expected
- const result=callNurbsRust<FrozenGraphBody>('brep_frozen_graph_body_restore',{artifact,...limits})
+ const {maxBytes,maxWork,maxPairs}=expected
+ const result=callNurbsRust<FrozenGraphBody>('brep_frozen_graph_body_restore',{artifact,maxBytes,maxWork,maxPairs})
  checkAbort?.()
  if(!validFrozenGraphBody(result,expected))throw Error('Invalid frozen graph body restore receipt')
  return result
@@ -42,14 +42,15 @@ export function validFrozenGraphBody(value:unknown,expected:FrozenGraphExpectati
  if(!Array.isArray(r.signedVolumeMm3)||r.signedVolumeMm3.length!==2||r.signedVolumeMm3.some(s=>typeof s!=='string'||s.length>2500||! /^[1-9][0-9]*$/.test(s)))return false
  if(!Array.isArray(g.faces)||g.faces.length!==r.faces||!Array.isArray(g.edges)||g.edges.length!==r.edges||!Array.isArray(g.vertices)||g.vertices.length!==r.vertices||!Array.isArray(g.bodies)||g.bodies.length!==1||!g.identityLinks)return false
  if(!sameJson(r.signedVolumeMm3,g.signedVolume)||!sameJson(g,JSON.parse(expected.geometryText)))return false
+ if(!sameJson(v.artifact.recipe,JSON.parse(expected.recipeText)))return false
  return true
  }catch{return false}
 }
 
 export interface FrozenGraphDisplay extends FrozenGraphBody {display:{method:'native-exact-graph-edges/1';segments:number;edges:{edge:number;root:number;points:[number,number,number][]}[];sampleStorageErrorUpperMm:number;polylineDeviationCertified:false}}
 export function displayFrozenGraphBody(artifact:unknown,segments=8,options:FrozenGraphRestoreOptions={},checkAbort?:()=>void):FrozenGraphDisplay {
- checkAbort?.();const expected=frozenGraphExpectation(artifact,options),{geometryText:_,format:__,...limits}=expected
- const result=callNurbsRust<FrozenGraphDisplay>('brep_frozen_graph_body_display',{artifact,segments,...limits})
+ checkAbort?.();const expected=frozenGraphExpectation(artifact,options),{maxBytes,maxWork,maxPairs}=expected
+ const result=callNurbsRust<FrozenGraphDisplay>('brep_frozen_graph_body_display',{artifact,segments,maxBytes,maxWork,maxPairs})
  checkAbort?.()
  if(!validFrozenGraphDisplay(result,expected,segments))throw Error('Invalid frozen graph body display receipt')
  return result
@@ -66,4 +67,16 @@ export function validFrozenGraphDisplay(value:unknown,expected:FrozenGraphExpect
  }
  return true
  }catch{return false}
+}
+
+
+export function validFrozenGraphStep(value:unknown):value is string {
+ return typeof value==='string'&&value.length<=16*1024*1024
+  &&value.startsWith('ISO-10303-21;')&&value.trimEnd().endsWith('END-ISO-10303-21;')
+}
+export function exportFrozenGraphStep(artifact:unknown,options:FrozenGraphRestoreOptions={}):string {
+ const {maxBytes,maxWork,maxPairs}=frozenGraphExpectation(artifact,options)
+ const result=callNurbsRust<unknown>('brep_frozen_graph_body_export_step',{artifact,maxBytes,maxWork,maxPairs})
+ if(!validFrozenGraphStep(result))throw Error('Invalid exact body STEP result')
+ return result
 }

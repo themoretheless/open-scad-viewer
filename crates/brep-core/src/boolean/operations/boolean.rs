@@ -1,4 +1,42 @@
 use super::*;
+
+/// Discover and assemble a Boolean whose exact edges require implicit
+/// surface-intersection carriers. The result retains the original SS
+/// censuses and a certified volume interval alongside the mixed BRep.
+pub fn closed_ss_boolean(
+    operands: [Model; 2],
+    operation: crate::closed_solid::BooleanMaterialOp,
+    policy: crate::closed_solid::AdmissionPolicy,
+    directions: &[[f64; 3]],
+    tolerance_mm: f64,
+    limits: crate::mixed_root_model::ClosedSsBooleanLimits,
+    network: bool,
+) -> Result<(
+    Vec<std::sync::Arc<crate::mixed_root_model::QualifiedInteriorSsCensus>>,
+    crate::mixed_root_model::MixedBrep,
+    [f64; 2],
+)> {
+    use crate::mixed_root_model::QualifiedInteriorSsCensus;
+    let admit = |model| {
+        crate::closed_solid::qualify(model, policy)?.into_solid().ok_or_else(|| {
+            Error::new("BREP_CLOSED_SOLID_UNPROVED", "Closed SS Boolean operand is not a qualified solid")
+        })
+    };
+    let [a, b] = operands;
+    let a = admit(a)?;
+    let b = admit(b)?;
+    if network {
+        QualifiedInteriorSsCensus::assemble_closed_ss_network_boolean_between(
+            [&a, &b], operation, directions, tolerance_mm, limits,
+        )
+    } else {
+        let (census, body, volume) = QualifiedInteriorSsCensus::assemble_closed_ss_boolean_between(
+            [&a, &b], operation, directions, tolerance_mm, limits,
+        )?;
+        Ok((vec![census], body, volume))
+    }
+}
+
 /// Bounded regularized CSG over retained boundary geometry. Empty results have
 /// no placeholder topology. Unsupported curved intersections remain explicit.
 pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
@@ -62,15 +100,27 @@ pub(super) fn boolean_impl(
     if let Some(result) = crate::boolean_support::simplify(a, b, operation)? {
         return Ok(result);
     }
-    let has_curved_geometry = a
-        .edges
-        .iter()
-        .chain(&b.edges)
-        .any(|edge| edge.curve.degree > 1)
-        || a.faces
-            .iter()
-            .chain(&b.faces)
-            .any(|face| face.surface.degree_u > 1 || face.surface.degree_v > 1);
+    let groups = crate::boolean_support::independent_boolean_groups(a, b)?;
+    if !groups.is_empty() {
+        let separate = (|| {
+            let mut result = Model::empty(a.tolerance_mm.max(b.tolerance_mm))?;
+            for [left, right] in groups {
+                let part = boolean_impl(&left, &right, operation, retry_seams)?;
+                if !part.is_empty() {
+                    result = crate::boolean_support::concatenate_bodies(&result, &part)?;
+                }
+            }
+            result.inherit_topology_ids(&[a, b]);
+            result.validate()?;
+            Ok::<_, Error>(result)
+        })();
+        match separate {
+            Ok(result) => return Ok(result),
+            Err(error) if proof_refusal(error.code) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let has_curved_geometry = [a, b].into_iter().any(needs_surface_boolean);
     // Curved operands are fail-closed: a rejected analytic certificate must
     // never fall through to prism recognition, polygonal CSG, or Manifold.
     if has_curved_geometry {
@@ -111,22 +161,55 @@ pub(super) fn boolean_impl(
                 {
                     return Ok(model);
                 }
-                if let Some(model) =
-                    crate::minkowski3d::curved::try_retained_nurbs_boolean(a, b, operation)?
+                let retained_refusal = match
+                    crate::minkowski3d::curved::author_retained_nurbs_boolean(
+                        a, b, operation, Default::default(),
+                    )
                 {
-                    return Ok(model);
-                }
+                    Ok(result) => return Ok(result.into_model()),
+                    Err(refusal)
+                        if refusal.code == "MINKOWSKI_3D_REFUSED"
+                            || refusal.code.ends_with("_UNPROVEN")
+                            || refusal.code.ends_with("_REFUSED") =>
+                    {
+                        refusal
+                    }
+                    Err(failure) => return Err(failure),
+                };
                 if let Some(model) =
                     crate::boolean::separated_prisms::try_separated_prism_boolean(a, b, operation)
                         .or_else(|e| if proof_refusal(e.code) { Ok(None) } else { Err(e) })?
                 {
                     return Ok(model);
                 }
+                let mixed_refusal = if [a, b].iter().flat_map(|model| &model.faces).all(|face| {
+                    let surface = &face.surface;
+                    surface.degree_u == 1 && surface.degree_v == 1
+                        && !surface.periodic_u && !surface.periodic_v
+                }) {
+                    use crate::closed_solid::BooleanMaterialOp;
+                    let op = match operation {
+                        "union" => BooleanMaterialOp::Union,
+                        "intersection" => BooleanMaterialOp::Intersection,
+                        "difference" => BooleanMaterialOp::Difference,
+                        "xor" => BooleanMaterialOp::Xor,
+                        _ => unreachable!(),
+                    };
+                    match crate::minkowski3d::curved::author_mixed_boolean_model(
+                        [a, b], Default::default(), op,
+                    ) {
+                        Ok(model) => return Ok(model),
+                        Err(refusal) if proof_refusal(refusal.code) => format!("; mixed path: {}", refusal.message),
+                        Err(failure) => return Err(failure),
+                    }
+                } else {
+                    String::new()
+                };
                 Err(Error::new(
                     "BREP_NURBS_BOOLEAN_UNPROVED",
                     format!(
-                        "Complete NURBS intersection coverage and retained-material classification are unproved: {}",
-                        error.message
+                        "Complete NURBS intersection coverage and retained-material classification are unproved: {}; analytic path: {}{}",
+                        retained_refusal.message, error.message, mixed_refusal
                     ),
                 ))
             }
@@ -209,6 +292,89 @@ pub(super) fn boolean_impl(
     result.inherit_topology_ids(&[a, b]);
     result.validate()?;
     Ok(result)
+}
+
+/// Degree alone cannot distinguish a straight edge from a polyline, or a
+/// planar tensor face from a folded degree-one knot grid.
+fn needs_surface_boolean(model: &Model) -> bool {
+    use cad_predicates::Sign;
+    let orient = crate::shared_boundary::orient;
+    let collinear = |points: &[&[f64]]| {
+        [[0, 1], [0, 2], [1, 2]].into_iter()
+            .all(|axes| orient(points, Some(axes)) == Some(Sign::Zero))
+    };
+    if model.edges.iter().any(|edge| {
+        let curve = &edge.curve;
+        if curve.degree > 1 {
+            return true;
+        }
+        if curve.control_points.len() <= 2 {
+            return false;
+        }
+        let first = &curve.control_points[0];
+        let last = curve.control_points.last().unwrap();
+        let Some(axis) = (0..3).find(|&axis| first[axis] != last[axis]) else {
+            return curve.control_points.iter().any(|point| point != first);
+        };
+        let increasing = first[axis] < last[axis];
+        curve.control_points.iter().any(|point| !collinear(&[first, last, point]))
+            || curve.control_points.windows(2).any(|pair| {
+                if increasing { pair[0][axis] > pair[1][axis] }
+                else { pair[0][axis] < pair[1][axis] }
+            })
+    }) {
+        return true;
+    }
+    model.faces.iter().any(|face| {
+        let s = &face.surface;
+        if s.degree_u > 1 || s.degree_v > 1 {
+            return true;
+        }
+        if s.control_points.len() == 2 && s.control_points[0].len() == 2 {
+            return false;
+        }
+        let poles = || s.control_points.iter().flatten();
+        let first = &s.control_points[0][0];
+        let Some(second) = poles().find(|point| *point != first) else {
+            return false;
+        };
+        let Some(third) = poles().find(|point| !collinear(&[first, second, point])) else {
+            return false;
+        };
+        poles().any(|point| orient(&[first, second, third, point], None) != Some(Sign::Zero))
+    })
+}
+
+#[cfg(test)]
+mod routing_tests {
+    use super::*;
+
+    #[test]
+    fn degree_one_multispan_dispatch_checks_original_poles() {
+        use nurbs_core::{surface::Axis, surface_edit::insert};
+        let mut operand = crate::cuboid([0.; 3], [1.; 3]).unwrap();
+        operand.edges[0].curve = operand.edges[0].curve.insert(0.5, 1).unwrap();
+        operand.faces[0].surface = insert(&operand.faces[0].surface, Axis::U, 0.5, 1).unwrap();
+        assert!(!needs_surface_boolean(&operand));
+        operand.rebuild_topology_ids();
+        let cutter = crate::cuboid([0.5; 3], [1.5; 3]).unwrap();
+        let intersection = boolean(&operand, &cutter, "intersection").unwrap();
+        assert_eq!(intersection.bodies.len(), 1);
+        assert!(crate::analysis::mass_properties(&intersection, 1e-6, 10_000)
+            .is_ok_and(|mass| (mass.signed_volume_mm3 - 0.125).abs() < 1e-6));
+
+        let edge = &mut operand.edges[0].curve;
+        let axis = (0..3).find(|&i| edge.control_points[0][i] != edge.control_points[2][i]).unwrap();
+        let midpoint = edge.control_points[1][axis];
+        edge.control_points[1][axis] = 2. * edge.control_points[2][axis] - edge.control_points[0][axis];
+        assert!(needs_surface_boolean(&operand));
+        operand.edges[0].curve.control_points[1][axis] = midpoint;
+        operand.edges[0].curve.control_points[1][2] += 0.125;
+        assert!(needs_surface_boolean(&operand));
+        operand.edges[0].curve.control_points[1][2] -= 0.125;
+        operand.faces[0].surface.control_points[1][0][2] += 0.125;
+        assert!(needs_surface_boolean(&operand));
+    }
 }
 
 // Unsupported sufficient proofs can be followed by another complete proof.

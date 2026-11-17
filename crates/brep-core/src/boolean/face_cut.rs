@@ -50,7 +50,9 @@ mod automatic_partition;
 pub use automatic_partition::{AutomaticPartition, partition_ruled_at_face};
 #[path = "face_cut/automatic_network.rs"]
 mod automatic_network;
-pub use automatic_network::{AutomaticNetwork, SectionFace, partition_ruled_network};
+pub use automatic_network::{
+    AutomaticNetwork, CornerSection, SectionFace, partition_corner_fan, partition_ruled_network,
+};
 #[path = "face_cut/automatic_cap.rs"]
 mod automatic_cap;
 pub use automatic_cap::{AutomaticCap, CapSelection, trim_ruled_and_cap};

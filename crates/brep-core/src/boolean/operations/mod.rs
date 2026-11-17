@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod boolean;
 mod coincident_faces;
+pub(crate) use coincident_faces::exact_coplanar_linear_patches;
 pub use coincident_faces::*;
 mod seam_boolean;
 pub use seam_boolean::{

@@ -5,6 +5,7 @@ import { type SelfIntersection } from '../../kernel/solidSelfIntersection'
 import { type inspectSolidDisplay, inspectSolidIntersections } from '../../kernel/solidDiagnostics'
 import { createSolidClearanceWorker } from '../../kernel/solidClearanceWorker'
 import { type DirectDocument, type DirectBody } from '../../app/directModeling'
+import { evaluateNurbsCurvePoints, sampleNurbsCurve } from '../../kernel/nurbsCurve'
 import { computed, ref, shallowRef, watchEffect, onUnmounted, type ShallowRef, type ComputedRef } from 'svet'
 
 export interface DiagnosticsOptions {
@@ -43,6 +44,7 @@ const boundarySelected=computed(()=>boundaryDefects.value[boundaryIndex.value])
 const boundaryLine=computed(()=>boundaryResult.value?.lines.find(line=>line.edge===boundarySelected.value?.edge))
 
 const faceContactsOpen=ref(false),faceContactsBudget=ref(10000),faceContactsRevision=ref(0),faceContactsPending=ref(false),faceContactIndex=ref(0)
+const unresolvedFacePairIndex=ref(-1)
 const inspectWithinFaces=ref(false),inspectExactBoundary=ref(false)
 const faceContactsResult=shallowRef<FaceContacts|SelfIntersection|null>(null),faceContactsError=ref('')
 const faceContactsWorker=createSolidPreviewWorker()
@@ -53,13 +55,21 @@ watchEffect(onCleanup=>{
  const enabled=props.open&&diagnosticsOpen.value&&faceContactsOpen.value,body=selectedBody.value,snapshot=document.value,maxCells=faceContactsBudget.value,invalid=faceContactsBudgetInvalid.value
  let current=true
  onCleanup(()=>{current=false;faceContactsWorker.cancel()})
- faceContactsResult.value=null;faceContactsError.value='';faceContactsPending.value=false;faceContactIndex.value=0
+ faceContactsResult.value=null;faceContactsError.value='';faceContactsPending.value=false;faceContactIndex.value=0;unresolvedFacePairIndex.value=-1
  if(!enabled||!body)return
  if(invalid){faceContactsError.value=label('Введите целый лимит от 1 до 1000000.','Enter an integer limit from 1 to 1000000.');return}
  if(!body.brep){faceContactsError.value=label('Выберите тело с исходной B-rep геометрией.','Choose a body with original B-rep geometry.');return}
  faceContactsPending.value=true
  const valid=()=>current&&document.value===snapshot&&selectedBody.value?.id===body.id
- void faceContactsWorker.run({...inspectWithinFaces.value?{kind:'selfIntersection' as const,maxSpans:Math.min(maxCells,100000),...(inspectExactBoundary.value?{boundaryAudit:{exactWork:Math.min(maxCells*100,1000000),trimPairs:10000,trimCells:Math.min(maxCells,100000),trimDomainCells:Math.min(maxCells*100,1000000)}}:{})}:{kind:'faceContacts' as const},model:body.brep,toleranceUv:1e-8,limits:{maxPairs:10000,maxCells,maxDomainCells:Math.min(8000000,maxCells*100),cellsPerPair:Math.min(100000,Math.max(1,Math.floor(maxCells/20))),domainCellsPerPair:Math.min(1000000,Math.max(1,maxCells*5)),maxBoxes:64}})
+ const maxPairs=10000,maxDomainCells=Math.min(8000000,maxCells*100)
+ const faceCount=body.brep.faces.length
+ const pairCount=Math.min(maxPairs,faceCount*(faceCount-1)/2)
+ const exactDiagnostic=inspectWithinFaces.value&&inspectExactBoundary.value
+ // Reserve trim-domain work for the full requested pair prefix.
+ const domainShare=exactDiagnostic?Math.floor(maxDomainCells/Math.max(1,pairCount)):maxDomainCells
+ const limits={maxPairs,maxCells,maxDomainCells,cellsPerPair:Math.min(100000,Math.max(1,Math.floor(maxCells/20))),
+  domainCellsPerPair:Math.max(1,Math.min(1000000,maxCells*5,domainShare)),maxBoxes:64}
+ void faceContactsWorker.run({...inspectWithinFaces.value?{kind:'selfIntersection' as const,maxSpans:Math.min(maxCells,100000),...(exactDiagnostic?{boundaryAudit:{exactWork:Math.min(maxCells*100,1000000),trimPairs:10000,trimCells:Math.min(maxCells,100000),trimDomainCells:Math.min(maxCells*100,1000000),localContacts:true}}:{})}:{kind:'faceContacts' as const},model:body.brep,toleranceUv:1e-8,limits})
  .then(value=>{if(valid())faceContactsResult.value=value})
  .catch(()=>{if(valid())faceContactsError.value=label('Не удалось проверить контакты граней. Повторите проверку; при повторном отказе проверьте структуру модели.','Could not inspect face contacts. Retry; if it fails again, inspect the model structure.')})
  .finally(()=>{if(valid())faceContactsPending.value=false})
@@ -67,6 +77,23 @@ watchEffect(onCleanup=>{
 const faceContactDefects=computed(()=>faceContactsResult.value?.pairs.filter(p=>p.witness!==null)??[])
 const faceContactSelected=computed(()=>faceContactDefects.value[faceContactIndex.value])
 const faceContactPoint=computed(()=>faceContactSelected.value?.witness?.pointIntervalMm.map(d=>d[0]*.5+d[1]*.5))
+const unresolvedFacePairs=computed(()=>faceContactsResult.value?.pairs.filter(p=>p.status==='pair-unresolved')??[])
+const unresolvedFacePairLines=computed(()=>{
+ const model=selectedBody.value?.brep,pair=unresolvedFacePairs.value[unresolvedFacePairIndex.value]
+ if(!diagnosticsOpen.value||!faceContactsOpen.value||!model||!pair)return []
+ return pair.faces.flatMap((face,side)=>{
+  const {outer,holes}=model.faces[face]
+  return [outer,...holes].flatMap(wire=>model.loops[wire].coedges.map((use,index)=>{
+   const {curve}=model.edges[use.edge]
+   const trim=(use as typeof use&{trim?:{curveParameter:[number,number]}}).trim
+   const points=trim?evaluateNurbsCurvePoints(curve,Array.from({length:25},(_,i)=>{
+    const [start,end]=trim.curveParameter
+    return i===24?end:start+(end-start)*i/24
+   })):sampleNurbsCurve(curve,24)
+   return {key:face+'-'+wire+'-'+index,face,side,points}
+  }))
+ })
+})
 
 const sectionInputErrors=ref<Record<string,boolean>>({})
 function sectionValidity(key:string,valid:boolean){if(valid)delete sectionInputErrors.value[key];else sectionInputErrors.value[key]=true}
@@ -122,5 +149,5 @@ const collapsedSectionPoints=computed(()=>{
  const sources=new Set(section.collapsedSegmentTriangles)
  return section.contours.flatMap(contour=>contour.sourceTriangles.flatMap((source,i)=>sources.has(source)?[contour.points[i]]:[]))
 })
-  return { diagnosticPanel, diagnosticsOpen, sectionZ, sectionNormal, diagnosticsRevision, boundaryOpen, boundaryBudget, boundaryRevision, boundaryAgreementPending, boundaryIndex, boundaryResult, boundaryError, boundaryBudgetInvalid, boundaryDefects, boundarySelected, boundaryLine, faceContactsOpen, faceContactsBudget, faceContactsRevision, faceContactsPending, faceContactIndex, inspectWithinFaces, inspectExactBoundary, faceContactsResult, faceContactsError, faceContactsBudgetInvalid, faceContactDefects, faceContactSelected, faceContactPoint, sectionValidity, sectionInputInvalid, sectionErrorMessage, diagnosticsPending, diagnostics, intersectionInspection, intersectionPending, intersectionWork, intersectionIndex, selectedIntersection, selectedIntersectionLines, collapsedSectionPoints }
+  return { diagnosticPanel, diagnosticsOpen, sectionZ, sectionNormal, diagnosticsRevision, boundaryOpen, boundaryBudget, boundaryRevision, boundaryAgreementPending, boundaryIndex, boundaryResult, boundaryError, boundaryBudgetInvalid, boundaryDefects, boundarySelected, boundaryLine, faceContactsOpen, faceContactsBudget, faceContactsRevision, faceContactsPending, faceContactIndex, inspectWithinFaces, inspectExactBoundary, faceContactsResult, faceContactsError, faceContactsBudgetInvalid, faceContactDefects, faceContactSelected, faceContactPoint, unresolvedFacePairs, unresolvedFacePairIndex, unresolvedFacePairLines, sectionValidity, sectionInputInvalid, sectionErrorMessage, diagnosticsPending, diagnostics, intersectionInspection, intersectionPending, intersectionWork, intersectionIndex, selectedIntersection, selectedIntersectionLines, collapsedSectionPoints }
 }

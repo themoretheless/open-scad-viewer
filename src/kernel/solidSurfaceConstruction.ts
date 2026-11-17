@@ -3,7 +3,8 @@ import {reverseNurbsCurve} from './nurbsCurve'
 import type {DirectDocument} from '../app/directModeling'
 import type {SolidNurbsSurface} from './solidNurbs'
 import {loftAlignedNurbsCurves,sweepNurbsCurve,coonsNurbsPatch,framedSweepNurbsCurve,type FramedSweepResult,prepareCoonsBoundaryWeights,type CoonsBoundaryPreparation} from './nurbsConstructors'
-import {createG2WorldRunout,type G2RunoutReport} from './geometricG2'
+import {evaluateNurbsSurface} from './nurbsSurface'
+import {createG2WorldRunout,strongestRunoutCurvature,type G2RunoutReport} from './geometricG2'
 import {applySolidSweepBody,type SolidSweepBodyOptions} from './solidSweepBody'
 
 export type SolidSurfaceConstruction = 'nurbs-loft'|'nurbs-sweep'|'nurbs-patch'|'nurbs-runout'
@@ -28,7 +29,7 @@ export interface SolidSurfaceBuildOptions {kind:SolidSurfaceConstruction;ids:str
  body?:Pick<SolidSweepBodyOptions,'operation'|'targetId'|'targetIds'|'name'|'tessellation'>}
 const SOLID_SURFACE_BUILDS = new Set<string>(['nurbs-loft','nurbs-sweep','nurbs-patch','nurbs-runout'])
 export function isSolidSurfaceBuild(kind:unknown):kind is SolidSurfaceConstruction{return typeof kind==='string'&&SOLID_SURFACE_BUILDS.has(kind)}
-export function buildSolidSurface(document:DirectDocument,p:SolidSurfaceBuildOptions):{document:DirectDocument|null;error:string;report:FramedSweepResult['report']|null;patchReports?:CoonsBoundaryPreparation['report'][];runoutReport?:G2RunoutReport}{
+export function buildSolidSurface(document:DirectDocument,p:SolidSurfaceBuildOptions):{document:DirectDocument|null;error:string;report:FramedSweepResult['report']|null;patchReports?:CoonsBoundaryPreparation['report'][];runoutReport?:G2RunoutReport;runoutWitnessPoint?:[number,number,number]}{
  let report:FramedSweepResult['report']|null=null
  try{
   if(p.kind==='nurbs-runout'){
@@ -37,7 +38,13 @@ export function buildSolidSurface(document:DirectDocument,p:SolidSurfaceBuildOpt
    if(p.ids.length!==3||new Set(p.ids).size!==3||!source||!plane||!curve||!p.runout)throw Error('RUNOUT_INPUTS')
    if(curve.curve.controlPoints[0]?.length!==3)throw Error('RUNOUT_TARGET: select a spatial boundary curve')
    const result=createG2WorldRunout(source.surface,plane.surface,curve.curve,p.runout)
-   if(!result.report.complete||!result.report.withinTolerance)return {document:null,error:result.report.fields.some(f=>f.curvatureDecision==='exceeds')?'RUNOUT_CURVATURE_LIMIT':result.report.seamWithinTolerance&&!result.report.fieldComplete?'RUNOUT_FIELD_UNPROVEN':'RUNOUT_G2_UNPROVEN',report:null,runoutReport:result.report}
+   if(!result.report.complete||!result.report.withinTolerance){
+    const witness=strongestRunoutCurvature(result.report)
+    const patch=witness&&result.patches[witness.patch]
+    const point=patch&&witness?evaluateNurbsSurface(patch,...witness.uv).point:undefined
+    const runoutWitnessPoint=point?.length===3&&point.every(Number.isFinite)?point as [number,number,number]:undefined
+    return {document:null,error:result.report.fields.some(f=>f.curvatureDecision==='exceeds')?'RUNOUT_CURVATURE_LIMIT':result.report.seamWithinTolerance&&!result.report.fieldComplete?'RUNOUT_FIELD_UNPROVEN':'RUNOUT_G2_UNPROVEN',report:null,runoutReport:result.report,...runoutWitnessPoint?{runoutWitnessPoint}:{}}
+   }
    const surfaces=result.patches.map((surface,i)=>({id:i===0?p.id:`${p.id}:${i}`,name:`G2 transition ${i+1}`,surface,segmentsU:24,segmentsV:24,...p.group?{group:p.group}:{}}))
    if(document.surfaces?.length){
     const existingIds=new Set(document.surfaces.map(old=>old.id))

@@ -121,3 +121,36 @@ fn fillet_family_route_preserves_native_selection_and_refusal() {
         assert_eq!(error.code, "BREP_INVALID_INPUT");
     }
 }
+
+
+#[path = "../../brep-core/tests/support/mixed_boolean.rs"]
+mod mixed_boolean_fixture;
+
+#[test]
+fn mixed_boolean_recovers_closed_models_across_the_bridge() {
+    let a = mixed_boolean_fixture::bent_degree_one_box();
+    let b = cuboid([0.25, -0.25, 0.5], [0.75, 1.25, 1.5]).unwrap();
+    let requests = [
+        ("intersection", 11. / 32., 1),
+        ("union", 45. / 32., 1),
+        ("difference", 21. / 32., 1),
+        ("xor", 34. / 32., 2),
+    ].map(|(operation, volume, bodies)| (
+        json!({"op":"brep_nurbs_boolean", "operation":operation,"a":&a,"b":&b}), volume, bodies,
+    ));
+    if let Some(path) = std::env::var_os("OSV_MIXED_BOOLEAN_WASM_REQUESTS") {
+        let fixture: Vec<_> = requests.iter().map(|(request, volume, bodies)| {
+            json!({"request":request,"volume":volume,"bodies":bodies})
+        }).collect();
+        std::fs::write(path, value_codec::to_string(&fixture).unwrap()).unwrap();
+    }
+    for (request, expected, bodies) in requests {
+        let response = dispatch(request).unwrap();
+        let model: Model = value_codec::from_value(response).unwrap();
+        assert_eq!(model.bodies.len(), bodies);
+        assert!(brep_topology::explorer::boundary_edges(&model.0).is_empty());
+        let volume = brep_core::analysis::mass_properties(&model, 1e-6, 100_000)
+            .unwrap().signed_volume_mm3;
+        assert!((volume - expected).abs() < 1e-6);
+    }
+}

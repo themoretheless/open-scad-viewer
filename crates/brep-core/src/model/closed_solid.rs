@@ -116,7 +116,11 @@ pub use boolean_material::{
 mod volume;
 pub use volume::{VolumeLimits, VolumeReport};
 mod material_box;
+pub(crate) use material_box::open_boundary_material;
 mod separation;
+mod material_set;
+pub(crate) use material_set::{classify_enclosed_operand, enclosed_boolean_policy, separated_by_cavity};
+pub use material_set::{QualifiedMaterialSet, qualify_material_set};
 pub use material_box::{
     QualifiedSurfaceMaterialBox, SurfaceMaterialBoxLimits, qualify_surface_material_box,
 };

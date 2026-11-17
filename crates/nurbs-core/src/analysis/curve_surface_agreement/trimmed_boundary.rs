@@ -45,6 +45,38 @@ fn lifted_basis(
     Some((indices, knots))
 }
 
+// Exact basis values on the native span, using the right-hand
+// polynomial at an interior knot and the left-hand one at the terminal end.
+fn station_basis(knots: &[f64], degree: usize, count: usize, at: f64)
+    -> Option<(usize, Vec<Q>)>
+{
+    if degree > 8 || at < knots[degree] || at > knots[count] {
+        return None;
+    }
+    let span = if at == knots[count] {
+        (degree..count).rfind(|&i| knots[i] < knots[i+1])?
+    } else {
+        knots.partition_point(|&k| k <= at).checked_sub(1)?
+    };
+    let q = |v| Q::from_float(v).unwrap();
+    let at = q(at);
+    let zero = q(0.);
+    let mut basis = vec![q(1.); degree + 1];
+    for j in 1..=degree {
+        let mut carry = zero.clone();
+        for i in 0..j {
+            let left = &at - q(knots[span + 1 - j + i]);
+            let right = q(knots[span + 1 + i]) - &at;
+            let width = &left + &right;
+            let term = if width == zero { zero.clone() } else { &basis[i] / width };
+            basis[i] = carry + &right * &term;
+            carry = left * term;
+        }
+        basis[j] = carry;
+    }
+    Some((span - degree, basis))
+}
+
 pub(super) fn verify(
     c: &Curve,
     p: &Curve,
@@ -125,13 +157,21 @@ pub(super) fn verify(
         } else {
             None
         };
-        let station = index.is_none()
-            && degree == 1
-            && count == 2
-            && low < at
-            && at < high
-            && fixed_knots == &[low, low, high, high];
-        if index.is_none() && !station {
+        let station_work = if index.is_none() {
+            let n = (degree + 1) as u64;
+            8 * n * (n + counts[free] as u64)
+        } else {
+            0
+        };
+        if station_work >= max_work {
+            continue;
+        }
+        let station = if index.is_none() {
+            station_basis(fixed_knots, degree, count, at)
+        } else {
+            None
+        };
+        if index.is_none() && station.is_none() {
             continue;
         }
         let free_knots = knots[free];
@@ -165,7 +205,6 @@ pub(super) fn verify(
             values.push(*w);
         }
         let q = |v| Q::from_float(v).unwrap();
-        let t = station.then(|| (q(at) - q(low)) / (q(high) - q(low)));
         let row = |i: usize| -> Option<[f64; 4]> {
             let control = |j| {
                 let (u, v) = if fixed == 0 { (j, i) } else { (i, j) };
@@ -175,19 +214,25 @@ pub(super) fn verify(
             if let Some(index) = index {
                 return Some(control(index));
             }
-            let [a, b] = [control(0), control(1)];
-            if a[3] != b[3] {
+            let (start, basis) = station.as_ref()?;
+            let mut homogeneous = std::array::from_fn::<_, 4, _>(|_| q(0.));
+            for (offset, coefficient) in basis.iter().enumerate() {
+                let p = control(start + offset);
+                let weight = q(p[3]) * coefficient;
+                for k in 0..3 {
+                    homogeneous[k] += q(p[k]) * &weight;
+                }
+                homogeneous[3] += weight;
+            }
+            if homogeneous[3] <= q(0.) {
                 return None;
             }
-            let t = t.as_ref()?;
-            let mut point = a;
-            for k in 0..3 {
-                let exact = q(a[k]) + t * (q(b[k]) - q(a[k]));
-                point[k] = exact
-                    .to_f64()
-                    .filter(|&x| Q::from_float(x) == Some(exact))?;
-            }
-            Some(point)
+            Some([
+                exact_float(&homogeneous[0] / &homogeneous[3])?,
+                exact_float(&homogeneous[1] / &homogeneous[3])?,
+                exact_float(&homogeneous[2] / &homogeneous[3])?,
+                exact_float(homogeneous[3].clone())?,
+            ])
         };
         let Some(trace) = controls.into_iter().map(row).collect::<Option<Vec<_>>>() else {
             continue;
@@ -236,7 +281,7 @@ pub(super) fn verify(
             &arena,
             &tolerance,
             Limits {
-                max_work,
+                max_work: max_work - station_work,
                 ..Limits::default()
             },
             None,
@@ -260,7 +305,10 @@ pub(super) fn verify(
             [arena.leaf(line + 6).unwrap(), arena.leaf(line + 7).unwrap()],
             reversed,
         )
-        .map(Some)
+        .map(|mut proof| {
+            proof.work_used += station_work;
+            Some(proof)
+        })
         .map_err(|_| crate::input("Invalid original tensor boundary clock proof"));
     }
     Ok(None)

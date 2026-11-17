@@ -84,9 +84,36 @@ fn run(out: &mut ShellRepair, policy: ShellRepairPolicy) -> Result<()> {
         return readmit(out, initial.candidate().clone(), policy.readmit);
     }
     if !initial.geometry.boundary.proven {
-        return Err(refused(
-            "Shell repair requires a complete embedded original boundary",
-        ));
+        let boundary = &initial.geometry.boundary;
+        let detail = if let Some(edge) = boundary.agreement.uses.iter().find(|edge| {
+            !edge.decision.as_ref().is_some_and(|decision| {
+                decision.outcome == cad_predicates::BezierIdentity::Equal
+            })
+        }) {
+            format!("edge {} on face {} has no exact lift proof", edge.edge, edge.face)
+        } else if let Some(&(face, wire, _)) = boundary.agreement.joins.iter()
+            .find(|(_, _, closed)| *closed != Some(true))
+        {
+            format!("wire {wire} on face {face} has no exact closure proof")
+        } else if !boundary.trim.all_valid {
+            "one or more face trims are unresolved".to_owned()
+        } else if let Some(face) = boundary.intersections.faces.faces.iter()
+            .find(|face| !face.absence_proven())
+        {
+            format!("face {} has no injectivity proof", face.face)
+        } else if let Some(pair) = boundary.intersections.pairs.pairs.iter().find(|pair| {
+            pair.boundary.is_none()
+                && !pair.hull_disjoint
+                && pair.volume_separation.is_none()
+                && !pair.result.as_ref().is_some_and(|report| report.absence_proven)
+        }) {
+            format!("faces {:?} have no admissible contact proof ({})", pair.faces, pair.reason)
+        } else if let Some(pair) = boundary.intersections.pairs.next_pair {
+            format!("face contact search stopped before pair {pair:?}")
+        } else {
+            "boundary orientation or coverage remains unproved".to_owned()
+        };
+        return Err(refused(&format!("Shell repair requires a complete embedded original boundary: {detail}")));
     }
     let parents = parents.ok_or_else(|| refused("Shell containment forest is unresolved"))?;
     let n = out.original.shells.len();

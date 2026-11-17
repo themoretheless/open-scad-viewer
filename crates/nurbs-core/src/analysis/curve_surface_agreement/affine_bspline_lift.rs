@@ -34,11 +34,19 @@ pub(super) fn verify_ranges(
     uv_range: [f64; 2],
     max_work: u64,
 ) -> Result<Option<BezierIdentityDecision>> {
+    // A shared basis and clock can be checked directly after lifting the UV
+    // controls even when both curves consist of a single Bézier span.
+    let shared_basis = !reversed
+        && world_range == uv_range
+        && world.degree == uv.degree
+        && world.knots == uv.knots
+        && world.weights == uv.weights;
     if [world, uv]
         .iter()
         .any(|c| c.degree == 0 || c.degree > 32 || c.control_points.len() > 33)
         || (world.control_points.len() == world.degree + 1
-            && uv.control_points.len() == uv.degree + 1)
+            && uv.control_points.len() == uv.degree + 1
+            && !shared_basis)
         || world.control_points[0].len() != 3
         || uv.control_points[0].len() != 2
     {

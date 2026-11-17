@@ -101,7 +101,21 @@ pub(crate) fn active_pcurves(coedge: &Coedge) -> Result<Vec<Curve>> {
     )
 }
 
-pub(crate) fn restrict_pcurve(curve: &Curve, [a, b]: [Q; 2]) -> Result<Vec<Curve>> {
+/// Exact homogeneous Bernstein span in traversal order.
+pub struct ExactPcurveSpan {
+    pub interval: [Q; 2],
+    pub poles: Vec<Point>,
+}
+
+pub(crate) fn restrict_pcurve(curve: &Curve, interval: [Q; 2]) -> Result<Vec<Curve>> {
+    exact_pcurve_spans(curve, interval)?.into_iter().map(|span| {
+        let mut domain = span.interval;
+        domain.sort();
+        materialize_span(curve, &span.poles, &domain)
+    }).collect()
+}
+
+pub(crate) fn exact_pcurve_spans(curve: &Curve, [a, b]: [Q; 2]) -> Result<Vec<ExactPcurveSpan>> {
     curve.validate()?;
     let [lo, hi] = [(&a).min(&b).clone(), (&a).max(&b).clone()];
     let [start, end] = curve.domain().map(|v| Q::from_float(v).unwrap());
@@ -139,14 +153,34 @@ pub(crate) fn restrict_pcurve(curve: &Curve, [a, b]: [Q; 2]) -> Result<Vec<Curve
         .windows(2)
         .map(|clock| {
             let interval = [clock[0].clone(), clock[1].clone()];
-            let net = exact_curve_bernstein_interval(curve, &interval[0], &interval[1])?;
-            // On a reversed trim the net is already reversed. Its new natural
-            // domain must still increase.
-            let mut domain = interval;
-            domain.sort();
-            materialize_span(curve, &net, &domain)
+            let poles = exact_curve_bernstein_interval(curve, &interval[0], &interval[1])?;
+            Ok(ExactPcurveSpan { interval, poles })
         })
         .collect()
+}
+
+/// Materialize an ascending restriction in the original knot clock. Adjacent
+/// Bernstein spans share one pole after an exact positive weight rescaling.
+pub(crate) fn restrict_continuous_pcurve(curve: &Curve, interval: [f64; 2]) -> Result<Curve> {
+    let mut pieces = restrict_pcurve(curve, interval.map(|value| Q::from_float(value).unwrap()))?
+        .into_iter();
+    let mut result = pieces.next().ok_or_else(|| unsupported("Empty pcurve restriction"))?;
+    for piece in pieces {
+        if result.control_points.last() != piece.control_points.first() {
+            return Err(unsupported("Pcurve restriction has a discontinuous join"));
+        }
+        let q = |value| Q::from_float(value).unwrap();
+        let gauge = q(*result.weights.last().unwrap()) / q(piece.weights[0]);
+        let weights = piece.weights.iter().skip(1)
+            .map(|&weight| representable(&(q(weight) * &gauge)))
+            .collect::<Result<Vec<_>>>()?;
+        result.knots.pop();
+        result.knots.extend_from_slice(&piece.knots[curve.degree + 1..]);
+        result.control_points.extend(piece.control_points.into_iter().skip(1));
+        result.weights.extend(weights);
+    }
+    result.validate().map_err(|_| unsupported("Restricted pcurve exceeds the BRep basis limits"))?;
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -174,8 +208,12 @@ mod tests {
             pair[0].control_points.last() == pair[1].control_points.first()
         }));
         let reverse = restrict_pcurve(&curve, range([1., 0.125])).unwrap();
+        assert_eq!(reverse.len(), forward.len());
         assert_eq!(reverse[0].control_points[0], vec![0., 0.]);
         assert_eq!(reverse[3].control_points[1], vec![0.5, 0.]);
+        for (forward_span, reverse_span) in forward.iter().rev().zip(&reverse) {
+            assert!(forward_span.control_points.iter().rev().eq(&reverse_span.control_points));
+        }
         assert!(restrict_pcurve(&curve, range([0.5, 0.5])).is_err());
         assert!(restrict_pcurve(&curve, range([0.5, 1.25])).is_err());
     }

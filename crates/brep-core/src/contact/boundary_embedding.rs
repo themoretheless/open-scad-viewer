@@ -16,6 +16,7 @@ pub struct Limits {
 }
 pub struct Report {
     pub proven: bool,
+    pub local_contact_faces: Vec<usize>,
     pub hull_contacts: Vec<crate::boundary_hull_contact::Certificate>,
     pub agreement: boundary_agreement::ExactReport,
     pub trim: face_domain::TrimAudit,
@@ -26,6 +27,303 @@ pub struct Report {
 /// stage; callers must not interpret one successful stage as the whole result.
 pub fn inspect(model: &Model, tolerance_uv: f64, limits: Limits) -> Result<Report> {
     inspect_impl(model, tolerance_uv, limits, 0, EmbeddingMode::Plain { compatibility: true })
+}
+/// Classify contacts on independently qualified face pairs for diagnostics.
+/// Whole-body admission still requires exact geometry on every face.
+pub fn inspect_local_contacts(model: &Model, tolerance_uv: f64, limits: Limits) -> Result<Report> {
+    inspect_impl(model, tolerance_uv, limits, 0, EmbeddingMode::LocalContacts)
+}
+/// Audit the numeric trims and chart injectivity on a carrier-based boundary.
+pub fn inspect_active_charts(
+    model: &Model, tolerance_uv: f64, limits: Limits,
+) -> Result<(boundary_agreement::ExactReport, face_domain::TrimAudit, crate::face_injectivity::Report)> {
+    model.validate_active_edge_geometry()?;
+    require_closed_shells(model)?;
+    let agreement = boundary_agreement::verify_exact_active_edges(model, limits.exact_work)?;
+    let trim = face_domain::audit_active_trim_regions(
+        model, tolerance_uv, limits.trim_pairs, limits.trim_cells, limits.trim_domain_cells,
+    )?;
+    let faces = crate::face_injectivity::inspect_active(model, limits.spans)?;
+    Ok((agreement, trim, faces))
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SupportPairEvidence {
+    Disjoint,
+    Unresolved,
+}
+
+pub struct SupportPairAudit {
+    pub pairs: Vec<([usize; 2], SupportPairEvidence)>,
+    pub total_pairs: usize,
+    pub cells: usize,
+}
+
+/// Prove disjointness on the untrimmed supports, a superset of the active
+/// faces. Shared boundaries and overlapping support hulls need a trim-aware
+/// proof. Unvisited pairs are represented by the unreported suffix.
+pub fn inspect_active_support_pairs(model: &Model, limits: face_contacts::Limits) -> Result<SupportPairAudit> {
+    model.validate_active_edge_geometry()?;
+    require_closed_shells(model)?;
+    if !(1..=100_000).contains(&limits.pairs)
+        || !(1..=1_000_000).contains(&limits.cells)
+        || !(1..=100_000).contains(&limits.cells_per_pair)
+    {
+        return Err(Error::new("BREP_CONTACT_BUDGET", "Use positive bounded support-pair budgets"));
+    }
+    let n = model.faces.len();
+    let mut out = SupportPairAudit {
+        pairs: Vec::new(), total_pairs: n * n.saturating_sub(1) / 2, cells: 0,
+    };
+    let boxes: Vec<[[f64; 2]; 3]> = model.faces.iter().map(|face| {
+        let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
+        for pole in face.surface.control_points.iter().flatten() {
+            for (axis, [lo, hi]) in bounds.iter_mut().enumerate() {
+                *lo = lo.min(pole[axis]);
+                *hi = hi.max(pole[axis]);
+            }
+        }
+        bounds
+    }).collect();
+    for a in 0..n {
+        for b in a + 1..n {
+            if out.pairs.len() == limits.pairs || out.cells == limits.cells {
+                return Ok(out);
+            }
+            out.cells += 1;
+            let mut separate = (0..3).any(|axis| {
+                boxes[a][axis][1] < boxes[b][axis][0] || boxes[b][axis][1] < boxes[a][axis][0]
+            });
+            if !separate {
+                let allowance = (limits.cells - out.cells).min(limits.cells_per_pair - 1);
+                let (proved, used) = crate::control_hull_separation::inspect(
+                    &model.faces[a].surface, &model.faces[b].surface, allowance,
+                );
+                separate = proved;
+                out.cells += used;
+            }
+            let evidence = if separate { SupportPairEvidence::Disjoint } else { SupportPairEvidence::Unresolved };
+            out.pairs.push(([a, b], evidence));
+        }
+    }
+    Ok(out)
+}
+/// A coordinate plane can touch a patch only along its boundary row when
+/// all poles lie on one side and one other complete row is strictly off
+/// the plane. Multiple rows may coincide with the plane for G2 contact.
+pub fn inspect_active_plane_row_contacts(
+    model: &Model, max_work: u64,
+) -> Result<Vec<([usize; 2], usize)>> {
+    require_closed_shells(model)?;
+    let evidence = boundary_agreement::verify_exact_active_edges(model, max_work)?;
+    let exact_uses: std::collections::BTreeSet<_> = evidence.uses.iter()
+        .filter(|entry| entry.decision.as_ref().is_some_and(|d| {
+            d.outcome == cad_predicates::BezierIdentity::Equal
+        }))
+        .map(|entry| (entry.face, entry.edge)).collect();
+    let mut owners = std::collections::BTreeMap::<usize, Vec<(usize, usize, f64)>>::new();
+    for (face, f) in model.faces.iter().enumerate() {
+        for axis in 0..3 {
+            let offset = f.surface.control_points[0][0][axis];
+            if !f.surface.control_points.iter().flatten().all(|pole| pole[axis] == offset) {
+                continue;
+            }
+            for wire in std::iter::once(f.outer).chain(f.holes.iter().copied()) {
+                for coedge in &model.loops[wire].coedges {
+                    if coedge.trim().is_none() && exact_uses.contains(&(face, coedge.edge)) {
+                        owners.entry(coedge.edge).or_default().push((face, axis, offset));
+                    }
+                }
+            }
+        }
+    }
+    let mut contacts = Vec::new();
+    for (face, f) in model.faces.iter().enumerate() {
+        let patch = &f.surface;
+        let knots = [&patch.knots_u, &patch.knots_v];
+        let degree = [patch.degree_u, patch.degree_v];
+        let size = [patch.control_points.len(), patch.control_points[0].len()];
+        let periodic = [patch.periodic_u, patch.periodic_v];
+        let domain: [[f64; 2]; 2] = std::array::from_fn(|i| {
+            [knots[i][degree[i]], knots[i][size[i]]]
+        });
+        for coedge in &model.loops[f.outer].coedges {
+            if coedge.trim().is_some() || !exact_uses.contains(&(face, coedge.edge)) {
+                continue;
+            }
+            let Some(planes) = owners.get(&coedge.edge) else { continue };
+            let p = &coedge.pcurve;
+            let [start, end] = p.control_points.as_slice() else { continue };
+            if p.degree != 1 || p.periodic { continue; }
+            for fixed in 0..2 {
+                let varying = 1 - fixed;
+                if periodic[fixed] || size[fixed] != degree[fixed] + 1
+                    || knots[fixed].iter().any(|v| !domain[fixed].contains(v))
+                    || start[fixed] != end[fixed]
+                    || ![domain[varying], [domain[varying][1], domain[varying][0]]]
+                        .contains(&[start[varying], end[varying]]) {
+                    continue;
+                }
+                let side = if start[fixed] == domain[fixed][0] { 0 }
+                    else if start[fixed] == domain[fixed][1] { degree[fixed] }
+                    else { continue };
+                // Only the opposite boundary row has positive weight at
+                // the opposite parameter endpoint. It also has positive
+                // weight at every interior parameter of this Bézier axis.
+                let opposite = degree[fixed] - side;
+                let row = |j: usize| (0..size[varying]).map(move |i: usize| {
+                    if fixed == 0 { &patch.control_points[j][i] }
+                    else { &patch.control_points[i][j] }
+                });
+                for &(plane, axis, offset) in planes {
+                    if face == plane || !row(side).all(|p| p[axis] == offset) {
+                        continue;
+                    }
+                    let all = || patch.control_points.iter().flatten().map(|p| p[axis]);
+                    if (all().all(|h| h >= offset) && row(opposite).all(|p| p[axis] > offset))
+                        || (all().all(|h| h <= offset) && row(opposite).all(|p| p[axis] < offset))
+                    {
+                        contacts.push(([face.min(plane), face.max(plane)], coedge.edge));
+                    }
+                }
+            }
+        }
+    }
+    contacts.sort_unstable();
+    contacts.dedup();
+    Ok(contacts)
+}
+/// Search a numeric trim against the other face's complete support. Only
+/// absence transfers to the trimmed pair. The caller must select a numeric
+/// face whose material domain does not use symbolic endpoints.
+pub(crate) fn inspect_trim_against_support(
+    model: &Model, [trimmed, support]: [usize; 2], tolerance_uv: f64,
+    cells: usize, domain_cells: usize,
+) -> Result<nurbs_core::surface_contact_search::Report> {
+    use nurbs_core::surface_contact_search::{self, DomainClassification, DomainClassifier};
+    struct FullChart;
+    impl DomainClassifier for FullChart {
+        fn classify_domain(&self, _: [[f64; 2]; 2], _: usize) -> Result<DomainClassification> {
+            Ok(DomainClassification { location: nurbs_core::trim_domain::Location::Inside, cells: 0 })
+        }
+    }
+    let kept = face_domain::FaceDomain::new(model, trimmed, tolerance_uv)?;
+    surface_contact_search::search_domains(
+        &model.faces[trimmed].surface, &model.faces[support].surface,
+        [&kept.region, &FullChart], cells, domain_cells,
+    )
+}
+/// Return a shared vertex containing every possible contact of two complete
+/// face supports. Presence of contact at that vertex is a separate claim.
+pub fn inspect_active_support_vertex(model: &Model, faces: [usize; 2]) -> Result<Option<usize>> {
+    model.validate_active_edge_geometry()?;
+    require_closed_shells(model)?;
+    if faces[0] == faces[1] || faces.iter().any(|&face| face >= model.faces.len()) {
+        return Err(Error::new("BREP_INVALID_INPUT", "Select two existing distinct faces"));
+    }
+    Ok(crate::boundary_hull_contact::support_vertex_contact(model, faces))
+}
+/// Combine support localization with an exact lift of a boundary endpoint
+/// from each incident face. The proof does not require whole-edge identity.
+pub fn inspect_exact_active_vertex_contact(
+    model: &Model, faces: [usize; 2], max_work: u64,
+) -> Result<Option<usize>> {
+    if !(1..=1_000_000).contains(&max_work) {
+        return Err(Error::new("BREP_AGREEMENT_BUDGET", "Use a positive bounded vertex lift budget"));
+    }
+    let Some(vertex) = inspect_active_support_vertex(model, faces)? else {
+        return Ok(None);
+    };
+    Ok(exact_vertex_lifts(model, faces, vertex, max_work)?.then_some(vertex))
+}
+
+pub(crate) fn exact_vertex_lifts(
+    model: &Model, faces: [usize; 2], vertex: usize, max_work: u64,
+) -> Result<bool> {
+    let point = model.vertices[vertex].point.to_vec();
+    let constant = crate::Curve {
+        degree: 1, knots: vec![0., 0., 1., 1.],
+        control_points: vec![point.clone(), point], weights: vec![1., 1.],
+        periodic: false,
+    };
+    let mut remaining = max_work;
+    for face in faces {
+        let f = &model.faces[face];
+        let mut confirmed = false;
+        for c in std::iter::once(f.outer).chain(f.holes.iter().copied())
+            .flat_map(|wire| &model.loops[wire].coedges)
+        {
+            let mut vertices = model.edges[c.edge].vertices;
+            if c.reversed { vertices.reverse(); }
+            let domain = c.pcurve.domain();
+            let interval = c.trim().map_or(domain, |t| t.pcurve_parameter);
+            for (end, v) in vertices.into_iter().enumerate() {
+                if v != vertex || remaining == 0 { continue; }
+                let t = if interval[end] == domain[0] { 0. }
+                    else if interval[end] == domain[1] { 1. }
+                    else { continue };
+                if let Some(proof) = nurbs_core::curve_surface_agreement::verify_exact_point(
+                    &constant, &c.pcurve, &f.surface, false, t, remaining,
+                )? {
+                    remaining -= proof.work_used;
+                    confirmed |= proof.point_equality == cad_predicates::BezierIdentity::Equal;
+                }
+            }
+            if confirmed { break; }
+        }
+        if !confirmed { return Ok(false); }
+    }
+    Ok(true)
+}
+#[path = "height_fiber_seam.rs"]
+mod height_fiber_seam;
+
+/// Exact contact on a common natural boundary of two patches with the
+/// same strictly monotone height clock.
+pub fn inspect_active_height_fiber_seams(
+    model: &Model, max_work: u64,
+) -> Result<Vec<([usize; 2], usize)>> {
+    require_closed_shells(model)?;
+    let agreement = boundary_agreement::verify_exact_active_edges(model, max_work)?;
+    let mut owners = std::collections::BTreeMap::<usize, Vec<usize>>::new();
+    for entry in agreement.uses {
+        if entry.decision.is_some_and(|d| d.outcome == cad_predicates::BezierIdentity::Equal) {
+            owners.entry(entry.edge).or_default().push(entry.face);
+        }
+    }
+    let mut contacts = Vec::new();
+    for (edge, faces) in owners {
+        if let [a,b] = faces.as_slice() {
+            if a != b && (height_fiber_seam::prove(model, [*a,*b], edge)
+                || height_fiber_seam::prove_abutting_heights(model, [*a,*b], edge))
+            {
+                contacts.push(([(*a).min(*b), (*a).max(*b)], edge));
+            }
+        }
+    }
+    Ok(contacts)
+}
+/// Test admission when the caller only needs a verdict. A failed prerequisite
+/// needs no trim or pair-contact search. Use inspect for a complete report.
+pub fn is_proven(model: &Model, tolerance_uv: f64, limits: Limits) -> Result<bool> {
+    Ok(admission(model, tolerance_uv, limits)? == Admission::Proven)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Admission {
+    BoundaryUnqualified,
+    EmbeddingUnqualified,
+    Proven,
+}
+
+pub fn admission(model: &Model, tolerance_uv: f64, limits: Limits) -> Result<Admission> {
+    let agreement = inspect_boundary_agreement(model, limits.exact_work)?;
+    if !agreement.all_equal || !agreement.all_joins_exact {
+        return Ok(Admission::BoundaryUnqualified);
+    }
+    let report = inspect_after_agreement(
+        model, tolerance_uv, limits, 0, EmbeddingMode::Plain { compatibility: true }, agreement,
+    )?;
+    Ok(if report.proven { Admission::Proven } else { Admission::EmbeddingUnqualified })
 }
 /// Optional independent shared whole-chart oblique injectivity cell budget.
 pub fn inspect_with_linear(
@@ -88,6 +386,7 @@ pub fn inspect_sweep_with_projections(
 /// compatibility mode, or the sweep audit with its caps, projection proposals
 /// and sweep hull checks.
 enum EmbeddingMode<'a> {
+    LocalContacts,
     Plain {
         compatibility: bool,
     },
@@ -142,19 +441,40 @@ fn inspect_impl(
     max_linear_cells: usize,
     mode: EmbeddingMode<'_>,
 ) -> Result<Report> {
-    let (caps, proposals, sweep_hulls, compatibility) = match mode {
-        EmbeddingMode::Plain { compatibility } => (None, &[][..], false, compatibility),
-        EmbeddingMode::Sweep { caps, proposals } => (caps, proposals, true, false),
-    };
+    let agreement = inspect_boundary_agreement(model, limits.exact_work)?;
+    inspect_after_agreement(model, tolerance_uv, limits, max_linear_cells, mode, agreement)
+}
+
+fn inspect_boundary_agreement(model: &Model, max_work: u64) -> Result<boundary_agreement::ExactReport> {
     // Includes connected shells, vertex fans, opposite edge uses and ownership.
     model.validate()?;
+    require_closed_shells(model)?;
+    boundary_agreement::verify_exact(model, max_work)
+}
+
+fn require_closed_shells(model: &Model) -> Result<()> {
     if model.shells.is_empty() || model.shells.iter().any(|s| !s.closed || s.faces.is_empty()) {
         return Err(Error::new(
             "BREP_INVALID_INPUT",
             "Embedding audit requires nonempty closed shells",
         ));
     }
-    let agreement = boundary_agreement::verify_exact(model, limits.exact_work)?;
+    Ok(())
+}
+
+fn inspect_after_agreement(
+    model: &Model,
+    tolerance_uv: f64,
+    limits: Limits,
+    max_linear_cells: usize,
+    mode: EmbeddingMode<'_>,
+    agreement: boundary_agreement::ExactReport,
+) -> Result<Report> {
+    let (caps, proposals, sweep_hulls, compatibility) = match mode {
+        EmbeddingMode::LocalContacts => (None, &[][..], false, true),
+        EmbeddingMode::Plain { compatibility } => (None, &[][..], false, compatibility),
+        EmbeddingMode::Sweep { caps, proposals } => (caps, proposals, true, false),
+    };
     let trim = face_domain::audit_trim_regions(
         model,
         tolerance_uv,
@@ -183,7 +503,26 @@ fn inspect_impl(
         && trim.all_valid
         && winding
         && faces.all_faces_injective;
-    if exact_domain && !sweep_hulls {
+    let local_faces = if !exact_domain && matches!(mode, EmbeddingMode::LocalContacts) {
+        let mut qualified = vec![false; model.faces.len()];
+        for face in &faces.faces {
+            qualified[face.face] = face.absence_proven()
+                && trim.faces.get(face.face).and_then(Option::as_ref).is_some_and(|r|
+                    r.valid == Some(true) && r.winding.first() == Some(&Some(1))
+                );
+        }
+        for &(face, _, closed) in &agreement.joins {
+            qualified[face] &= closed == Some(true);
+        }
+        for edge_use in &agreement.uses {
+            qualified[edge_use.face] &= edge_use.decision.as_ref()
+                .is_some_and(|d| d.outcome == cad_predicates::BezierIdentity::Equal);
+        }
+        Some(qualified)
+    } else {
+        None
+    };
+    if !sweep_hulls && (exact_domain || local_faces.is_some()) {
         // Bound certificate enumeration by the same lexicographic pair prefix.
         let mut visited = 0;
         'pairs: for a in 0..model.faces.len() {
@@ -192,6 +531,9 @@ fn inspect_impl(
                     break 'pairs;
                 }
                 visited += 1;
+                if local_faces.as_ref().is_some_and(|qualified| !qualified[a] || !qualified[b]) {
+                    continue;
+                }
                 if let Some(c) = crate::boundary_hull_contact::certify(model, [a, b]) {
                     hull_contacts.push(c);
                 }
@@ -270,6 +612,8 @@ fn inspect_impl(
         && caps_proven;
     Ok(Report {
         proven,
+        local_contact_faces: local_faces.into_iter().flatten().enumerate()
+            .filter_map(|(face, qualified)| qualified.then_some(face)).collect(),
         hull_contacts,
         agreement,
         trim,
@@ -528,6 +872,7 @@ impl Inspector {
                 && intersections.absence_proven
                 && caps_proven;
             self.result = Some(Report {
+                local_contact_faces: Vec::new(),
                 proven,
                 hull_contacts: std::mem::take(&mut self.hull_contacts),
                 agreement,
@@ -702,6 +1047,7 @@ fn frozen_inspect_impl(
         && intersections.absence_proven
         && caps_proven;
     Ok(Report {
+        local_contact_faces: Vec::new(),
         proven,
         hull_contacts,
         agreement,

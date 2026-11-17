@@ -32,6 +32,35 @@ fn closed_solid_policy(tolerance_uv: f64) -> brep_core::closed_solid::AdmissionP
     }
 }
 
+/// Sew original patch boundaries and return only independently readmitted solids.
+pub(super) fn sew_exact_patches(v: Value) -> Result<Value> {
+    use brep_core::{closed_solid::ShellRepairPolicy, ss_face_membership};
+
+    let keys = ["op", "patches", "maxPairs", "toleranceUv"];
+    if !v.as_object().is_some_and(|object| {
+        object.len() == keys.len() && keys.iter().all(|key| object.contains_key(*key))
+    }) {
+        return Err(input("Exact patch sewing request fields do not match schema"));
+    }
+    let max_pairs: usize = field(&v, "maxPairs")?;
+    let tolerance_uv: f64 = field(&v, "toleranceUv")?;
+    if !(1..=1_000_000).contains(&max_pairs) || !tolerance_uv.is_finite() || tolerance_uv <= 0. {
+        return Err(input("Exact patch sewing requires a bounded pair budget and positive UV tolerance"));
+    }
+    let patches: Vec<brep_core::Model> = field(&v, "patches")?;
+    let policy = closed_solid_policy(tolerance_uv);
+    let solid = ss_face_membership::assemble_exact_patch_solid(
+        &patches,
+        max_pairs,
+        ShellRepairPolicy {
+            establish_forest: policy,
+            establish_orientation: policy,
+            readmit: policy,
+        },
+    )?;
+    Ok(solid.model().to_value())
+}
+
 /// Execute the solid-level Boolean and retain its replayable CAD source.
 pub(super) fn assemble_boolean(v: Value, network: bool) -> Result<Value> {
     use brep_core::{closed_solid, mixed_root_model};
@@ -64,12 +93,7 @@ pub(super) fn assemble_boolean(v: Value, network: bool) -> Result<Value> {
         return Err(input("Closed SS Boolean tolerances must be finite and positive"));
     }
     let policy = closed_solid_policy(tolerance_uv);
-    let admit = |key| -> Result<closed_solid::QualifiedClosedSolid> {
-        closed_solid::qualify(field(&v, key)?, policy)?
-            .into_solid().ok_or_else(|| input("Closed SS Boolean operand is not a qualified solid"))
-    };
-    let a = admit("a")?;
-    let b = admit("b")?;
+    let operands = [field(&v, "a")?, field(&v, "b")?];
     let mut limits = mixed_root_model::ClosedSsBooleanLimits::default();
     limits.volume.absolute_error = volume_error;
     if let Some(axis) = volume_axis {
@@ -98,18 +122,9 @@ pub(super) fn assemble_boolean(v: Value, network: bool) -> Result<Value> {
         cut.tolerance_uv = tolerance_uv;
     }
     let directions = [[0., 0., 1.], [1., 0.317, 0.173], [0.239, 1., 0.419]];
-    use mixed_root_model::QualifiedInteriorSsCensus;
-    let solids = [&a, &b];
-    let (censuses, body, volume_bounds) = if network {
-        QualifiedInteriorSsCensus::assemble_closed_ss_network_boolean_between(
-            solids, operation, &directions, tolerance_mm, limits,
-        )?
-    } else {
-        let (census, body, volume) = QualifiedInteriorSsCensus::assemble_closed_ss_boolean_between(
-            solids, operation, &directions, tolerance_mm, limits,
-        )?;
-        (vec![census], body, volume)
-    };
+    let (censuses, body, volume_bounds) = brep_core::operations::closed_ss_boolean(
+        operands, operation, policy, &directions, tolerance_mm, limits, network,
+    )?;
     let topology = body.topology();
     let mut report = json!({
         "source": v,
@@ -264,7 +279,8 @@ pub(super) fn intersect_periodic_stock_band(v: Value) -> Result<Value> {
 
     let keys = ["op", "side", "stock", "toleranceUv"];
     if !v.as_object().is_some_and(|object| {
-        object.len() == keys.len() && keys.iter().all(|key| object.contains_key(*key))
+        object.len() == keys.len() + usize::from(object.contains_key("mixedVolumeErrorMm3"))
+            && keys.iter().all(|key| object.contains_key(*key))
     }) {
         return Err(input("Periodic stock intersection request fields do not match schema"));
     }
@@ -272,6 +288,10 @@ pub(super) fn intersect_periodic_stock_band(v: Value) -> Result<Value> {
     if !tolerance_uv.is_finite() || tolerance_uv <= 0. {
         return Err(input("Periodic stock intersection needs a positive finite UV tolerance"));
     }
+    let mixed_error = v.get("mixedVolumeErrorMm3").map(|value| {
+        value.as_f64().filter(|error| error.is_finite() && *error > 0.)
+            .ok_or_else(|| input("Mixed volume needs a positive finite accuracy"))
+    }).transpose()?;
     let model: brep_core::Model = field(&v, "side")?;
     let stock: brep_core::Model = field(&v, "stock")?;
     let policy = closed_solid_policy(tolerance_uv);
@@ -315,7 +335,22 @@ pub(super) fn intersect_periodic_stock_band(v: Value) -> Result<Value> {
     let body = QualifiedRootShellPositiveFlux::intersect_periodic_stock_band(
         &side, &stock, Default::default(), periodic_band_limits(2, 0.),
     )?;
-    periodic_band_report(v, &body)
+    let mixed = mixed_error.map(|absolute_error| {
+        let [lo, hi] = stock.bounds()[2];
+        body.to_mixed_body_with_volume(brep_core::mixed_root_model::RootBoundaryVolumeLimits {
+            origin: lo.midpoint(hi), absolute_error,
+            arc_subdivisions: 32, cells: 32768, spans: 131072,
+            ..Default::default()
+        })
+    }).transpose()?;
+    match mixed {
+        Some((model, bounds)) => {
+            let mut report = periodic_band_topology_report(v, &body, &model);
+            report["mixedVolumeBoundsMm3"] = json!(bounds);
+            Ok(report)
+        }
+        None => periodic_band_report(v, &body),
+    }
 }
 
 fn periodic_band_limits(axis: usize, origin: f64) -> brep_core::root_model::RootPeriodicBandLimits {
@@ -369,16 +404,24 @@ pub(super) fn qualify_periodic_band(v: Value) -> Result<Value> {
 }
 
 fn periodic_band_report(v: Value, body: &brep_core::root_model::QualifiedRootShellPositiveFlux) -> Result<Value> {
-    let model = body.to_body()?;
+    let model = body.to_mixed_body()?;
+    Ok(periodic_band_topology_report(v, body, &model))
+}
+
+fn periodic_band_topology_report(
+    v: Value,
+    body: &brep_core::root_model::QualifiedRootShellPositiveFlux,
+    model: &brep_core::mixed_root_model::MixedBrep,
+) -> Value {
     let topology = model.topology();
-    Ok(json!({
+    json!({
         "source": v,
         "bodies": topology.bodies.len(),
         "faces": topology.faces.len(),
         "edges": topology.edges.len(),
         "boundaryEdges": topology.boundary_edges().len(),
         "volumeBoundsMm3": body.report().signed_bounds,
-    }))
+    })
 }
 
 /// Return exact original UV coordinates for a certified whole-support contact.

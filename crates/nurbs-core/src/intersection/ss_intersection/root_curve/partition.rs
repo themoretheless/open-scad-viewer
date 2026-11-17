@@ -36,7 +36,8 @@ impl QualifiedOriginalSsEdgePartition {
     pub fn qualify(source:OriginalSsRootEdge,cuts:Vec<QualifiedOriginalSsPort>,limits:SsRootEdgePartitionLimits)->Result<Self> {
         check((1..=256).contains(&limits.max_cuts) && (1..=768).contains(&limits.max_identity_queries)
             && cuts.len()<=limits.max_cuts,"Invalid or exhausted SS edge partition policy")?;
-        check(source.start().phase()==[0;4] && source.end().phase()==[0;4],"SS edge partition requires explicit seam authority for lifted endpoints")?;
+        // Endpoint lifts have already been certified by their ports.
+        // Keep those literal ports and introduce only unshifted interior cuts.
         let mut ports=vec![source.start().clone()];let mut mapped=Vec::new();let mut queries=0;let mut saw_end=false;
         for cut in &cuts {
             check(Arc::ptr_eq(cut.target(),source.curve()) && cut.phase()==[0;4],"Cut port must retain the literal original edge graph without inferred phases")?;

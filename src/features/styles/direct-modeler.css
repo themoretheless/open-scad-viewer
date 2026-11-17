@@ -32,7 +32,7 @@
 .canvas-viewport{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden}
 .canvas-wrap.profile-preparation-pane{flex-direction:column}
 .canvas-wrap.profile-preparation-pane>.operation-card{flex:0 1 auto;width:100%;max-height:60%;border-left:0;border-right:0;gap:8px;padding:12px}
-.canvas-wrap.profile-preparation-pane>.operation-card>strong{position:sticky;top:0;z-index:1;background:var(--surface)}
+.canvas-wrap.profile-preparation-pane>.operation-card>strong,.sketch-array-card>strong{position:sticky;top:0;z-index:1;background:var(--surface)}
 .canvas-wrap>.operation-card{position:relative;inset:auto;flex:0 0 245px;box-sizing:border-box;max-height:100%;margin:0;border-radius:0;border-top:0;border-bottom:0;box-shadow:none}
 .touch-mode .canvas-viewport>svg{touch-action:none}
 @media(max-width:750px){.canvas-wrap{flex-direction:column}.canvas-wrap>.operation-card{flex:0 1 auto;width:100%;max-height:45%;border-left:0;border-right:0}.canvas-viewport{min-height:120px}}
@@ -99,6 +99,8 @@
   border: 1px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--surface) 98%, transparent); box-shadow: 0 8px 28px rgba(0,0,0,.4);
 }
 .direct-workspace .command-guidance.failed { border-color: var(--danger); }
+.direct-workspace .command-guidance { pointer-events: none; }
+.direct-workspace .command-guidance button { pointer-events: auto; }
 .direct-workspace .ws-count { color: var(--text-dim); font-size: 11px; white-space: nowrap; }
 @media (max-width: 750px) { .direct-workspace .workspace-bar > .file-menu > div { left: auto; right: 0; } }
 .direct-workspace .splitter { border: 0; background: var(--hairline); }

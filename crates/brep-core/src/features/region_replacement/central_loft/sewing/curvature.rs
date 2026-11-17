@@ -350,22 +350,37 @@ impl SewnCornerCandidate {
             "Actual sewn G2 remains unproven",
         )?;
         if !curvature.within_limit {
-            let exceeds = curvature
+            let strongest = curvature
                 .faces
                 .iter()
-                .any(|f| f.report.decision == Decision::Exceeds);
-            return Err(nurbs_core::Error::new(
-                if exceeds {
-                    "BREP_SEWN_CURVATURE_LIMIT"
-                } else {
-                    "BREP_SEWN_CURVATURE_UNPROVEN"
-                },
-                if exceeds {
-                    "Actual sewn face exceeds 10/mm"
-                } else {
-                    "Whole sewn face curvature coverage remains unproven"
-                },
-            ));
+                .filter(|face| face.report.decision == Decision::Exceeds)
+                .max_by(|a, b| {
+                    let lower = |face: &CornerCurvatureFace| {
+                        face.report.witness_curvature.map_or(f64::NEG_INFINITY, |bounds| bounds[0])
+                    };
+                    lower(a).total_cmp(&lower(b))
+                });
+            if let Some(face) = strongest {
+                let mut message = format!(
+                    "Sewn face {} exceeds {SEWN_CORNER_CURVATURE_LIMIT}/mm",
+                    face.face,
+                );
+                if let Some(bounds) = face.report.witness_curvature {
+                    message.push_str(&format!(". Certified curvature interval {bounds:?}/mm"));
+                }
+                if let Some(region) = face.report.witness_region {
+                    message.push_str(&format!(" at UV region {region:?}"));
+                }
+                return Err(nurbs_core::Error::new("BREP_SEWN_CURVATURE_LIMIT", message));
+            }
+            let unproved = curvature.faces.iter()
+                .find(|face| face.report.decision != Decision::Within)
+                .map(|face| face.face).or(curvature.next_face);
+            let message = unproved.map_or_else(
+                || "Whole sewn face curvature coverage remains unproven".to_owned(),
+                |face| format!("Sewn face {face} lacks complete curvature coverage"),
+            );
+            return Err(nurbs_core::Error::new("BREP_SEWN_CURVATURE_UNPROVEN", message));
         }
         let body = self.qualify(tolerance_uv, body_limits)?;
         Ok(QualifiedG2SewnCorner { body, curvature })

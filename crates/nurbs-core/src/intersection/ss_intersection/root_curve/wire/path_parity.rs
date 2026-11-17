@@ -23,7 +23,7 @@ pub struct QualifiedOriginalSsPathParity {
     wire: OriginalSsRootWire,
     support: usize,
     from: [f64; 2],
-    to: [f64; 2],
+    target: [[f64; 2]; 2],
     odd: bool,
     segments: usize,
     copies: usize,
@@ -41,11 +41,11 @@ impl QualifiedOriginalSsPathParity {
     }
     pub fn reverify(&self) -> Result<()> {
         self.wire.reverify()?;
-        let f = qualify_original_ss_path_parity(
+        let f = qualify_original_ss_path_box_parity(
             &self.wire,
             self.support,
             self.from,
-            self.to,
+            self.target,
             self.limits,
         )?;
         check(
@@ -141,33 +141,43 @@ pub fn qualify_original_ss_path_parity(
     to: [f64; 2],
     limits: OriginalSsPathLimits,
 ) -> Result<QualifiedOriginalSsPathParity> {
+    check(from != to, "Quotient path endpoints must differ")?;
+    qualify_original_ss_path_box_parity(wire, support, from, to.map(|value| [value; 2]), limits)
+}
+
+/// Relative parity from a supplied UV reference to an entire connected box.
+/// Each periodic copy of the wire must also be separated from the target box.
+pub fn qualify_original_ss_path_box_parity(
+    wire: &OriginalSsRootWire,
+    support: usize,
+    from: [f64; 2],
+    target: [[f64; 2]; 2],
+    limits: OriginalSsPathLimits,
+) -> Result<QualifiedOriginalSsPathParity> {
     check(
         support < 2
-            && from.iter().chain(&to).all(|v| v.is_finite())
-            && from != to
+            && from.iter().all(|v| v.is_finite())
+            && target.iter().all(|[lo, hi]| lo.is_finite() && hi.is_finite() && lo <= hi)
             && (1..=16384).contains(&limits.max_segments)
             && (1..=65536).contains(&limits.max_periodic_copies),
         "Invalid quotient path work or endpoints",
     )?;
     let source = wire.edges()[0].curve().source();
+    let valid_port = |port: &QualifiedOriginalSsPort| -> Result<bool> {
+        match port.kind() {
+            OriginalSsPortKind::CollapsedPole | OriginalSsPortKind::OriginalThirdSurface => Ok(false),
+            OriginalSsPortKind::OriginalSourceNode => port.preserves_singular_node_uv(support),
+            _ => Ok(true),
+        }
+    };
     for e in wire.edges() {
         let s = e.curve().source();
         check(
             source.first() == s.first()
                 && source.second() == s.second()
-                && !matches!(
-                    e.start().kind(),
-                    OriginalSsPortKind::CollapsedPole
-                        | OriginalSsPortKind::OriginalSourceNode
-                        | OriginalSsPortKind::OriginalThirdSurface
-                )
-                && !matches!(
-                    e.end().kind(),
-                    OriginalSsPortKind::CollapsedPole
-                        | OriginalSsPortKind::OriginalSourceNode
-                        | OriginalSsPortKind::OriginalThirdSurface
-                ),
-            "Quotient path needs one original source pair; collapsed or nonlinear node joins require their own UV bridges",
+                && valid_port(e.start())?
+                && valid_port(e.end())?,
+            "Quotient path needs one original source pair and proved UV joins",
         )?;
     }
     let s = if support == 0 {
@@ -177,11 +187,12 @@ pub fn qualify_original_ss_path_parity(
     };
     let period = periods(s);
     let from = from.map(q);
-    let to = to.map(q);
+    let target_exact = target.map(|range| range.map(q));
+    let to = midpoint(&target_exact);
     let path_box: [[Q; 2]; 2] = std::array::from_fn(|k| {
         [
-            from[k].clone().min(to[k].clone()),
-            from[k].clone().max(to[k].clone()),
+            from[k].clone().min(target_exact[k][0].clone()),
+            from[k].clone().max(target_exact[k][1].clone()),
         ]
     });
     let v = std::array::from_fn(|k| &to[k] - &from[k]);
@@ -305,10 +316,11 @@ pub fn qualify_original_ss_path_parity(
                         let box2: [[Q; 2]; 2] = std::array::from_fn(|k| {
                             [&bounds[k][0] + &shift[k], &bounds[k][1] + &shift[k]]
                         });
-                        if [&from, &to]
-                            .iter()
-                            .any(|p| !(0..2).any(|k| p[k] < box2[k][0] || box2[k][1] < p[k]))
-                        {
+                        let reference_separated = (0..2).any(|k| from[k] < box2[k][0] || box2[k][1] < from[k]);
+                        let target_separated = (0..2).any(|k|
+                            target_exact[k][1] < box2[k][0] || box2[k][1] < target_exact[k][0]
+                        );
+                        if !reference_separated || !target_separated {
                             separated = false;
                             break;
                         }
@@ -337,7 +349,7 @@ pub fn qualify_original_ss_path_parity(
                 wire: wire.clone(),
                 support,
                 from: from.map(|q| q.to_f64().unwrap()),
-                to: to.map(|q| q.to_f64().unwrap()),
+                target,
                 odd: winding % 2 != 0,
                 segments,
                 copies,

@@ -56,7 +56,7 @@ try {
  async function closeMenu(){if(await menu.evaluate(e=>e.parentElement.open))await activate(menu)}
  async function ready(){await page.waitForFunction(()=>!document.body.innerText.includes('Восстанавливаю геометрию'));await solid.getByRole('status',{name:'history-restore',exact:true}).waitFor({state:'hidden'});await solid.getByRole('status',{name:'primitive-build',exact:true}).waitFor({state:'hidden'});await solid.getByRole('status',{name:'display-refinement',exact:true}).waitFor({state:'hidden'})}
  async function exportDoc(file){await ready();if(await menu.evaluate(e=>!e.parentElement.open))await activate(menu);const pending=page.waitForEvent('download');await activate(solid.getByRole('button',{name:'Скачать проект JSON',exact:true}));const download=await pending;await download.saveAs(path.join(directory,file));await closeMenu();return JSON.parse(await readFile(path.join(directory,file),'utf8'))}
- async function command(name){await closeMenu();await activate(solid.getByRole('button',{name:'Команда… Ctrl K',exact:true}));const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});if(keyboard){await search.press('ControlOrMeta+A');await search.pressSequentially(name)}else await search.fill(name);await search.press('Enter')}
+ async function command(name){await closeMenu();await activate(page.getByRole('button',{name:'Команды',exact:true}));const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});if(keyboard){await search.press('ControlOrMeta+A');await search.pressSequentially(name)}else await search.fill(name);if(keyboard)await search.press('Enter');else await page.getByRole('listbox',{name:'Commands / Команды',exact:true}).getByRole('option').first().click()}
 
  const facePlane=process.argv.includes('--face-plane'),rotated=process.argv.includes('--rotated-plane');let plane=rotated?{origin:[5,10,15],u:[0,1,0],v:[0,0,1]}:{origin:[0,0,0],u:[1,0,0],v:[0,1,0]}
  const seed={version:1,sketches:rotated?[{id:'plane-seed',name:'Rotated plane',closed:false,points:[[0,0],[1,0]],plane}]:[],bodies:[]}
@@ -85,7 +85,7 @@ try {
  await input('Начальный угол дуги','30 deg');await preview.waitFor();assert.equal(await create.isDisabled(),false)
  await input('Координата точки X','bad');assert.equal(await create.isDisabled(),true);assert.equal(await preview.count(),0);await input('Координата точки X','2 cm');await preview.waitFor()
  assert.deepEqual(await exportDoc('draft.json'),before);await page.screenshot({path:path.join(directory,'draft.png')})
- await activate(create);const after=await exportDoc('created.json'),circle=after.sketches.at(-1);assert.equal(after.sketches.length,before.sketches.length+1);assert.deepEqual(circle.analytic,{kind:'arc',center:[20,-5],radius:6,start:30,sweep});if(facePlane){
+ await activate(create);await create.waitFor({state:'hidden'});const after=await exportDoc('created.json'),circle=after.sketches.at(-1);assert.equal(after.sketches.length,before.sketches.length+1);assert.deepEqual(circle.analytic,{kind:'arc',center:[20,-5],radius:6,start:30,sweep});if(facePlane){
   plane=circle.plane;assert.equal(circle.supportBodyId,'base');assert.ok(Math.abs(plane.origin[1]+10)<1e-9)
   for(const axis of [plane.u,plane.v]){assert.ok(Math.abs(axis[1])<1e-9);assert.ok(Math.abs(Math.hypot(...axis)-1)<1e-9)}
   assert.ok(Math.abs(plane.u.reduce((sum,x,i)=>sum+x*plane.v[i],0))<1e-9)

@@ -298,14 +298,24 @@ pub fn inspect(
         let selected_distances: Vec<_> = points.iter().map(|p| cross(a, b, p)).collect();
         let lo = selected_distances.iter().min().unwrap();
         let hi = selected_distances.iter().max().unwrap();
-        if lo <= &Q::zero() {
+        let touches_source_end = |i: usize| {
+            (i == 0 || i + 1 == points.len())
+                && (points[i] == *first || points[i] == *last)
+        };
+        if !selected_distances.iter().any(|d| d > &Q::zero())
+            || selected_distances.iter().enumerate().any(|(i, d)|
+                d < &Q::zero() || (d.is_zero() && !touches_source_end(i)))
+        {
             out.reason = "Contact crosses original selected carrier";
             return Ok(out);
         }
+        let rooted = lo.is_zero();
         let selected_length = length2(a, b);
         for (j, [u, v]) in segments.iter().enumerate() {
             let mut low = None;
-            for p in &points {
+            let mut strict = false;
+            let other_length = length2(u, v);
+            for (i, p) in points.iter().enumerate() {
                 if max_uv_work.saturating_sub(out.uv_work) < 12 {
                     out.reason = "UV halfspace work exhausted";
                     return Ok(out);
@@ -316,13 +326,29 @@ pub fn inspect(
                     out.reason = "Contact control hull leaves original convex trim";
                     return Ok(out);
                 }
+                if rooted && j != selected {
+                    // Signed distances are linear in the same rational basis.
+                    // Compare each coefficient after normalizing by segment length.
+                    let selected_distance = &selected_distances[i];
+                    let other_squared = &distance * &distance * &selected_length;
+                    let selected_squared = selected_distance * selected_distance * &other_length;
+                    if other_squared < selected_squared
+                        || (other_squared == selected_squared && !touches_source_end(i))
+                    {
+                        out.reason = "Selected carrier dominance is not separated";
+                        return Ok(out);
+                    }
+                    strict |= other_squared > selected_squared;
+                }
                 if low.as_ref().is_none_or(|old| &distance < old) {
                     low = Some(distance);
                 }
             }
             if j != selected {
                 let lower = low.unwrap();
-                if hi * hi * length2(u, v) >= &lower * &lower * &selected_length {
+                if (rooted && !strict)
+                    || (!rooted && hi * hi * other_length >= &lower * &lower * &selected_length)
+                {
                     out.reason = "Selected carrier dominance is not separated";
                     return Ok(out);
                 }

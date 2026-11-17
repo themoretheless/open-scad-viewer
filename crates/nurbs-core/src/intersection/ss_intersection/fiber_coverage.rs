@@ -721,8 +721,11 @@ pub use discovery::{
     QualifiedDiscoveredFiberAtlas, discover_fiber_box, discover_fiber_surfaces,
 };
 mod discovered_components;
+mod discovered_open_arc;
+pub use discovered_open_arc::{QualifiedEmbeddedOpenFiberArc, order_discovered_open_fiber_arc};
 pub use discovered_components::{
-    DiscoveredComponentLimits, DiscoveredFiberComponentsResult, OriginalFiberPointConnection,
+    DiscoveredComponentLimits, DiscoveredFiberComponentsResult, OriginalFiberBoundaryPort,
+    OriginalFiberEndpointContinuation, OriginalFiberPointConnection,
     QualifiedDiscoveredFiberComponents, connect_discovered_fiber_atlas,
 };
 

@@ -37,15 +37,6 @@ impl QualifiedRootChordBoundary {
     /// Periodic splits may exclude whole edges by disjoint world enclosures.
     /// Extra contacts outside the chord image may conservatively be refused.
     pub fn qualify(split: RootFaceChordSplit, limits: RootChordBoundaryLimits) -> Result<Self> {
-        if limits.max_censuses == 0
-            || limits.max_censuses > 16384
-            || limits.max_entries == 0
-            || limits.max_entries > 65536
-            || limits.max_identity_queries == 0
-            || limits.max_identity_queries > 131072
-        {
-            return Err(unproved("Invalid chord-boundary census budget"));
-        }
         let chord = split.chord();
         let sources = chord.curve().source();
         let third = if split.support() == 0 {
@@ -53,133 +44,26 @@ impl QualifiedRootChordBoundary {
         } else {
             sources.first()
         };
-        let spans: Vec<_> = (third.degree_u..third.control_points.len())
-            .flat_map(|u| {
-                (third.degree_v..third.control_points[0].len()).filter_map(move |v| {
-                    (third.knots_u[u] < third.knots_u[u + 1]
-                        && third.knots_v[v] < third.knots_v[v + 1])
-                        .then_some([u, v])
-                })
-            })
-            .collect();
-        let source = split.source();
-        let t = source.topology();
-        let f = &t.faces[split.face_children()[0]];
-        let count = std::iter::once(f.outer)
-            .chain(f.holes.iter().copied())
-            .map(|i| t.loops[i].coedges.len())
-            .sum::<usize>();
-        if spans.is_empty()
-            || count
-                .checked_mul(spans.len())
-                .is_none_or(|n| n > limits.max_censuses)
-        {
-            return Err(unproved(
-                "Complete chord-boundary span census exceeds budget",
-            ));
-        }
         let chord_world = if split.is_periodic() {
             Some(chord.enclose(limits.geometry)?.world)
         } else {
             None
         };
-        let mut censuses = Vec::new();
-        let mut entries = 0;
-        let mut identities = 0;
-        for id in std::iter::once(f.outer).chain(f.holes.iter().copied()) {
-            for c in &t.loops[id].coedges {
-                let edge = &t.edges[c.edge].curve;
-                let range = edge.parameter_bounds();
-                if let Some(chord_bounds) = chord_world {
-                    let bounds = edge.enclose(limits.geometry)?.world;
-                    if bounds
-                        .iter()
-                        .zip(chord_bounds)
-                        .any(|(edge, chord)| edge[1] < chord[0] || chord[1] < edge[0])
-                    {
-                        continue;
-                    }
-                }
-                for &span in &spans {
-                    let candidates = Arc::new(edge.curve().third_surface_candidates(
-                        third,
-                        span,
-                        limits.algebra,
-                    )?);
-                    let census = Arc::new(ss::QualifiedSsThirdSurfaceBranchCensus::qualify(
-                        candidates,
-                        edge.curve().clone(),
-                        limits.branch,
-                    )?);
-                    for entry in census.entries() {
-                        if entries == limits.max_entries {
-                            return Err(unproved("Chord-boundary root-entry budget exhausted"));
-                        }
-                        entries += 1;
-                        if !entry.is_inside() {
-                            continue;
-                        }
-                        let bounds = entry.point().clock_bounds()?;
-                        if bounds[1] < range[0] || range[1] < bounds[0] {
-                            continue;
-                        }
-                        let mut allowed = false;
-                        for endpoint in [chord.start(), chord.end()] {
-                            if identities == limits.max_identity_queries {
-                                return Err(unproved(
-                                    "Chord-boundary endpoint identity budget exhausted",
-                                ));
-                            }
-                            identities += 1;
-                            if entry.point().same_source_point_in_charts(
-                                endpoint.point(),
-                                limits.clock,
-                                limits.geometry,
-                            )? {
-                                let stored = [edge.start(), edge.end()]
-                                    .into_iter()
-                                    .find(|port| port.point().same_selector(endpoint.point()));
-                                let rebound;
-                                let port = if let Some(port) = stored {
-                                    port
-                                } else {
-                                    rebound = ss::bind_original_ss_port(
-                                        endpoint.point().clone(),
-                                        edge.curve().clone(),
-                                        [0; 4],
-                                        limits.geometry,
-                                    )?;
-                                    &rebound
-                                };
-                                if split.is_periodic() {
-                                    qualify_root_uv_joint_period_delta(
-                                        port,
-                                        c.pcurve.support,
-                                        endpoint,
-                                        split.support(),
-                                    )?;
-                                } else {
-                                    qualify_root_uv_joint(
-                                        port,
-                                        c.pcurve.support,
-                                        endpoint,
-                                        split.support(),
-                                    )?;
-                                }
-                                allowed = true;
-                                break;
-                            }
-                        }
-                        if !allowed {
-                            return Err(unproved(
-                                "Additional or unresolved original face-boundary contact with chord surface",
-                            ));
-                        }
-                    }
-                    censuses.push(census);
-                }
-            }
-        }
+        let BoundaryCensus {
+            censuses,
+            entries,
+            identities,
+        } = audit_boundary(
+            split.source(),
+            split.face_children()[0],
+            [chord.start(), chord.end()],
+            split.support(),
+            third,
+            split.is_periodic(),
+            chord_world,
+            &[],
+            limits,
+        )?;
         Ok(Self {
             split,
             limits,
@@ -211,4 +95,222 @@ impl QualifiedRootChordBoundary {
         }
         Ok(())
     }
+}
+
+struct BoundaryCensus {
+    censuses: Vec<Arc<ss::QualifiedSsThirdSurfaceBranchCensus>>,
+    entries: usize,
+    identities: usize,
+}
+
+fn audit_boundary(
+    source: &RootBrep,
+    face: usize,
+    endpoints: [&ss::QualifiedOriginalSsPort; 2],
+    support: usize,
+    third: &Surface,
+    periodic: bool,
+    chord_world: Option<[[f64; 2]; 3]>,
+    path_bounds: &[[[f64; 2]; 3]],
+    limits: RootChordBoundaryLimits,
+) -> Result<BoundaryCensus> {
+    if limits.max_censuses == 0
+        || limits.max_censuses > 16384
+        || limits.max_entries == 0
+        || limits.max_entries > 65536
+        || limits.max_identity_queries == 0
+        || limits.max_identity_queries > 131072
+    {
+        return Err(unproved("Invalid chord-boundary census budget"));
+    }
+    let spans: Vec<_> = (third.degree_u..third.control_points.len())
+        .flat_map(|u| {
+            (third.degree_v..third.control_points[0].len()).filter_map(move |v| {
+                (third.knots_u[u] < third.knots_u[u + 1] && third.knots_v[v] < third.knots_v[v + 1])
+                    .then_some([u, v])
+            })
+        })
+        .collect();
+    let t = source.topology();
+    let f = t
+        .faces
+        .get(face)
+        .ok_or_else(|| unproved("Missing boundary census face"))?;
+    let count = std::iter::once(f.outer)
+        .chain(f.holes.iter().copied())
+        .map(|i| t.loops[i].coedges.len())
+        .sum::<usize>();
+    if spans.is_empty()
+        || count
+            .checked_mul(spans.len())
+            .is_none_or(|n| n > limits.max_censuses)
+    {
+        return Err(unproved(
+            "Complete chord-boundary span census exceeds budget",
+        ));
+    }
+    let mut censuses = Vec::new();
+    let mut entries = 0;
+    let mut identities = 0;
+    for id in std::iter::once(f.outer).chain(f.holes.iter().copied()) {
+        for c in &t.loops[id].coedges {
+            let edge = &t.edges[c.edge].curve;
+            let range = edge.parameter_bounds();
+            if let Some(chord_bounds) = chord_world {
+                let bounds = edge.enclose(limits.geometry)?.world;
+                if bounds
+                    .iter()
+                    .zip(chord_bounds)
+                    .any(|(edge, chord)| edge[1] < chord[0] || chord[1] < edge[0])
+                {
+                    continue;
+                }
+            }
+            for &span in &spans {
+                let candidates = Arc::new(edge.curve().third_surface_candidates(
+                    third,
+                    span,
+                    limits.algebra,
+                )?);
+                let census = Arc::new(ss::QualifiedSsThirdSurfaceBranchCensus::qualify(
+                    candidates,
+                    edge.curve().clone(),
+                    limits.branch,
+                )?);
+                for entry in census.entries() {
+                    if entries == limits.max_entries {
+                        return Err(unproved("Chord-boundary root-entry budget exhausted"));
+                    }
+                    entries += 1;
+                    if !entry.is_inside() {
+                        continue;
+                    }
+                    let bounds = entry.point().clock_bounds()?;
+                    if bounds[1] < range[0] || range[1] < bounds[0] {
+                        continue;
+                    }
+                    if !path_bounds.is_empty()
+                        && let Ok(contact) = entry
+                            .point()
+                            .with_query_policy(ss::SsAlgebraicPointLimits {
+                                bisections: 24,
+                                clock: limits.clock,
+                                geometry: limits.geometry,
+                            })
+                            .and_then(|point| point.enclose(limits.geometry))
+                        && path_bounds
+                            .iter()
+                            .all(|segment| boxes_disjoint(&contact.world, segment))
+                    {
+                        continue;
+                    }
+                    let mut allowed = false;
+                    for endpoint in endpoints {
+                        if identities == limits.max_identity_queries {
+                            return Err(unproved(
+                                "Chord-boundary endpoint identity budget exhausted",
+                            ));
+                        }
+                        identities += 1;
+                        if entry.point().same_source_point_in_charts(
+                            endpoint.point(),
+                            limits.clock,
+                            limits.geometry,
+                        )? {
+                            let stored = [edge.start(), edge.end()]
+                                .into_iter()
+                                .find(|port| port.point().same_selector(endpoint.point()));
+                            let rebound;
+                            let port = if let Some(port) = stored {
+                                port
+                            } else {
+                                rebound = ss::bind_original_ss_port(
+                                    endpoint.point().clone(),
+                                    edge.curve().clone(),
+                                    [0; 4],
+                                    limits.geometry,
+                                )?;
+                                &rebound
+                            };
+                            if periodic {
+                                qualify_root_uv_joint_period_delta(
+                                    port,
+                                    c.pcurve.support,
+                                    endpoint,
+                                    support,
+                                )?;
+                            } else {
+                                qualify_root_uv_joint(port, c.pcurve.support, endpoint, support)?;
+                            }
+                            allowed = true;
+                            break;
+                        }
+                    }
+                    if !allowed {
+                        return Err(unproved(
+                            "Additional or unresolved original face-boundary contact with chord surface",
+                        ));
+                    }
+                }
+                censuses.push(census);
+            }
+        }
+    }
+    Ok(BoundaryCensus {
+        censuses,
+        entries,
+        identities,
+    })
+}
+
+fn boxes_disjoint(a: &[[f64; 2]], b: &[[f64; 2]]) -> bool {
+    a.iter().zip(b).any(|(x, y)| x[1] < y[0] || y[1] < x[0])
+}
+
+/// Require a complete original outer/hole boundary census for a chain cut
+/// by one other surface. Contacts proved disjoint from every finite segment
+/// are ignored. A contact whose enclosures overlap still requires proof.
+pub fn qualify_root_face_path_boundary(
+    source: &RootBrep,
+    face: usize,
+    chain: &[ss::OriginalSsRootEdge],
+    support: usize,
+    limits: RootChordBoundaryLimits,
+) -> Result<()> {
+    if !(1..=256).contains(&chain.len()) || support >= 2 {
+        return Err(unproved("Invalid boundary census path or support"));
+    }
+    let f = source
+        .topology()
+        .faces
+        .get(face)
+        .ok_or_else(|| unproved("Missing boundary census face"))?;
+    let pair = chain[0].curve().source();
+    let expected = [pair.first(), pair.second()];
+    if expected[support] != &f.surface
+        || chain.iter().skip(1).any(|edge| {
+            let pair = edge.curve().source();
+            [pair.first(), pair.second()] != expected
+        })
+    {
+        return Err(unproved(
+            "Path boundary census needs the same ordered surface pair",
+        ));
+    }
+    let path_bounds = chain
+        .iter()
+        .map(|edge| edge.enclose(limits.geometry).map(|bounds| bounds.world))
+        .collect::<nurbs_core::Result<Vec<_>>>()?;
+    audit_boundary(
+        source,
+        face,
+        [chain[0].start(), chain[chain.len() - 1].end()],
+        support,
+        expected[1 - support],
+        false,
+        None,
+        &path_bounds,
+        limits,
+    )
+    .map(|_| ())
 }

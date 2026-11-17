@@ -60,6 +60,7 @@ pub fn certify_nurbs_intersection_graph(
         limits,
         work: NurbsGraphWork::default(),
         queries: BTreeMap::new(),
+        proved_lifts: BTreeSet::new(),
     };
     let mut graphs = Vec::new();
     for fa in 0..a.faces.len() {

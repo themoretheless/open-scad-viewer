@@ -71,7 +71,7 @@ pub(in crate::profile::profile_certificate) fn area(r: &[Point]) -> Q {
     (0..r.len()).fold(Q::zero(), |s, i| s + cross(&r[i], &r[(i + 1) % r.len()]))
         / Q::from_integer(2.into())
 }
-fn winding(p: &Point, edges: &[Edge]) -> Result<i64> {
+pub(crate) fn winding(p: &Point, edges: &[Edge]) -> Result<i64> {
     let mut value = 0;
     for (a, b) in edges {
         if on(p, a, b) {
@@ -90,7 +90,7 @@ fn winding(p: &Point, edges: &[Edge]) -> Result<i64> {
 /// Exact limiting winding at M + epsilon*N, epsilon -> 0+. Each ray
 /// predicate is linear in epsilon, so the first nonzero coefficient gives
 /// its sign. Atomic edge interiors contain no other crossing vertex.
-fn winding_limit(m: &Point, n: &Point, edges: &[Edge]) -> Result<i64> {
+pub(crate) fn winding_limit(m: &Point, n: &Point, edges: &[Edge]) -> Result<i64> {
     let sign = |a: Q, b: Q| {
         if !a.is_zero() {
             a.cmp(&Q::zero())
@@ -369,9 +369,18 @@ pub(crate) fn intersection_rings(
     second: Vec<Vec<[Q; 2]>>,
     max_work: usize,
 ) -> Result<Vec<Vec<Vec<[Q; 2]>>>> {
+    boolean_rings(first, second, |a, b| a && b, max_work)
+}
+
+pub(crate) fn boolean_rings(
+    first: Rings,
+    second: Rings,
+    material: impl Fn(bool, bool) -> bool,
+    max_work: usize,
+) -> Result<Vec<Rings>> {
     let rings = arrange_with_limits(
         &[first, second],
-        &|w| w[0] > 0 && w[1] > 0,
+        &|w| material(w[0] > 0, w[1] > 0),
         8192,
         Some(max_work),
     )?;

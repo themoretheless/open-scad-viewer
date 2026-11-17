@@ -60,12 +60,27 @@ pub(super) fn restriction(original: &Curve, saved: &Curve, range: [f64; 2]) -> R
     )
 }
 pub(super) fn lift(curve: &Curve, pc: &Curve, s: &crate::Surface, reversed: bool) -> Result<()> {
-    let r = agreement::verify_exact(curve, pc, s, reversed, 1_000_000)?
-        .ok_or_else(|| fail("exact saved curve/carrier identity unavailable"))?;
-    if r.outcome != cad_predicates::BezierIdentity::Equal {
-        return Err(fail("saved curve is not EXACTLY on the original carrier"));
+    use cad_predicates::{BezierIdentity, MAX_WORK};
+    let direct = agreement::verify_exact(curve, pc, s, reversed, MAX_WORK)?;
+    match direct.as_ref().map(|proof| proof.outcome) {
+        Some(BezierIdentity::Equal) => return Ok(()),
+        Some(BezierIdentity::Different) => {
+            return Err(fail("saved curve is not EXACTLY on the original carrier"));
+        }
+        _ => {}
     }
-    Ok(())
+    let available = MAX_WORK - direct.map_or(0, |proof| proof.work_used);
+    if available > 0 {
+        let (reduced, removed, used) =
+            nurbs_core::editing::exact_surface_knot_removal::simplify_clamped_axes(s, available)?;
+        if removed > 0 && used < available
+            && agreement::verify_exact(curve, pc, &reduced, reversed, available - used)?
+                .is_some_and(|proof| proof.outcome == BezierIdentity::Equal)
+        {
+            return Ok(());
+        }
+    }
+    Err(fail("exact saved curve/carrier identity unavailable"))
 }
 pub(super) fn same(a: &Curve, b: &Curve, reversed: bool) -> Result<()> {
     let d = a.domain();

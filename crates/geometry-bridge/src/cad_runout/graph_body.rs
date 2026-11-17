@@ -5,6 +5,26 @@ use nurbs_core::original_graph_transition::Budget;
 use value_codec::json;
 pub(super) fn restore(v:Value)->Result<Value>{restore_impl(v,false)}
 pub(super) fn display(v:Value)->Result<Value>{restore_impl(v,true)}
+pub(super) fn export_step(v:Value)->Result<Value>{
+ let object=v.as_object().ok_or_else(||input("Expected exact body STEP request"))?;
+ let keys=["op","artifact","maxBytes","maxWork","maxPairs"];
+ if object.len()!=keys.len()||object.keys().any(|k|!keys.contains(&k.as_str())){
+  return Err(input("Unexpected or missing exact body STEP field"));
+ }
+ let max_pairs=field::<usize>(&v,"maxPairs")?;
+ if !(1..=1_000_000).contains(&max_pairs){return Err(input("Invalid graph body pair allowance"));}
+ let mut budget=Budget::new(field(&v,"maxWork")?)?;
+ let frozen=FrozenGraphVolume::restore(&v["artifact"],field(&v,"maxBytes")?,max_pairs,&mut budget)?;
+ let candidate=frozen.body().step_candidate(&mut budget)?;
+ let (step,_,_)=cad_step::export_step_v9(&candidate)?;
+ if step.len()>16*1024*1024{return Err(input("Exact body STEP exceeds the exchange allowance"));}
+ let (restored,_,_)=cad_step::import_step_v9(&step)?;
+ if (candidate.faces.len(),candidate.edges.len(),candidate.bodies.len())
+  !=(restored.faces.len(),restored.edges.len(),restored.bodies.len()){
+  return Err(input("Exact body STEP round trip changed topology counts"));
+ }
+ Ok(json!(step))
+}
 fn restore_impl(v:Value,display:bool)->Result<Value>{
  let object=v.as_object().ok_or_else(||input("Expected graph body restore request"))?;
  let keys:&[&str]=if display{&["op","artifact","maxBytes","maxWork","maxPairs","segments"]}else{&["op","artifact","maxBytes","maxWork","maxPairs"]};
@@ -51,6 +71,18 @@ mod tests {
   flate2::read::GzDecoder::new(&include_bytes!("../../../../tests/fixtures/frozen-graph-body.json.gz")[..]).read_to_string(&mut text).unwrap();
   let artifact:Value=value_codec::from_str(&text).unwrap();
   json!({"op":"brep_frozen_graph_body_restore","artifact":artifact,"maxBytes":4<<20,"maxWork":10000000,"maxPairs":100})
+ }
+ #[test]
+ fn dispatched_step_roundtrips_the_requalified_graph_body(){
+  let mut v=request();
+  v["op"]=json!("brep_frozen_graph_body_export_step");
+  let result=crate::dispatch(v.clone()).unwrap();
+  let step=result.as_str().unwrap();
+  let (model,_,_)=cad_step::import_step_v9(step).unwrap();
+  assert_eq!(model.bodies.len(),1);
+  assert_eq!(model.faces.len(),9);
+  v["artifact"]["recipe"]["profile"]=json!("flat-core-eighteen/1");
+  assert!(crate::dispatch(v).is_err());
  }
  #[test]
  fn dispatched_restore_reproves_exact_body_without_fillet_or_application_claim(){

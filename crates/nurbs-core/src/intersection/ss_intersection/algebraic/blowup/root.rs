@@ -59,10 +59,12 @@ pub fn qualify_ss_blowup_root_arc(
     limits: DeflatedSsFiberLimits,
 ) -> Result<QualifiedSsBlowupRootArc> {
     let report = fiber::certify_equations(source.equations(), domain, axis, limits)?;
-    check(
-        report.status == FiberStatus::UniformUniqueRoot,
-        "Strict-transform uniform root remains unresolved",
-    )?;
+    if report.status != FiberStatus::UniformUniqueRoot {
+        return Err(crate::input(&format!(
+            "Strict-transform uniform root remains unresolved: {}, root image {:?}",
+            report.reason, report.root_image,
+        )));
+    }
     // Check the ENTIRE chart image: no extrapolated source polynomial can
     // masquerade as a root of the bounded original knot patch.
     let mut projection = limits.projection;
@@ -83,14 +85,20 @@ pub fn qualify_ss_blowup_root_arc(
 }
 impl QualifiedSsBlowupRootArc {
     pub fn node_parameter(&self) -> Option<f64> {
+        use num_traits::ToPrimitive;
+        let exact = self.exact_node_parameter()?;
+        let rounded = exact.to_f64()?;
+        (q(rounded).ok()? == exact).then_some(rounded)
+    }
+
+    pub fn exact_node_parameter(&self) -> Option<Q> {
         let k = self.source.radial_axis();
         if self.axis.index() == k && self.domain[k][0] <= 0.5 && 0.5 <= self.domain[k][1] {
-            return Some(0.5);
+            return Some(Q::new(1.into(), 2.into()));
         }
-        use num_traits::ToPrimitive;
         self.node_preimage
             .as_ref()
-            .and_then(|(p, _)| p[self.axis.index()].to_f64())
+            .map(|(p, _)| p[self.axis.index()].clone())
     }
     pub fn bind_node_preimage(
         mut self,
@@ -116,15 +124,6 @@ impl QualifiedSsBlowupRootArc {
                 "Exact node selector does not satisfy the strict transform",
             )?;
         }
-        use num_traits::ToPrimitive;
-        let parameter = point[self.axis.index()]
-            .to_f64()
-            .filter(|x| x.is_finite())
-            .ok_or_else(|| crate::input("Node clock overflow"))?;
-        check(
-            q(parameter)? == point[self.axis.index()],
-            "Node selector needs a root-valued rather than binary free clock",
-        )?;
         self.node_preimage = Some((point, limits));
         Ok(self)
     }

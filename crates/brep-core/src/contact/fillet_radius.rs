@@ -66,6 +66,7 @@ pub fn inspect_contacts_in_domain(
             reversed: [false; 2],
         }),
         original_law_domain,
+        None,
         check,
     )
 }
@@ -85,6 +86,7 @@ struct NormalTrace<'a> {
     supports: [&'a Surface; 2],
     contacts: [ContactUse<'a>; 2],
     radii: [f64; 2],
+    range: [f64; 2],
     law_domain: [f64; 2],
     sides: [f64; 2],
     position_error: f64,
@@ -118,6 +120,31 @@ pub fn inspect_model_skins(
     skin_faces: [usize; 2],
     edges: [usize; 2],
     law_domain: [f64; 2],
+    check: RadiusCheck<'_>,
+) -> Result<Report> {
+    inspect_saved_contacts(model, skin_faces, edges, law_domain, None, check)
+}
+
+/// Inspect a central interval without renormalizing the original radius law.
+/// The secant proof traverses the saved splines directly on that interval,
+/// including the reverse traversal of each coedge.
+pub fn inspect_model_skin_interval(
+    model: &crate::Model,
+    skin_faces: [usize; 2],
+    edges: [usize; 2],
+    law_domain: [f64; 2],
+    interval: [f64; 2],
+    check: RadiusCheck<'_>,
+) -> Result<Report> {
+    inspect_saved_contacts(model, skin_faces, edges, law_domain, Some(interval), check)
+}
+
+fn inspect_saved_contacts(
+    model: &crate::Model,
+    skin_faces: [usize; 2],
+    edges: [usize; 2],
+    law_domain: [f64; 2],
+    interval: Option<[f64; 2]>,
     check: RadiusCheck<'_>,
 ) -> Result<Report> {
     model.validate()?;
@@ -174,14 +201,38 @@ pub fn inspect_model_skins(
         skin_faces.map(|f| &model.faces[f].surface),
         [uses[0], uses[1]],
         law_domain,
+        interval,
         check,
     )
 }
+
+fn central_trace_range(contacts: [ContactUse<'_>; 2], interval: [f64; 2]) -> Result<[f64; 2]> {
+    use num_rational::BigRational as Q;
+    use num_traits::ToPrimitive;
+
+    let fail = |message| Error::new("BREP_FILLET_RADIUS_INTERVAL_UNPROVEN", message);
+    let world = contacts[0].curve.domain();
+    if contacts[1].curve.domain() != world
+        || !(world[0] <= interval[0] && interval[0] < interval[1] && interval[1] <= world[1])
+    {
+        return Err(fail("Need a central interval on a common saved edge clock"));
+    }
+    let [a, b] = world.map(|v| Q::from_float(v).unwrap());
+    let mut range = [0.; 2];
+    for (out, parameter) in range.iter_mut().zip(interval) {
+        let exact = (Q::from_float(parameter).unwrap() - &a) / (&b - &a);
+        *out = exact.to_f64().filter(|v| Q::from_float(*v).as_ref() == Some(&exact))
+            .ok_or_else(|| fail("The normalized central endpoint cannot be represented exactly"))?;
+    }
+    Ok(range)
+}
+
 fn inspect_uses(
     supports: [&Surface; 2],
     skins: [&Surface; 2],
     contacts: [ContactUse<'_>; 2],
     law_domain: [f64; 2],
+    interval: Option<[f64; 2]>,
     check: RadiusCheck<'_>,
 ) -> Result<Report> {
     let RadiusCheck { law, sides, tolerance_mm, max_cells, max_exact } = check;
@@ -194,6 +245,7 @@ fn inspect_uses(
         c.support_pcurve.validate()?;
         c.fillet_pcurve.validate()?;
     }
+    let trace_range = interval.map(|range| central_trace_range(contacts, range)).transpose()?;
     if !tolerance_mm.is_finite()
         || tolerance_mm <= 0.
         || max_cells > 100000
@@ -312,6 +364,17 @@ fn inspect_uses(
             .hi;
         out.positions.push(proof);
     }
+    if let Some(range) = trace_range {
+        return adaptive_bound(
+            NormalTrace {
+                supports, contacts, radii, range,
+                law_domain, sides, position_error,
+            },
+            out,
+            tolerance_mm,
+            max_cells,
+        );
+    }
     let mut normals = Vec::new();
     for s in supports {
         if out.cells == max_cells {
@@ -339,6 +402,7 @@ fn inspect_uses(
                     supports,
                     contacts,
                     radii,
+                    range: [0., 1.],
                     law_domain,
                     sides,
                     position_error,
@@ -379,6 +443,7 @@ fn inspect_uses(
                 supports,
                 contacts,
                 radii,
+                range: [0., 1.],
                 law_domain,
                 sides,
                 position_error,
@@ -446,6 +511,7 @@ fn inspect_uses(
                 supports,
                 contacts,
                 radii,
+                range: [0., 1.],
                 law_domain,
                 sides,
                 position_error,

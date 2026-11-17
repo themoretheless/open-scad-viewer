@@ -7,13 +7,19 @@ import {createSolidInstance,transformSolidInstance,resolveSolidInstances,detachS
 import {createSolidInstanceArray,solidInstanceArrayPlacements,type SolidInstanceArraySpec} from './solidInstanceArrays'
 import {worldPoints} from '../app/directSketchGeometry'
 import {sampleCurveArrayPath} from './solidInstanceArrayCurvePath'
-import {createRuledSketchLoft} from './geometry/brep'
+import {createRuledSketchLoft,sewExactBrepPatches,tessellateNurbsBrep} from './geometry/brep'
 import {stringifyMeshJson} from '../exchange/meshJson'
-export type SolidSceneEditOperation='duplicate'|'sketch-transform'|'transform'|'instance-create'|'instance-transform'|'instance-place'|'instance-detach'|'instance-array'|'group-create'|'group-move'|'loft'
+export type SolidSceneEditOperation='duplicate'|'sketch-transform'|'transform'|'instance-create'|'instance-transform'|'instance-place'|'instance-detach'|'instance-array'|'group-create'|'group-move'|'loft'|'sew-patches'
 export interface SolidSceneEditOptions {operation:SolidSceneEditOperation;id:string;ids:string[];createdId:string;x:number;y:number;z:number;axis:'x'|'y'|'z'|[number,number,number];angle:number;scale:number;group?:string;copyIds?:string[];array?:SolidSceneInstanceArray}
 /** Linked-instance array of `id`: `step`/`extent` run along `axis` with `distance` as the spacing or the total span; `path` follows the sketch or NURBS curve `pathId` (a curve is sampled within `toleranceMm`, default 0.01 mm). Copies get ids `${createdId}:n`. */
 export interface SolidSceneInstanceArray {kind:'step'|'extent'|'path';count:number;distance:number;pathId?:string;align?:boolean;toleranceMm?:number}
-export function isSolidSceneEdit(operation:unknown):operation is SolidSceneEditOperation{return ['duplicate','sketch-transform','transform','instance-create','instance-transform','instance-place','instance-detach','instance-array','group-create','group-move','loft'].includes(String(operation))}
+export function isSolidSceneEdit(operation:unknown):operation is SolidSceneEditOperation{return ['duplicate','sketch-transform','transform','instance-create','instance-transform','instance-place','instance-detach','instance-array','group-create','group-move','loft','sew-patches'].includes(String(operation))}
+
+export function solidSewingInputs(document:DirectDocument,ids:readonly string[]){
+ if(ids.length<2||ids.length>64||new Set(ids).size!==ids.length)return null
+ const patches=ids.map(id=>document.bodies.find(body=>body.id===id&&!body.instance)?.brep)
+ return patches.every(patch=>patch?.faces.length&&patch.shells.length&&!patch.bodies.length&&patch.shells.every(shell=>!shell.closed))?patches as NonNullable<typeof patches[number]>[]:null
+}
 export function applySolidSceneEdit(document:DirectDocument,p:SolidSceneEditOptions,instanceCache?:SolidInstanceBatchCache):DirectDocument {
  if(p.operation==='duplicate'){
   const originals=[...document.bodies,...document.sketches],selected=originals.filter(object=>p.ids.includes(object.id))
@@ -34,6 +40,27 @@ export function applySolidSceneEdit(document:DirectDocument,p:SolidSceneEditOpti
  if(p.operation==='instance-create')return createSolidInstance(document,p.id,p.createdId,[[1,0,0,p.x],[0,1,0,p.y],[0,0,1,p.z],[0,0,0,1]],instanceCache)
  const d=structuredClone(document)
  switch(p.operation){
+  case 'sew-patches':{
+   const patches=solidSewingInputs(document,p.ids)
+   if(!patches||!p.createdId||[...d.bodies,...d.sketches,...d.curves??[],...d.surfaces??[],...d.sourceBodies??[]].some(item=>item.id===p.createdId)){
+    throw new DirectInputError('DIRECT_SEW_INPUTS','Select 2–64 open B-rep patches.',undefined,p.ids)
+   }
+   let brep
+   try{brep=sewExactBrepPatches(patches,65536,1e-8)}
+   catch(error){
+    if(error instanceof Error&&'code' in error&&typeof error.code==='string'&&error.code.startsWith('BREP_')){
+     throw new DirectInputError('DIRECT_SEW_UNPROVED',error.message,undefined,p.ids)
+    }
+    throw error
+   }
+   let mesh
+   try{mesh=tessellateNurbsBrep(brep)}
+   catch(error){
+    throw new DirectInputError('DIRECT_SEW_DISPLAY',error instanceof Error?error.message:String(error),undefined,p.ids)
+   }
+   d.bodies.push({id:p.createdId,name:'Sewn B-rep',brep,mesh})
+   return parseDirectDocument(stringifyMeshJson(d))
+  }
   case 'group-create':
   case 'group-move':{
    if(typeof p.group!=='string'||p.group.length>100||(p.operation==='group-create'&&!p.group.length))throw Error('Invalid object group.')

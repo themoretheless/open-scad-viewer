@@ -3,7 +3,7 @@
 use super::*;
 use algebraic_intersections::{ExactRatio, decode_ratio, ratio};
 use num_traits::ToPrimitive;
-pub(super) mod arrangement;
+pub(crate) mod arrangement;
 use arrangement::Rings;
 use num_traits::Signed;
 #[derive(Clone, Debug, PartialEq)]

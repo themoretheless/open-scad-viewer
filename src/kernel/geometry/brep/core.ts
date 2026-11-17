@@ -6,10 +6,17 @@ import type {NurbsSurface} from '../../nurbsSurface'
 import {normalizePolygonMesh} from '../polygon'
 import type {PolygonMesh,PolygonBuild} from '../polygon'
 import type {RustChangeSet,TopoId} from '../../../core/topologyLineage'
+export interface BrepCoedge<P> {
+ edge:number
+ reversed:boolean
+ pcurve:P
+ trim?:{curveParameter:[number,number];pcurveParameter:[number,number];periodicLift:[[number,number],[number,number]]}
+ definesEdgeInterval?:true
+}
 export interface BrepModel<C,S,P> {
  vertices:{point:[number,number,number]}[]
  edges:{vertices:[number,number];curve:C;degenerate?:boolean}[]
- loops:{coedges:{edge:number;reversed:boolean;pcurve:P}[]}[]
+ loops:{coedges:BrepCoedge<P>[]}[]
  faces:{surface:S;outer:number;holes:number[]}[]
  shells:{faces:{face:number;reversed:boolean}[];closed:boolean}[]
  bodies:{outerShell:number;innerShells:number[]}[]
@@ -72,6 +79,8 @@ export const auditMixedDimensionalBrep=(
  vertexFans:MixedBrepVertexFan[]=[],
 ):AuditedMixedBrep=>callGeometryRust('brep_nurbs_close_topology_v1',{parts,sharedFaces,radialRings,vertexFans})
 export type NurbsBrep=BrepModel<NurbsCurve,NurbsSurface,NurbsCurve>
+export const sewExactBrepPatches=(patches:NurbsBrep[],maxPairs:number,toleranceUv:number):NurbsBrep=>
+ callGeometryRust('brep_sew_exact_patches',{patches,maxPairs,toleranceUv})
 export type PolygonBrep=BrepModel<null,{mesh:PolygonMesh;sourceFaceId:number},null>
 export interface BrepReport {topologyValid:boolean;solidGeometryStatus:'not_certified'}
 export interface BrepMesh extends PolygonBuild {faceIds:number[];topologyFaceIds?:string[]}
@@ -275,7 +284,7 @@ export interface GeneralNurbsBooleanResult {
   capability:'nurbs-boolean/1'
   authority:'author-general-nurbs-boolean'
   status:'Complete'
-  operation:'union'|'intersection'|'difference'
+  operation:BrepBooleanOperation
   operandOrder:'source-tool'|'tool-source'
   exactRegionMembership:true
   partitionCells:number
@@ -296,9 +305,9 @@ export interface GeneralNurbsBooleanResult {
 }
 export const createCanonicalMultispanGraphSolid=(spansU:1|2,spansV:1|2):NurbsBrep=>callGeometryRust('brep_nurbs_canonical_multispan_graph_solid',{spansU,spansV})
 /** Strict certificate-bearing product operation; never crosses to mesh/Manifold. */
-export const generalNurbsBoolean=(a:NurbsBrep,b:NurbsBrep,operation:'union'|'intersection'|'difference'):GeneralNurbsBooleanResult=>callGeometryRust('brep_nurbs_boolean_general',{a,b,operation})
+export const generalNurbsBoolean=(a:NurbsBrep,b:NurbsBrep,operation:BrepBooleanOperation):GeneralNurbsBooleanResult=>callGeometryRust('brep_nurbs_boolean_general',{a,b,operation})
 /** Model-only compatibility projection delegates to the strict product operation. */
-export const generalNurbsBooleanModel=(a:NurbsBrep,b:NurbsBrep,operation:'union'|'intersection'|'difference'):NurbsBrep=>generalNurbsBoolean(a,b,operation).model
+export const generalNurbsBooleanModel=(a:NurbsBrep,b:NurbsBrep,operation:BrepBooleanOperation):NurbsBrep=>generalNurbsBoolean(a,b,operation).model
 export const booleanNurbsBrep=(a:NurbsBrep,b:NurbsBrep,operation:BrepBooleanOperation):NurbsBrep=>callGeometryRust('brep_nurbs_boolean',{a,b,operation})
 export const chamferNurbsBrep=(model:NurbsBrep,edge:number,size:number):NurbsBrep=>callGeometryRust('brep_nurbs_chamfer',{model,edge,size})
 export const chamferNurbsBrepEdges=(model:NurbsBrep,edges:number[],size:number):NurbsBrep=>callGeometryRust('brep_nurbs_chamfer_edges',{model,edges,size})
@@ -320,6 +329,32 @@ export interface PartialAnnularPreview {
  qualification:{status:'preview-only';commitAllowed:false;boundaryIntersectionProof:'unqualified';transitionContinuityProof:'unqualified'}
 }
 export const partialAnnularPreview=(model:NurbsBrep,edge:number,radius:number):PartialAnnularPreview=>callGeometryRust('brep_nurbs_partial_annular_preview',{model,edge,radius})
+export type CuboidVertexSetbacks = readonly [
+ readonly [number, number, number], readonly [number, number, number],
+ readonly [number, number, number], readonly [number, number, number],
+ readonly [number, number, number], readonly [number, number, number],
+ readonly [number, number, number], readonly [number, number, number],
+]
+export interface CuboidBlendPreview {
+ model:NurbsBrep
+ displayMesh:BrepMesh
+ changeSet:RustChangeSet
+ qualification:{status:'preview-only';commitAllowed:false}
+}
+export const cuboidBlendPreview=(model:NurbsBrep,vertexSetbacks:CuboidVertexSetbacks):CuboidBlendPreview=>callGeometryRust('brep_nurbs_cuboid_blend_preview',{model,vertexSetbacks})
+export interface QualifiedCuboidBlend extends Omit<CuboidBlendPreview,'qualification'> {
+ qualification:{status:'qualified';commitAllowed:true;seams:number;faces:number;facePairs:number;curvatureUpper:number}
+}
+export const qualifyCuboidBlend=(model:NurbsBrep,vertexSetbacks:CuboidVertexSetbacks):QualifiedCuboidBlend=>callGeometryRust('brep_nurbs_cuboid_blend_qualify',{model,vertexSetbacks})
+export interface CircularRimG2Preview {
+ model:NurbsBrep
+ displayMesh?:BrepMesh
+ changeSet:RustChangeSet
+ qualification:
+  | {status:'preview-only';commitAllowed:false;globalEmbeddingProof:'unqualified';boundaryAgreement:'within-tolerance'|'exact'}
+  | {status:'qualified';commitAllowed:true;globalEmbeddingProof:'proven';boundaryAgreement:'exact'}
+}
+export const circularRimG2Preview=(model:NurbsBrep,edges:number[],setback:number):CircularRimG2Preview=>callGeometryRust('brep_nurbs_circular_rim_g2_preview',{model,edges,setback})
 export const auditedMultiEdgeFillet=(model:NurbsBrep,edges:number[],radius:number):AuditedBrepFeature=>callGeometryRust('brep_nurbs_audited_multi_edge_fillet',{model,edges,radius})
 /** Exact equal-distance chamfer on a connected open/closed convex edge selection. */
 export const exactConvexChamfer=(model:NurbsBrep,edges:number[],distance:number):AuditedBrepFeature=>callGeometryRust('brep_nurbs_exact_convex_chamfer',{model,edges,distance})
@@ -336,6 +371,10 @@ export const auditedMultiSectionLoft=(sections:[number,number,number][][]):Audit
 /** Exact open bent degree-1 Bezier path with bounded discrete RMF, twist, and positive scale laws. */
 export const auditedBentRmfSweep=(profile:[number,number][],path:[number,number,number][],twistRadians:number[],scales:number[]):AuditedBrepFeature=>callGeometryRust('brep_nurbs_audited_bent_rmf_sweep_v2',{profile,path,twistRadians,scales})
 export const inspectNurbsBrep=(model:NurbsBrep):BrepReport=>callGeometryRust('brep_nurbs_inspect',{model})
+export const hasActiveBrepIntervals=(model:NurbsBrep):boolean=>
+ model.loops.some(loop=>loop.coedges.some(coedge=>coedge.definesEdgeInterval===true))
+export const inspectPersistedNurbsBrep=(model:NurbsBrep):BrepReport=>
+ hasActiveBrepIntervals(model) ? callGeometryRust('brep_nurbs_inspect_active_edges',{model}) : inspectNurbsBrep(model)
 export const tessellateNurbsBrep=(model:NurbsBrep,segments=4):BrepMesh=>normalizePolygonMesh(callGeometryRust('brep_nurbs_tessellate',{model,segments}))
 export interface CertifiedBrepTessellation {
  capability:'certified-brep-tessellation/2'

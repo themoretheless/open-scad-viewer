@@ -2,7 +2,7 @@
 use super::*;
 mod pieces;
 mod stitch;
-pub(super) use stitch::join;
+pub(super) use stitch::{join, walk_cycles};
 pub(super) fn construct(
     build: &mut Build<'_>,
     faces: [usize; 2],

@@ -573,6 +573,43 @@ fn open_ss_components_automatically_bind_original_boundaries() {
 }
 
 #[test]
+fn multispan_intersection_imprints_three_regions_on_each_bounded_face() {
+    let mut surface = curved(&[-1., 1.]);
+    surface.knots_v = vec![0., 0., 0.25, 1., 1.];
+    for row in &mut surface.control_points {
+        let x = row[0][0];
+        *row = vec![vec![x, 0., 1.], vec![x, 0.25, -1.], vec![x, 1., 1.]];
+    }
+    surface.weights = vec![vec![1.; 3]; 2];
+    let a = fixture::sheet(surface);
+    let b = trimmed_plane();
+    let out = face_cut::partition_open_ss_components_automatic(&a, 0, &b, 0, limits()).unwrap();
+    assert_eq!(out.traces.len(), 2);
+    assert_eq!(out.faces.each_ref().map(Vec::len), [3, 3]);
+    for (support, x) in [0.5, 0.375].into_iter().enumerate() {
+        let model = &out.models[support];
+        model.validate().unwrap();
+        let domains: Vec<_> = out.faces[support].iter().map(|&face| {
+            brep_core::face_domain::FaceDomain::new(model, face, 1e-8).unwrap()
+        }).collect();
+        let mut owners = Vec::new();
+        for y in [0.0625, 0.375, 0.875] {
+            let indices: Vec<_> = domains.iter().enumerate().filter_map(|(i, domain)| {
+                let decision = domain.classify([[x, x], [y, y]], 1_000).unwrap();
+                (decision.location == nurbs_core::trim_domain::Location::Inside).then_some(i)
+            }).collect();
+            assert_eq!(indices.len(), 1);
+            owners.push(indices[0]);
+        }
+        owners.sort_unstable();
+        assert_eq!(owners, vec![0, 1, 2]);
+    }
+    for trace in &out.traces {
+        trace.reverify().unwrap();
+    }
+}
+
+#[test]
 fn open_ss_automatic_binding_supports_nonlinear_pcurves_and_bounds_inversions() {
     let (a, b) = pair(&[0.1875, -0.3125, 0.1875]);
     for binding_cells in [0, 1] {

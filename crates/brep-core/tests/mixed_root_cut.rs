@@ -167,3 +167,55 @@ fn contour_crossing_a_finite_rim_or_existing_hole_cannot_publish_a_split() {
         assert_eq!(source.model(), &before);
     }
 }
+
+#[test]
+fn finite_face_cut_uses_only_its_own_periodic_phase() {
+    use nurbs_core::ss_intersection as ss;
+    let stock = brep_core::cuboid([-2., -2., 0.], [2., 2., 1.]).unwrap();
+    let face = stock.faces.iter().position(|face| {
+        face.surface.control_points.iter().flatten().all(|p| p[2] == 1.)
+    }).unwrap();
+    let cylinder = periodic_extrusion::source(1);
+    let sources = ss::FiberSources::new(&cylinder, &stock.faces[face].surface).unwrap();
+    let section = ss::qualify_periodic_plane_ss(&sources, Default::default()).unwrap();
+    let wire = section.to_root_wire(Default::default(), 64).unwrap();
+    assert!(wire.edges().iter().any(|edge| edge.end().phase()[0] != 0));
+
+    let stock = body(stock);
+    let cut = mixed::split_closed_contour_candidate(
+        &stock, face, &wire, 1, [0.5; 2], Default::default(),
+    ).unwrap();
+    cut.reverify().unwrap();
+    assert!(cut.model().topology().boundary_edges().is_empty());
+    assert_eq!(cut.model().topology().faces[face].holes.len(), 1);
+    let interior = cut.classify_rectangle([[0.5; 2]; 2], Default::default()).unwrap();
+    assert_eq!(interior.inside_piece(), nurbs_core::trim_domain::Location::Inside);
+}
+
+#[path = "../../nurbs-core/tests/common/periodic_extrusion.rs"]
+mod periodic_extrusion;
+
+#[path = "../../nurbs-core/tests/support/periodic_ss_node.rs"]
+mod periodic_ss_node;
+
+#[test]
+fn root_uv_joint_uses_the_certified_ss_node_phase_on_each_support() {
+    use brep_core::root_model::qualify_root_uv_joint_period_delta;
+    use nurbs_core::ss_intersection as ss;
+    use std::sync::Arc;
+
+    let [start, end] = periodic_ss_node::curves();
+    let point = Arc::new(ss::OriginalSsRootPoint::new(start.clone(), 0.5).unwrap());
+    let on_start = ss::bind_original_ss_port(point.clone(), start, [0; 4], Default::default())
+        .unwrap();
+    let on_end = ss::QualifiedOriginalSsPort::bind_with_inferred_phase(
+        point.clone(), end.clone(), Default::default(),
+    )
+    .unwrap();
+    assert_eq!(qualify_root_uv_joint_period_delta(&on_start, 0, &on_end, 0).unwrap(), [1, 0]);
+    assert_eq!(qualify_root_uv_joint_period_delta(&on_end, 0, &on_start, 0).unwrap(), [-1, 0]);
+    assert_eq!(qualify_root_uv_joint_period_delta(&on_start, 1, &on_end, 1).unwrap(), [0, 0]);
+
+    let world_only = ss::bind_original_ss_port(point, end, [0; 4], Default::default()).unwrap();
+    assert!(qualify_root_uv_joint_period_delta(&on_start, 0, &world_only, 0).is_err());
+}

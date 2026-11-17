@@ -225,40 +225,46 @@ pub(super) fn no_omitted_events(
     let canonical = canonical_records(roots, used, max)?;
     let mut nodes = std::collections::BTreeMap::new();
     for c in &input.source.cuts {
+        spend(used, max, 1)?;
         let r = &roots.records[c.record];
         nodes.insert(key(r, canonical[c.record], &r.events[c.event])?, c.node);
     }
+    let mut edge_ranges = std::collections::BTreeMap::<_, Vec<_>>::new();
+    let mut vertices = std::collections::BTreeSet::new();
+    for part in parts {
+        spend(used, max, 1)?;
+        edge_ranges.entry(part.step.original_edge).or_default().push(part.coverage);
+        let edge = &roots.original.edges()[part.step.original_edge];
+        if part.coverage[0] == 0. {
+            vertices.insert(edge.vertices[0]);
+        }
+        if part.coverage[1] == 1. {
+            vertices.insert(edge.vertices[1]);
+        }
+    }
     for (ri, r) in roots.records.iter().enumerate() {
         for e in &r.events {
-            spend(used, max, parts.len() + 1)?;
-            let identity = key(r, canonical[ri], e)?;
-            if nodes
-                .get(&identity)
-                .is_some_and(|&n| n == request.start_node || n == request.end_node)
-            {
-                continue;
-            }
+            spend(used, max, 1)?;
             let b = r
                 .bindings
                 .bindings()
-                .iter()
-                .find(|b| b.original_root == e.original_root)
-                .unwrap();
+                .get(e.original_root)
+                .filter(|b| b.original_root == e.original_root)
+                .ok_or_else(|| unproven("Audited SS boundary event lost its original root binding"))?;
             let overlaps = match &b.location {
-                GraphRootLocation::Interior(c) => parts.iter().any(|p| {
-                    p.step.original_edge == c.original_edge
-                        && c.clock[0] <= p.coverage[1]
-                        && p.coverage[0] <= c.clock[1]
-                }),
+                GraphRootLocation::Interior(c) => {
+                    let Some(ranges) = edge_ranges.get(&c.original_edge) else { continue };
+                    spend(used, max, ranges.len())?;
+                    ranges.iter().any(|[lo, hi]| c.clock[0] <= *hi && *lo <= c.clock[1])
+                }
                 GraphRootLocation::Vertex {
                     original_vertex: v, ..
-                } => parts.iter().any(|p| {
-                    let e = &roots.original.edges()[p.step.original_edge];
-                    (p.coverage[0] == 0. && e.vertices[0] == *v)
-                        || (p.coverage[1] == 1. && e.vertices[1] == *v)
-                }),
+                } => vertices.contains(v),
             };
-            if overlaps {
+            if overlaps
+                && !nodes.get(&key(r, canonical[ri], e)?)
+                    .is_some_and(|&n| n == request.start_node || n == request.end_node)
+            {
                 return Err(unproven(
                     "An intermediate audited SS boundary event requires an explicit network split",
                 ));

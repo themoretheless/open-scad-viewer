@@ -537,7 +537,7 @@ impl GeneralNurbsBooleanCertificate {
             && self.ss_face_pairs > 0
             && matches!(
                 self.operation.as_str(),
-                "union" | "intersection" | "difference"
+                "union" | "intersection" | "difference" | "xor"
             )
             && matches!(self.operand_order, "source-tool" | "tool-source")
             && (self.operation != "union" || self.operand_order == "source-tool")
