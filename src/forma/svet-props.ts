@@ -58,15 +58,18 @@ export function createRefUnwrapProxy<T extends object>(target: T): T {
     },
     set(obj, key, value, receiver) {
       const cur = Reflect.get(obj, key, receiver)
-      if (isRef(cur) && !isRef(value)) { cur.value = value; return true }
+      if (isRef(cur) && !isRef(value)) {
+        cur.value = value
+        return true
+      }
       return Reflect.set(obj, key, value, receiver)
     },
   })
 }
 
 export function syncReactiveRecord(
-  current: Record<string, any>,
-  next: Record<string, any>,
+  current: Record<string, unknown>,
+  next: Record<string, unknown>,
   notifyOnMutate = true,
 ): boolean {
   let changed = false
@@ -77,7 +80,10 @@ export function syncReactiveRecord(
     }
   }
   for (const k of Object.keys(current)) {
-    if (!(k in next)) { delete current[k]; changed = true }
+    if (!(k in next)) {
+      delete current[k]
+      changed = true
+    }
   }
   return changed
 }
@@ -90,31 +96,31 @@ export function cloneVNode(vnode: SvetVNode): SvetVNode {
   }
 }
 
-export function normalizeVNode(child: any): SvetVNode {
+export function normalizeVNode(child: unknown): SvetVNode {
   if (child == null || typeof child === 'boolean') return createCommentVNode()
   if (Array.isArray(child)) return createVNode(Fragment, null, child.slice())
   if (isVNode(child)) return child.el === null ? child : cloneVNode(child)
   return createTextVNode(String(child))
 }
 
-export function normalizeChildrenArray(children: any): SvetVNode[] {
+export function normalizeChildrenArray(children: unknown): SvetVNode[] {
   if (children == null) return []
-  const rawList = Array.isArray(children) ? children : [children]
+  const rawList: unknown[] = Array.isArray(children) ? children : [children]
   const out: SvetVNode[] = new Array(rawList.length)
   for (let i = 0; i < rawList.length; i++) out[i] = normalizeVNode(rawList[i])
   return out
 }
 
-export const isSameVNodeType = (n1: SvetVNode, n2: SvetVNode): boolean =>
-  n1.type === n2.type && n1.key === n2.key
+export const isSameVNodeType = (n1: SvetVNode, n2: SvetVNode): boolean => n1.type === n2.type && n1.key === n2.key
 
-export function setTemplateRef(rawRef: any, value: any): void {
+export function setTemplateRef(rawRef: unknown, value: unknown): void {
   if (!rawRef) return
   if (value && typeof value === 'object' && '__svet_asyncInnerRef' in value) {
     value = value.__svet_asyncInnerRef
   }
-  const refTarget = rawRef.ref !== undefined ? rawRef.ref : rawRef
-  const owner = rawRef.owner as SvetComponentInstance | null | undefined
+  const refRecord = rawRef as { ref?: unknown; owner?: SvetComponentInstance | null }
+  const refTarget = refRecord.ref !== undefined ? refRecord.ref : rawRef
+  const owner = refRecord.owner
   if (typeof refTarget === 'function') {
     refTarget(value, owner?.setupState || {})
   } else if (isRef(refTarget)) {
@@ -134,8 +140,8 @@ export function invokeDirectiveHook(
   const bindings = vnode.dirs
   if (!bindings) return
   for (let i = 0; i < bindings.length; i++) {
-    const binding = bindings[i]
-    if (prevVNode?.dirs?.[i]) binding.oldValue = prevVNode.dirs[i].value
+    const binding = bindings[i]!
+    if (prevVNode?.dirs?.[i]) binding.oldValue = prevVNode.dirs[i]!.value
     const hook = binding.dir[name]
     if (hook) untrack(() => hook(vnode.el, binding, vnode, prevVNode!))
   }
@@ -143,18 +149,18 @@ export function invokeDirectiveHook(
 
 interface NormalizedPropsMeta {
   declaredKeys: Set<string>
-  defaults: Record<string, any>
+  defaults: Record<string, unknown>
   booleanKeys: Set<string>
 }
 const propsOptionsCache = new WeakMap<object, NormalizedPropsMeta>()
 
-export function normalizePropsOptions(rawOptions: any): NormalizedPropsMeta {
+export function normalizePropsOptions(rawOptions: unknown): NormalizedPropsMeta {
   if (rawOptions && typeof rawOptions === 'object') {
     const cached = propsOptionsCache.get(rawOptions)
     if (cached) return cached
   }
   const declaredKeys = new Set<string>()
-  const defaults: Record<string, any> = {}
+  const defaults: Record<string, unknown> = {}
   const booleanKeys = new Set<string>()
 
   if (!rawOptions) return { declaredKeys, defaults, booleanKeys }
@@ -170,10 +176,11 @@ export function normalizePropsOptions(rawOptions: any): NormalizedPropsMeta {
     for (const key of Object.keys(rawOptions)) {
       const camelKey = camelize(key)
       declaredKeys.add(camelKey)
-      const opt = rawOptions[key]
+      const opt: unknown = (rawOptions as Record<string, unknown>)[key]
       if (opt && typeof opt === 'object' && !Array.isArray(opt)) {
         if ('default' in opt) defaults[camelKey] = opt.default
-        const types = Array.isArray(opt.type) ? opt.type : [opt.type]
+        const optType = (opt as { type?: unknown }).type
+        const types: unknown[] = Array.isArray(optType) ? optType : [optType]
         if (types.includes(Boolean)) booleanKeys.add(camelKey)
       } else if (opt === Boolean || (Array.isArray(opt) && opt.includes(Boolean))) {
         booleanKeys.add(camelKey)
@@ -188,7 +195,7 @@ export function normalizePropsOptions(rawOptions: any): NormalizedPropsMeta {
 
 const emitsOptionsCache = new WeakMap<object, Set<string>>()
 
-export function normalizeEmitsOptions(rawEmits: any): Set<string> {
+export function normalizeEmitsOptions(rawEmits: unknown): Set<string> {
   if (rawEmits && typeof rawEmits === 'object') {
     const cached = emitsOptionsCache.get(rawEmits)
     if (cached) return cached
@@ -196,7 +203,7 @@ export function normalizeEmitsOptions(rawEmits: any): Set<string> {
   const declared = new Set<string>()
   if (!rawEmits) return declared
   if (Array.isArray(rawEmits)) {
-    for (const e of rawEmits) declared.add(e)
+    for (const e of rawEmits as string[]) declared.add(e)
   } else if (typeof rawEmits === 'object') {
     for (const e of Object.keys(rawEmits)) declared.add(e)
   }
@@ -207,16 +214,16 @@ export function normalizeEmitsOptions(rawEmits: any): Set<string> {
 }
 
 export function splitPropsAndAttrs(
-  type: any,
-  rawProps: Record<string, any> | null,
-  emitFn: (event: string, ...args: any[]) => void,
-): { propsValues: Record<string, any>; attrsValues: Record<string, any> } {
+  type: { props?: unknown; emits?: unknown },
+  rawProps: Record<string, unknown> | null,
+  emitFn: (event: string, ...args: unknown[]) => void,
+): { propsValues: Record<string, unknown>; attrsValues: Record<string, unknown> } {
   const { declaredKeys, defaults, booleanKeys } = normalizePropsOptions(type.props)
   const declaredEmits = normalizeEmitsOptions(type.emits)
   const hasDeclaredProps = Boolean(type.props)
 
-  const propsValues: Record<string, any> = {}
-  const attrsValues: Record<string, any> = {}
+  const propsValues: Record<string, unknown> = {}
+  const attrsValues: Record<string, unknown> = {}
 
   for (const key of declaredKeys) {
     if (key in defaults) {
@@ -245,9 +252,7 @@ export function splitPropsAndAttrs(
             propsValues[camelKey] = val
           }
         } else {
-          const isUpdateListener =
-            rawKey.startsWith('onUpdate:') &&
-            declaredKeys.has(camelize(rawKey.slice(9)))
+          const isUpdateListener = rawKey.startsWith('onUpdate:') && declaredKeys.has(camelize(rawKey.slice(9)))
           if (isUpdateListener) {
             propsValues[rawKey] = val
             const camelUpdate = `onUpdate:${camelize(rawKey.slice(9))}`
@@ -278,9 +283,10 @@ export function splitPropsAndAttrs(
 }
 
 export function resolveTransitionChild(vnode: SvetVNode): SvetVNode {
-  const raw = vnode.children
-  if (raw && typeof raw === 'object' && typeof raw.default === 'function') {
-    const res = raw.default()
+  const raw: unknown = vnode.children
+  const slotDefault = raw && typeof raw === 'object' ? (raw as { default?: unknown }).default : undefined
+  if (typeof slotDefault === 'function') {
+    const res: unknown = (raw as { default: () => unknown }).default()
     if (Array.isArray(res)) {
       return res.length === 1 ? normalizeVNode(res[0]) : createVNode(Fragment, null, res)
     }
@@ -292,8 +298,8 @@ export function resolveTransitionChild(vnode: SvetVNode): SvetVNode {
   return normalizeVNode(raw)
 }
 
-export function resolveTeleportTarget<HostElement = any>(
-  to: any,
+export function resolveTeleportTarget<HostElement = unknown>(
+  to: unknown,
   fallback: HostElement,
   querySelector?: (selector: string) => HostElement | null,
 ): HostElement {
@@ -309,12 +315,12 @@ export function resolveTeleportTarget<HostElement = any>(
   return fallback
 }
 
-export function patchElementProps<HostElement = any>(
+export function patchElementProps<HostElement = unknown>(
   el: HostElement,
   n1: SvetVNode,
   n2: SvetVNode,
   namespace: string | undefined,
-  hostPatchProp: (el: HostElement, key: string, prevValue: any, nextValue: any, namespace?: string) => void,
+  hostPatchProp: (el: HostElement, key: string, prevValue: unknown, nextValue: unknown, namespace?: string) => void,
 ): void {
   const oldProps = n1.props || {}
   const newProps = n2.props || {}
@@ -324,7 +330,7 @@ export function patchElementProps<HostElement = any>(
 
   if (dynamicProps && (patchFlag & 16) === 0) {
     for (let i = 0; i < dynamicProps.length; i++) {
-      const key = dynamicProps[i]
+      const key = dynamicProps[i]!
       const prev = oldProps[key]
       const next = newProps[key]
       if (next !== prev || key === 'value' || key === 'checked' || key === 'selected') {
@@ -363,13 +369,19 @@ export function patchElementProps<HostElement = any>(
   }
 }
 
-export function patchKeyedVNodeChildren<HostNode = any, HostElement = HostNode>(
+export function patchKeyedVNodeChildren<HostNode = unknown, HostElement = HostNode>(
   c1: SvetVNode[],
   c2: SvetVNode[],
   container: HostElement,
   parentAnchor: HostNode | null,
   namespace: string | undefined,
-  patch: (n1: SvetVNode | null, n2: SvetVNode, container: HostElement, anchor: HostNode | null, namespace?: string) => void,
+  patch: (
+    n1: SvetVNode | null,
+    n2: SvetVNode,
+    container: HostElement,
+    anchor: HostNode | null,
+    namespace?: string,
+  ) => void,
   unmount: (vnode: SvetVNode) => void,
   moveVNode: (vnode: SvetVNode, container: HostElement, anchor: HostNode | null) => void,
   getFirstHostNode: (vnode: SvetVNode | null) => HostNode | null,
@@ -380,13 +392,13 @@ export function patchKeyedVNodeChildren<HostNode = any, HostElement = HostNode>(
   let e2 = l2 - 1
 
   while (i <= e1 && i <= e2) {
-    if (isSameVNodeType(c1[i], c2[i])) patch(c1[i], c2[i], container, parentAnchor, namespace)
+    if (isSameVNodeType(c1[i]!, c2[i]!)) patch(c1[i]!, c2[i]!, container, parentAnchor, namespace)
     else break
     i++
   }
 
   while (i <= e1 && i <= e2) {
-    if (isSameVNodeType(c1[e1], c2[e2])) patch(c1[e1], c2[e2], container, parentAnchor, namespace)
+    if (isSameVNodeType(c1[e1]!, c2[e2]!)) patch(c1[e1]!, c2[e2]!, container, parentAnchor, namespace)
     else break
     e1--
     e2--
@@ -395,31 +407,37 @@ export function patchKeyedVNodeChildren<HostNode = any, HostElement = HostNode>(
   if (i > e1) {
     if (i <= e2) {
       const nextPos = e2 + 1
-      const anchor = nextPos < l2 ? getFirstHostNode(c2[nextPos]) : parentAnchor
-      while (i <= e2) patch(null, c2[i++], container, anchor, namespace)
+      const anchor = nextPos < l2 ? getFirstHostNode(c2[nextPos]!) : parentAnchor
+      while (i <= e2) patch(null, c2[i++]!, container, anchor, namespace)
     }
   } else if (i > e2) {
-    while (i <= e1) unmount(c1[i++])
+    while (i <= e1) unmount(c1[i++]!)
   } else {
-    const s1 = i, s2 = i
-    const keyToNewIndexMap = new Map<any, number>()
+    const s1 = i,
+      s2 = i
+    const keyToNewIndexMap = new Map<SvetVNode['key'], number>()
     for (i = s2; i <= e2; i++) {
-      if (c2[i].key != null) keyToNewIndexMap.set(c2[i].key, i)
+      if (c2[i]!.key != null) keyToNewIndexMap.set(c2[i]!.key, i)
     }
 
-    let patched = 0, moved = false, maxNewIndexSoFar = 0
+    let patched = 0,
+      moved = false,
+      maxNewIndexSoFar = 0
     const toBePatched = e2 - s2 + 1
     const newIndexToOldIndexMap = new Int32Array(toBePatched)
 
     for (i = s1; i <= e1; i++) {
-      const prevChild = c1[i]
-      if (patched >= toBePatched) { unmount(prevChild); continue }
+      const prevChild = c1[i]!
+      if (patched >= toBePatched) {
+        unmount(prevChild)
+        continue
+      }
       let newIndex: number | undefined
       if (prevChild.key != null) {
         newIndex = keyToNewIndexMap.get(prevChild.key)
       } else {
         for (let j = s2; j <= e2; j++) {
-          if (newIndexToOldIndexMap[j - s2] === 0 && isSameVNodeType(prevChild, c2[j])) {
+          if (newIndexToOldIndexMap[j - s2] === 0 && isSameVNodeType(prevChild, c2[j]!)) {
             newIndex = j
             break
           }
@@ -431,7 +449,7 @@ export function patchKeyedVNodeChildren<HostNode = any, HostElement = HostNode>(
         newIndexToOldIndexMap[newIndex - s2] = i + 1
         if (newIndex >= maxNewIndexSoFar) maxNewIndexSoFar = newIndex
         else moved = true
-        patch(prevChild, c2[newIndex], container, null, namespace)
+        patch(prevChild, c2[newIndex]!, container, null, namespace)
         patched++
       }
     }
@@ -441,8 +459,8 @@ export function patchKeyedVNodeChildren<HostNode = any, HostElement = HostNode>(
 
     for (i = toBePatched - 1; i >= 0; i--) {
       const nextIndex = s2 + i
-      const nextChild = c2[nextIndex]
-      const anchor = nextIndex + 1 < l2 ? getFirstHostNode(c2[nextIndex + 1]) : parentAnchor
+      const nextChild = c2[nextIndex]!
+      const anchor = nextIndex + 1 < l2 ? getFirstHostNode(c2[nextIndex + 1]!) : parentAnchor
       if (newIndexToOldIndexMap[i] === 0) {
         patch(null, nextChild, container, anchor, namespace)
       } else if (moved) {
@@ -459,10 +477,10 @@ function getSequence(arr: Int32Array): number[] {
   let i: number, j: number, u: number, v: number, c: number
   const len = arr.length
   for (i = 0; i < len; i++) {
-    const arrI = arr[i]
+    const arrI = arr[i]!
     if (arrI !== 0) {
-      j = result[result.length - 1]
-      if (arr[j] < arrI) {
+      j = result[result.length - 1]!
+      if (arr[j]! < arrI) {
         p[i] = j
         result.push(i)
         continue
@@ -471,20 +489,20 @@ function getSequence(arr: Int32Array): number[] {
       v = result.length - 1
       while (u < v) {
         c = (u + v) >> 1
-        if (arr[result[c]] < arrI) u = c + 1
+        if (arr[result[c]!]! < arrI) u = c + 1
         else v = c
       }
-      if (arrI < arr[result[u]]) {
-        if (u > 0) p[i] = result[u - 1]
+      if (arrI < arr[result[u]!]!) {
+        if (u > 0) p[i] = result[u - 1]!
         result[u] = i
       }
     }
   }
   u = result.length
-  v = result[u - 1]
+  v = result[u - 1]!
   while (u-- > 0) {
     result[u] = v
-    v = p[v]
+    v = p[v]!
   }
   return result
 }

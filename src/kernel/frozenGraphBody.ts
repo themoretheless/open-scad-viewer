@@ -24,11 +24,27 @@ export function restoreFrozenGraphBody(artifact:unknown,options:FrozenGraphResto
  if(!validFrozenGraphBody(result,expected))throw Error('Invalid frozen graph body restore receipt')
  return result
 }
-function sameJson(a:unknown,b:unknown,depth=0):boolean {
- if(a===b)return true
- if(depth>128||!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false
- const ka=Object.keys(a),kb=Object.keys(b)
- return ka.length===kb.length&&ka.every(k=>Object.hasOwn(b,k)&&sameJson((a as any)[k],(b as any)[k],depth+1))
+function sameJson(a: unknown, b: unknown, depth = 0): boolean {
+  if (a === b) return true
+  if (
+    depth > 128 ||
+    !a ||
+    !b ||
+    typeof a !== 'object' ||
+    typeof b !== 'object' ||
+    Array.isArray(a) !== Array.isArray(b)
+  )
+    return false
+  const ka = Object.keys(a),
+    kb = Object.keys(b)
+  return (
+    ka.length === kb.length &&
+    ka.every(
+      k =>
+        Object.hasOwn(b, k) &&
+        sameJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], depth + 1),
+    )
+  )
 }
 export function validFrozenGraphBody(value:unknown,expected:FrozenGraphExpectation):value is FrozenGraphBody {
  try{
@@ -55,18 +71,60 @@ export function displayFrozenGraphBody(artifact:unknown,segments=8,options:Froze
  if(!validFrozenGraphDisplay(result,expected,segments))throw Error('Invalid frozen graph body display receipt')
  return result
 }
-export function validFrozenGraphDisplay(value:unknown,expected:FrozenGraphExpectation,segments:number):value is FrozenGraphDisplay {
- try{
- if(!validFrozenGraphBody(value,expected)||!Number.isSafeInteger(segments)||segments<1||segments>64)return false
- const d=(value as FrozenGraphDisplay).display,g=value.artifact.geometry as any
- if(d.method!=='native-exact-graph-edges/1'||d.segments!==segments||d.polylineDeviationCertified!==false||!Number.isFinite(d.sampleStorageErrorUpperMm)||d.sampleStorageErrorUpperMm<0||!Array.isArray(d.edges)||d.edges.length!==value.report.edges||d.edges.length*(segments+1)>32768)return false
- const seen=new Set<number>()
- for(const edge of d.edges){
-  if(!Number.isSafeInteger(edge.edge)||edge.edge<0||edge.edge>=g.edges.length||seen.has(edge.edge)||edge.root!==g.edges[edge.edge].root||!Array.isArray(edge.points)||edge.points.length!==segments+1||edge.points.some(p=>!Array.isArray(p)||p.length!==3||!p.every(Number.isFinite)))return false
-  seen.add(edge.edge)
- }
- return true
- }catch{return false}
+export function displayFrozenGraphBody(
+  artifact: unknown,
+  segments = 8,
+  options: FrozenGraphRestoreOptions = {},
+  checkAbort?: () => void,
+): FrozenGraphDisplay {
+  checkAbort?.()
+  const expected = frozenGraphExpectation(artifact, options),
+    { geometryText: _, format: __, ...limits } = expected
+  const result = callNurbsRust<FrozenGraphDisplay>('brep_frozen_graph_body_display', { artifact, segments, ...limits })
+  checkAbort?.()
+  if (!validFrozenGraphDisplay(result, expected, segments)) throw Error('Invalid frozen graph body display receipt')
+  return result
+}
+export function validFrozenGraphDisplay(
+  value: unknown,
+  expected: FrozenGraphExpectation,
+  segments: number,
+): value is FrozenGraphDisplay {
+  try {
+    if (!validFrozenGraphBody(value, expected) || !Number.isSafeInteger(segments) || segments < 1 || segments > 64)
+      return false
+    const d = (value as FrozenGraphDisplay).display,
+      g = value.artifact.geometry as ProbedJson
+    if (
+      d.method !== 'native-exact-graph-edges/1' ||
+      d.segments !== segments ||
+      d.polylineDeviationCertified !== false ||
+      !Number.isFinite(d.sampleStorageErrorUpperMm) ||
+      d.sampleStorageErrorUpperMm < 0 ||
+      !Array.isArray(d.edges) ||
+      d.edges.length !== value.report.edges ||
+      d.edges.length * (segments + 1) > 32768
+    )
+      return false
+    const seen = new Set<number>()
+    for (const edge of d.edges) {
+      if (
+        !Number.isSafeInteger(edge.edge) ||
+        edge.edge < 0 ||
+        edge.edge >= g.edges.length ||
+        seen.has(edge.edge) ||
+        edge.root !== g.edges[edge.edge].root ||
+        !Array.isArray(edge.points) ||
+        edge.points.length !== segments + 1 ||
+        edge.points.some(p => !Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite))
+      )
+        return false
+      seen.add(edge.edge)
+    }
+    return true
+  } catch {
+    return false
+  }
 }
 
 

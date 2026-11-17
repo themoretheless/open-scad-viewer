@@ -1,67 +1,5236 @@
-use nurbs_core::{curve::Curve,editing::{exact_curve_merge::{merge,Refusal},exact_knot_removal::simplify}};
-fn quadratic()->Curve{Curve{degree:2,knots:vec![2.,2.,2.,5.,5.,5.],control_points:vec![vec![0.,0.],vec![3.,6.],vec![6.,0.]],weights:vec![1.;3],periodic:false}}
-#[test]
-fn split_merge_and_exact_compaction_recover_original_nonunit_profile(){
- let source=quadratic();let [a,b]=source.split(3.5).unwrap();let saved=(a.clone(),b.clone());let report=merge(&a,&b).unwrap();assert!(report.refusal.is_none());let curve=report.curve.unwrap();assert_eq!((a,b),saved);
- assert_eq!(curve.knots,vec![2.,2.,2.,3.5,3.5,5.,5.,5.]);
- for i in 0..=32{let t=i as f64/32.;let p=curve.evaluate(2.+3.*t).unwrap().point;assert!((p[0]-6.*t).abs()<1e-13);assert!((p[1]-12.*t*(1.-t)).abs()<1e-13);}
- let compact=simplify(&curve,1_000_000).unwrap();assert!(compact.completed_pass);assert_eq!(compact.removed,2);assert_eq!(compact.curve,source);
-}
-fn rational()->(Curve,Curve){
- let make=|domain:[f64;2],x:[f64;2],w:[f64;2]|Curve{degree:1,knots:vec![domain[0],domain[0],domain[1],domain[1]],control_points:x.iter().map(|&x|vec![x,2.+2.*x,4.+2.*x]).collect(),weights:w.to_vec(),periodic:false};
- (make([-2.,2.],[0.,1.],[1.,2.]),make([2.,8.],[1.,3.],[2.,4.]))
-}
-#[test]
-fn rational_three_dimensional_curves_preserve_each_absolute_clock(){
- let (a,b)=rational();let c=merge(&a,&b).unwrap().curve.unwrap();assert_eq!(c.knots,vec![-2.,-2.,2.,8.,8.]);assert_eq!(c.weights,vec![1.,2.,4.]);assert_eq!(c.control_points,vec![vec![0.,2.,4.],vec![1.,4.,6.],vec![3.,8.,10.]]);
- for i in 0..=32{let t=i as f64/32.;for (u,x) in [(-2.+4.*t,2.*t/(1.+t)),(2.+6.*t,(1.+5.*t)/(1.+t))]{let p=c.evaluate(u).unwrap().point;let law=[x,2.+2.*x,4.+2.*x];for k in 0..3{assert!((p[k]-law[k]).abs()<1e-13);}}}
+use nurbs_core::{
+    curve::Curve,
+    editing::{
+        exact_curve_merge::{Refusal, merge},
+        exact_knot_removal::simplify,
+    },
+};
+fn quadratic() -> Curve {
+    Curve {
+        degree: 2,
+        knots: vec![2., 2., 2., 5., 5., 5.],
+        control_points: vec![vec![0., 0.], vec![3., 6.], vec![6., 0.]],
+        weights: vec![1.; 3],
+        periodic: false,
+    }
 }
 #[test]
-fn genuine_corner_remains_and_is_not_silently_smoothed(){
- let a=Curve{degree:1,knots:vec![0.,0.,1.,1.],control_points:vec![vec![0.,0.],vec![1.,0.]],weights:vec![1.;2],periodic:false};let b=Curve{knots:vec![1.,1.,2.,2.],control_points:vec![vec![1.,0.],vec![1.,1.]],..a.clone()};
- let c=merge(&a,&b).unwrap().curve.unwrap();assert_eq!(c.evaluate(0.5).unwrap().point,vec![0.5,0.]);assert_eq!(c.evaluate(1.5).unwrap().point,vec![1.,0.5]);let compact=simplify(&c,1_000_000).unwrap();assert_eq!(compact.removed,0);assert_eq!(compact.curve,c);
+fn split_merge_and_exact_compaction_recover_original_nonunit_profile() {
+    let source = quadratic();
+    let [a, b] = source.split(3.5).unwrap();
+    let saved = (a.clone(), b.clone());
+    let report = merge(&a, &b).unwrap();
+    assert!(report.refusal.is_none());
+    let curve = report.curve.unwrap();
+    assert_eq!((a, b), saved);
+    assert_eq!(curve.knots, vec![2., 2., 2., 3.5, 3.5, 5., 5., 5.]);
+    for i in 0..=32 {
+        let t = i as f64 / 32.;
+        let p = curve.evaluate(2. + 3. * t).unwrap().point;
+        assert!((p[0] - 6. * t).abs() < 1e-13);
+        assert!((p[1] - 12. * t * (1. - t)).abs() < 1e-13);
+    }
+    let compact = simplify(&curve, 1_000_000).unwrap();
+    assert!(compact.completed_pass);
+    assert_eq!(compact.removed, 2);
+    assert_eq!(compact.curve, source);
+}
+fn rational() -> (Curve, Curve) {
+    let make = |domain: [f64; 2], x: [f64; 2], w: [f64; 2]| Curve {
+        degree: 1,
+        knots: vec![domain[0], domain[0], domain[1], domain[1]],
+        control_points: x
+            .iter()
+            .map(|&x| vec![x, 2. + 2. * x, 4. + 2. * x])
+            .collect(),
+        weights: w.to_vec(),
+        periodic: false,
+    };
+    (
+        make([-2., 2.], [0., 1.], [1., 2.]),
+        make([2., 8.], [1., 3.], [2., 4.]),
+    )
 }
 #[test]
-fn gauge_changes_and_one_ulp_mismatch_are_refused_without_editing_sources(){
- let (a,b)=rational();let mut gauge=b.clone();for w in &mut gauge.weights{*w*=2.;}let mut ulp=b.clone();ulp.control_points[0][0]=1_f64.next_up();
- for right in [gauge,ulp]{let saved=right.clone();let r=merge(&a,&right).unwrap();assert!(r.curve.is_none());assert_eq!(r.refusal,Some(Refusal::SeamMismatch));assert_eq!(right,saved);}
+fn rational_three_dimensional_curves_preserve_each_absolute_clock() {
+    let (a, b) = rational();
+    let c = merge(&a, &b).unwrap().curve.unwrap();
+    assert_eq!(c.knots, vec![-2., -2., 2., 8., 8.]);
+    assert_eq!(c.weights, vec![1., 2., 4.]);
+    assert_eq!(
+        c.control_points,
+        vec![vec![0., 2., 4.], vec![1., 4., 6.], vec![3., 8., 10.]]
+    );
+    for i in 0..=32 {
+        let t = i as f64 / 32.;
+        for (u, x) in [
+            (-2. + 4. * t, 2. * t / (1. + t)),
+            (2. + 6. * t, (1. + 5. * t) / (1. + t)),
+        ] {
+            let p = c.evaluate(u).unwrap().point;
+            let law = [x, 2. + 2. * x, 4. + 2. * x];
+            for k in 0..3 {
+                assert!((p[k] - law[k]).abs() < 1e-13);
+            }
+        }
+    }
 }
 #[test]
-fn invalid_and_incompatible_storage_are_distinguished(){
- let (a,b)=rational();let mut gap=b.clone();gap.knots=vec![3.,3.,8.,8.];assert_eq!(merge(&a,&gap).unwrap().refusal,Some(Refusal::NonAdjacentDomain));
- let mut dim=b.clone();for p in &mut dim.control_points{p.pop();}assert_eq!(merge(&a,&dim).unwrap().refusal,Some(Refusal::DimensionMismatch));
- let mut unclamped=b.clone();unclamped.knots=vec![0.,2.,8.,9.];unclamped.validate().unwrap();assert_eq!(merge(&a,&unclamped).unwrap().refusal,Some(Refusal::NonClamped));
- let elevated=b.elevate(2).unwrap();assert_eq!(merge(&a,&elevated).unwrap().refusal,Some(Refusal::DegreeMismatch));
- let periodic=Curve{degree:2,knots:vec![-2.,-1.,0.,1.,2.,3.,4.,5.],control_points:vec![vec![0.,0.],vec![1.,0.],vec![0.,1.],vec![0.,0.],vec![1.,0.]],weights:vec![1.;5],periodic:true};assert_eq!(merge(&periodic,&periodic).unwrap().refusal,Some(Refusal::Periodic));
- let mut invalid=b;invalid.weights[0]=f64::NAN;assert!(merge(&a,&invalid).is_err());
+fn genuine_corner_remains_and_is_not_silently_smoothed() {
+    let a = Curve {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+        control_points: vec![vec![0., 0.], vec![1., 0.]],
+        weights: vec![1.; 2],
+        periodic: false,
+    };
+    let b = Curve {
+        knots: vec![1., 1., 2., 2.],
+        control_points: vec![vec![1., 0.], vec![1., 1.]],
+        ..a.clone()
+    };
+    let c = merge(&a, &b).unwrap().curve.unwrap();
+    assert_eq!(c.evaluate(0.5).unwrap().point, vec![0.5, 0.]);
+    assert_eq!(c.evaluate(1.5).unwrap().point, vec![1., 0.5]);
+    let compact = simplify(&c, 1_000_000).unwrap();
+    assert_eq!(compact.removed, 0);
+    assert_eq!(compact.curve, c);
 }
 #[test]
-fn structural_merging_keeps_the_original_control_cap(){
- let make=|start:usize|Curve{degree:1,knots:[vec![start as f64;2],(start+1..start+129).map(|u|u as f64).collect(),vec![(start+129) as f64;2]].concat(),control_points:(start..start+130).map(|x|vec![x as f64,0.]).collect(),weights:vec![1.;130],periodic:false};let a=make(0);let b=make(129);a.validate().unwrap();b.validate().unwrap();let r=merge(&a,&b).unwrap();assert!(r.curve.is_none());assert_eq!(r.refusal,Some(Refusal::ControlLimit));
+fn gauge_changes_and_one_ulp_mismatch_are_refused_without_editing_sources() {
+    let (a, b) = rational();
+    let mut gauge = b.clone();
+    for w in &mut gauge.weights {
+        *w *= 2.;
+    }
+    let mut ulp = b.clone();
+    ulp.control_points[0][0] = 1_f64.next_up();
+    for right in [gauge, ulp] {
+        let saved = right.clone();
+        let r = merge(&a, &right).unwrap();
+        assert!(r.curve.is_none());
+        assert_eq!(r.refusal, Some(Refusal::SeamMismatch));
+        assert_eq!(right, saved);
+    }
+}
+#[test]
+fn invalid_and_incompatible_storage_are_distinguished() {
+    let (a, b) = rational();
+    let mut gap = b.clone();
+    gap.knots = vec![3., 3., 8., 8.];
+    assert_eq!(
+        merge(&a, &gap).unwrap().refusal,
+        Some(Refusal::NonAdjacentDomain)
+    );
+    let mut dim = b.clone();
+    for p in &mut dim.control_points {
+        p.pop();
+    }
+    assert_eq!(
+        merge(&a, &dim).unwrap().refusal,
+        Some(Refusal::DimensionMismatch)
+    );
+    let mut unclamped = b.clone();
+    unclamped.knots = vec![0., 2., 8., 9.];
+    unclamped.validate().unwrap();
+    assert_eq!(
+        merge(&a, &unclamped).unwrap().refusal,
+        Some(Refusal::NonClamped)
+    );
+    let elevated = b.elevate(2).unwrap();
+    assert_eq!(
+        merge(&a, &elevated).unwrap().refusal,
+        Some(Refusal::DegreeMismatch)
+    );
+    let periodic = Curve {
+        degree: 2,
+        knots: vec![-2., -1., 0., 1., 2., 3., 4., 5.],
+        control_points: vec![
+            vec![0., 0.],
+            vec![1., 0.],
+            vec![0., 1.],
+            vec![0., 0.],
+            vec![1., 0.],
+        ],
+        weights: vec![1.; 5],
+        periodic: true,
+    };
+    assert_eq!(
+        merge(&periodic, &periodic).unwrap().refusal,
+        Some(Refusal::Periodic)
+    );
+    let mut invalid = b;
+    invalid.weights[0] = f64::NAN;
+    assert!(merge(&a, &invalid).is_err());
+}
+#[test]
+fn structural_merging_keeps_the_original_control_cap() {
+    let make = |start: usize| Curve {
+        degree: 1,
+        knots: [
+            vec![start as f64; 2],
+            (start + 1..start + 129).map(|u| u as f64).collect(),
+            vec![(start + 129) as f64; 2],
+        ]
+        .concat(),
+        control_points: (start..start + 130).map(|x| vec![x as f64, 0.]).collect(),
+        weights: vec![1.; 130],
+        periodic: false,
+    };
+    let a = make(0);
+    let b = make(129);
+    a.validate().unwrap();
+    b.validate().unwrap();
+    let r = merge(&a, &b).unwrap();
+    assert!(r.curve.is_none());
+    assert_eq!(r.refusal, Some(Refusal::ControlLimit));
 }
 
 #[test]
-fn ordered_chain_preserves_all_three_absolute_polynomial_intervals(){
- use nurbs_core::editing::exact_curve_merge::merge_chain;
- let source=quadratic();let [a,rest]=source.split(3.5).unwrap();let [b,c]=rest.split(4.25).unwrap();let sources=vec![a,b,c];let saved=sources.clone();
- let r=merge_chain(&sources).unwrap();assert_eq!(r.joins_verified,2);assert!(r.refusal.is_none());let curve=r.curve.unwrap();assert_eq!(sources,saved);assert_eq!(curve.degree,2);
- assert_eq!(curve.knots,vec![2.,2.,2.,3.5,3.5,4.25,4.25,5.,5.,5.]);
- for i in 0..=64{let t=i as f64/64.;let p=curve.evaluate(2.+3.*t).unwrap().point;assert!((p[0]-6.*t).abs()<1e-13);assert!((p[1]-12.*t*(1.-t)).abs()<1e-13);}
+fn ordered_chain_preserves_all_three_absolute_polynomial_intervals() {
+    use nurbs_core::editing::exact_curve_merge::merge_chain;
+    let source = quadratic();
+    let [a, rest] = source.split(3.5).unwrap();
+    let [b, c] = rest.split(4.25).unwrap();
+    let sources = vec![a, b, c];
+    let saved = sources.clone();
+    let r = merge_chain(&sources).unwrap();
+    assert_eq!(r.joins_verified, 2);
+    assert!(r.refusal.is_none());
+    let curve = r.curve.unwrap();
+    assert_eq!(sources, saved);
+    assert_eq!(curve.degree, 2);
+    assert_eq!(
+        curve.knots,
+        vec![2., 2., 2., 3.5, 3.5, 4.25, 4.25, 5., 5., 5.]
+    );
+    for i in 0..=64 {
+        let t = i as f64 / 64.;
+        let p = curve.evaluate(2. + 3. * t).unwrap().point;
+        assert!((p[0] - 6. * t).abs() < 1e-13);
+        assert!((p[1] - 12. * t * (1. - t)).abs() < 1e-13);
+    }
 }
 #[test]
-fn late_chain_refusal_emits_no_partial_profile_and_identifies_the_join(){
- use nurbs_core::editing::exact_curve_merge::{merge_chain,ChainRefusal};
- let [a,rest]=quadratic().split(3.5).unwrap();let [b,mut c]=rest.split(4.25).unwrap();c.control_points[0][0]=c.control_points[0][0].next_up();let sources=vec![a,b,c];let saved=sources.clone();let r=merge_chain(&sources).unwrap();
- assert!(r.curve.is_none());assert_eq!(r.joins_verified,1);assert_eq!(r.refusal,Some(ChainRefusal{right_source:2,reason:Refusal::SeamMismatch}));assert_eq!(sources,saved);
- assert!(merge_chain(&[]).is_err());let single=merge_chain(&sources[..1]).unwrap();assert_eq!(single.joins_verified,0);assert_eq!(single.curve,Some(sources[0].clone()));
- let mut invalid=sources;invalid[2].weights[0]=f64::NAN;assert!(merge_chain(&invalid).is_err());
+fn late_chain_refusal_emits_no_partial_profile_and_identifies_the_join() {
+    use nurbs_core::editing::exact_curve_merge::{ChainRefusal, merge_chain};
+    let [a, rest] = quadratic().split(3.5).unwrap();
+    let [b, mut c] = rest.split(4.25).unwrap();
+    c.control_points[0][0] = c.control_points[0][0].next_up();
+    let sources = vec![a, b, c];
+    let saved = sources.clone();
+    let r = merge_chain(&sources).unwrap();
+    assert!(r.curve.is_none());
+    assert_eq!(r.joins_verified, 1);
+    assert_eq!(
+        r.refusal,
+        Some(ChainRefusal {
+            right_source: 2,
+            reason: Refusal::SeamMismatch
+        })
+    );
+    assert_eq!(sources, saved);
+    assert!(merge_chain(&[]).is_err());
+    let single = merge_chain(&sources[..1]).unwrap();
+    assert_eq!(single.joins_verified, 0);
+    assert_eq!(single.curve, Some(sources[0].clone()));
+    let mut invalid = sources;
+    invalid[2].weights[0] = f64::NAN;
+    assert!(merge_chain(&invalid).is_err());
 }
 #[test]
-fn chain_keeps_output_and_total_source_bounds(){
- use nurbs_core::editing::exact_curve_merge::{merge_chain,ChainRefusal};
- let line=|i:usize|Curve{degree:1,knots:vec![i as f64,i as f64,(i+1) as f64,(i+1) as f64],control_points:vec![vec![i as f64,0.],vec![(i+1) as f64,0.]],weights:vec![1.;2],periodic:false};let sources:Vec<_>=(0..256).map(line).collect();
- let full=merge_chain(&sources[..255]).unwrap();assert_eq!(full.curve.unwrap().control_points.len(),256);assert_eq!(full.joins_verified,254);
- let r=merge_chain(&sources).unwrap();assert!(r.curve.is_none());assert_eq!(r.joins_verified,254);assert_eq!(r.refusal,Some(ChainRefusal{right_source:255,reason:Refusal::ControlLimit}));
- let mut too_many=sources;too_many.push(line(256));assert!(merge_chain(&too_many).is_err());
- let dense=|start:usize|Curve{degree:1,knots:[vec![start as f64;2],(start+1..start+129).map(|u|u as f64).collect(),vec![(start+129) as f64;2]].concat(),control_points:(start..start+130).map(|u|vec![u as f64,0.]).collect(),weights:vec![1.;130],periodic:false};let dense_sources:Vec<_>=(0..4).map(|i|dense(i*129)).collect();assert!(merge_chain(&dense_sources).is_err());
+fn chain_keeps_output_and_total_source_bounds() {
+    use nurbs_core::editing::exact_curve_merge::{ChainRefusal, merge_chain};
+    let line = |i: usize| Curve {
+        degree: 1,
+        knots: vec![i as f64, i as f64, (i + 1) as f64, (i + 1) as f64],
+        control_points: vec![vec![i as f64, 0.], vec![(i + 1) as f64, 0.]],
+        weights: vec![1.; 2],
+        periodic: false,
+    };
+    let sources: Vec<_> = (0..256).map(line).collect();
+    let full = merge_chain(&sources[..255]).unwrap();
+    assert_eq!(full.curve.unwrap().control_points.len(), 256);
+    assert_eq!(full.joins_verified, 254);
+    let r = merge_chain(&sources).unwrap();
+    assert!(r.curve.is_none());
+    assert_eq!(r.joins_verified, 254);
+    assert_eq!(
+        r.refusal,
+        Some(ChainRefusal {
+            right_source: 255,
+            reason: Refusal::ControlLimit
+        })
+    );
+    let mut too_many = sources;
+    too_many.push(line(256));
+    assert!(merge_chain(&too_many).is_err());
+    let dense = |start: usize| Curve {
+        degree: 1,
+        knots: [
+            vec![start as f64; 2],
+            (start + 1..start + 129).map(|u| u as f64).collect(),
+            vec![(start + 129) as f64; 2],
+        ]
+        .concat(),
+        control_points: (start..start + 130).map(|u| vec![u as f64, 0.]).collect(),
+        weights: vec![1.; 130],
+        periodic: false,
+    };
+    let dense_sources: Vec<_> = (0..4).map(|i| dense(i * 129)).collect();
+    assert!(merge_chain(&dense_sources).is_err());
+}
+
+#[test]
+fn exact_gauge_merge_handles_nonbinary_relative_scaling_with_one_common_gauge() {
+    use nurbs_core::editing::exact_curve_merge::merge_with_weight_scaling;
+    let left = Curve {
+        degree: 1,
+        knots: vec![-2., -2., 1., 1.],
+        control_points: vec![vec![0., 0.], vec![3., 0.]],
+        weights: vec![1., 2.],
+        periodic: false,
+    };
+    let right = Curve {
+        knots: vec![1., 1., 5., 5.],
+        control_points: vec![vec![3., 0.], vec![3., 5.]],
+        weights: vec![3., 5.],
+        ..left.clone()
+    };
+    let report = merge_with_weight_scaling(&left, &right, 1_000_000).unwrap();
+    let merged = report.curve.unwrap();
+    assert_eq!(merged.knots, [-2., -2., 1., 5., 5.]);
+    assert_eq!(merged.weights, [0.375, 0.75, 1.25]);
+    for (curve, parameters) in [(&left, [-2., 0., 1.]), (&right, [1., 3., 5.])] {
+        for parameter in parameters {
+            let original = curve.evaluate(parameter).unwrap().point;
+            let result = merged.evaluate(parameter).unwrap().point;
+            assert!(
+                original
+                    .iter()
+                    .zip(result)
+                    .all(|(a, b)| (a - b).abs() < 1e-12)
+            );
+        }
+    }
+    assert_eq!(
+        merge_with_weight_scaling(&left, &right, report.work_used)
+            .unwrap()
+            .curve,
+        Some(merged)
+    );
+    assert!(
+        merge_with_weight_scaling(&left, &right, report.work_used - 1)
+            .unwrap()
+            .curve
+            .is_none()
+    );
+}
+
+#[test]
+fn exact_gauge_merge_refuses_mismatched_geometry_and_unstoreable_common_weights() {
+    use nurbs_core::editing::exact_curve_merge::{GaugeMergeRefusal, merge_with_weight_scaling};
+    let left = Curve {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+        control_points: vec![vec![0., 0.], vec![1., 0.]],
+        weights: vec![1., 100_000_007.],
+        periodic: false,
+    };
+    let mut right = Curve {
+        knots: vec![1., 1., 2., 2.],
+        control_points: vec![vec![1., 0.], vec![2., 0.]],
+        weights: vec![100_000_037., 100_000_039.],
+        ..left.clone()
+    };
+    let result = merge_with_weight_scaling(&left, &right, 1_000_000).unwrap();
+    assert!(result.curve.is_none());
+    assert!(matches!(result.refusal, Some(GaugeMergeRefusal::Exact(_))));
+    right.control_points[0][1] = 0.25;
+    let result = merge_with_weight_scaling(&left, &right, 1_000_000).unwrap();
+    assert_eq!(
+        result.refusal,
+        Some(GaugeMergeRefusal::Join(Refusal::SeamMismatch))
+    );
+    assert!(result.curve.is_none());
+}
+
+#[test]
+fn exact_gauge_merge_chain_composes_all_scale_factors_before_storage() {
+    use nurbs_core::editing::exact_curve_merge::merge_chain_with_weight_scaling;
+    let segment = |start, end, start_weight, end_weight| Curve {
+        degree: 1,
+        knots: vec![start, start, end, end],
+        control_points: vec![vec![start, 0.], vec![end, 0.]],
+        weights: vec![start_weight, end_weight],
+        periodic: false,
+    };
+    let a = segment(0., 1., 1., 2.);
+    let b = segment(1., 2., 3., 5.);
+    let c = segment(2., 3., 7., 11.);
+    let chain = [&a, &b, &c];
+    let report = merge_chain_with_weight_scaling(&chain, 1_000_000).unwrap();
+    let curve = report.curve.unwrap();
+    assert_eq!(curve.weights, [21. / 64., 42. / 64., 70. / 64., 110. / 64.]);
+    assert_eq!(curve.knots, [0., 0., 1., 2., 3., 3.]);
+    for (source, parameter) in [(&a, 0.5), (&b, 1.5), (&c, 2.5)] {
+        let expected = source.evaluate(parameter).unwrap().point[0];
+        assert!((curve.evaluate(parameter).unwrap().point[0] - expected).abs() < 1e-12);
+    }
+    assert_eq!(
+        merge_chain_with_weight_scaling(&chain, report.work_used)
+            .unwrap()
+            .curve,
+        Some(curve)
+    );
+    assert!(
+        merge_chain_with_weight_scaling(&chain, report.work_used - 1)
+            .unwrap()
+            .curve
+            .is_none()
+    );
+}
+
+#[test]
+fn exact_gauge_merge_chain_rejects_a_late_mismatch_atomically() {
+    use nurbs_core::editing::exact_curve_merge::{
+        GaugeMergeRefusal, merge_chain_with_weight_scaling,
+    };
+    let a = Curve {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+        control_points: vec![vec![0., 0.], vec![1., 0.]],
+        weights: vec![1., 2.],
+        periodic: false,
+    };
+    let b = Curve {
+        knots: vec![1., 1., 2., 2.],
+        control_points: vec![vec![1., 0.], vec![2., 0.]],
+        ..a.clone()
+    };
+    let c = Curve {
+        knots: vec![2., 2., 3., 3.],
+        control_points: vec![vec![2., 1.], vec![3., 1.]],
+        ..a.clone()
+    };
+    let report = merge_chain_with_weight_scaling(&[&a, &b, &c], 1_000_000).unwrap();
+    assert!(report.curve.is_none());
+    assert_eq!(
+        report.refusal,
+        Some(GaugeMergeRefusal::Join(Refusal::SeamMismatch))
+    );
+    assert_eq!(
+        merge_chain_with_weight_scaling(&[&a], 1).unwrap().curve,
+        Some(a)
+    );
+    assert!(merge_chain_with_weight_scaling(&[], 1_000_000).is_err());
+}
+
+#[test]
+fn exact_degree_merge_preserves_mixed_degree_rational_laws_in_both_orders() {
+    use nurbs_core::editing::exact_curve_merge::merge_with_exact_degree_elevation;
+    let a = Curve {
+        degree: 1,
+        knots: vec![-2., -2., 1., 1.],
+        control_points: vec![vec![0., 0.], vec![3., 0.]],
+        weights: vec![1., 2.],
+        periodic: false,
+    };
+    let b = Curve {
+        degree: 2,
+        knots: vec![1., 1., 1., 5., 5., 5.],
+        control_points: vec![vec![3., 0.], vec![4., 2.], vec![5., 0.]],
+        weights: vec![3., 5., 3.],
+        periodic: false,
+    };
+    for (left, right) in [(&a, &b), (&b.reverse().unwrap(), &a.reverse().unwrap())] {
+        // Curve reversal retains the source interval, so put the reversed
+        // pieces back on adjacent absolute intervals for the swapped case.
+        let left = left.clone();
+        let mut right = right.clone();
+        if left.domain()[1] != right.domain()[0] {
+            let offset = left.domain()[1] - right.domain()[0];
+            for knot in &mut right.knots {
+                *knot += offset;
+            }
+        }
+        let report = merge_with_exact_degree_elevation(&left, &right, 1_000_000).unwrap();
+        let joined = report.curve.unwrap();
+        assert_eq!(joined.degree, 2);
+        assert_eq!(joined.domain(), [left.domain()[0], right.domain()[1]]);
+        for source in [&left, &right] {
+            let [lo, hi] = source.domain();
+            for parameter in [lo, (lo + hi) / 2., hi] {
+                let expected = source.evaluate(parameter).unwrap().point;
+                let actual = joined.evaluate(parameter).unwrap().point;
+                assert!(
+                    expected
+                        .iter()
+                        .zip(actual)
+                        .all(|(a, b)| (a - b).abs() < 1e-12)
+                );
+            }
+        }
+        assert!(
+            merge_with_exact_degree_elevation(&left, &right, report.work_used)
+                .unwrap()
+                .curve
+                .is_some()
+        );
+        assert!(
+            merge_with_exact_degree_elevation(&left, &right, report.work_used - 1)
+                .unwrap()
+                .curve
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn exact_degree_merge_refuses_an_unstoreable_elevated_pole() {
+    use nurbs_core::editing::exact_curve_merge::{
+        GaugeMergeRefusal, merge_with_exact_degree_elevation,
+    };
+    use nurbs_core::editing::rational_factor::Refusal as ExactRefusal;
+    let a = Curve {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+        control_points: vec![vec![0., 0.], vec![2., 0.]],
+        weights: vec![1., 2.],
+        periodic: false,
+    };
+    let b = Curve {
+        degree: 2,
+        knots: vec![1., 1., 1., 2., 2., 2.],
+        control_points: vec![vec![2., 0.], vec![3., 2.], vec![4., 0.]],
+        weights: vec![1.; 3],
+        periodic: false,
+    };
+    let report = merge_with_exact_degree_elevation(&a, &b, 1_000_000).unwrap();
+    assert!(report.curve.is_none());
+    assert_eq!(
+        report.refusal,
+        Some(GaugeMergeRefusal::Exact(ExactRefusal::NotRepresentable))
+    );
+}
+
+#[test]
+fn compact_exact_seam_merge_recovers_the_original_quadratic() {
+    use nurbs_core::editing::{
+        exact_curve_merge::merge_and_simplify_exact_seam, exact_knot_insertion::split,
+    };
+    let source = quadratic();
+    let [left, right] = split(&source, 3.5, 1_000_000).unwrap().pieces.unwrap();
+    let report = merge_and_simplify_exact_seam(&left, &right, 1_000_000).unwrap();
+    assert_eq!(report.seam_multiplicity, Some(0));
+    assert_eq!(report.removal_refusal, None);
+    assert_eq!(report.curve, Some(source));
+    let bounded = merge_and_simplify_exact_seam(&left, &right, report.work_used).unwrap();
+    assert_eq!(bounded.curve, report.curve);
+    let limited = merge_and_simplify_exact_seam(&left, &right, report.work_used - 1).unwrap();
+    assert!(limited.seam_multiplicity.unwrap() > 0);
+    assert!(limited.removal_refusal.is_some());
+}
+
+#[test]
+fn compact_exact_seam_merge_preserves_a_geometrically_necessary_corner() {
+    use nurbs_core::editing::exact_curve_merge::merge_and_simplify_exact_seam;
+    let a = Curve {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+        control_points: vec![vec![0., 0.], vec![1., 0.]],
+        weights: vec![1.; 2],
+        periodic: false,
+    };
+    let b = Curve {
+        knots: vec![1., 1., 2., 2.],
+        control_points: vec![vec![1., 0.], vec![1., 1.]],
+        ..a.clone()
+    };
+    let report = merge_and_simplify_exact_seam(&a, &b, 1_000_000).unwrap();
+    assert_eq!(report.seam_multiplicity, Some(1));
+    assert!(report.join_refusal.is_none());
+    assert!(report.removal_refusal.is_some());
+    assert_eq!(report.curve.unwrap(), merge(&a, &b).unwrap().curve.unwrap());
+}
+
+#[test]
+fn exact_curve_seam_jets_recover_rational_c2_despite_weight_gauge() {
+    use nurbs_core::editing::{
+        exact_curve_merge::compare_exact_curve_seam_jets, exact_knot_insertion::split,
+    };
+    let source = Curve {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+        control_points: vec![vec![0., 0.], vec![3., 0.]],
+        weights: vec![1., 2.],
+        periodic: false,
+    };
+    let [left, mut right] = split(&source, 0.5, 1_000_000).unwrap().pieces.unwrap();
+    right.weights.iter_mut().for_each(|weight| *weight *= 3.);
+    let report = compare_exact_curve_seam_jets(&left, &right, 1_000_000).unwrap();
+    assert_eq!(report.continuity_order, Some(2));
+    assert_eq!(
+        compare_exact_curve_seam_jets(&left, &right, report.work_used).unwrap(),
+        report
+    );
+    assert!(
+        compare_exact_curve_seam_jets(&left, &right, report.work_used - 1)
+            .unwrap()
+            .residuals
+            .is_none()
+    );
+}
+
+#[test]
+fn exact_curve_seam_jets_distinguish_matching_first_derivatives_from_c2() {
+    use num_rational::BigRational as Q;
+    use nurbs_core::editing::exact_curve_merge::compare_exact_curve_seam_jets;
+    let a = Curve {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+        control_points: vec![vec![0., 0.], vec![1., 0.]],
+        weights: vec![1.; 2],
+        periodic: false,
+    };
+    let mut b = Curve {
+        degree: 2,
+        knots: vec![1., 1., 1., 3., 3., 3.],
+        control_points: vec![vec![1., 0.], vec![2., 0.], vec![3., 2.]],
+        weights: vec![1.; 3],
+        periodic: false,
+    };
+    let report = compare_exact_curve_seam_jets(&a, &b, 1_000_000).unwrap();
+    assert_eq!(report.continuity_order, Some(1));
+    assert_eq!(
+        report.residuals.unwrap()[2][1],
+        Q::from_integer((-1).into())
+    );
+    b.control_points[1][0] = 2.5;
+    assert_eq!(
+        compare_exact_curve_seam_jets(&a, &b, 1_000_000)
+            .unwrap()
+            .continuity_order,
+        Some(0)
+    );
+}
+
+#[test]
+fn exact_geometric_curve_seam_proves_g2_with_different_parameter_speeds() {
+    use num_rational::BigRational as Q;
+    use nurbs_core::editing::exact_curve_merge::compare_exact_curve_geometric_seam;
+    let left = Curve {
+        degree: 2,
+        knots: vec![0., 0., 0., 1., 1., 1.],
+        control_points: vec![vec![0., 0.], vec![0.5, 0.], vec![1., 1.]],
+        weights: vec![1.; 3],
+        periodic: false,
+    };
+    let mut right = Curve {
+        knots: vec![10., 10., 10., 12., 12., 12.],
+        control_points: vec![vec![1., 1.], vec![1.5, 2.], vec![2., 4.]],
+        weights: vec![3.; 3],
+        ..left.clone()
+    };
+    let report = compare_exact_curve_geometric_seam(&left, &right, 1_000_000).unwrap();
+    assert_eq!(report.continuity_order, Some(2));
+    assert_eq!(report.speed_scale, Some(Q::new(1.into(), 2.into())));
+    assert_eq!(report.acceleration_scale, Some(Q::from_integer(0.into())));
+    assert_eq!(
+        compare_exact_curve_geometric_seam(&left, &right, report.work_used).unwrap(),
+        report
+    );
+    assert!(
+        compare_exact_curve_geometric_seam(&left, &right, report.work_used - 1)
+            .unwrap()
+            .refusal
+            .is_some()
+    );
+    right.control_points[2][1] = 5.;
+    assert_eq!(
+        compare_exact_curve_geometric_seam(&left, &right, 1_000_000)
+            .unwrap()
+            .continuity_order,
+        Some(1)
+    );
+}
+
+#[test]
+fn exact_geometric_curve_seam_rejects_opposite_and_stationary_tangents() {
+    use nurbs_core::editing::exact_curve_merge::compare_exact_curve_geometric_seam;
+    let left = Curve {
+        degree: 2,
+        knots: vec![0., 0., 0., 1., 1., 1.],
+        control_points: vec![vec![0., 0.], vec![1., 0.], vec![2., 0.]],
+        weights: vec![1.; 3],
+        periodic: false,
+    };
+    let mut right = Curve {
+        control_points: vec![vec![2., 0.], vec![1., 0.], vec![0., 0.]],
+        ..left.clone()
+    };
+    assert_eq!(
+        compare_exact_curve_geometric_seam(&left, &right, 1_000_000)
+            .unwrap()
+            .continuity_order,
+        Some(0)
+    );
+    right.control_points[1][0] = 2.;
+    let report = compare_exact_curve_geometric_seam(&left, &right, 1_000_000).unwrap();
+    assert_eq!(report.continuity_order, Some(0));
+    assert!(report.speed_scale.is_none());
+    right.control_points[0][0] = 3.;
+    assert_eq!(
+        compare_exact_curve_geometric_seam(&left, &right, 1_000_000)
+            .unwrap()
+            .continuity_order,
+        None
+    );
+}
+
+fn clock_segment(domain: [f64; 2], x: [f64; 2]) -> Curve {
+    Curve {
+        degree: 1,
+        knots: vec![domain[0], domain[0], domain[1], domain[1]],
+        control_points: vec![vec![x[0], 0.], vec![x[1], 0.]],
+        weights: vec![1.; 2],
+        periodic: false,
+    }
+}
+
+#[test]
+fn c1_clock_merge_accepts_a_nondyadic_scale_with_exact_knots() {
+    use nurbs_core::editing::exact_curve_merge::merge_with_exact_c1_clock;
+    let left = clock_segment([0., 1.], [0., 3.]);
+    let right = clock_segment([10., 13.], [3., 9.]);
+    let report = merge_with_exact_c1_clock(&left, &right, 1_000_000).unwrap();
+    let curve = report.curve.unwrap();
+    assert_eq!(report.refusal, None);
+    assert_eq!(curve.knots, vec![0., 0., 1., 3., 3.]);
+    for t in [0., 0.5, 1., 2., 3.] {
+        assert_eq!(curve.evaluate(t).unwrap().point, vec![3. * t, 0.]);
+    }
+    assert!(
+        merge_with_exact_c1_clock(&left, &right, report.work_used)
+            .unwrap()
+            .curve
+            .is_some()
+    );
+    assert!(
+        merge_with_exact_c1_clock(&left, &right, report.work_used - 1)
+            .unwrap()
+            .curve
+            .is_none()
+    );
+}
+
+#[test]
+fn c1_clock_merge_refuses_inexact_knots_and_reversed_tangents() {
+    use nurbs_core::editing::{
+        exact_curve_merge::{GaugeMergeRefusal, merge_with_exact_c1_clock},
+        rational_factor,
+    };
+    let left = clock_segment([0., 1.], [0., 3.]);
+    for (end, expected) in [
+        (
+            7.,
+            GaugeMergeRefusal::Exact(rational_factor::Refusal::NotRepresentable),
+        ),
+        (-3., GaugeMergeRefusal::Join(Refusal::SeamMismatch)),
+    ] {
+        let right = clock_segment([10., 12.], [3., end]);
+        let report = merge_with_exact_c1_clock(&left, &right, 1_000_000).unwrap();
+        assert!(report.curve.is_none());
+        assert_eq!(report.refusal, Some(expected));
+    }
+}
+
+fn quadratic_clock_seam() -> (Curve, Curve) {
+    let left = Curve {
+        degree: 2,
+        knots: vec![0., 0., 0., 1., 1., 1.],
+        control_points: vec![vec![0., 0.], vec![0.5, 0.], vec![1., 1.]],
+        weights: vec![1.; 3],
+        periodic: false,
+    };
+    let right = Curve {
+        knots: vec![10., 10., 10., 12., 12., 12.],
+        control_points: vec![vec![1., 1.], vec![1.5, 2.], vec![2., 4.]],
+        weights: vec![3.; 3],
+        ..left.clone()
+    };
+    (left, right)
+}
+
+#[test]
+fn c2_clock_merge_preserves_the_quadratic_across_distinct_domains() {
+    use nurbs_core::editing::exact_curve_merge::{
+        compare_exact_curve_seam_jets, merge_with_exact_c2_clock,
+    };
+    let (left, right) = quadratic_clock_seam();
+    let report = merge_with_exact_c2_clock(&left, &right, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let curve = report.curve.unwrap();
+    assert_eq!(curve.domain(), [0., 2.]);
+    let [a, b] = curve.split(1.).unwrap();
+    assert_eq!(
+        compare_exact_curve_seam_jets(&a, &b, 1_000_000)
+            .unwrap()
+            .continuity_order,
+        Some(2)
+    );
+    for t in [0., 0.5, 1., 1.5, 2.] {
+        assert_eq!(curve.evaluate(t).unwrap().point, vec![t, t * t]);
+    }
+}
+
+#[test]
+fn c2_clock_merge_refuses_g2_with_a_nonzero_tangential_correction() {
+    use nurbs_core::editing::exact_curve_merge::{
+        GaugeMergeRefusal, compare_exact_curve_geometric_seam, merge_with_exact_c1_clock,
+        merge_with_exact_c2_clock,
+    };
+    let (left, mut right) = quadratic_clock_seam();
+    right.control_points[2] = vec![2.5, 5.];
+    let seam = compare_exact_curve_geometric_seam(&left, &right, 1_000_000).unwrap();
+    assert_eq!(seam.continuity_order, Some(2));
+    assert_eq!(
+        seam.acceleration_scale,
+        Some(num_rational::BigRational::new(1.into(), 4.into()))
+    );
+    let refused = merge_with_exact_c2_clock(&left, &right, 1_000_000).unwrap();
+    assert!(refused.curve.is_none());
+    assert_eq!(
+        refused.refusal,
+        Some(GaugeMergeRefusal::Join(Refusal::SeamMismatch))
+    );
+    assert!(
+        merge_with_exact_c1_clock(&left, &right, 1_000_000)
+            .unwrap()
+            .curve
+            .is_some()
+    );
+}
+
+#[test]
+fn projective_c2_clock_matches_nonzero_tangential_acceleration() {
+    use nurbs_core::editing::exact_curve_merge::{
+        compare_exact_curve_seam_jets, merge_with_exact_projective_c2_clock,
+    };
+    let (left, mut right) = quadratic_clock_seam();
+    right.control_points[2] = vec![2.5, 5.];
+    let report = merge_with_exact_projective_c2_clock(&left, &right, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let curve = report.curve.unwrap();
+    assert_eq!(curve.domain(), [0., 3.]);
+    let [a, b] = curve.split(1.).unwrap();
+    assert_eq!(
+        compare_exact_curve_seam_jets(&a, &b, 1_000_000)
+            .unwrap()
+            .continuity_order,
+        Some(2)
+    );
+    for offset in [0., 0.5, 1., 1.5, 2.] {
+        let old = 10. + offset;
+        let new = 1. + 0.5 * offset / (1. - 0.25 * offset);
+        let expected = right.evaluate(old).unwrap().point;
+        let actual = curve.evaluate(new).unwrap().point;
+        for (a, b) in expected.into_iter().zip(actual) {
+            assert!((a - b).abs() < 1e-13);
+        }
+    }
+    assert!(
+        merge_with_exact_projective_c2_clock(&left, &right, report.work_used)
+            .unwrap()
+            .curve
+            .is_some()
+    );
+    assert!(
+        merge_with_exact_projective_c2_clock(&left, &right, report.work_used - 1)
+            .unwrap()
+            .curve
+            .is_none()
+    );
+}
+
+#[test]
+fn projective_c2_clock_refuses_a_pole_at_or_inside_the_right_domain() {
+    use nurbs_core::editing::{
+        exact_curve_merge::{GaugeMergeRefusal, merge_with_exact_projective_c2_clock},
+        exact_projective,
+    };
+    let (left, mut right) = quadratic_clock_seam();
+    for x in [3., 3.5] {
+        right.control_points[2] = vec![x, 2. * x];
+        let report = merge_with_exact_projective_c2_clock(&left, &right, 1_000_000).unwrap();
+        assert!(report.curve.is_none());
+        assert_eq!(
+            report.refusal,
+            Some(GaugeMergeRefusal::Clock(
+                exact_projective::Refusal::UnprovedDenominator
+            ))
+        );
+    }
+}
+
+fn stationary_clock_seam() -> (Curve, Curve) {
+    let left = Curve {
+        degree: 2,
+        knots: vec![0., 0., 0., 1., 1., 1.],
+        control_points: vec![vec![1., 0.], vec![0., 0.], vec![0., 0.]],
+        weights: vec![1.; 3],
+        periodic: false,
+    };
+    let right = Curve {
+        knots: vec![10., 10., 10., 12., 12., 12.],
+        control_points: vec![vec![0., 0.], vec![0., 0.], vec![1., 0.]],
+        ..left.clone()
+    };
+    (left, right)
+}
+
+#[test]
+fn stationary_c2_clock_matches_exact_second_derivatives() {
+    use nurbs_core::editing::exact_curve_merge::{
+        compare_exact_curve_seam_jets, merge_with_exact_stationary_c2_clock,
+    };
+    let (left, right) = stationary_clock_seam();
+    let report = merge_with_exact_stationary_c2_clock(&left, &right, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let curve = report.curve.unwrap();
+    assert_eq!(curve.domain(), [0., 2.]);
+    let [a, b] = curve.split(1.).unwrap();
+    assert_eq!(
+        compare_exact_curve_seam_jets(&a, &b, 1_000_000)
+            .unwrap()
+            .continuity_order,
+        Some(2)
+    );
+    for t in [0_f64, 0.5, 1., 1.5, 2.] {
+        assert_eq!(curve.evaluate(t).unwrap().point, vec![(t - 1.).powi(2), 0.]);
+    }
+    assert!(
+        merge_with_exact_stationary_c2_clock(&left, &right, report.work_used)
+            .unwrap()
+            .curve
+            .is_some()
+    );
+    assert!(
+        merge_with_exact_stationary_c2_clock(&left, &right, report.work_used - 1)
+            .unwrap()
+            .curve
+            .is_none()
+    );
+}
+
+#[test]
+fn stationary_c2_clock_distinguishes_flat_irrational_and_incompatible_jets() {
+    use nurbs_core::editing::{
+        exact_curve_merge::{GaugeMergeRefusal, merge_with_exact_stationary_c2_clock},
+        rational_factor::Refusal as ExactRefusal,
+    };
+    let (mut left, mut right) = stationary_clock_seam();
+    for (endpoint, refusal) in [
+        (
+            vec![2., 0.],
+            GaugeMergeRefusal::Exact(ExactRefusal::NotRepresentable),
+        ),
+        (
+            vec![-1., 0.],
+            GaugeMergeRefusal::Join(Refusal::SeamMismatch),
+        ),
+        (vec![1., 1.], GaugeMergeRefusal::Join(Refusal::SeamMismatch)),
+        (vec![0., 0.], GaugeMergeRefusal::Join(Refusal::SeamMismatch)),
+    ] {
+        right.control_points[2] = endpoint;
+        let report = merge_with_exact_stationary_c2_clock(&left, &right, 1_000_000).unwrap();
+        assert!(report.curve.is_none());
+        assert_eq!(report.refusal, Some(refusal));
+    }
+    left.control_points[0] = vec![0., 0.];
+    let flat = merge_with_exact_stationary_c2_clock(&left, &right, 1_000_000).unwrap();
+    assert_eq!(flat.curve.unwrap().domain(), [0., 3.]);
+}
+
+#[test]
+fn projective_c2_chain_matches_later_seams_in_the_accumulated_clock() {
+    use nurbs_core::editing::exact_curve_merge::{
+        compare_exact_curve_seam_jets, merge_chain_with_exact_projective_c2_clock,
+    };
+    let (a, mut b) = quadratic_clock_seam();
+    b.control_points[2] = vec![2.5, 5.];
+    let c = Curve {
+        knots: vec![40., 40., 40., 41., 41., 41.],
+        control_points: vec![vec![2.5, 5.], vec![3., 6.5], vec![3.625, 8.5]],
+        ..b.clone()
+    };
+    let sources = [&a, &b, &c];
+    let report = merge_chain_with_exact_projective_c2_clock(&sources, 1_000_000).unwrap();
+    assert_eq!(report.joins_verified, 2);
+    assert_eq!(report.refusal, None);
+    let merged = report.curve.unwrap();
+    assert_eq!(merged.domain(), [0., 7.]);
+    for seam in [1., 3.] {
+        let [left, right] = merged.split(seam).unwrap();
+        assert_eq!(
+            compare_exact_curve_seam_jets(&left, &right, 1_000_000)
+                .unwrap()
+                .continuity_order,
+            Some(2)
+        );
+    }
+    let exact_budget =
+        merge_chain_with_exact_projective_c2_clock(&sources, report.work_used).unwrap();
+    assert!(exact_budget.curve.is_some());
+    let short = merge_chain_with_exact_projective_c2_clock(&sources, report.work_used - 1).unwrap();
+    assert!(short.curve.is_none());
+    assert_eq!(short.refusal.unwrap().0, 2);
+}
+
+#[test]
+fn projective_c2_chain_discards_partial_output_on_a_late_mismatch() {
+    use nurbs_core::editing::exact_curve_merge::{
+        GaugeMergeRefusal, merge_chain_with_exact_projective_c2_clock,
+    };
+    let (a, b) = quadratic_clock_seam();
+    let report = merge_chain_with_exact_projective_c2_clock(&[&a, &b, &a], 1_000_000).unwrap();
+    assert!(report.curve.is_none());
+    assert_eq!(report.joins_verified, 1);
+    assert_eq!(
+        report.refusal,
+        Some((2, GaugeMergeRefusal::Join(Refusal::SeamMismatch)))
+    );
+    let singleton = merge_chain_with_exact_projective_c2_clock(&[&b], 1).unwrap();
+    assert_eq!(singleton.curve, Some(b));
+    assert_eq!(singleton.work_used, 0);
+}
+
+#[test]
+fn compact_c2_chain_removes_both_redundant_seams_of_a_single_quadratic() {
+    use nurbs_core::editing::exact_curve_merge::merge_and_compact_exact_projective_c2_chain;
+    let (a, b) = quadratic_clock_seam();
+    let c = Curve {
+        knots: vec![30., 30., 30., 34., 34., 34.],
+        control_points: vec![vec![2., 4.], vec![2.5, 6.], vec![3., 9.]],
+        ..b.clone()
+    };
+    let report = merge_and_compact_exact_projective_c2_chain(&[&a, &b, &c], 1_000_000).unwrap();
+    assert_eq!(report.chain.joins_verified, 2);
+    assert_eq!(report.seams.len(), 2);
+    for (seam, parameter) in report.seams.iter().zip([1., 2.]) {
+        assert_eq!(seam.parameter, parameter);
+        assert_eq!(seam.removed, 2);
+        assert_eq!(seam.remaining_multiplicity, 0);
+        assert_eq!(seam.refusal, None);
+    }
+    let curve = report.chain.curve.unwrap();
+    assert_eq!(curve.knots, vec![0., 0., 0., 3., 3., 3.]);
+    for t in [0., 0.5, 1., 1.5, 2., 2.5, 3.] {
+        let point = curve.evaluate(t).unwrap().point;
+        assert!((point[0] - t).abs() < 1e-13);
+        assert!((point[1] - t * t).abs() < 1e-13);
+    }
+}
+
+#[test]
+fn compact_c2_chain_retains_verified_geometry_on_a_short_removal_budget() {
+    use nurbs_core::editing::{
+        exact_curve_merge::{
+            merge_and_compact_exact_projective_c2_chain, merge_chain_with_exact_projective_c2_clock,
+        },
+        exact_knot_removal::Refusal as RemovalRefusal,
+    };
+    let (a, b) = quadratic_clock_seam();
+    let base = merge_chain_with_exact_projective_c2_clock(&[&a, &b], 1_000_000).unwrap();
+    let limited = merge_and_compact_exact_projective_c2_chain(&[&a, &b], base.work_used).unwrap();
+    assert_eq!(limited.chain.curve, base.curve);
+    assert_eq!(limited.chain.work_used, base.work_used);
+    assert_eq!(limited.seams[0].removed, 0);
+    assert_eq!(
+        limited.seams[0].refusal,
+        Some(RemovalRefusal::ResourceLimit)
+    );
+    let failed = merge_and_compact_exact_projective_c2_chain(&[&a, &b, &a], 1_000_000).unwrap();
+    assert!(failed.chain.curve.is_none());
+    assert!(failed.seams.is_empty());
+}
+
+fn closed_cubic_segments() -> Vec<Curve> {
+    let poles = [[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]];
+    (0..4)
+        .map(|index| {
+            let [a, b, c, d] = std::array::from_fn(|offset| poles[(index + offset) % 4]);
+            let control = |f: fn(f64, f64, f64, f64) -> f64| {
+                (0..2)
+                    .map(|axis| f(a[axis], b[axis], c[axis], d[axis]))
+                    .collect()
+            };
+            let start = 10. * index as f64;
+            Curve {
+                degree: 3,
+                knots: [vec![start; 4], vec![start + 1.; 4]].concat(),
+                control_points: vec![
+                    control(|a, b, c, _| a + 4. * b + c),
+                    control(|_, b, c, _| 4. * b + 2. * c),
+                    control(|_, b, c, _| 2. * b + 4. * c),
+                    control(|_, b, c, d| b + 4. * c + d),
+                ],
+                weights: vec![1.; 4],
+                periodic: false,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn closed_c2_chain_proves_exact_wrap_in_the_accumulated_clock() {
+    use nurbs_core::editing::exact_curve_merge::merge_closed_exact_projective_c2_chain;
+    let segments = closed_cubic_segments();
+    let sources: Vec<_> = segments.iter().collect();
+    let report = merge_closed_exact_projective_c2_chain(&sources, 1_000_000).unwrap();
+    assert_eq!(report.chain.joins_verified, 3);
+    assert_eq!(report.chain.curve.unwrap().domain(), [0., 4.]);
+    assert_eq!(report.closure.unwrap().continuity_order, Some(2));
+    assert!(
+        merge_closed_exact_projective_c2_chain(&sources, report.chain.work_used)
+            .unwrap()
+            .chain
+            .curve
+            .is_some()
+    );
+    assert!(
+        merge_closed_exact_projective_c2_chain(&sources, report.chain.work_used - 1)
+            .unwrap()
+            .chain
+            .curve
+            .is_none()
+    );
+}
+
+#[test]
+fn closed_c2_chain_withholds_a_curve_when_only_internal_joins_pass() {
+    use nurbs_core::editing::exact_curve_merge::merge_closed_exact_projective_c2_chain;
+    let mut segments = closed_cubic_segments();
+    segments[0].control_points[0][0] += 1.;
+    let sources: Vec<_> = segments.iter().collect();
+    let report = merge_closed_exact_projective_c2_chain(&sources, 1_000_000).unwrap();
+    assert_eq!(report.chain.joins_verified, 3);
+    assert!(report.chain.curve.is_none());
+    let closure = report.closure.unwrap();
+    assert_eq!(closure.continuity_order, None);
+    assert_eq!(
+        closure.residuals.unwrap()[0][0],
+        num_rational::BigRational::from_integer((-1).into())
+    );
+}
+
+#[test]
+fn periodic_c2_storage_preserves_the_complete_active_parameter_law() {
+    use nurbs_core::{
+        analysis::curve_partition_agreement::verify_periodic_source_closure,
+        editing::exact_curve_merge::{
+            merge_closed_exact_projective_c2_chain, store_exact_periodic_c2_curve,
+        },
+    };
+    let segments = closed_cubic_segments();
+    let sources: Vec<_> = segments.iter().collect();
+    let source = merge_closed_exact_projective_c2_chain(&sources, 1_000_000)
+        .unwrap()
+        .chain
+        .curve
+        .unwrap();
+    let report = store_exact_periodic_c2_curve(&source, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let curve = report.curve.unwrap();
+    assert!(verify_periodic_source_closure(&curve).unwrap());
+    assert_eq!(curve.domain(), source.domain());
+    for i in 0..=32 {
+        let t = i as f64 / 8.;
+        assert_eq!(
+            curve.evaluate(t).unwrap().point,
+            source.evaluate(t).unwrap().point
+        );
+    }
+    assert!(
+        store_exact_periodic_c2_curve(&source, report.work_used)
+            .unwrap()
+            .curve
+            .is_some()
+    );
+    assert!(
+        store_exact_periodic_c2_curve(&source, report.work_used - 1)
+            .unwrap()
+            .curve
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_c2_storage_rejects_a_position_only_wrap() {
+    use nurbs_core::editing::exact_curve_merge::{
+        GaugeMergeRefusal, store_exact_periodic_c2_curve,
+    };
+    let curve = Curve {
+        degree: 2,
+        knots: vec![0., 0., 0., 1., 2., 2., 2.],
+        control_points: vec![vec![0., 0.], vec![1., 1.], vec![1., -1.], vec![0., 0.]],
+        weights: vec![1.; 4],
+        periodic: false,
+    };
+    let report = store_exact_periodic_c2_curve(&curve, 1_000_000).unwrap();
+    assert!(report.curve.is_none());
+    assert_eq!(
+        report.refusal,
+        Some(GaugeMergeRefusal::Join(Refusal::SeamMismatch))
+    );
+}
+
+#[test]
+fn exact_periodic_knot_rotation_transports_a_weighted_nonuniform_curve() {
+    use nurbs_core::editing::exact_curve_merge::rotate_periodic_curve_at_exact_knot;
+    let source = Curve {
+        degree: 2,
+        knots: vec![-2., -1., 0., 1., 3., 4., 5., 6., 8.],
+        control_points: vec![
+            vec![0., 0.],
+            vec![2., 0.],
+            vec![2., 1.],
+            vec![0., 2.],
+            vec![0., 0.],
+            vec![2., 0.],
+        ],
+        weights: vec![1., 2., 1., 4., 1., 2.],
+        periodic: true,
+    };
+    let report = rotate_periodic_curve_at_exact_knot(&source, 3., 1_000_000).unwrap();
+    let curve = report.curve.unwrap();
+    assert_eq!(curve.domain(), [3., 8.]);
+    for t in [3., 3.5, 4., 4.5, 5., 5.5, 6., 7., 8.] {
+        let u = if t >= 5. { t - 5. } else { t };
+        assert_eq!(
+            curve.evaluate(t).unwrap().point,
+            source.evaluate(u).unwrap().point
+        );
+    }
+    assert!(
+        rotate_periodic_curve_at_exact_knot(&source, 3., report.work_used)
+            .unwrap()
+            .curve
+            .is_some()
+    );
+    assert!(
+        rotate_periodic_curve_at_exact_knot(&source, 3., report.work_used - 1)
+            .unwrap()
+            .curve
+            .is_none()
+    );
+}
+
+#[test]
+fn exact_periodic_knot_rotation_refuses_rounded_translations() {
+    use nurbs_core::editing::exact_curve_merge::{
+        GaugeMergeRefusal, rotate_periodic_curve_at_exact_knot,
+    };
+    use nurbs_core::editing::rational_factor::Refusal as ExactRefusal;
+    let seam = 0.5_f64.next_up();
+    let source = Curve {
+        degree: 1,
+        knots: vec![-0.25, 0., 0.25, seam, 0.75, 1., 1.25],
+        control_points: vec![
+            vec![0., 0.],
+            vec![1., 0.],
+            vec![1., 1.],
+            vec![0., 1.],
+            vec![0., 0.],
+        ],
+        weights: vec![1.; 5],
+        periodic: true,
+    };
+    assert_eq!(
+        rotate_periodic_curve_at_exact_knot(&source, seam, 1_000_000)
+            .unwrap()
+            .refusal,
+        Some(GaugeMergeRefusal::Exact(ExactRefusal::NotRepresentable))
+    );
+}
+
+#[test]
+fn periodic_seam_insertion_preserves_a_weighted_quadratic_across_the_wrap() {
+    use nurbs_core::editing::exact_curve_merge::insert_and_rotate_periodic_curve_seam;
+    let source = Curve {
+        degree: 2,
+        knots: vec![-2., -1., 0., 1., 2., 3., 4., 5., 6.],
+        control_points: vec![
+            vec![0., 0.],
+            vec![1., 0.],
+            vec![1., 1.],
+            vec![0., 1.],
+            vec![0., 0.],
+            vec![1., 0.],
+        ],
+        weights: vec![1., 1., 1., 2., 1., 1.],
+        periodic: true,
+    };
+    let report = insert_and_rotate_periodic_curve_seam(&source, 0.5, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let curve = report.curve.unwrap();
+    assert!(curve.periodic);
+    assert_eq!(curve.domain(), [0.5, 4.5]);
+    assert_eq!(curve.control_points.len(), source.control_points.len() + 1);
+    for i in 0..=32 {
+        let t = 0.5 + i as f64 / 8.;
+        let u = if t >= 4. { t - 4. } else { t };
+        let expected = source.evaluate(u).unwrap().point;
+        let actual = curve.evaluate(t).unwrap().point;
+        for (a, b) in expected.into_iter().zip(actual) {
+            assert!((a - b).abs() < 1e-13);
+        }
+    }
+    assert!(
+        insert_and_rotate_periodic_curve_seam(&source, 0.5, report.work_used - 1)
+            .unwrap()
+            .curve
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_seam_insertion_refuses_nonrepresentable_cartesian_refinement() {
+    use nurbs_core::editing::exact_curve_merge::{
+        GaugeMergeRefusal, insert_and_rotate_periodic_curve_seam,
+    };
+    use nurbs_core::editing::rational_factor::Refusal as ExactRefusal;
+    let source = Curve {
+        degree: 2,
+        knots: vec![-2., -1., 0., 1., 3., 4., 5., 6., 8.],
+        control_points: vec![
+            vec![0., 0.],
+            vec![1., 0.],
+            vec![1., 1.],
+            vec![0., 1.],
+            vec![0., 0.],
+            vec![1., 0.],
+        ],
+        weights: vec![1.; 6],
+        periodic: true,
+    };
+    let refused = insert_and_rotate_periodic_curve_seam(&source, 0.5, 1_000_000).unwrap();
+    assert!(refused.curve.is_none());
+    assert_eq!(
+        refused.refusal,
+        Some(GaugeMergeRefusal::Exact(ExactRefusal::NotRepresentable))
+    );
+}
+
+#[test]
+fn opening_periodic_curve_clamps_single_knots_without_changing_the_clock() {
+    use nurbs_core::editing::exact_curve_merge::open_exact_periodic_curve;
+    let curve = Curve {
+        degree: 2,
+        knots: vec![-2., -1., 0., 1., 2., 3., 4., 5., 6.],
+        control_points: vec![
+            vec![0., 0.],
+            vec![1., 0.],
+            vec![1., 1.],
+            vec![0., 1.],
+            vec![0., 0.],
+            vec![1., 0.],
+        ],
+        weights: vec![1., 1., 2., 2., 1., 1.],
+        periodic: true,
+    };
+    let report = open_exact_periodic_curve(&curve, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let opened = report.curve.unwrap();
+    assert!(!opened.periodic);
+    assert_eq!(opened.knots, vec![0., 0., 0., 1., 2., 3., 4., 4., 4.]);
+    for i in 0..=32 {
+        let t = i as f64 / 8.;
+        let actual = opened.evaluate(t).unwrap().point;
+        let expected = curve.evaluate(t).unwrap().point;
+        for (a, b) in actual.into_iter().zip(expected) {
+            assert!((a - b).abs() < 1e-13);
+        }
+    }
+    assert!(
+        open_exact_periodic_curve(&curve, report.work_used)
+            .unwrap()
+            .curve
+            .is_some()
+    );
+    assert!(
+        open_exact_periodic_curve(&curve, report.work_used - 1)
+            .unwrap()
+            .curve
+            .is_none()
+    );
+}
+
+#[test]
+fn opening_periodic_curve_refuses_a_nonrepresentable_endpoint_pole() {
+    use nurbs_core::editing::exact_curve_merge::{GaugeMergeRefusal, open_exact_periodic_curve};
+    use nurbs_core::editing::rational_factor::Refusal as ExactRefusal;
+    let curve = Curve {
+        degree: 2,
+        knots: vec![-2., -1., 0., 1., 2., 3., 4., 5., 6.],
+        control_points: vec![
+            vec![0., 0.],
+            vec![1., 0.],
+            vec![1., 1.],
+            vec![0., 1.],
+            vec![0., 0.],
+            vec![1., 0.],
+        ],
+        weights: vec![1., 2., 1., 1., 1., 2.],
+        periodic: true,
+    };
+    let report = open_exact_periodic_curve(&curve, 1_000_000).unwrap();
+    assert!(report.curve.is_none());
+    assert_eq!(
+        report.refusal,
+        Some(GaugeMergeRefusal::Exact(ExactRefusal::NotRepresentable))
+    );
+}
+
+fn periodic_unit_square() -> Curve {
+    Curve {
+        degree: 1,
+        knots: vec![-1., 0., 1., 2., 3., 4., 5.],
+        control_points: vec![
+            vec![0., 0.],
+            vec![1., 0.],
+            vec![1., 1.],
+            vec![0., 1.],
+            vec![0., 0.],
+        ],
+        weights: vec![1.; 5],
+        periodic: true,
+    }
+}
+
+#[test]
+fn periodic_restriction_preserves_the_unwrapped_clock_across_the_seam() {
+    use nurbs_core::editing::exact_curve_merge::restrict_exact_periodic_curve;
+    let source = periodic_unit_square();
+    let restriction = restrict_exact_periodic_curve(&source, [3.5, 4.5], 1_000_000).unwrap();
+    assert_eq!(restriction.refusal, None);
+    let curve = restriction.curve.unwrap();
+    assert!(!curve.periodic);
+    assert_eq!(curve.knots, vec![3.5, 3.5, 4., 4.5, 4.5]);
+    for t in [3.5, 3.75, 4., 4.25, 4.5] {
+        let original = if t >= 4. { t - 4. } else { t };
+        assert_eq!(
+            curve.evaluate(t).unwrap().point,
+            source.evaluate(original).unwrap().point
+        );
+    }
+    assert!(
+        restrict_exact_periodic_curve(&source, [3.5, 4.5], restriction.work_used)
+            .unwrap()
+            .curve
+            .is_some()
+    );
+    assert!(
+        restrict_exact_periodic_curve(&source, [3.5, 4.5], restriction.work_used - 1)
+            .unwrap()
+            .curve
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_restriction_accepts_one_turn_and_refuses_more() {
+    use nurbs_core::editing::exact_curve_merge::{
+        GaugeMergeRefusal, restrict_exact_periodic_curve,
+    };
+    let source = periodic_unit_square();
+    let full = restrict_exact_periodic_curve(&source, [2., 6.], 1_000_000)
+        .unwrap()
+        .curve
+        .unwrap();
+    assert_eq!(full.domain(), [2., 6.]);
+    assert_eq!(full.control_points.first(), full.control_points.last());
+    let too_long = restrict_exact_periodic_curve(&source, [2., 6.5], 1_000_000).unwrap();
+    assert!(too_long.curve.is_none());
+    assert_eq!(
+        too_long.refusal,
+        Some(GaugeMergeRefusal::Join(Refusal::NonAdjacentDomain))
+    );
+}
+
+#[test]
+fn multiple_periods_keep_their_original_parameter_coordinates() {
+    use nurbs_core::editing::exact_curve_merge::restrict_exact_periodic_curve_over_turns;
+    let source = periodic_unit_square();
+    let interval = [3.5, 13.25];
+    let report = restrict_exact_periodic_curve_over_turns(&source, interval, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let curve = report.curve.unwrap();
+    assert_eq!(curve.domain(), interval);
+    for i in 14..=53 {
+        let t = i as f64 / 4.;
+        assert_eq!(
+            curve.evaluate(t).unwrap().point,
+            source.evaluate(t % 4.).unwrap().point
+        );
+    }
+    assert!(
+        restrict_exact_periodic_curve_over_turns(&source, interval, report.work_used)
+            .unwrap()
+            .curve
+            .is_some()
+    );
+    assert!(
+        restrict_exact_periodic_curve_over_turns(&source, interval, report.work_used - 1)
+            .unwrap()
+            .curve
+            .is_none()
+    );
+}
+
+#[test]
+fn multiple_periods_refuse_to_exceed_the_curve_control_limit() {
+    use nurbs_core::editing::exact_curve_merge::{
+        GaugeMergeRefusal, restrict_exact_periodic_curve_over_turns,
+    };
+    use nurbs_core::editing::rational_factor::Refusal as ExactRefusal;
+    let source = periodic_unit_square();
+    let report = restrict_exact_periodic_curve_over_turns(&source, [0., 1024.], 1_000_000).unwrap();
+    assert_eq!(
+        report.refusal,
+        Some(GaugeMergeRefusal::Exact(ExactRefusal::InvalidOutput))
+    );
+    assert!(report.curve.is_none());
+}
+
+#[test]
+fn periodic_partition_covers_the_complete_shifted_period() {
+    use nurbs_core::editing::exact_curve_merge::partition_exact_periodic_curve;
+    let source = periodic_unit_square();
+    let cuts = [4.5, 6.];
+    let report = partition_exact_periodic_curve(&source, 3.5, &cuts, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let pieces = report.pieces.unwrap();
+    assert_eq!(
+        pieces.iter().map(Curve::domain).collect::<Vec<_>>(),
+        [[3.5, 4.5], [4.5, 6.], [6., 7.5]]
+    );
+    for piece in &pieces {
+        assert!(!piece.periodic);
+        let [lo, hi] = piece.domain();
+        for t in [lo, (lo + hi) / 2., hi] {
+            assert_eq!(
+                piece.evaluate(t).unwrap().point,
+                source.evaluate(t % 4.).unwrap().point
+            );
+        }
+    }
+    assert!(
+        partition_exact_periodic_curve(&source, 3.5, &cuts, report.work_used)
+            .unwrap()
+            .pieces
+            .is_some()
+    );
+    let limited =
+        partition_exact_periodic_curve(&source, 3.5, &cuts, report.work_used - 1).unwrap();
+    assert_eq!(limited.refused_piece, Some(2));
+    assert!(limited.pieces.is_none());
+}
+
+#[test]
+fn periodic_partition_rejects_unordered_outside_and_duplicate_cuts() {
+    use nurbs_core::editing::exact_curve_merge::partition_exact_periodic_curve;
+    let source = periodic_unit_square();
+    for cuts in [&[5., 4.][..], &[4., 4.], &[3.5], &[7.5], &[f64::NAN]] {
+        assert!(partition_exact_periodic_curve(&source, 3.5, cuts, 1_000_000).is_err());
+    }
+}
+
+#[test]
+fn exact_periodic_surface_rotation_preserves_the_weighted_tensor_in_both_axes() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::rotate_periodic_surface_at_exact_knot,
+        surface::{Axis, extrude},
+    };
+    let mut profile = periodic_unit_square();
+    profile.weights = vec![1., 2., 1., 4., 1.];
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = extrude(&profile, [0., 0., 2.]).unwrap();
+    let u = rotate_periodic_surface_at_exact_knot(&source, Axis::U, 3., 1_000_000)
+        .unwrap()
+        .surface
+        .unwrap();
+    assert_eq!(u.knots_u, vec![2., 3., 4., 5., 6., 7., 8.]);
+    assert_eq!(u.knots_v, source.knots_v);
+    assert_eq!(u.weights[0], source.weights[3]);
+
+    let transposed = nurbs_geometry::surface_transpose::transpose(&source).unwrap();
+    let v = rotate_periodic_surface_at_exact_knot(&transposed, Axis::V, 3., 1_000_000)
+        .unwrap()
+        .surface
+        .unwrap();
+    assert_eq!(v, nurbs_geometry::surface_transpose::transpose(&u).unwrap());
+    for t in [3., 3.5, 4., 5.5, 7.] {
+        for transverse in [0., 0.5, 1.] {
+            let expected = source.evaluate(t % 4., transverse).unwrap().point;
+            assert_eq!(u.evaluate(t, transverse).unwrap().point, expected);
+        }
+    }
+}
+
+#[test]
+fn exact_periodic_surface_rotation_refuses_an_inexact_translated_knot() {
+    use nurbs_core::{
+        editing::{
+            exact_curve_merge::GaugeMergeRefusal,
+            exact_periodic_surface::rotate_periodic_surface_at_exact_knot,
+            rational_factor::Refusal as ExactRefusal,
+        },
+        surface::{Axis, extrude},
+    };
+    let seam = 0.5_f64.next_up();
+    let mut profile = periodic_unit_square();
+    profile.knots = vec![-0.25, 0., 0.25, seam, 0.75, 1., 1.25];
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = extrude(&profile, [0., 0., 2.]).unwrap();
+    let report = rotate_periodic_surface_at_exact_knot(&source, Axis::U, seam, 1_000_000).unwrap();
+    assert!(report.surface.is_none());
+    assert_eq!(
+        report.refusal,
+        Some(GaugeMergeRefusal::Exact(ExactRefusal::NotRepresentable))
+    );
+}
+
+#[test]
+fn exact_surface_seam_insertion_preserves_relative_weights_between_rows() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::insert_and_rotate_periodic_surface_seam,
+        surface::{Axis, extrude},
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let mut source = extrude(&profile, [0., 0., 2.]).unwrap();
+    for weights in &mut source.weights {
+        weights[1] = 3.;
+    }
+    let report = insert_and_rotate_periodic_surface_seam(&source, Axis::U, 0.5, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let moved = report.surface.unwrap();
+    assert_eq!(moved.knots_u, vec![0., 0.5, 1., 2., 3., 4., 4.5, 5.]);
+    let transposed = nurbs_geometry::surface_transpose::transpose(&source).unwrap();
+    let other = insert_and_rotate_periodic_surface_seam(&transposed, Axis::V, 0.5, 1_000_000)
+        .unwrap()
+        .surface
+        .unwrap();
+    assert_eq!(
+        other,
+        nurbs_geometry::surface_transpose::transpose(&moved).unwrap()
+    );
+    for t in [0.5, 0.75, 2., 4., 4.5] {
+        for v in [0.25, 0.5, 0.75] {
+            let expected = source.evaluate(t % 4., v).unwrap().point;
+            let actual = moved.evaluate(t, v).unwrap().point;
+            assert!(
+                expected
+                    .into_iter()
+                    .zip(actual)
+                    .all(|(a, b)| (a - b).abs() < 1e-13)
+            );
+        }
+    }
+    assert!(
+        insert_and_rotate_periodic_surface_seam(&source, Axis::U, 0.5, report.work_used - 1)
+            .unwrap()
+            .surface
+            .is_none()
+    );
+}
+
+#[test]
+fn exact_surface_seam_insertion_refuses_inexact_later_rows_atomically() {
+    use nurbs_core::{
+        editing::{
+            exact_curve_merge::GaugeMergeRefusal,
+            exact_periodic_surface::insert_and_rotate_periodic_surface_seam,
+            rational_factor::Refusal,
+        },
+        surface::{Axis, extrude},
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let mut source = extrude(&profile, [0., 0., 2.]).unwrap();
+    source.weights[1][1] = 2.;
+    let report = insert_and_rotate_periodic_surface_seam(&source, Axis::U, 0.5, 1_000_000).unwrap();
+    assert!(report.surface.is_none());
+    assert_eq!(
+        report.refusal,
+        Some(GaugeMergeRefusal::Exact(Refusal::NotRepresentable))
+    );
+}
+
+#[test]
+fn exact_surface_opening_preserves_both_parameter_domains_and_tensor_weights() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::open_exact_periodic_surface_axis,
+        surface::{Axis, extrude},
+    };
+    let mut profile = periodic_unit_square();
+    profile.degree = 2;
+    profile.knots = vec![-2., -1., 0., 1., 2., 3., 4., 5., 6.];
+    profile.control_points.push(vec![1., 0.]);
+    profile.weights.push(1.);
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let mut source = extrude(&profile, [0., 0., 2.]).unwrap();
+    for weights in &mut source.weights {
+        weights[1] = 3.;
+    }
+    let report = open_exact_periodic_surface_axis(&source, Axis::U, 1_000_000).unwrap();
+    let opened = report.surface.unwrap();
+    assert!(!opened.periodic_u);
+    assert_eq!(opened.knots_u, vec![0., 0., 0., 1., 2., 3., 4., 4., 4.]);
+    assert_eq!(opened.knots_v, source.knots_v);
+    let transposed = nurbs_geometry::surface_transpose::transpose(&source).unwrap();
+    let opened_v = open_exact_periodic_surface_axis(&transposed, Axis::V, 1_000_000)
+        .unwrap()
+        .surface
+        .unwrap();
+    assert_eq!(
+        opened_v,
+        nurbs_geometry::surface_transpose::transpose(&opened).unwrap()
+    );
+    for u in [0., 0.25, 1., 2.75, 4.] {
+        for v in [0., 0.25, 0.5, 1.] {
+            let actual = opened.evaluate(u, v).unwrap().point;
+            let expected = source.evaluate(u, v).unwrap().point;
+            assert!(
+                actual
+                    .into_iter()
+                    .zip(expected)
+                    .all(|(a, b)| (a - b).abs() < 1e-13)
+            );
+        }
+    }
+    assert!(
+        open_exact_periodic_surface_axis(&source, Axis::U, report.work_used - 1)
+            .unwrap()
+            .surface
+            .is_none()
+    );
+}
+
+#[test]
+fn exact_surface_opening_rejects_an_unstorable_endpoint_in_any_row() {
+    use nurbs_core::{
+        editing::{
+            exact_curve_merge::GaugeMergeRefusal,
+            exact_periodic_surface::open_exact_periodic_surface_axis, rational_factor::Refusal,
+        },
+        surface::{Axis, extrude},
+    };
+    let profile = Curve {
+        degree: 2,
+        knots: vec![-2., -1., 0., 1., 2., 3., 4., 5., 6.],
+        control_points: vec![
+            vec![0., 0., 0.],
+            vec![1., 0., 0.],
+            vec![1., 1., 0.],
+            vec![0., 1., 0.],
+            vec![0., 0., 0.],
+            vec![1., 0., 0.],
+        ],
+        weights: vec![1.; 6],
+        periodic: true,
+    };
+    let mut source = extrude(&profile, [0., 0., 2.]).unwrap();
+    source.weights[1][1] = 2.;
+    source.weights[5][1] = 2.;
+    let report = open_exact_periodic_surface_axis(&source, Axis::U, 1_000_000).unwrap();
+    assert!(report.surface.is_none());
+    assert_eq!(
+        report.refusal,
+        Some(GaugeMergeRefusal::Exact(Refusal::NotRepresentable))
+    );
+}
+
+#[test]
+fn exact_periodic_surface_strip_crosses_the_seam_in_both_axes() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::restrict_exact_periodic_surface_axis,
+        surface::{Axis, extrude},
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let mut source = extrude(&profile, [0., 0., 2.]).unwrap();
+    for weights in &mut source.weights {
+        weights[1] = 3.;
+    }
+    let interval = [3.5, 4.5];
+    let report =
+        restrict_exact_periodic_surface_axis(&source, Axis::U, interval, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let strip = report.surface.unwrap();
+    assert!(!strip.periodic_u);
+    assert_eq!(strip.knots_u, vec![3.5, 3.5, 4., 4.5, 4.5]);
+    assert_eq!(strip.knots_v, source.knots_v);
+    let transposed = nurbs_geometry::surface_transpose::transpose(&source).unwrap();
+    let other = restrict_exact_periodic_surface_axis(&transposed, Axis::V, interval, 1_000_000)
+        .unwrap()
+        .surface
+        .unwrap();
+    assert_eq!(
+        other,
+        nurbs_geometry::surface_transpose::transpose(&strip).unwrap()
+    );
+    for u in [3.5, 3.75, 4., 4.25, 4.5] {
+        for v in [0., 0.25, 0.5, 1.] {
+            assert_eq!(
+                strip.evaluate(u, v).unwrap().point,
+                source.evaluate(u % 4., v).unwrap().point
+            );
+        }
+    }
+    assert!(
+        restrict_exact_periodic_surface_axis(&source, Axis::U, interval, report.work_used)
+            .unwrap()
+            .surface
+            .is_some()
+    );
+    assert!(
+        restrict_exact_periodic_surface_axis(&source, Axis::U, interval, report.work_used - 1)
+            .unwrap()
+            .surface
+            .is_none()
+    );
+}
+
+#[test]
+fn exact_periodic_surface_strip_rejects_intervals_longer_than_one_turn() {
+    use nurbs_core::{
+        editing::{
+            exact_curve_merge::{GaugeMergeRefusal, Refusal},
+            exact_periodic_surface::restrict_exact_periodic_surface_axis,
+        },
+        surface::{Axis, extrude},
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = extrude(&profile, [0., 0., 2.]).unwrap();
+    let refused =
+        restrict_exact_periodic_surface_axis(&source, Axis::U, [3., 7.5], 1_000_000).unwrap();
+    assert!(refused.surface.is_none());
+    assert_eq!(
+        refused.refusal,
+        Some(GaugeMergeRefusal::Join(Refusal::NonAdjacentDomain))
+    );
+}
+
+fn doubly_periodic_tensor() -> nurbs_core::surface::Surface {
+    let profile = periodic_unit_square();
+    nurbs_core::surface::Surface {
+        degree_u: 1,
+        degree_v: 1,
+        knots_u: profile.knots.clone(),
+        knots_v: profile.knots,
+        control_points: profile
+            .control_points
+            .iter()
+            .map(|a| {
+                profile
+                    .control_points
+                    .iter()
+                    .map(|b| vec![a[0], b[0], a[1] + b[1]])
+                    .collect()
+            })
+            .collect(),
+        weights: vec![vec![1.; 5]; 5],
+        periodic_u: true,
+        periodic_v: true,
+    }
+}
+
+#[test]
+fn periodic_rectangle_preserves_the_tensor_across_both_seams() {
+    use nurbs_core::editing::exact_periodic_surface::restrict_exact_doubly_periodic_surface;
+    let source = doubly_periodic_tensor();
+    let u = [3.5, 4.5];
+    let v = [3.75, 4.25];
+    let report = restrict_exact_doubly_periodic_surface(&source, u, v, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let rectangle = report.surface.unwrap();
+    assert!(!rectangle.periodic_u && !rectangle.periodic_v);
+    assert_eq!(rectangle.knots_u, vec![3.5, 3.5, 4., 4.5, 4.5]);
+    assert_eq!(rectangle.knots_v, vec![3.75, 3.75, 4., 4.25, 4.25]);
+    for a in [3.5, 3.75, 4., 4.25, 4.5] {
+        for b in [3.75, 3.875, 4., 4.125, 4.25] {
+            assert_eq!(
+                rectangle.evaluate(a, b).unwrap().point,
+                source.evaluate(a % 4., b % 4.).unwrap().point
+            );
+        }
+    }
+    assert!(
+        restrict_exact_doubly_periodic_surface(&source, u, v, report.work_used)
+            .unwrap()
+            .surface
+            .is_some()
+    );
+    assert!(
+        restrict_exact_doubly_periodic_surface(&source, u, v, report.work_used - 1)
+            .unwrap()
+            .surface
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_rectangle_returns_no_partial_strip_on_second_axis_refusal() {
+    use nurbs_core::editing::{
+        exact_curve_merge::{GaugeMergeRefusal, Refusal},
+        exact_periodic_surface::restrict_exact_doubly_periodic_surface,
+    };
+    let source = doubly_periodic_tensor();
+    let report =
+        restrict_exact_doubly_periodic_surface(&source, [3.5, 4.5], [3., 7.25], 1_000_000).unwrap();
+    assert!(report.work_used > 0);
+    assert!(report.surface.is_none());
+    assert_eq!(
+        report.refusal,
+        Some(GaugeMergeRefusal::Join(Refusal::NonAdjacentDomain))
+    );
+}
+
+#[test]
+fn periodic_surface_partition_covers_one_turn_and_preserves_the_transverse_period() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::partition_exact_periodic_surface_axis, surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    let report =
+        partition_exact_periodic_surface_axis(&source, Axis::V, 3.5, &[4.5, 6.], 1_000_000)
+            .unwrap();
+    assert_eq!(report.refusal, None);
+    let strips = report.strips.unwrap();
+    assert_eq!(strips.len(), 3);
+    for (strip, [lo, hi]) in strips.iter().zip([[3.5, 4.5], [4.5, 6.], [6., 7.5]]) {
+        assert!(strip.periodic_u && !strip.periodic_v);
+        assert_eq!(strip.knots_u, source.knots_u);
+        assert_eq!(strip.knots_v[1], lo);
+        assert_eq!(strip.knots_v[strip.knots_v.len() - 2], hi);
+        for v in [lo, (lo + hi) / 2., hi] {
+            assert_eq!(
+                strip.evaluate(2.25, v).unwrap().point,
+                source.evaluate(2.25, v % 4.).unwrap().point
+            );
+        }
+    }
+    let short = partition_exact_periodic_surface_axis(
+        &source,
+        Axis::V,
+        3.5,
+        &[4.5, 6.],
+        report.work_used - 1,
+    )
+    .unwrap();
+    assert!(short.strips.is_none());
+    assert_eq!(short.refused_strip, Some(2));
+}
+
+#[test]
+fn periodic_surface_partition_rejects_invalid_cuts() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::partition_exact_periodic_surface_axis, surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    for cuts in [&[6., 4.5][..], &[4.5, 4.5], &[3.5], &[7.5], &[f64::NAN]] {
+        assert!(
+            partition_exact_periodic_surface_axis(&source, Axis::U, 3.5, cuts, 1_000_000).is_err()
+        );
+    }
+}
+
+#[test]
+fn periodic_grid_tiles_both_lifted_axes_exactly() {
+    use nurbs_core::editing::exact_periodic_surface::partition_exact_doubly_periodic_surface;
+    let source = doubly_periodic_tensor();
+    let report = partition_exact_doubly_periodic_surface(
+        &source,
+        [3.5, 3.75],
+        &[4.5],
+        &[4.25, 6.],
+        1_000_000,
+    )
+    .unwrap();
+    assert_eq!(report.refusal, None);
+    let grid = report.patches.unwrap();
+    assert_eq!(grid.len(), 2);
+    for (row, u) in grid.iter().zip([[3.5, 4.5], [4.5, 7.5]]) {
+        assert_eq!(row.len(), 3);
+        for (patch, v) in row.iter().zip([[3.75, 4.25], [4.25, 6.], [6., 7.75]]) {
+            assert!(!patch.periodic_u && !patch.periodic_v);
+            assert_eq!(
+                [patch.knots_u[1], patch.knots_u[patch.knots_u.len() - 2]],
+                u
+            );
+            assert_eq!(
+                [patch.knots_v[1], patch.knots_v[patch.knots_v.len() - 2]],
+                v
+            );
+            for a in u {
+                for b in v {
+                    assert_eq!(
+                        patch.evaluate(a, b).unwrap().point,
+                        source.evaluate(a % 4., b % 4.).unwrap().point
+                    );
+                }
+            }
+        }
+    }
+    let limited = partition_exact_doubly_periodic_surface(
+        &source,
+        [3.5, 3.75],
+        &[4.5],
+        &[4.25, 6.],
+        report.work_used - 1,
+    )
+    .unwrap();
+    assert_eq!(limited.refused_intervals, [Some(1), Some(2)]);
+    assert!(limited.patches.is_none());
+}
+
+#[test]
+fn periodic_grid_refuses_oversized_layouts() {
+    use nurbs_core::editing::exact_periodic_surface::partition_exact_doubly_periodic_surface;
+    let source = doubly_periodic_tensor();
+    assert!(
+        partition_exact_doubly_periodic_surface(&source, [0., 0.], &[1.; 16], &[1.; 16], 1_000_000)
+            .is_err()
+    );
+}
+
+#[test]
+fn exact_periodic_surface_assembly_round_trips_strips_on_both_axes() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::{
+            assemble_exact_periodic_surface_axis, partition_exact_periodic_surface_axis,
+        },
+        surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    for axis in [Axis::U, Axis::V] {
+        let strips =
+            partition_exact_periodic_surface_axis(&source, axis, 3.5, &[4.5, 6.], 1_000_000)
+                .unwrap()
+                .strips
+                .unwrap();
+        let report = assemble_exact_periodic_surface_axis(&strips, axis, 1_000_000).unwrap();
+        assert_eq!(report.refusal, None);
+        let surface = report.surface.unwrap();
+        assert!(surface.periodic_u && surface.periodic_v);
+        for t in [3.5, 4.25, 5.5, 7.5] {
+            let (u, v, old_u, old_v) = match axis {
+                Axis::U => (t, 2.25, t % 4., 2.25),
+                Axis::V => (2.25, t, 2.25, t % 4.),
+            };
+            assert_eq!(
+                surface.evaluate(u, v).unwrap().point,
+                source.evaluate(old_u, old_v).unwrap().point
+            );
+        }
+        assert!(
+            assemble_exact_periodic_surface_axis(&strips, axis, report.work_used - 1)
+                .unwrap()
+                .surface
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn exact_periodic_surface_assembly_rejects_a_wrap_weight_mismatch() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::{
+            PeriodicAssemblyRefusal, assemble_exact_periodic_surface_axis,
+            partition_exact_periodic_surface_axis,
+        },
+        surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    let mut strips = partition_exact_periodic_surface_axis(&source, Axis::U, 0., &[2.], 1_000_000)
+        .unwrap()
+        .strips
+        .unwrap();
+    strips[0].weights[0][2] *= 2.;
+    let report = assemble_exact_periodic_surface_axis(&strips, Axis::U, 1_000_000).unwrap();
+    assert!(report.surface.is_none());
+    assert_eq!(
+        report.refusal,
+        Some(PeriodicAssemblyRefusal::Wrap {
+            transverse_index: 2
+        })
+    );
+}
+
+#[test]
+fn exact_periodic_grid_assembly_round_trips_both_axes() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        assemble_exact_doubly_periodic_surface, partition_exact_doubly_periodic_surface,
+    };
+    let source = doubly_periodic_tensor();
+    for (u_cuts, v_cuts) in [(&[4.5][..], &[5., 6.][..]), (&[][..], &[][..])] {
+        let patches = partition_exact_doubly_periodic_surface(
+            &source,
+            [3.5, 3.75],
+            u_cuts,
+            v_cuts,
+            1_000_000,
+        )
+        .unwrap()
+        .patches
+        .unwrap();
+        let report = assemble_exact_doubly_periodic_surface(&patches, 1_000_000).unwrap();
+        assert_eq!(report.refusal, None);
+        let result = report.surface.unwrap();
+        assert!(result.periodic_u && result.periodic_v);
+        for u in [3.5, 4.5, 6., 7.5] {
+            for v in [3.75, 4.5, 6., 7.75] {
+                assert_eq!(
+                    result.evaluate(u, v).unwrap().point,
+                    source.evaluate(u % 4., v % 4.).unwrap().point
+                );
+            }
+        }
+        assert!(
+            assemble_exact_doubly_periodic_surface(&patches, report.work_used - 1)
+                .unwrap()
+                .surface
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn exact_periodic_grid_assembly_withholds_geometry_after_a_late_row_failure() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicAssemblyRefusal, assemble_exact_doubly_periodic_surface,
+        partition_exact_doubly_periodic_surface,
+    };
+    let source = doubly_periodic_tensor();
+    let mut patches =
+        partition_exact_doubly_periodic_surface(&source, [0., 0.], &[2.], &[2.], 1_000_000)
+            .unwrap()
+            .patches
+            .unwrap();
+    patches[1][0].weights[1][0] = 2.;
+    let report = assemble_exact_doubly_periodic_surface(&patches, 1_000_000).unwrap();
+    assert_eq!(report.refused_row, Some(1));
+    assert_eq!(
+        report.refusal,
+        Some(PeriodicAssemblyRefusal::Wrap {
+            transverse_index: 1
+        })
+    );
+    assert!(report.surface.is_none());
+}
+
+#[test]
+fn periodic_strip_assembly_reconciles_independent_exact_weight_gauges() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::{
+            assemble_periodic_surface_axis_with_exact_weight_scaling,
+            partition_exact_periodic_surface_axis,
+        },
+        surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    let mut strips =
+        partition_exact_periodic_surface_axis(&source, Axis::V, 3.5, &[4.5, 6.], 1_000_000)
+            .unwrap()
+            .strips
+            .unwrap();
+    for (strip, scale) in strips.iter_mut().zip([3., 7., 11.]) {
+        for weight in strip.weights.iter_mut().flatten() {
+            *weight *= scale;
+        }
+    }
+    let report =
+        assemble_periodic_surface_axis_with_exact_weight_scaling(&strips, Axis::V, 1_000_000)
+            .unwrap();
+    assert_eq!(report.refusal, None);
+    let result = report.surface.unwrap();
+    assert!(result.periodic_u && result.periodic_v);
+    for t in [3.5, 4.25, 5.5, 7.5] {
+        assert_eq!(
+            result.evaluate(2.25, t).unwrap().point,
+            source.evaluate(2.25, t % 4.).unwrap().point
+        );
+    }
+    assert!(
+        assemble_periodic_surface_axis_with_exact_weight_scaling(
+            &strips,
+            Axis::V,
+            report.work_used - 1
+        )
+        .unwrap()
+        .surface
+        .is_none()
+    );
+}
+
+#[test]
+fn periodic_strip_assembly_refuses_nonproportional_boundary_weights() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::{
+            PeriodicAssemblyRefusal, assemble_periodic_surface_axis_with_exact_weight_scaling,
+            partition_exact_periodic_surface_axis,
+        },
+        surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    let mut strips = partition_exact_periodic_surface_axis(&source, Axis::U, 0., &[2.], 1_000_000)
+        .unwrap()
+        .strips
+        .unwrap();
+    strips[1].weights[0][2] = 2.;
+    let report =
+        assemble_periodic_surface_axis_with_exact_weight_scaling(&strips, Axis::U, 1_000_000)
+            .unwrap();
+    assert!(report.surface.is_none());
+    assert!(matches!(
+        report.refusal,
+        Some(PeriodicAssemblyRefusal::Join { strip: 1, .. })
+    ));
+}
+
+#[test]
+fn periodic_grid_assembly_reconciles_patch_gauges_on_both_axes() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        assemble_doubly_periodic_surface_with_exact_weight_scaling,
+        partition_exact_doubly_periodic_surface,
+    };
+    let mut source = doubly_periodic_tensor();
+    for (row, u_weight) in source.weights.iter_mut().zip([1., 1., 2., 4., 1.]) {
+        for (weight, v_weight) in row.iter_mut().zip([1., 1., 4., 2., 1.]) {
+            *weight = u_weight * v_weight;
+        }
+    }
+    let mut patches =
+        partition_exact_doubly_periodic_surface(&source, [0., 0.], &[2.], &[2.], 1_000_000)
+            .unwrap()
+            .patches
+            .unwrap();
+    for (patch, scale) in patches.iter_mut().flatten().zip([3., 7., 11., 13.]) {
+        for weight in patch.weights.iter_mut().flatten() {
+            *weight *= scale;
+        }
+    }
+    let report =
+        assemble_doubly_periodic_surface_with_exact_weight_scaling(&patches, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let assembled = report.surface.unwrap();
+    assert!(assembled.periodic_u && assembled.periodic_v);
+    for u in [0., 0.25, 1.5, 2., 2.75, 4.] {
+        for v in [0., 0.75, 2., 3.25, 4.] {
+            let a = assembled.evaluate(u, v).unwrap().point;
+            let b = source.evaluate(u, v).unwrap().point;
+            assert!(a.into_iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-13));
+        }
+    }
+    assert!(
+        assemble_doubly_periodic_surface_with_exact_weight_scaling(&patches, report.work_used - 1)
+            .unwrap()
+            .surface
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_grid_gauge_assembly_rejects_nonproportional_final_join() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicAssemblyRefusal, assemble_doubly_periodic_surface_with_exact_weight_scaling,
+        partition_exact_doubly_periodic_surface,
+    };
+    let mut patches = partition_exact_doubly_periodic_surface(
+        &doubly_periodic_tensor(),
+        [0., 0.],
+        &[2.],
+        &[2.],
+        1_000_000,
+    )
+    .unwrap()
+    .patches
+    .unwrap();
+    patches[1][0].weights[0][1] = 2.;
+    let result =
+        assemble_doubly_periodic_surface_with_exact_weight_scaling(&patches, 1_000_000).unwrap();
+    assert!(result.surface.is_none());
+    assert_eq!(result.refused_row, None);
+    assert!(matches!(
+        result.refusal,
+        Some(PeriodicAssemblyRefusal::Join { strip: 1, .. })
+    ));
+}
+
+#[test]
+fn periodic_strip_assembly_refines_different_transverse_knot_sets() {
+    use nurbs_core::{
+        editing::{
+            exact_periodic_surface::{
+                assemble_periodic_surface_axis_with_exact_knot_union,
+                partition_exact_periodic_surface_axis,
+            },
+            exact_surface_knot_insertion,
+        },
+        surface::{Axis, extrude},
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = extrude(&profile, [0., 0., 2.]).unwrap();
+    let mut strips = partition_exact_periodic_surface_axis(&source, Axis::U, 0., &[2.], 1_000_000)
+        .unwrap()
+        .strips
+        .unwrap();
+    for (strip, knot) in strips.iter_mut().zip([0.25, 0.75]) {
+        let report =
+            exact_surface_knot_insertion::insert(strip, Axis::V, knot, 1, 1_000_000).unwrap();
+        assert_eq!(report.inserted, 1);
+        *strip = report.surface;
+    }
+    let report =
+        assemble_periodic_surface_axis_with_exact_knot_union(&strips, Axis::U, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let surface = report.surface.unwrap();
+    assert_eq!(surface.knots_v, vec![0., 0., 0.25, 0.75, 1., 1.]);
+    assert!(surface.periodic_u);
+    for u in [0., 0.5, 2., 3.25, 4.] {
+        for v in [0., 0.125, 0.5, 0.75, 1.] {
+            assert_eq!(
+                surface.evaluate(u, v).unwrap().point,
+                source.evaluate(u, v).unwrap().point
+            );
+        }
+    }
+    assert!(
+        assemble_periodic_surface_axis_with_exact_knot_union(
+            &strips,
+            Axis::U,
+            report.work_used - 1
+        )
+        .unwrap()
+        .surface
+        .is_none()
+    );
+}
+
+#[test]
+fn periodic_strip_knot_union_rejects_incompatible_transverse_domains() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::{
+            PeriodicAssemblyRefusal, assemble_periodic_surface_axis_with_exact_knot_union,
+            partition_exact_periodic_surface_axis,
+        },
+        surface::{Axis, extrude},
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = extrude(&profile, [0., 0., 2.]).unwrap();
+    let mut strips = partition_exact_periodic_surface_axis(&source, Axis::U, 0., &[2.], 1_000_000)
+        .unwrap()
+        .strips
+        .unwrap();
+    strips[1].knots_v = vec![0., 0., 2., 2.];
+    let result =
+        assemble_periodic_surface_axis_with_exact_knot_union(&strips, Axis::U, 1_000_000).unwrap();
+    assert!(result.surface.is_none());
+    assert!(matches!(
+        result.refusal,
+        Some(PeriodicAssemblyRefusal::Join { strip: 1, .. })
+    ));
+}
+
+fn strips_with_mixed_transverse_degrees() -> (
+    nurbs_core::surface::Surface,
+    Vec<nurbs_core::surface::Surface>,
+) {
+    use nurbs_core::{
+        editing::exact_periodic_surface::partition_exact_periodic_surface_axis,
+        surface::{Axis, extrude},
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = extrude(&profile, [0., 0., 2.]).unwrap();
+    let mut strips = partition_exact_periodic_surface_axis(&source, Axis::U, 0., &[2.], 1_000_000)
+        .unwrap()
+        .strips
+        .unwrap();
+    let quadratic = &mut strips[1];
+    quadratic.degree_v = 2;
+    quadratic.knots_v = vec![0., 0., 0., 1., 1., 1.];
+    for (points, weights) in quadratic
+        .control_points
+        .iter_mut()
+        .zip(&mut quadratic.weights)
+    {
+        let midpoint = vec![points[0][0], points[0][1], 1.];
+        points.insert(1, midpoint);
+        weights.insert(1, weights[0]);
+    }
+    (source, strips)
+}
+
+#[test]
+fn periodic_strip_assembly_elevates_the_transverse_tensor_exactly() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::assemble_periodic_surface_axis_with_exact_basis_matching,
+        surface::Axis,
+    };
+    let (source, strips) = strips_with_mixed_transverse_degrees();
+    let report =
+        assemble_periodic_surface_axis_with_exact_basis_matching(&strips, Axis::U, 1_000_000)
+            .unwrap();
+    assert_eq!(report.refusal, None);
+    let surface = report.surface.unwrap();
+    assert!(surface.periodic_u);
+    assert_eq!(surface.degree_v, 2);
+    for u in [0., 1.5, 2., 3.25, 4.] {
+        for v in [0., 0.25, 0.5, 1.] {
+            assert_eq!(
+                surface.evaluate(u, v).unwrap().point,
+                source.evaluate(u, v).unwrap().point
+            );
+        }
+    }
+    assert!(
+        assemble_periodic_surface_axis_with_exact_basis_matching(
+            &strips,
+            Axis::U,
+            report.work_used - 1
+        )
+        .unwrap()
+        .surface
+        .is_none()
+    );
+}
+
+#[test]
+fn periodic_basis_matching_refuses_inexact_elevated_control_points() {
+    use nurbs_core::{
+        editing::{
+            exact_periodic_surface::{
+                PeriodicAssemblyRefusal, assemble_periodic_surface_axis_with_exact_basis_matching,
+            },
+            rational_factor::Refusal,
+        },
+        surface::Axis,
+    };
+    let (_, mut strips) = strips_with_mixed_transverse_degrees();
+    for weights in &mut strips[0].weights {
+        weights[1] *= 2.;
+    }
+    let result =
+        assemble_periodic_surface_axis_with_exact_basis_matching(&strips, Axis::U, 1_000_000)
+            .unwrap();
+    assert!(result.surface.is_none());
+    assert_eq!(
+        result.refusal,
+        Some(PeriodicAssemblyRefusal::Exact(Refusal::NotRepresentable))
+    );
+}
+
+fn periodic_strips_with_mixed_assembly_degrees() -> (
+    nurbs_core::surface::Surface,
+    Vec<nurbs_core::surface::Surface>,
+) {
+    use nurbs_core::{
+        editing::exact_periodic_surface::partition_exact_periodic_surface_axis,
+        surface::{Axis, extrude},
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = extrude(&profile, [0., 0., 2.]).unwrap();
+    let mut strips = partition_exact_periodic_surface_axis(&source, Axis::U, 0., &[2.], 1_000_000)
+        .unwrap()
+        .strips
+        .unwrap();
+    let high = &mut strips[1];
+    high.degree_u = 2;
+    high.knots_u = vec![2., 2., 2., 3., 3., 4., 4., 4.];
+    for i in [1, 0] {
+        let middle = high.control_points[i]
+            .iter()
+            .zip(&high.control_points[i + 1])
+            .map(|(a, b)| a.iter().zip(b).map(|(a, b)| (a + b) / 2.).collect())
+            .collect();
+        high.control_points.insert(i + 1, middle);
+        high.weights.insert(i + 1, vec![1.; 2]);
+    }
+    (source, strips)
+}
+
+#[test]
+fn periodic_strip_assembly_matches_degrees_along_the_assembly_axis() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::assemble_periodic_surface_axis_with_exact_degree_matching,
+        surface::Axis,
+    };
+    let (source, strips) = periodic_strips_with_mixed_assembly_degrees();
+    let report =
+        assemble_periodic_surface_axis_with_exact_degree_matching(&strips, Axis::U, 1_000_000)
+            .unwrap();
+    assert_eq!(report.refusal, None);
+    let surface = report.surface.unwrap();
+    assert_eq!(surface.degree_u, 2);
+    assert!(surface.periodic_u);
+    for u in [0., 0.5, 1., 1.5, 2., 2.5, 3.5, 4.] {
+        for v in [0., 0.25, 1.] {
+            assert_eq!(
+                surface.evaluate(u, v).unwrap().point,
+                source.evaluate(u, v).unwrap().point
+            );
+        }
+    }
+}
+
+#[test]
+fn periodic_strip_assembly_refuses_unstorable_elevation_along_the_assembly_axis() {
+    use nurbs_core::{
+        editing::{
+            exact_periodic_surface::{
+                PeriodicAssemblyRefusal, assemble_periodic_surface_axis_with_exact_degree_matching,
+            },
+            rational_factor::Refusal,
+        },
+        surface::Axis,
+    };
+    let (_, mut strips) = periodic_strips_with_mixed_assembly_degrees();
+    strips[0].weights[1] = vec![2.; 2];
+    let report =
+        assemble_periodic_surface_axis_with_exact_degree_matching(&strips, Axis::U, 1_000_000)
+            .unwrap();
+    assert!(report.surface.is_none());
+    assert_eq!(
+        report.refusal,
+        Some(PeriodicAssemblyRefusal::Exact(Refusal::NotRepresentable))
+    );
+}
+
+#[test]
+fn periodic_surface_knot_removal_reduces_a_redundant_split() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::{
+            assemble_exact_periodic_surface_axis, partition_exact_periodic_surface_axis,
+            remove_exact_periodic_surface_knot,
+        },
+        surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    let strips = partition_exact_periodic_surface_axis(&source, Axis::U, 0., &[0.5, 2.], 1_000_000)
+        .unwrap()
+        .strips
+        .unwrap();
+    let refined = assemble_exact_periodic_surface_axis(&strips, Axis::U, 1_000_000)
+        .unwrap()
+        .surface
+        .unwrap();
+    let report = remove_exact_periodic_surface_knot(&refined, Axis::U, 0.5, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let reduced = report.surface.unwrap();
+    assert_eq!(reduced, source);
+    assert!(
+        remove_exact_periodic_surface_knot(&refined, Axis::U, 0.5, report.work_used - 1)
+            .unwrap()
+            .surface
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_surface_knot_removal_preserves_actual_creases() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::{
+            PeriodicKnotRemovalRefusal, remove_exact_periodic_surface_knot,
+        },
+        surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    let report = remove_exact_periodic_surface_knot(&source, Axis::V, 1., 1_000_000).unwrap();
+    assert!(report.surface.is_none());
+    assert!(matches!(
+        report.refusal,
+        Some(PeriodicKnotRemovalRefusal::Remove(_))
+    ));
+}
+
+#[test]
+fn periodic_surface_simplification_removes_multiple_redundant_knots_atomically() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::{
+            assemble_exact_periodic_surface_axis, partition_exact_periodic_surface_axis,
+            simplify_exact_periodic_surface_axis,
+        },
+        surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    let strips =
+        partition_exact_periodic_surface_axis(&source, Axis::V, 0., &[0.5, 2.5], 1_000_000)
+            .unwrap()
+            .strips
+            .unwrap();
+    let refined = assemble_exact_periodic_surface_axis(&strips, Axis::V, 1_000_000)
+        .unwrap()
+        .surface
+        .unwrap();
+    let report = simplify_exact_periodic_surface_axis(&refined, Axis::V, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    assert_eq!(report.removed, 2);
+    assert_eq!(report.surface, Some(source));
+    let short =
+        simplify_exact_periodic_surface_axis(&refined, Axis::V, report.work_used - 1).unwrap();
+    assert!(short.surface.is_none());
+    assert_eq!(short.removed, 0);
+}
+
+#[test]
+fn periodic_surface_simplification_returns_the_literal_source_if_no_knot_can_be_removed() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::simplify_exact_periodic_surface_axis, surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    let result = simplify_exact_periodic_surface_axis(&source, Axis::U, 1_000_000).unwrap();
+    assert_eq!(result.refusal, None);
+    assert_eq!(result.removed, 0);
+    assert_eq!(result.surface, Some(source));
+}
+
+#[test]
+fn periodic_surface_seam_removal_recovers_the_unsubdivided_cycle() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::{
+            insert_and_rotate_periodic_surface_seam, remove_exact_periodic_surface_seam_knot,
+            rotate_periodic_surface_at_exact_knot,
+        },
+        surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    for axis in [Axis::U, Axis::V] {
+        let refined = insert_and_rotate_periodic_surface_seam(&source, axis, 0.5, 1_000_000)
+            .unwrap()
+            .surface
+            .unwrap();
+        let expected = rotate_periodic_surface_at_exact_knot(&source, axis, 1., 1_000_000)
+            .unwrap()
+            .surface
+            .unwrap();
+        let report =
+            remove_exact_periodic_surface_seam_knot(&refined, axis, 1., 1_000_000).unwrap();
+        assert_eq!(report.refusal, None);
+        assert_eq!(report.surface, Some(expected));
+        assert!(
+            remove_exact_periodic_surface_seam_knot(&refined, axis, 1., report.work_used - 1)
+                .unwrap()
+                .surface
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn periodic_surface_seam_removal_keeps_a_geometric_corner() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::{
+            PeriodicKnotRemovalRefusal, remove_exact_periodic_surface_seam_knot,
+        },
+        surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    let report = remove_exact_periodic_surface_seam_knot(&source, Axis::U, 1., 1_000_000).unwrap();
+    assert!(report.surface.is_none());
+    assert!(matches!(
+        report.refusal,
+        Some(PeriodicKnotRemovalRefusal::Remove(_))
+    ));
+}
+
+#[test]
+fn doubly_periodic_simplification_removes_redundancy_on_both_axes() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        assemble_exact_doubly_periodic_surface, partition_exact_doubly_periodic_surface,
+        simplify_exact_doubly_periodic_surface,
+    };
+    let source = doubly_periodic_tensor();
+    let patches = partition_exact_doubly_periodic_surface(
+        &source,
+        [0., 0.],
+        &[0.5, 2.],
+        &[0.5, 2.5],
+        1_000_000,
+    )
+    .unwrap()
+    .patches
+    .unwrap();
+    let refined = assemble_exact_doubly_periodic_surface(&patches, 1_000_000)
+        .unwrap()
+        .surface
+        .unwrap();
+    let report = simplify_exact_doubly_periodic_surface(&refined, 1_000_000).unwrap();
+    assert_eq!(report.removed, [1, 2]);
+    assert_eq!(report.surface, Some(source));
+    assert!(report.refusal.is_none());
+    let short = simplify_exact_doubly_periodic_surface(&refined, report.work_used - 1).unwrap();
+    assert!(matches!(
+        short.refusal,
+        Some((nurbs_core::surface::Axis::V, _))
+    ));
+    assert_eq!(short.removed, [0, 0]);
+    assert!(short.surface.is_none());
+}
+
+#[test]
+fn doubly_periodic_simplification_reports_a_missing_second_period() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::{
+            open_exact_periodic_surface_axis, simplify_exact_doubly_periodic_surface,
+        },
+        surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    let strip = open_exact_periodic_surface_axis(&source, Axis::V, 1_000_000)
+        .unwrap()
+        .surface
+        .unwrap();
+    let report = simplify_exact_doubly_periodic_surface(&strip, 1_000_000).unwrap();
+    assert!(matches!(report.refusal, Some((Axis::V, _))));
+    assert_eq!(report.removed, [0, 0]);
+    assert!(report.surface.is_none());
+}
+
+fn surface_with_two_identical_u_turns() -> nurbs_core::surface::Surface {
+    let mut source = doubly_periodic_tensor();
+    source.knots_u = (-1..=9).map(f64::from).collect();
+    source.control_points = source
+        .control_points
+        .iter()
+        .take(4)
+        .cycle()
+        .take(9)
+        .cloned()
+        .collect();
+    source.weights = source
+        .weights
+        .iter()
+        .take(4)
+        .cycle()
+        .take(9)
+        .cloned()
+        .collect();
+    source
+}
+
+#[test]
+fn exact_period_reduction_recovers_one_turn_on_either_surface_axis() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::reduce_exact_periodic_surface_period, surface::Axis,
+    };
+    let source = surface_with_two_identical_u_turns();
+    let result = reduce_exact_periodic_surface_period(&source, Axis::U, 1_000_000).unwrap();
+    assert_eq!(result.turns, 2);
+    let surface = result.surface.unwrap();
+    assert_eq!(surface, doubly_periodic_tensor());
+    assert!(
+        reduce_exact_periodic_surface_period(&source, Axis::U, result.work_used - 1)
+            .unwrap()
+            .surface
+            .is_none()
+    );
+    let source_v = nurbs_geometry::surface_transpose::transpose(&source).unwrap();
+    let result_v = reduce_exact_periodic_surface_period(&source_v, Axis::V, 1_000_000).unwrap();
+    assert_eq!(result_v.turns, 2);
+    assert_eq!(
+        result_v.surface,
+        Some(nurbs_geometry::surface_transpose::transpose(&surface).unwrap())
+    );
+}
+
+#[test]
+fn exact_period_reduction_checks_every_transverse_weight() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::reduce_exact_periodic_surface_period, surface::Axis,
+    };
+    let mut source = surface_with_two_identical_u_turns();
+    source.weights[5][3] = 2.;
+    let result = reduce_exact_periodic_surface_period(&source, Axis::U, 1_000_000).unwrap();
+    assert_eq!(result.turns, 1);
+    assert_eq!(result.surface, Some(source));
+}
+
+#[test]
+fn exact_period_repetition_round_trips_weighted_surfaces_on_both_axes() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::{
+            reduce_exact_periodic_surface_period, repeat_exact_periodic_surface_period,
+        },
+        surface::Axis,
+    };
+    let mut source = doubly_periodic_tensor();
+    source.weights[2][2] = 2.;
+    for axis in [Axis::U, Axis::V] {
+        let report = repeat_exact_periodic_surface_period(&source, axis, 3, 1_000_000).unwrap();
+        let repeated = report.surface.unwrap();
+        for t in [0., 1.5, 4., 7.25, 11.75, 12.] {
+            let (u, v, old_u, old_v) = match axis {
+                Axis::U => (t, 2.25, t % 4., 2.25),
+                Axis::V => (2.25, t, 2.25, t % 4.),
+            };
+            assert_eq!(
+                repeated.evaluate(u, v).unwrap().point,
+                source.evaluate(old_u, old_v).unwrap().point
+            );
+        }
+        let reduced = reduce_exact_periodic_surface_period(&repeated, axis, 1_000_000).unwrap();
+        assert_eq!(reduced.turns, 3);
+        assert_eq!(reduced.surface, Some(source.clone()));
+        assert!(
+            repeat_exact_periodic_surface_period(&source, axis, 3, report.work_used - 1)
+                .unwrap()
+                .surface
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn exact_period_repetition_refuses_unstorable_translations_and_oversized_outputs() {
+    use nurbs_core::{
+        editing::{
+            exact_curve_merge::{GaugeMergeRefusal, Refusal},
+            exact_periodic_surface::repeat_exact_periodic_surface_period,
+            rational_factor::Refusal as ExactRefusal,
+        },
+        surface::Axis,
+    };
+    let mut source = doubly_periodic_tensor();
+    assert_eq!(
+        repeat_exact_periodic_surface_period(&source, Axis::U, usize::MAX, 1_000_000)
+            .unwrap()
+            .refusal,
+        Some(GaugeMergeRefusal::Join(Refusal::ControlLimit))
+    );
+    source.knots_u = vec![-0.25, 0., 0.25, 0.5_f64.next_up(), 0.75, 1., 1.25];
+    let report = repeat_exact_periodic_surface_period(&source, Axis::U, 2, 1_000_000).unwrap();
+    assert!(report.surface.is_none());
+    assert_eq!(
+        report.refusal,
+        Some(GaugeMergeRefusal::Exact(ExactRefusal::NotRepresentable))
+    );
+}
+
+#[test]
+fn multiturn_surface_strip_preserves_absolute_parameters_and_transverse_period() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::restrict_exact_periodic_surface_over_turns, surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    for axis in [Axis::U, Axis::V] {
+        let report =
+            restrict_exact_periodic_surface_over_turns(&source, axis, [3.5, 13.25], 1_000_000)
+                .unwrap();
+        assert_eq!(report.refusal, None);
+        let strip = report.surface.unwrap();
+        match axis {
+            Axis::U => assert!(!strip.periodic_u && strip.periodic_v),
+            Axis::V => assert!(strip.periodic_u && !strip.periodic_v),
+        };
+        for q in 14..=53 {
+            let t = q as f64 / 4.;
+            let (u, v, old_u, old_v) = match axis {
+                Axis::U => (t, 2.25, t % 4., 2.25),
+                Axis::V => (2.25, t, 2.25, t % 4.),
+            };
+            assert_eq!(
+                strip.evaluate(u, v).unwrap().point,
+                source.evaluate(old_u, old_v).unwrap().point
+            );
+        }
+        assert!(
+            restrict_exact_periodic_surface_over_turns(
+                &source,
+                axis,
+                [3.5, 13.25],
+                report.work_used - 1
+            )
+            .unwrap()
+            .surface
+            .is_none()
+        );
+    }
+}
+
+#[test]
+fn multiturn_surface_strip_refuses_an_oversized_cover() {
+    use nurbs_core::{
+        editing::{
+            exact_curve_merge::GaugeMergeRefusal,
+            exact_periodic_surface::restrict_exact_periodic_surface_over_turns,
+            rational_factor::Refusal,
+        },
+        surface::Axis,
+    };
+    let report = restrict_exact_periodic_surface_over_turns(
+        &doubly_periodic_tensor(),
+        Axis::U,
+        [0., 1024.],
+        1_000_000,
+    )
+    .unwrap();
+    assert!(report.surface.is_none());
+    assert_eq!(
+        report.refusal,
+        Some(GaugeMergeRefusal::Exact(Refusal::ResourceLimit))
+    );
+}
+
+#[test]
+fn multiturn_periodic_rectangle_preserves_both_absolute_parameter_axes() {
+    use nurbs_core::editing::exact_periodic_surface::restrict_exact_doubly_periodic_surface_over_turns;
+    let mut source = doubly_periodic_tensor();
+    // The interior rational weight survives both periodic extensions.
+    source.weights[2][2] = 2.;
+    let u = [3.5, 15.25];
+    let v = [3.75, 12.25];
+    let report =
+        restrict_exact_doubly_periodic_surface_over_turns(&source, u, v, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let patch = report.surface.unwrap();
+    assert!(!patch.periodic_u && !patch.periodic_v);
+    assert_eq!(
+        [patch.knots_u[1], patch.knots_u[patch.control_points.len()]],
+        u
+    );
+    assert_eq!(
+        [
+            patch.knots_v[1],
+            patch.knots_v[patch.control_points[0].len()]
+        ],
+        v
+    );
+    for a in [3.5, 4., 5.5, 6.75, 8., 12.5, 15.25] {
+        for b in [3.75, 4., 6.25, 8., 9.5, 11.75, 12.25] {
+            let p = patch.evaluate(a, b).unwrap().point;
+            let expected = source.evaluate(a % 4., b % 4.).unwrap().point;
+            assert!(
+                p.into_iter()
+                    .zip(expected)
+                    .all(|(a, b)| (a - b).abs() < 1e-13)
+            );
+        }
+    }
+    assert!(
+        restrict_exact_doubly_periodic_surface_over_turns(&source, u, v, report.work_used - 1)
+            .unwrap()
+            .surface
+            .is_none()
+    );
+}
+
+#[test]
+fn multiturn_periodic_rectangle_withholds_first_strip_if_second_axis_is_oversized() {
+    use nurbs_core::editing::{
+        exact_curve_merge::GaugeMergeRefusal,
+        exact_periodic_surface::restrict_exact_doubly_periodic_surface_over_turns,
+        rational_factor::Refusal,
+    };
+    let report = restrict_exact_doubly_periodic_surface_over_turns(
+        &doubly_periodic_tensor(),
+        [3.5, 10.25],
+        [0., 1024.],
+        1_000_000,
+    )
+    .unwrap();
+    assert!(report.work_used > 0);
+    assert!(report.surface.is_none());
+    assert_eq!(
+        report.refusal,
+        Some(GaugeMergeRefusal::Exact(Refusal::ResourceLimit))
+    );
+}
+
+#[test]
+fn multiturn_surface_partition_keeps_all_cut_coordinates_and_the_other_period() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::partition_exact_periodic_surface_over_turns, surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    let interval = [3.5, 13.25];
+    let cuts = [4., 8.5, 12.];
+    let report =
+        partition_exact_periodic_surface_over_turns(&source, Axis::V, interval, &cuts, 1_000_000)
+            .unwrap();
+    let strips = report.strips.unwrap();
+    for (strip, [lo, hi]) in strips
+        .iter()
+        .zip([[3.5, 4.], [4., 8.5], [8.5, 12.], [12., 13.25]])
+    {
+        assert!(strip.periodic_u && !strip.periodic_v);
+        assert_eq!(
+            [
+                strip.knots_v[1],
+                strip.knots_v[strip.control_points[0].len()]
+            ],
+            [lo, hi]
+        );
+        for t in [lo, (lo + hi) / 2., hi] {
+            assert_eq!(
+                strip.evaluate(2.25, t).unwrap().point,
+                source.evaluate(2.25, t % 4.).unwrap().point
+            );
+        }
+    }
+    let short = partition_exact_periodic_surface_over_turns(
+        &source,
+        Axis::V,
+        interval,
+        &cuts,
+        report.work_used - 1,
+    )
+    .unwrap();
+    assert_eq!(short.refused_strip, Some(3));
+    assert!(short.strips.is_none());
+}
+
+#[test]
+fn multiturn_surface_partition_refuses_out_of_range_and_unordered_cuts() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::partition_exact_periodic_surface_over_turns, surface::Axis,
+    };
+    let source = doubly_periodic_tensor();
+    for cuts in [&[8., 6.][..], &[8., 8.], &[13.25], &[3.], &[f64::NAN]] {
+        assert!(
+            partition_exact_periodic_surface_over_turns(
+                &source,
+                Axis::U,
+                [3.5, 13.25],
+                cuts,
+                1_000_000
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn multiturn_periodic_grid_preserves_the_absolute_rectangle_and_every_patch() {
+    use nurbs_core::editing::exact_periodic_surface::partition_exact_doubly_periodic_surface_over_turns;
+    let source = doubly_periodic_tensor();
+    let u = [3.5, 13.25];
+    let v = [3.75, 12.25];
+    let report = partition_exact_doubly_periodic_surface_over_turns(
+        &source,
+        u,
+        v,
+        &[8.5],
+        &[4.25, 9.],
+        1_000_000,
+    )
+    .unwrap();
+    let grid = report.patches.unwrap();
+    assert_eq!(grid.len(), 2);
+    for (row, u) in grid.iter().zip([[3.5, 8.5], [8.5, 13.25]]) {
+        assert_eq!(row.len(), 3);
+        for (patch, v) in row.iter().zip([[3.75, 4.25], [4.25, 9.], [9., 12.25]]) {
+            assert!(!patch.periodic_u && !patch.periodic_v);
+            assert_eq!(
+                [patch.knots_u[1], patch.knots_u[patch.control_points.len()]],
+                u
+            );
+            assert_eq!(
+                [
+                    patch.knots_v[1],
+                    patch.knots_v[patch.control_points[0].len()]
+                ],
+                v
+            );
+            for a in [u[0], (u[0] + u[1]) / 2., u[1]] {
+                for b in [v[0], (v[0] + v[1]) / 2., v[1]] {
+                    assert_eq!(
+                        patch.evaluate(a, b).unwrap().point,
+                        source.evaluate(a % 4., b % 4.).unwrap().point
+                    );
+                }
+            }
+        }
+    }
+    let limited = partition_exact_doubly_periodic_surface_over_turns(
+        &source,
+        u,
+        v,
+        &[8.5],
+        &[4.25, 9.],
+        report.work_used - 1,
+    )
+    .unwrap();
+    assert_eq!(limited.refused_intervals, [Some(1), Some(2)]);
+    assert!(limited.patches.is_none());
+}
+
+#[test]
+fn multiturn_periodic_grid_rejects_out_of_range_second_axis_cuts() {
+    use nurbs_core::editing::exact_periodic_surface::partition_exact_doubly_periodic_surface_over_turns;
+    let source = doubly_periodic_tensor();
+    assert!(
+        partition_exact_doubly_periodic_surface_over_turns(
+            &source,
+            [3.5, 13.25],
+            [3.75, 12.25],
+            &[8.5],
+            &[12.25],
+            1_000_000
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn exact_periodic_surface_evaluation_wraps_negative_and_distant_parameters() {
+    use nurbs_core::editing::exact_periodic_surface::evaluate_exact_wrapped_surface_point;
+    let source = doubly_periodic_tensor();
+    for (uv, native) in [
+        ([-4.25, 14.25], [3.75, 2.25]),
+        ([4., -8.], [0., 0.]),
+        ([2f64.powi(60), -2f64.powi(80)], [0., 0.]),
+    ] {
+        let report = evaluate_exact_wrapped_surface_point(&source, uv, 1_000_000).unwrap();
+        assert_eq!(report.native_uv, Some(native));
+        assert_eq!(
+            report.point,
+            Some(source.evaluate(native[0], native[1]).unwrap().point)
+        );
+        assert!(
+            evaluate_exact_wrapped_surface_point(&source, uv, report.work_used - 1)
+                .unwrap()
+                .point
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn exact_periodic_surface_evaluation_refuses_rounding_at_the_upper_seam() {
+    use nurbs_core::editing::{
+        exact_periodic_surface::{
+            evaluate_exact_wrapped_surface_point, open_exact_periodic_surface_axis,
+        },
+        rational_factor::Refusal,
+    };
+    use nurbs_core::surface::Axis;
+    let source = doubly_periodic_tensor();
+    let report =
+        evaluate_exact_wrapped_surface_point(&source, [-2f64.powi(-54), 0.], 1_000_000).unwrap();
+    assert_eq!(report.refusal, Some(Refusal::NotRepresentable));
+    assert!(report.point.is_none());
+    let open = open_exact_periodic_surface_axis(&source, Axis::V, 1_000_000)
+        .unwrap()
+        .surface
+        .unwrap();
+    assert!(evaluate_exact_wrapped_surface_point(&open, [1., -0.125], 1_000_000).is_err());
+}
+
+#[test]
+fn wrapped_periodic_surface_batch_matches_individual_evaluation_in_input_order() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        evaluate_exact_wrapped_surface_point, evaluate_exact_wrapped_surface_points,
+    };
+    let source = doubly_periodic_tensor();
+    let uv = [[-4.25, 14.25], [4., -8.], [3.25, 1.75], [-4.25, 14.25]];
+    let report = evaluate_exact_wrapped_surface_points(&source, &uv, 1_000_000).unwrap();
+    let samples = report.samples.unwrap();
+    assert_eq!(samples.len(), uv.len());
+    for (sample, uv) in samples.into_iter().zip(uv) {
+        let single = evaluate_exact_wrapped_surface_point(&source, uv, 1_000_000).unwrap();
+        assert_eq!(sample, (single.native_uv.unwrap(), single.point.unwrap()));
+    }
+    let short = evaluate_exact_wrapped_surface_points(&source, &uv, report.work_used - 1).unwrap();
+    assert_eq!(short.refused_sample, Some(3));
+    assert!(short.samples.is_none());
+}
+
+#[test]
+fn wrapped_periodic_surface_batch_identifies_unstorable_sample_without_a_prefix() {
+    use nurbs_core::editing::{
+        exact_periodic_surface::evaluate_exact_wrapped_surface_points, rational_factor::Refusal,
+    };
+    let source = doubly_periodic_tensor();
+    let report = evaluate_exact_wrapped_surface_points(
+        &source,
+        &[[1., 2.], [-2f64.powi(-54), 0.], [2., 3.]],
+        1_000_000,
+    )
+    .unwrap();
+    assert!(report.samples.is_none());
+    assert_eq!(report.refused_sample, Some(1));
+    assert_eq!(report.refusal, Some(Refusal::NotRepresentable));
+}
+
+#[test]
+fn periodic_surface_path_lift_tracks_multiple_signed_seam_crossings() {
+    use nurbs_core::editing::exact_periodic_surface::lift_exact_periodic_surface_path;
+    let source = doubly_periodic_tensor();
+    let native = [
+        [3.5, 0.5],
+        [0.5, 3.5],
+        [1.5, 2.5],
+        [2.5, 1.5],
+        [3.5, 0.5],
+        [0.5, 3.5],
+    ];
+    let result = lift_exact_periodic_surface_path(&source, &native, 1_000_000).unwrap();
+    assert_eq!(
+        result.parameters,
+        Some(vec![
+            [3.5, 0.5],
+            [4.5, -0.5],
+            [5.5, -1.5],
+            [6.5, -2.5],
+            [7.5, -3.5],
+            [8.5, -4.5]
+        ])
+    );
+    let short = lift_exact_periodic_surface_path(&source, &native, result.work_used - 1).unwrap();
+    assert_eq!(short.refused_coordinate, Some([5, 1]));
+    assert!(short.parameters.is_none());
+}
+
+#[test]
+fn periodic_surface_path_lift_refuses_exact_half_turns() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicLiftRefusal, lift_exact_periodic_surface_path,
+    };
+    let report = lift_exact_periodic_surface_path(
+        &doubly_periodic_tensor(),
+        &[[1., 3.5], [1.5, 0.5], [2., 2.5]],
+        1_000_000,
+    )
+    .unwrap();
+    assert_eq!(report.refusal, Some(PeriodicLiftRefusal::AmbiguousHalfTurn));
+    assert_eq!(report.refused_coordinate, Some([2, 1]));
+    assert!(report.parameters.is_none());
+}
+
+#[test]
+fn periodic_path_winding_counts_signed_turns_without_storing_lifted_points() {
+    use nurbs_core::editing::exact_periodic_surface::exact_periodic_surface_path_winding;
+    let source = doubly_periodic_tensor();
+    let tiny = 2f64.powi(-54);
+    let native = [[tiny, 0.], [1., 3.], [2., 2.], [3., 1.], [tiny, 0.]];
+    let report = exact_periodic_surface_path_winding(&source, &native, 1_000_000).unwrap();
+    assert_eq!(report.winding, Some([1, -1]));
+    let reversed: Vec<_> = native.into_iter().rev().collect();
+    assert_eq!(
+        exact_periodic_surface_path_winding(&source, &reversed, 1_000_000)
+            .unwrap()
+            .winding,
+        Some([-1, 1])
+    );
+    assert!(
+        exact_periodic_surface_path_winding(&source, &native, report.work_used - 1)
+            .unwrap()
+            .winding
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_path_winding_rejects_open_and_half_turn_sequences() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicLiftRefusal, exact_periodic_surface_path_winding,
+    };
+    let source = doubly_periodic_tensor();
+    assert!(
+        exact_periodic_surface_path_winding(&source, &[[0., 0.], [1., 0.]], 1_000_000).is_err()
+    );
+    let report =
+        exact_periodic_surface_path_winding(&source, &[[0., 0.], [2., 0.], [0., 0.]], 1_000_000)
+            .unwrap();
+    assert_eq!(report.refusal, Some(PeriodicLiftRefusal::AmbiguousHalfTurn));
+    assert_eq!(report.refused_coordinate, Some([1, 0]));
+    assert!(report.winding.is_none());
+}
+
+#[test]
+fn periodic_path_area_keeps_orientation_across_both_seams() {
+    use num_rational::BigRational;
+    use nurbs_core::editing::exact_periodic_surface::exact_periodic_surface_path_signed_area;
+    let source = doubly_periodic_tensor();
+    let path = [[3.5, 3.5], [0.5, 3.5], [0.5, 0.5], [3.5, 0.5], [3.5, 3.5]];
+    let report = exact_periodic_surface_path_signed_area(&source, &path, 1_000_000).unwrap();
+    assert_eq!(
+        report.signed_area,
+        Some(BigRational::from_integer(1.into()))
+    );
+    let reverse: Vec<_> = path.into_iter().rev().collect();
+    assert_eq!(
+        exact_periodic_surface_path_signed_area(&source, &reverse, 1_000_000)
+            .unwrap()
+            .signed_area,
+        Some(BigRational::from_integer((-1).into()))
+    );
+    assert!(
+        exact_periodic_surface_path_signed_area(&source, &path, report.work_used - 1)
+            .unwrap()
+            .signed_area
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_path_area_refuses_a_loop_with_nonzero_winding() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicPathAreaRefusal, exact_periodic_surface_path_signed_area,
+    };
+    let source = doubly_periodic_tensor();
+    let report = exact_periodic_surface_path_signed_area(
+        &source,
+        &[[0., 0.], [1., 0.], [2., 0.], [3., 0.], [0., 0.]],
+        1_000_000,
+    )
+    .unwrap();
+    assert_eq!(
+        report.refusal,
+        Some(PeriodicPathAreaRefusal::NonzeroWinding)
+    );
+    assert!(report.signed_area.is_none());
+}
+
+#[test]
+fn periodic_path_centroid_keeps_exact_rational_coordinates_across_seams() {
+    use num_rational::BigRational as Q;
+    use nurbs_core::editing::exact_periodic_surface::exact_periodic_surface_path_centroid;
+    let source = doubly_periodic_tensor();
+    let path = [[3.5, 3.5], [0.5, 3.5], [3.5, 0.5], [3.5, 3.5]];
+    let report = exact_periodic_surface_path_centroid(&source, &path, 1_000_000).unwrap();
+    let centroid = Some([Q::new(23.into(), 6.into()), Q::new(23.into(), 6.into())]);
+    assert_eq!(report.centroid, centroid);
+    assert_eq!(report.signed_area, Some(Q::new(1.into(), 2.into())));
+    let reverse: Vec<_> = path.into_iter().rev().collect();
+    let reversed = exact_periodic_surface_path_centroid(&source, &reverse, 1_000_000).unwrap();
+    assert_eq!(reversed.centroid, centroid);
+    assert_eq!(reversed.signed_area, Some(Q::new((-1).into(), 2.into())));
+    assert!(
+        exact_periodic_surface_path_centroid(&source, &path, report.work_used - 1)
+            .unwrap()
+            .refusal
+            .is_some()
+    );
+}
+
+#[test]
+fn periodic_path_centroid_is_undefined_for_zero_algebraic_area() {
+    use num_rational::BigRational as Q;
+    use nurbs_core::editing::exact_periodic_surface::exact_periodic_surface_path_centroid;
+    let path = [[3.5, 0.], [0.5, 0.], [1., 0.], [3.5, 0.]];
+    // Split the return edge into two unambiguous shortest steps.
+    let path = [path[0], path[1], path[2], path[1], path[3]];
+    let report =
+        exact_periodic_surface_path_centroid(&doubly_periodic_tensor(), &path, 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    assert_eq!(report.signed_area, Some(Q::from_integer(0.into())));
+    assert!(report.centroid.is_none());
+}
+
+#[test]
+fn periodic_path_inertia_proves_signed_triangle_moments_across_both_seams() {
+    use num_rational::BigRational as Q;
+    use nurbs_core::editing::exact_periodic_surface::exact_periodic_surface_path_inertia;
+    let source = doubly_periodic_tensor();
+    let path = [[3.5, 3.5], [0.5, 3.5], [3.5, 0.5], [3.5, 3.5]];
+    let report = exact_periodic_surface_path_inertia(&source, &path, 1_000_000).unwrap();
+    let expected = [
+        Q::new(1.into(), 36.into()),
+        Q::new((-1).into(), 72.into()),
+        Q::new(1.into(), 36.into()),
+    ];
+    assert_eq!(report.central_moments, Some(expected.clone()));
+    let reverse: Vec<_> = path.into_iter().rev().collect();
+    let reverse = exact_periodic_surface_path_inertia(&source, &reverse, 1_000_000).unwrap();
+    assert_eq!(reverse.central_moments, Some(expected.map(|q| -q)));
+    assert!(
+        exact_periodic_surface_path_inertia(&source, &path, report.geometry.work_used - 1)
+            .unwrap()
+            .central_moments
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_path_inertia_is_undefined_for_zero_algebraic_area() {
+    use nurbs_core::editing::exact_periodic_surface::exact_periodic_surface_path_inertia;
+    let path = [[3.5, 0.], [0.5, 0.], [1., 0.], [0.5, 0.], [3.5, 0.]];
+    let report =
+        exact_periodic_surface_path_inertia(&doubly_periodic_tensor(), &path, 1_000_000).unwrap();
+    assert_eq!(report.geometry.refusal, None);
+    assert!(report.geometry.centroid.is_none());
+    assert!(report.central_moments.is_none());
+}
+
+#[test]
+fn periodic_point_classification_tests_wrapped_interior_edges_and_vertices() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicPathLocation as L, classify_exact_periodic_surface_path_point,
+    };
+    let source = doubly_periodic_tensor();
+    let path = [[3.5, 3.5], [0.5, 3.5], [0.5, 0.5], [3.5, 0.5], [3.5, 3.5]];
+    for (point, expected) in [
+        ([0., 0.], L::Inside),
+        ([0.5, 0.], L::Boundary),
+        ([3.5, 3.5], L::Boundary),
+        ([2., 0.], L::Outside),
+    ] {
+        let report =
+            classify_exact_periodic_surface_path_point(&source, &path, point, 1_000_000).unwrap();
+        assert_eq!(report.location, Some(expected));
+        assert!(
+            classify_exact_periodic_surface_path_point(&source, &path, point, report.work_used - 1)
+                .unwrap()
+                .location
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn periodic_point_classification_refuses_nonclosing_lifts() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicPathAreaRefusal, classify_exact_periodic_surface_path_point,
+    };
+    let source = doubly_periodic_tensor();
+    let path = [[0., 0.], [1., 0.], [2., 0.], [3., 0.], [0., 0.]];
+    let report =
+        classify_exact_periodic_surface_path_point(&source, &path, [0., 0.], 1_000_000).unwrap();
+    assert_eq!(
+        report.refusal,
+        Some(PeriodicPathAreaRefusal::NonzeroWinding)
+    );
+    assert!(report.location.is_none());
+}
+
+#[test]
+fn periodic_point_batch_reuses_the_contour_and_preserves_order() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicPathLocation as L, classify_exact_periodic_surface_path_point,
+        classify_exact_periodic_surface_path_points,
+    };
+    let source = doubly_periodic_tensor();
+    let path = [[3.5, 3.5], [0.5, 3.5], [0.5, 0.5], [3.5, 0.5], [3.5, 3.5]];
+    let queries = [[0., 0.], [0.5, 0.], [2., 0.], [0., 0.]];
+    let report =
+        classify_exact_periodic_surface_path_points(&source, &path, &queries, 1_000_000).unwrap();
+    assert_eq!(
+        report.locations,
+        Some(vec![L::Inside, L::Boundary, L::Outside, L::Inside])
+    );
+    let separate_work: u64 = queries
+        .into_iter()
+        .map(|q| {
+            classify_exact_periodic_surface_path_point(&source, &path, q, 1_000_000)
+                .unwrap()
+                .work_used
+        })
+        .sum();
+    assert!(report.work_used < separate_work);
+    let short =
+        classify_exact_periodic_surface_path_points(&source, &path, &queries, report.work_used - 1)
+            .unwrap();
+    assert_eq!(short.refused_query, Some(3));
+    assert!(short.locations.is_none());
+}
+
+#[test]
+fn periodic_batch_classification_rejects_nonpolygon_inputs() {
+    use nurbs_core::editing::exact_periodic_surface::classify_exact_periodic_surface_path_points;
+    let source = doubly_periodic_tensor();
+    for path in [&[][..], &[[0., 0.], [0., 0.]][..]] {
+        assert!(
+            classify_exact_periodic_surface_path_points(&source, path, &[[0., 0.]], 1_000_000)
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn periodic_region_classification_preserves_a_hole_across_both_seams() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicPathLocation as L, classify_exact_periodic_surface_region_points,
+    };
+    let source = doubly_periodic_tensor();
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let hole = [
+        [3.75, 3.75],
+        [0.25, 3.75],
+        [0.25, 0.25],
+        [3.75, 0.25],
+        [3.75, 3.75],
+    ];
+    let queries = [[0., 0.], [0.5, 0.], [0.25, 0.], [0.75, 0.], [2., 0.]];
+    let report = classify_exact_periodic_surface_region_points(
+        &source,
+        &[&outer, &hole],
+        &queries,
+        1_000_000,
+    )
+    .unwrap();
+    assert_eq!(
+        report.locations,
+        Some(vec![
+            L::Outside,
+            L::Inside,
+            L::Boundary,
+            L::Boundary,
+            L::Outside
+        ])
+    );
+    let reversed: Vec<_> = hole.into_iter().rev().collect();
+    assert_eq!(
+        classify_exact_periodic_surface_region_points(
+            &source,
+            &[&reversed, &outer],
+            &queries,
+            1_000_000
+        )
+        .unwrap()
+        .locations,
+        report.locations
+    );
+    let short = classify_exact_periodic_surface_region_points(
+        &source,
+        &[&outer, &hole],
+        &queries,
+        report.work_used - 1,
+    )
+    .unwrap();
+    assert_eq!(short.refused_loop, Some(1));
+    assert_eq!(short.refused_query, Some(4));
+    assert!(short.locations.is_none());
+}
+
+#[test]
+fn periodic_region_withholds_results_on_an_unclosed_lift() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicPathAreaRefusal, classify_exact_periodic_surface_region_points,
+    };
+    let source = doubly_periodic_tensor();
+    let valid = [[0., 0.], [1., 0.], [1., 1.], [0., 0.]];
+    let winding = [[0., 0.], [1., 0.], [2., 0.], [3., 0.], [0., 0.]];
+    let report = classify_exact_periodic_surface_region_points(
+        &source,
+        &[&valid, &winding],
+        &[[0., 0.]],
+        1_000_000,
+    )
+    .unwrap();
+    assert_eq!(
+        report.refusal,
+        Some(PeriodicPathAreaRefusal::NonzeroWinding)
+    );
+    assert_eq!(report.refused_loop, Some(1));
+    assert!(report.locations.is_none());
+}
+
+#[test]
+fn periodic_path_simplicity_distinguishes_a_valid_wrap_from_a_crossing() {
+    use nurbs_core::editing::exact_periodic_surface::certify_exact_periodic_surface_path_simplicity;
+    let source = doubly_periodic_tensor();
+    let rectangle = [[3.5, 3.5], [0.5, 3.5], [0.5, 0.5], [3.5, 0.5], [3.5, 3.5]];
+    let report =
+        certify_exact_periodic_surface_path_simplicity(&source, &rectangle, 1_000_000).unwrap();
+    assert_eq!(report.simple, Some(true));
+    assert!(
+        certify_exact_periodic_surface_path_simplicity(&source, &rectangle, report.work_used - 1)
+            .unwrap()
+            .simple
+            .is_none()
+    );
+    let crossed = [[3.5, 3.5], [0.5, 0.5], [3.5, 0.5], [0.5, 3.5], [3.5, 3.5]];
+    let crossed =
+        certify_exact_periodic_surface_path_simplicity(&source, &crossed, 1_000_000).unwrap();
+    assert_eq!(crossed.simple, Some(false));
+    assert_eq!(crossed.contact.unwrap().edges, [0, 2]);
+}
+
+#[test]
+fn periodic_path_simplicity_detects_overlap_with_a_translated_copy() {
+    use nurbs_core::editing::exact_periodic_surface::certify_exact_periodic_surface_path_simplicity;
+    let source = doubly_periodic_tensor();
+    let path = [
+        [0., 0.],
+        [1.5, 0.],
+        [3., 0.],
+        [0.5, 0.],
+        [1., 0.],
+        [1., 1.],
+        [0.5, 1.],
+        [3., 1.],
+        [1.5, 1.],
+        [0., 1.],
+        [0., 0.],
+    ];
+    let report = certify_exact_periodic_surface_path_simplicity(&source, &path, 1_000_000).unwrap();
+    assert_eq!(report.simple, Some(false));
+    assert_eq!(report.contact.unwrap().turns, [1, 0]);
+}
+
+#[test]
+fn periodic_contour_pair_detects_contact_only_after_translation() {
+    use nurbs_core::editing::exact_periodic_surface::check_exact_periodic_surface_path_contact;
+    let source = doubly_periodic_tensor();
+    let a = [
+        [0.125, 0.5],
+        [0.5, 0.5],
+        [0.5, 1.5],
+        [0.125, 1.5],
+        [0.125, 0.5],
+    ];
+    let b = [
+        [3.75, 0.75],
+        [0.125, 0.75],
+        [0.125, 1.25],
+        [3.75, 1.25],
+        [3.75, 0.75],
+    ];
+    let report = check_exact_periodic_surface_path_contact(&source, &a, &b, 1_000_000).unwrap();
+    assert_eq!(report.disjoint, Some(false));
+    let hit = report.contact.unwrap();
+    assert_eq!(hit.turns, [-1, 0]);
+    assert_eq!(hit.edges, [3, 0]);
+    assert!(
+        check_exact_periodic_surface_path_contact(&source, &a, &b, report.work_used - 1)
+            .unwrap()
+            .disjoint
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_contour_pair_certifies_disjoint_boundaries_of_nested_loops() {
+    use nurbs_core::editing::exact_periodic_surface::check_exact_periodic_surface_path_contact;
+    let source = doubly_periodic_tensor();
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let inner = [
+        [3.75, 3.75],
+        [0.25, 3.75],
+        [0.25, 0.25],
+        [3.75, 0.25],
+        [3.75, 3.75],
+    ];
+    let report =
+        check_exact_periodic_surface_path_contact(&source, &outer, &inner, 1_000_000).unwrap();
+    assert_eq!(report.disjoint, Some(true));
+    assert!(report.contact.is_none());
+}
+
+#[test]
+fn periodic_path_relation_certifies_strict_nesting_across_both_seams() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicPathRelation as R, relate_exact_periodic_surface_paths,
+    };
+    let source = doubly_periodic_tensor();
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let inner = [
+        [3.75, 3.75],
+        [0.25, 3.75],
+        [0.25, 0.25],
+        [3.75, 0.25],
+        [3.75, 3.75],
+    ];
+    let result = relate_exact_periodic_surface_paths(&source, &outer, &inner, 1_000_000).unwrap();
+    assert_eq!(result.relation, Some(R::FirstContainsSecond));
+    assert_eq!(
+        relate_exact_periodic_surface_paths(&source, &inner, &outer, 1_000_000)
+            .unwrap()
+            .relation,
+        Some(R::SecondContainsFirst)
+    );
+    assert!(
+        relate_exact_periodic_surface_paths(&source, &outer, &inner, result.work_used - 1)
+            .unwrap()
+            .relation
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_path_relation_distinguishes_contact_and_self_intersection() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicPathRelation as R, relate_exact_periodic_surface_paths,
+    };
+    let source = doubly_periodic_tensor();
+    let square = [[0., 0.], [1., 0.], [1., 1.], [0., 1.], [0., 0.]];
+    let adjacent = [[1., 0.], [2., 0.], [2., 1.], [1., 1.], [1., 0.]];
+    let far = [[2., 2.], [3., 2.], [3., 3.], [2., 3.], [2., 2.]];
+    let bow = [[0., 0.], [1., 1.], [0., 1.], [1., 0.], [0., 0.]];
+    assert!(matches!(
+        relate_exact_periodic_surface_paths(&source, &square, &adjacent, 1_000_000)
+            .unwrap()
+            .relation,
+        Some(R::BoundaryContact(_))
+    ));
+    assert_eq!(
+        relate_exact_periodic_surface_paths(&source, &square, &far, 1_000_000)
+            .unwrap()
+            .relation,
+        Some(R::Separate)
+    );
+    assert!(matches!(
+        relate_exact_periodic_surface_paths(&source, &square, &bow, 1_000_000)
+            .unwrap()
+            .relation,
+        Some(R::NonSimple { contour: 1, .. })
+    ));
+}
+
+#[test]
+fn periodic_contour_forest_tracks_holes_and_islands_in_input_order() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicContourNode, exact_periodic_surface_contour_forest,
+    };
+    let source = doubly_periodic_tensor();
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let hole = [
+        [3.75, 3.75],
+        [0.25, 3.75],
+        [0.25, 0.25],
+        [3.75, 0.25],
+        [3.75, 3.75],
+    ];
+    let island = [
+        [3.875, 3.875],
+        [0.125, 3.875],
+        [0.125, 0.125],
+        [3.875, 0.125],
+        [3.875, 3.875],
+    ];
+    let separate = [[1., 1.], [2., 1.], [2., 2.], [1., 2.], [1., 1.]];
+    let contours = [&island[..], &outer[..], &separate[..], &hole[..]];
+    let report = exact_periodic_surface_contour_forest(&source, &contours, 1_000_000).unwrap();
+    assert_eq!(
+        report.nodes,
+        Some(vec![
+            PeriodicContourNode {
+                parent: Some(3),
+                depth: 2
+            },
+            PeriodicContourNode {
+                parent: None,
+                depth: 0
+            },
+            PeriodicContourNode {
+                parent: None,
+                depth: 0
+            },
+            PeriodicContourNode {
+                parent: Some(1),
+                depth: 1
+            }
+        ])
+    );
+    assert!(
+        exact_periodic_surface_contour_forest(&source, &contours, report.work_used - 1)
+            .unwrap()
+            .nodes
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_contour_forest_withholds_the_result_for_touching_boundaries() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicContourForestRefusal, exact_periodic_surface_contour_forest,
+    };
+    let source = doubly_periodic_tensor();
+    let a = [[0., 0.], [1., 0.], [1., 1.], [0., 1.], [0., 0.]];
+    let b = [[1., 0.], [2., 0.], [2., 1.], [1., 1.], [1., 0.]];
+    let report = exact_periodic_surface_contour_forest(&source, &[&a, &b], 1_000_000).unwrap();
+    assert!(report.nodes.is_none());
+    assert!(matches!(
+        report.refusal,
+        Some(PeriodicContourForestRefusal::Contact {
+            contours: [0, 1],
+            ..
+        })
+    ));
+}
+
+#[test]
+fn periodic_region_area_adds_islands_and_subtracts_holes_across_seams() {
+    use num_rational::BigRational;
+    use nurbs_core::editing::exact_periodic_surface::exact_periodic_surface_region_area;
+    let source = doubly_periodic_tensor();
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let hole = [
+        [3.75, 3.75],
+        [0.25, 3.75],
+        [0.25, 0.25],
+        [3.75, 0.25],
+        [3.75, 3.75],
+    ];
+    let island = [
+        [3.875, 3.875],
+        [0.125, 3.875],
+        [0.125, 0.125],
+        [3.875, 0.125],
+        [3.875, 3.875],
+    ];
+    let separate = [[1., 1.], [2., 1.], [2., 2.], [1., 2.], [1., 1.]];
+    let contours = [&hole[..], &island[..], &separate[..], &outer[..]];
+    let report = exact_periodic_surface_region_area(&source, &contours, 1_000_000).unwrap();
+    assert_eq!(report.area, Some(BigRational::new(49.into(), 16.into())));
+    assert!(report.refusal.is_none());
+    let reverse: Vec<_> = outer.into_iter().rev().collect();
+    let other = [&reverse[..], &separate[..], &hole[..], &island[..]];
+    assert_eq!(
+        exact_periodic_surface_region_area(&source, &other, 1_000_000)
+            .unwrap()
+            .area,
+        report.area
+    );
+    assert!(
+        exact_periodic_surface_region_area(&source, &contours, report.work_used - 1)
+            .unwrap()
+            .area
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_region_area_refuses_tangent_boundaries() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicContourForestRefusal, exact_periodic_surface_region_area,
+    };
+    let source = doubly_periodic_tensor();
+    let outer = [[0., 0.], [1.5, 0.], [1.5, 1.5], [0., 1.5], [0., 0.]];
+    let touching = [[0., 0.5], [0.5, 0.5], [0.5, 1.], [0., 1.], [0., 0.5]];
+    let report =
+        exact_periodic_surface_region_area(&source, &[&outer, &touching], 1_000_000).unwrap();
+    assert!(report.area.is_none());
+    assert!(matches!(
+        report.refusal,
+        Some(PeriodicContourForestRefusal::Contact {
+            contours: [0, 1],
+            ..
+        })
+    ));
+}
+
+#[test]
+fn periodic_region_centroid_aligns_holes_to_the_outer_lift() {
+    use num_rational::BigRational as Q;
+    use nurbs_core::editing::exact_periodic_surface::exact_periodic_surface_region_component_centroids;
+    let source = doubly_periodic_tensor();
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let hole = [
+        [0.125, 0.125],
+        [0.625, 0.125],
+        [0.625, 0.625],
+        [0.125, 0.625],
+        [0.125, 0.125],
+    ];
+    let island = [
+        [0.25, 0.25],
+        [0.5, 0.25],
+        [0.5, 0.5],
+        [0.25, 0.5],
+        [0.25, 0.25],
+    ];
+    let contours = [&hole[..], &outer[..], &island[..]];
+    let report =
+        exact_periodic_surface_region_component_centroids(&source, &contours, 1_000_000).unwrap();
+    let components = report.components.unwrap();
+    assert_eq!(components.len(), 2);
+    assert_eq!(components[0].outer_contour, 1);
+    assert_eq!(components[0].area, Q::from_integer(2.into()));
+    assert_eq!(
+        components[0].centroid,
+        [Q::new(253.into(), 64.into()), Q::new(253.into(), 64.into())]
+    );
+    assert_eq!(components[1].outer_contour, 2);
+    assert_eq!(
+        components[1].centroid,
+        [Q::new(3.into(), 8.into()), Q::new(3.into(), 8.into())]
+    );
+    assert!(
+        exact_periodic_surface_region_component_centroids(&source, &contours, report.work_used - 1)
+            .unwrap()
+            .components
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_region_centroid_rejects_touching_components() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicContourForestRefusal, exact_periodic_surface_region_component_centroids,
+    };
+    let source = doubly_periodic_tensor();
+    let a = [[0., 0.], [1., 0.], [1., 1.], [0., 1.], [0., 0.]];
+    let b = [[1., 0.], [2., 0.], [2., 1.], [1., 1.], [1., 0.]];
+    let report =
+        exact_periodic_surface_region_component_centroids(&source, &[&a, &b], 1_000_000).unwrap();
+    assert!(report.components.is_none());
+    assert!(matches!(
+        report.refusal,
+        Some(PeriodicContourForestRefusal::Contact { .. })
+    ));
+}
+
+#[test]
+fn periodic_region_inertia_uses_the_shifted_hole_and_component_centroid() {
+    use num_rational::BigRational as Q;
+    use nurbs_core::editing::exact_periodic_surface::exact_periodic_surface_region_component_inertia;
+    let source = doubly_periodic_tensor();
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let hole = [
+        [0.125, 0.125],
+        [0.625, 0.125],
+        [0.625, 0.625],
+        [0.125, 0.625],
+        [0.125, 0.125],
+    ];
+    let report =
+        exact_periodic_surface_region_component_inertia(&source, &[&outer, &hole], 1_000_000)
+            .unwrap();
+    assert!(report.refusal.is_none());
+    let components = report.components.unwrap();
+    assert_eq!(components.len(), 1);
+    assert_eq!(components[0].geometry.area, Q::from_integer(2.into()));
+    let expected = [
+        Q::new(2317.into(), 6144.into()),
+        Q::new((-81).into(), 2048.into()),
+        Q::new(2317.into(), 6144.into()),
+    ];
+    assert_eq!(components[0].central_moments, expected);
+    let reverse: Vec<_> = hole.into_iter().rev().collect();
+    assert_eq!(
+        exact_periodic_surface_region_component_inertia(&source, &[&outer, &reverse], 1_000_000)
+            .unwrap()
+            .components
+            .unwrap()[0]
+            .central_moments,
+        expected
+    );
+    assert!(
+        exact_periodic_surface_region_component_inertia(
+            &source,
+            &[&outer, &hole],
+            report.work_used - 1
+        )
+        .unwrap()
+        .components
+        .is_none()
+    );
+}
+
+#[test]
+fn periodic_region_inertia_rejects_contact_between_contours() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicContourForestRefusal, exact_periodic_surface_region_component_inertia,
+    };
+    let a = [[0., 0.], [1., 0.], [1., 1.], [0., 1.], [0., 0.]];
+    let b = [[1., 0.], [2., 0.], [2., 1.], [1., 1.], [1., 0.]];
+    let report = exact_periodic_surface_region_component_inertia(
+        &doubly_periodic_tensor(),
+        &[&a, &b],
+        1_000_000,
+    )
+    .unwrap();
+    assert!(report.components.is_none());
+    assert!(matches!(
+        report.refusal,
+        Some(PeriodicContourForestRefusal::Contact { .. })
+    ));
+}
+
+#[test]
+fn periodic_region_lift_exports_holes_in_the_outer_chart_and_islands_separately() {
+    use num_rational::BigRational as Q;
+    use nurbs_core::editing::exact_periodic_surface::lift_exact_periodic_surface_region_components;
+    let source = doubly_periodic_tensor();
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let hole = [
+        [0.125, 0.125],
+        [0.625, 0.125],
+        [0.625, 0.625],
+        [0.125, 0.625],
+        [0.125, 0.125],
+    ];
+    let island = [
+        [0.25, 0.25],
+        [0.5, 0.25],
+        [0.5, 0.5],
+        [0.25, 0.5],
+        [0.25, 0.25],
+    ];
+    let contours = [&island[..], &outer[..], &hole[..]];
+    let report =
+        lift_exact_periodic_surface_region_components(&source, &contours, 1_000_000).unwrap();
+    let charts = report.components.unwrap();
+    assert_eq!(charts.len(), 2);
+    assert_eq!(charts[0].outer.contour, 0);
+    assert!(charts[0].holes.is_empty());
+    assert_eq!(charts[1].outer.contour, 1);
+    let hole = &charts[1].holes[0];
+    assert_eq!(hole.contour, 2);
+    assert_eq!(hole.translation, [1, 1]);
+    assert_eq!(
+        hole.vertices[0],
+        [Q::new(33.into(), 8.into()), Q::new(33.into(), 8.into())]
+    );
+    assert_eq!(hole.vertices.first(), hole.vertices.last());
+    assert!(
+        lift_exact_periodic_surface_region_components(&source, &contours, report.work_used - 1)
+            .unwrap()
+            .components
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_region_lift_refuses_touching_boundaries() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicContourForestRefusal, lift_exact_periodic_surface_region_components,
+    };
+    let a = [[0., 0.], [1., 0.], [1., 1.], [0., 1.], [0., 0.]];
+    let b = [[1., 0.], [2., 0.], [2., 1.], [1., 1.], [1., 0.]];
+    let report = lift_exact_periodic_surface_region_components(
+        &doubly_periodic_tensor(),
+        &[&a, &b],
+        1_000_000,
+    )
+    .unwrap();
+    assert!(report.components.is_none());
+    assert!(matches!(
+        report.refusal,
+        Some(PeriodicContourForestRefusal::Contact { .. })
+    ));
+}
+
+#[test]
+fn periodic_trim_components_feed_the_uv_classifier_with_aligned_holes() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::build_exact_periodic_surface_trim_components,
+        trim_domain::{Location, TrimDomain, exact_loop_joins},
+    };
+    let source = doubly_periodic_tensor();
+    let outer = [
+        [3.25, 3.25],
+        [3.25, 0.75],
+        [0.75, 0.75],
+        [0.75, 3.25],
+        [3.25, 3.25],
+    ];
+    let hole = [
+        [0.125, 0.125],
+        [0.625, 0.125],
+        [0.625, 0.625],
+        [0.125, 0.625],
+        [0.125, 0.125],
+    ];
+    let report =
+        build_exact_periodic_surface_trim_components(&source, &[&hole, &outer], 1_000_000).unwrap();
+    let components = report.components.unwrap();
+    assert_eq!(components.len(), 1);
+    assert_eq!(components[0].contours, vec![1, 0]);
+    let loops = &components[0].loops;
+    for contour in loops {
+        assert_eq!(exact_loop_joins(contour).unwrap(), Some(true));
+    }
+    let trim = TrimDomain::new(loops, 1e-8).unwrap();
+    assert_eq!(
+        trim.classify_point([4., 4.], 1024).unwrap().location,
+        Location::Inside
+    );
+    assert_eq!(
+        trim.classify_point([4.25, 4.25], 1024).unwrap().location,
+        Location::Outside
+    );
+    assert!(
+        build_exact_periodic_surface_trim_components(
+            &source,
+            &[&hole, &outer],
+            report.work_used - 1
+        )
+        .unwrap()
+        .components
+        .is_none()
+    );
+}
+
+#[test]
+fn periodic_trim_components_refuse_touching_contours() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicContourForestRefusal, build_exact_periodic_surface_trim_components,
+    };
+    let a = [[0., 0.], [1., 0.], [1., 1.], [0., 1.], [0., 0.]];
+    let b = [[1., 0.], [2., 0.], [2., 1.], [1., 1.], [1., 0.]];
+    let report = build_exact_periodic_surface_trim_components(
+        &doubly_periodic_tensor(),
+        &[&a, &b],
+        1_000_000,
+    )
+    .unwrap();
+    assert!(report.components.is_none());
+    assert!(matches!(
+        report.refusal,
+        Some(PeriodicContourForestRefusal::Contact { .. })
+    ));
+}
+
+#[test]
+fn periodic_trim_patches_provide_exact_support_and_holes_across_both_seams() {
+    use num_rational::BigRational as Q;
+    use nurbs_core::{
+        editing::exact_periodic_surface::build_exact_periodic_surface_trim_patches,
+        trim_domain::{Location, TrimDomain},
+    };
+    let source = doubly_periodic_tensor();
+    // Start on the near side so the lift initially has negative minima.
+    let outer = [
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+    ];
+    let hole = [
+        [0.125, 0.125],
+        [0.625, 0.125],
+        [0.625, 0.625],
+        [0.125, 0.625],
+        [0.125, 0.125],
+    ];
+    let report =
+        build_exact_periodic_surface_trim_patches(&source, &[&outer, &hole], 1_000_000).unwrap();
+    assert!(report.refusal.is_none());
+    let patches = report.patches.unwrap();
+    let patch = &patches[0];
+    assert_eq!(
+        patch.uv_translation,
+        [Q::from_integer(4.into()), Q::from_integer(4.into())]
+    );
+    assert!(!patch.surface.periodic_u && !patch.surface.periodic_v);
+    assert_eq!(patch.surface.knots_u[1], 3.25);
+    assert_eq!(
+        patch.surface.knots_v[patch.surface.control_points[0].len()],
+        4.75
+    );
+    let domain = TrimDomain::new(&patch.trim.loops, 1e-8).unwrap();
+    for (uv, location) in [
+        ([4., 4.], Location::Inside),
+        ([4.25, 4.25], Location::Outside),
+    ] {
+        assert_eq!(domain.classify_point(uv, 1024).unwrap().location, location);
+        assert_eq!(
+            patch.surface.evaluate(uv[0], uv[1]).unwrap().point,
+            source.evaluate(uv[0] % 4., uv[1] % 4.).unwrap().point
+        );
+    }
+    let short =
+        build_exact_periodic_surface_trim_patches(&source, &[&outer, &hole], report.work_used - 1)
+            .unwrap();
+    assert!(short.patches.is_none());
+}
+
+#[test]
+fn periodic_trim_patches_support_a_nonperiodic_transverse_axis() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::build_exact_periodic_surface_trim_patches,
+        surface::extrude,
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [[3.5, 0.], [0.5, 0.], [0.5, 0.75], [3.5, 0.75], [3.5, 0.]];
+    let report = build_exact_periodic_surface_trim_patches(&source, &[&outer], 1_000_000).unwrap();
+    let patch = &report.patches.unwrap()[0];
+    assert_eq!(patch.surface.knots_v, vec![0., 0., 0.75, 0.75]);
+    assert_eq!(
+        patch.surface.evaluate(4.25, 0.5).unwrap().point,
+        source.evaluate(0.25, 0.5).unwrap().point
+    );
+}
+
+#[test]
+fn periodic_trim_edges_share_exact_uv_and_world_curves_across_chart_cells() {
+    use nurbs_core::{
+        editing::exact_periodic_surface::build_exact_periodic_surface_trim_edges,
+        trim_domain::exact_loop_joins,
+    };
+    let source = doubly_periodic_tensor();
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let hole = [
+        [0.125, 0.125],
+        [0.625, 0.125],
+        [0.625, 0.625],
+        [0.125, 0.625],
+        [0.125, 0.125],
+    ];
+    let report =
+        build_exact_periodic_surface_trim_edges(&source, &[&outer, &hole], 1_000_000).unwrap();
+    assert_eq!(report.refusal, None);
+    let result = report.patches.unwrap();
+    assert_eq!(result[0].loops[0].len(), 8);
+    assert_eq!(result[0].loops[1].len(), 4);
+    for path in &result[0].loops {
+        assert_eq!(
+            exact_loop_joins(
+                &path
+                    .iter()
+                    .map(|edge| edge.pcurve.clone())
+                    .collect::<Vec<_>>()
+            )
+            .unwrap(),
+            Some(true)
+        );
+        for (edge, next) in path.iter().zip(path.iter().cycle().skip(1)) {
+            assert_eq!(
+                edge.curve.control_points.last(),
+                next.curve.control_points.first()
+            );
+            let [lo, hi] = edge.curve.domain();
+            assert_eq!(edge.pcurve.domain(), [lo, hi]);
+            for t in [lo, (lo + hi) / 2., hi] {
+                let uv = edge.pcurve.evaluate(t).unwrap().point;
+                let edge_point = edge.curve.evaluate(t).unwrap().point;
+                let support_point = result[0]
+                    .patch
+                    .surface
+                    .evaluate(uv[0], uv[1])
+                    .unwrap()
+                    .point;
+                assert!(
+                    edge_point
+                        .into_iter()
+                        .zip(support_point)
+                        .all(|(a, b)| (a - b).abs() < 1e-13)
+                );
+            }
+        }
+    }
+    let limited =
+        build_exact_periodic_surface_trim_edges(&source, &[&outer, &hole], report.work_used - 1)
+            .unwrap();
+    assert!(limited.patches.is_none());
+    assert_eq!(limited.refused_curve, Some([0, 1, 0]));
+}
+
+#[test]
+fn periodic_trim_edges_withhold_all_results_on_invalid_contour_topology() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicTrimEdgeRefusal, build_exact_periodic_surface_trim_edges,
+    };
+    let source = doubly_periodic_tensor();
+    let bow = [[0., 0.], [1., 1.], [0., 1.], [1., 0.], [0., 0.]];
+    let report = build_exact_periodic_surface_trim_edges(&source, &[&bow], 1_000_000).unwrap();
+    assert!(report.patches.is_none());
+    assert!(matches!(
+        report.refusal,
+        Some(PeriodicTrimEdgeRefusal::Patch(_))
+    ));
+}
+
+
+#[test]
+fn periodic_trim_edge_sources_partition_oriented_segments() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_edges;
+    let hole = [
+        [0.125, 0.125],
+        [0.625, 0.125],
+        [0.625, 0.625],
+        [0.125, 0.625],
+        [0.125, 0.125],
+    ];
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let report = build_exact_periodic_surface_trim_edges(
+        &doubly_periodic_tensor(),
+        &[&hole, &outer],
+        1_000_000,
+    )
+    .unwrap();
+    let mut patch = report.patches.unwrap().remove(0);
+    let sources = patch.edge_sources().unwrap();
+    for (segment, pieces) in sources[0].chunks_exact(2).enumerate() {
+        assert_eq!(pieces[0].contour, 1);
+        assert_eq!(pieces[1].contour, 1);
+        assert_eq!(pieces[0].segment, segment);
+        assert_eq!(pieces[1].segment, segment);
+        assert_eq!(pieces[0].interval, [0., 0.5]);
+        assert_eq!(pieces[1].interval, [0.5, 1.]);
+    }
+    assert_eq!(sources[0].len(), 8);
+    assert_eq!(sources[1].len(), 4);
+    for (segment, edge) in sources[1].iter().enumerate() {
+        assert_eq!(
+            (edge.contour, edge.segment, edge.interval),
+            (0, segment, [0., 1.])
+        );
+    }
+    patch.loops[0].remove(0);
+    assert!(patch.edge_sources().is_err());
+}
+
+#[test]
+fn periodic_trim_edge_sources_continue_segment_indices_across_chunk_clocks() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_edges;
+    let outer = [
+        [0.125, 0.125],
+        [0.625, 0.125],
+        [0.625, 0.625],
+        [0.125, 0.625],
+        [0.125, 0.125],
+    ];
+    let mut patch =
+        build_exact_periodic_surface_trim_edges(&doubly_periodic_tensor(), &[&outer], 1_000_000)
+            .unwrap()
+            .patches
+            .unwrap()
+            .remove(0);
+    let first_chunk = patch.patch.trim.loops[0][0].clone();
+    patch.patch.trim.loops[0].push(first_chunk);
+    let repeated_clock = patch.loops[0].clone();
+    patch.loops[0].extend(repeated_clock);
+    let sources = patch.edge_sources().unwrap();
+    assert_eq!(
+        sources[0]
+            .iter()
+            .map(|edge| edge.segment)
+            .collect::<Vec<_>>(),
+        (0..8).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn periodic_trim_input_edges_restore_original_segment_indices_and_direction() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    let outer = [
+        [3.25, 3.25],
+        [3.25, 0.75],
+        [0.75, 0.75],
+        [0.75, 3.25],
+        [3.25, 3.25],
+    ];
+    let hole = [
+        [0.125, 0.125],
+        [0.625, 0.125],
+        [0.625, 0.625],
+        [0.125, 0.625],
+        [0.125, 0.125],
+    ];
+    let result = build_exact_periodic_surface_trim_input_edges(
+        &doubly_periodic_tensor(),
+        &[&hole, &outer],
+        1_000_000,
+    )
+    .unwrap();
+    let paths = &result.sources[0];
+    assert_eq!(paths[0].len(), 8);
+    for (oriented_segment, pieces) in paths[0].chunks_exact(2).enumerate() {
+        for (edge, expected) in pieces.iter().zip([[1., 0.5], [0.5, 0.]]) {
+            assert_eq!((edge.contour, edge.segment), (1, 3 - oriented_segment));
+            assert_eq!(
+                edge.parameters,
+                expected.map(|t| num_rational::BigRational::from_float(t).unwrap()),
+            );
+        }
+    }
+    for (i, edge) in paths[1].iter().enumerate() {
+        assert_eq!((edge.contour, edge.segment), (0, 3 - i));
+        assert_eq!(
+            edge.parameters,
+            [1., 0.].map(|t| num_rational::BigRational::from_float(t).unwrap())
+        );
+    }
+}
+
+#[test]
+fn periodic_trim_input_edges_withhold_sources_on_refusal() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let source = doubly_periodic_tensor();
+    let result = build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1).unwrap();
+    assert!(result.geometry.patches.is_none());
+    assert!(result.sources.is_empty());
+    let accepted =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    assert_eq!(accepted.sources[0][0][0].segment, 0);
+    assert_eq!(
+        accepted.sources[0][0][0].parameters,
+        [0., 0.5].map(|t| num_rational::BigRational::from_float(t).unwrap()),
+    );
+}
+
+#[test]
+fn periodic_trim_input_point_evaluates_exact_rational_coordinates_across_seam() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    let q = |n: i64, d: i64| num_rational::BigRational::new(n.into(), d.into());
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [3.5, 0.125],
+        [0.5, 0.125],
+        [0.5, 0.875],
+        [3.5, 0.875],
+        [3.5, 0.125],
+    ];
+    let mut result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    let sample = result
+        .evaluate_input_point(0, 0, &q(1, 3), 1_000_000)
+        .unwrap();
+    assert_eq!(sample.point, Some([q(0, 1), q(1, 6), q(1, 4)]));
+    let seam = result
+        .evaluate_input_point(0, 0, &q(1, 2), 1_000_000)
+        .unwrap();
+    assert_eq!(seam.point, Some([q(0, 1), q(0, 1), q(1, 4)]));
+    let none = result
+        .evaluate_input_point(3, 0, &q(1, 2), 1_000_000)
+        .unwrap();
+    assert!(none.point.is_none() && none.refusal.is_none());
+
+    result.geometry.patches.as_mut().unwrap()[0].loops[0][1]
+        .curve
+        .control_points[0][0] = 0.125;
+    let disagreement = result
+        .evaluate_input_point(0, 0, &q(1, 2), 1_000_000)
+        .unwrap();
+    assert!(disagreement.point.is_none() && disagreement.refusal.is_some());
+}
+
+#[test]
+fn periodic_trim_input_point_withholds_results_when_work_is_exhausted() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    use nurbs_core::editing::rational_factor::Refusal;
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let result = build_exact_periodic_surface_trim_input_edges(
+        &doubly_periodic_tensor(),
+        &[&outer],
+        1_000_000,
+    )
+    .unwrap();
+    let seam = num_rational::BigRational::new(1.into(), 2.into());
+    let report = result.evaluate_input_point(0, 0, &seam, 1).unwrap();
+    assert!(report.point.is_none());
+    assert_eq!(report.refusal, Some(Refusal::ResourceLimit));
+}
+
+#[test]
+fn periodic_trim_tangents_distinguish_periodic_corner_and_follow_input_direction() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    let q = |n: i64, d: i64| num_rational::BigRational::new(n.into(), d.into());
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [3.5, 0.125],
+        [3.5, 0.875],
+        [0.5, 0.875],
+        [0.5, 0.125],
+        [3.5, 0.125],
+    ];
+    let result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    let seam = result
+        .evaluate_input_tangents(0, 3, &q(1, 2), 1_000_000)
+        .unwrap()
+        .tangents
+        .unwrap();
+    assert_eq!(seam.before, Some([q(-1, 1), q(0, 1), q(0, 1)]));
+    assert_eq!(seam.after, Some([q(0, 1), q(1, 1), q(0, 1)]));
+    let interior = result
+        .evaluate_input_tangents(0, 3, &q(1, 3), 1_000_000)
+        .unwrap()
+        .tangents
+        .unwrap();
+    assert_eq!(interior.before, seam.before);
+    assert_eq!(interior.after, seam.before);
+    let end = result
+        .evaluate_input_tangents(0, 3, &q(1, 1), 1_000_000)
+        .unwrap()
+        .tangents
+        .unwrap();
+    assert_eq!(end.before, seam.after);
+    assert_eq!(end.after, None);
+}
+
+#[test]
+fn periodic_trim_tangents_withhold_values_under_exhausted_budget() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    use nurbs_core::editing::rational_factor::Refusal;
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let result = build_exact_periodic_surface_trim_input_edges(
+        &doubly_periodic_tensor(),
+        &[&outer],
+        1_000_000,
+    )
+    .unwrap();
+    let seam = num_rational::BigRational::new(1.into(), 2.into());
+    let report = result.evaluate_input_tangents(0, 0, &seam, 1).unwrap();
+    assert!(report.tangents.is_none());
+    assert_eq!(report.refusal, Some(Refusal::ResourceLimit));
+}
+
+#[test]
+fn periodic_trim_tangent_join_classifies_exact_corner_and_endpoints() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicTrimTangentJoin, build_exact_periodic_surface_trim_input_edges,
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [3.5, 0.125],
+        [0.5, 0.125],
+        [0.5, 0.875],
+        [3.5, 0.875],
+        [3.5, 0.125],
+    ];
+    let result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    for (n, d, expected) in [
+        (1, 2, PeriodicTrimTangentJoin::Corner),
+        (1, 3, PeriodicTrimTangentJoin::C1),
+        (1, 1, PeriodicTrimTangentJoin::OneSided),
+    ] {
+        let t = num_rational::BigRational::new(n.into(), d.into());
+        assert_eq!(
+            result
+                .classify_input_tangent_join(0, 0, &t, 1_000_000)
+                .unwrap()
+                .join,
+            Some(expected)
+        );
+    }
+}
+
+#[test]
+fn periodic_trim_tangent_join_distinguishes_collinear_speeds_and_reversal() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicTrimTangentJoin, build_exact_periodic_surface_trim_input_edges,
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [3.5, 0.125],
+        [0.5, 0.125],
+        [0.5, 0.875],
+        [3.5, 0.875],
+        [3.5, 0.125],
+    ];
+    let mut result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    let seam = num_rational::BigRational::new(1.into(), 2.into());
+    for (y, expected) in [
+        (-1., PeriodicTrimTangentJoin::G1),
+        (-0.5, PeriodicTrimTangentJoin::C1),
+        (0.5, PeriodicTrimTangentJoin::Reversal),
+        (0., PeriodicTrimTangentJoin::Stationary),
+    ] {
+        let curve = &mut result.geometry.patches.as_mut().unwrap()[0].loops[0][1].curve;
+        *curve.control_points.last_mut().unwrap() = vec![0., y, 0.25];
+        let report = result
+            .classify_input_tangent_join(0, 0, &seam, 1_000_000)
+            .unwrap();
+        assert_eq!(report.join, Some(expected));
+    }
+}
+
+#[test]
+fn periodic_trim_vertex_join_uses_adjacent_segments_and_wraps_closed_contour() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicTrimTangentJoin, build_exact_periodic_surface_trim_input_edges,
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [0.125, 0.125],
+        [0.25, 0.125],
+        [0.375, 0.125],
+        [0.375, 0.875],
+        [0.125, 0.875],
+        [0.125, 0.125],
+    ];
+    let result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    for (vertex, expected) in [
+        (0, Some(PeriodicTrimTangentJoin::Corner)),
+        (1, Some(PeriodicTrimTangentJoin::C1)),
+        (2, Some(PeriodicTrimTangentJoin::Corner)),
+        (5, None),
+    ] {
+        let report = result
+            .classify_input_vertex_join(0, vertex, 1_000_000)
+            .unwrap();
+        assert_eq!(report.join, expected, "{report:?}");
+        assert!(report.refusal.is_none());
+    }
+}
+
+#[test]
+fn periodic_trim_vertex_join_refuses_disconnected_geometry_and_exhaustion() {
+    use nurbs_core::editing::{
+        exact_periodic_surface::build_exact_periodic_surface_trim_input_edges,
+        rational_factor::Refusal,
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [0.125, 0.125],
+        [0.375, 0.125],
+        [0.375, 0.875],
+        [0.125, 0.875],
+        [0.125, 0.125],
+    ];
+    let mut result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    let exhausted = result.classify_input_vertex_join(0, 0, 1).unwrap();
+    assert_eq!(exhausted.refusal, Some(Refusal::ResourceLimit));
+    assert!(exhausted.join.is_none());
+
+    result.geometry.patches.as_mut().unwrap()[0].loops[0][0]
+        .curve
+        .control_points[0][0] = 0.25;
+    let disconnected = result.classify_input_vertex_join(0, 0, 1_000_000).unwrap();
+    assert_eq!(disconnected.refusal, Some(Refusal::InvalidOutput));
+    assert!(disconnected.join.is_none());
+}
+
+#[test]
+fn periodic_trim_contour_audit_lists_vertices_and_seam_splits_in_input_order() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicTrimTangentJoin, build_exact_periodic_surface_trim_input_edges,
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [3.5, 0.125],
+        [3.5, 0.875],
+        [0.5, 0.875],
+        [0.5, 0.125],
+        [3.5, 0.125],
+    ];
+    let result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    let joins = result
+        .audit_input_contour_joins(0, 1_000_000)
+        .unwrap()
+        .joins
+        .unwrap();
+    let q = |n, d| {
+        num_rational::BigRational::new(num_bigint::BigInt::from(n), num_bigint::BigInt::from(d))
+    };
+    let expected = [
+        (0, q(0, 1)),
+        (1, q(0, 1)),
+        (1, q(1, 2)),
+        (2, q(0, 1)),
+        (3, q(0, 1)),
+        (3, q(1, 2)),
+    ];
+    assert_eq!(joins.len(), expected.len());
+    for (join, (segment, parameter)) in joins.iter().zip(expected) {
+        assert_eq!((join.segment, &join.parameter), (segment, &parameter));
+        assert_eq!(join.join, PeriodicTrimTangentJoin::Corner);
+    }
+}
+
+#[test]
+fn periodic_trim_contour_audit_withholds_results_on_gap_or_exhaustion() {
+    use nurbs_core::editing::{
+        exact_periodic_surface::build_exact_periodic_surface_trim_input_edges,
+        rational_factor::Refusal,
+    };
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let mut result = build_exact_periodic_surface_trim_input_edges(
+        &doubly_periodic_tensor(),
+        &[&outer],
+        1_000_000,
+    )
+    .unwrap();
+    let limited = result.audit_input_contour_joins(0, 1).unwrap();
+    assert!(limited.joins.is_none());
+    assert_eq!(limited.refusal, Some(Refusal::ResourceLimit));
+    result.sources[0][0][1].parameters[0] = num_rational::BigRational::new(3.into(), 4.into());
+    let gap = result.audit_input_contour_joins(0, 1_000_000).unwrap();
+    assert!(gap.joins.is_none());
+    assert_eq!(gap.refusal, Some(Refusal::InvalidOutput));
+}
+
+#[test]
+fn periodic_trim_contour_length_encloses_seam_perimeter_and_hole_separately() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [3.5, 0.125],
+        [0.5, 0.125],
+        [0.5, 0.875],
+        [3.5, 0.875],
+        [3.5, 0.125],
+    ];
+    let hole = [
+        [0.125, 0.25],
+        [0.375, 0.25],
+        [0.375, 0.75],
+        [0.125, 0.75],
+        [0.125, 0.25],
+    ];
+    let result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&hole, &outer], 1_000_000)
+            .unwrap();
+    for (contour, expected, minimum) in [(0, 2.5, 4), (1, 5., 6)] {
+        let report = result
+            .measure_input_contour_length(contour, 1e-8, 100)
+            .unwrap();
+        assert_eq!(report.minimum_cells, minimum);
+        let length = report.length.unwrap();
+        assert!(
+            length.bounds[0] <= expected && expected <= length.bounds[1],
+            "{length:?}"
+        );
+        assert!(length.within_tolerance);
+        assert!(length.cells <= 100);
+    }
+    assert!(
+        result
+            .measure_input_contour_length(2, 1e-8, 100)
+            .unwrap()
+            .length
+            .is_none()
+    );
+}
+
+#[test]
+fn periodic_trim_contour_length_withholds_partial_perimeter_and_reports_uncertainty() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let result = build_exact_periodic_surface_trim_input_edges(
+        &doubly_periodic_tensor(),
+        &[&outer],
+        1_000_000,
+    )
+    .unwrap();
+    let limited = result.measure_input_contour_length(0, 1e-12, 7).unwrap();
+    assert_eq!(limited.minimum_cells, 8);
+    assert!(limited.length.is_none());
+    let tight = result
+        .measure_input_contour_length(0, 1e-30, 8)
+        .unwrap()
+        .length
+        .unwrap();
+    assert_eq!(tight.cells, 8);
+    assert!(!tight.within_tolerance);
+    assert!(tight.bounds[0] <= tight.bounds[1]);
+}
+
+#[test]
+fn periodic_trim_segment_length_encloses_reversed_split_segment() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [3.5, 0.125],
+        [3.5, 0.875],
+        [0.5, 0.875],
+        [0.5, 0.125],
+        [3.5, 0.125],
+    ];
+    let result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    for (segment, expected, minimum) in [(0, 1.5, 1), (3, 1., 2)] {
+        let report = result
+            .measure_input_segment_length(0, segment, 1e-8, 100)
+            .unwrap();
+        assert_eq!(report.minimum_cells, minimum);
+        let length = report.length.unwrap();
+        assert!(length.bounds[0] <= expected && expected <= length.bounds[1]);
+        assert!(length.within_tolerance);
+    }
+    let limited = result.measure_input_segment_length(0, 3, 1e-8, 1).unwrap();
+    assert_eq!(limited.minimum_cells, 2);
+    assert!(limited.length.is_none());
+}
+
+#[test]
+fn periodic_trim_segment_length_rejects_incomplete_bindings() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let mut result = build_exact_periodic_surface_trim_input_edges(
+        &doubly_periodic_tensor(),
+        &[&outer],
+        1_000_000,
+    )
+    .unwrap();
+    assert!(
+        result
+            .measure_input_segment_length(0, 4, 1e-8, 100)
+            .unwrap()
+            .length
+            .is_none()
+    );
+    result.sources[0][0][1].parameters[0] = num_rational::BigRational::new(3.into(), 4.into());
+    assert!(
+        result
+            .measure_input_segment_length(0, 0, 1e-8, 100)
+            .is_err()
+    );
+}
+
+#[test]
+fn periodic_trim_range_length_counts_only_requested_pieces_in_either_direction() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [3.5, 0.125],
+        [3.5, 0.875],
+        [0.5, 0.875],
+        [0.5, 0.125],
+        [3.5, 0.125],
+    ];
+    let result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    for (range, expected, minimum) in [
+        ([0.125, 0.75], 0.625, 2),
+        ([0.75, 0.125], 0.625, 2),
+        ([0.5, 0.75], 0.25, 1),
+    ] {
+        let report = result
+            .measure_input_segment_range_length(0, 3, range, 1e-8, 100)
+            .unwrap();
+        assert_eq!(report.minimum_cells, minimum);
+        let length = report.length.unwrap();
+        assert!(length.bounds[0] <= expected && expected <= length.bounds[1]);
+        assert!(length.within_tolerance);
+    }
+}
+
+#[test]
+fn periodic_trim_range_length_refuses_unstorable_clock_and_insufficient_budget() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let result = build_exact_periodic_surface_trim_input_edges(
+        &doubly_periodic_tensor(),
+        &[&outer],
+        1_000_000,
+    )
+    .unwrap();
+    let limited = result
+        .measure_input_segment_range_length(0, 0, [0.25, 0.75], 1e-8, 1)
+        .unwrap();
+    assert_eq!(limited.minimum_cells, 2);
+    assert!(limited.length.is_none());
+    assert!(
+        result
+            .measure_input_segment_range_length(0, 1, [0.1, 0.25], 1e-8, 100)
+            .is_err()
+    );
+    assert!(
+        result
+            .measure_input_segment_range_length(0, 0, [0.5, 0.5], 1e-8, 100)
+            .is_err()
+    );
+}
+
+#[test]
+fn periodic_trim_rational_range_encloses_unstorable_cuts_across_seam() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    let q = |n: i64, d: i64| num_rational::BigRational::new(n.into(), d.into());
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [3.5, 0.125],
+        [3.5, 0.875],
+        [0.5, 0.875],
+        [0.5, 0.125],
+        [3.5, 0.125],
+    ];
+    let result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    let report = result
+        .measure_rational_input_segment_range_length(0, 3, [&q(4, 5), &q(1, 3)], 1e-8, 100)
+        .unwrap();
+    assert_eq!(report.minimum_cells, 4);
+    let length = report.length.unwrap();
+    assert!(num_rational::BigRational::from_float(length.bounds[0]).unwrap() <= q(7, 15));
+    assert!(num_rational::BigRational::from_float(length.bounds[1]).unwrap() >= q(7, 15));
+    assert!(length.within_tolerance && length.cells <= 100);
+}
+
+#[test]
+fn periodic_trim_rational_range_reserves_cells_for_both_enclosures() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    let q = |n: i64, d: i64| num_rational::BigRational::new(n.into(), d.into());
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let result = build_exact_periodic_surface_trim_input_edges(
+        &doubly_periodic_tensor(),
+        &[&outer],
+        1_000_000,
+    )
+    .unwrap();
+    let limited = result
+        .measure_rational_input_segment_range_length(0, 0, [&q(1, 3), &q(2, 3)], 1e-8, 3)
+        .unwrap();
+    assert_eq!(limited.minimum_cells, 4);
+    assert!(limited.length.is_none());
+    let exact = result
+        .measure_rational_input_segment_range_length(0, 0, [&q(1, 4), &q(3, 4)], 1e-8, 2)
+        .unwrap();
+    assert_eq!(exact.minimum_cells, 2);
+    assert_eq!(exact.length.unwrap().cells, 2);
+}
+
+#[test]
+fn periodic_trim_length_location_brackets_split_and_reversed_input_parameters() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicTrimLengthLocationStatus, build_exact_periodic_surface_trim_input_edges,
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [3.5, 0.125],
+        [3.5, 0.875],
+        [0.5, 0.875],
+        [0.5, 0.125],
+        [3.5, 0.125],
+    ];
+    let result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    for distance in [0.125, 0.5, 0.75] {
+        let report = result
+            .locate_input_segment_at_length(0, 3, distance, 1e-10, 1e-6, 1024)
+            .unwrap();
+        let [lo, hi] = report.parameter_bounds.unwrap();
+        assert!(lo <= distance && distance <= hi);
+        assert!(hi - lo <= 1e-6);
+        assert!(report.cells <= 1024);
+        assert_eq!(report.status, PeriodicTrimLengthLocationStatus::Tolerance);
+    }
+}
+
+#[test]
+fn periodic_trim_length_location_distinguishes_outside_and_cell_limit() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicTrimLengthLocationStatus as Status, build_exact_periodic_surface_trim_input_edges,
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [3.5, 0.125],
+        [0.5, 0.125],
+        [0.5, 0.875],
+        [3.5, 0.875],
+        [3.5, 0.125],
+    ];
+    let result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    for (distance, max_cells, status, expected) in [
+        (0., 16, Status::Tolerance, Some([0., 0.])),
+        (0.5, 2, Status::WorkLimit, Some([0., 1.])),
+        (0.5, 1, Status::WorkLimit, None),
+        (2., 16, Status::Outside, None),
+    ] {
+        let report = result
+            .locate_input_segment_at_length(0, 0, distance, 1e-10, 1e-6, max_cells)
+            .unwrap();
+        assert_eq!(report.parameter_bounds, expected);
+        assert_eq!(report.status, status);
+        assert!(report.cells <= max_cells);
+    }
+}
+
+#[test]
+fn periodic_trim_prefix_lengths_follow_input_order_across_seam() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [3.5, 0.125],
+        [3.5, 0.875],
+        [0.5, 0.875],
+        [0.5, 0.125],
+        [3.5, 0.125],
+    ];
+    let result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    let report = result
+        .measure_input_contour_prefix_lengths(0, 1e-8, 100)
+        .unwrap();
+    assert_eq!(report.minimum_cells, 6);
+    assert!(report.cells <= 100);
+    let prefixes = report.vertex_prefix_bounds.unwrap();
+    assert_eq!(prefixes.len(), 5);
+    assert_eq!(prefixes[0], [0., 0.]);
+    for ([lo, hi], expected) in prefixes.into_iter().zip([0., 1.5, 2.5, 4., 5.]) {
+        assert!(lo <= expected && expected <= hi);
+        assert!(hi - lo < 1e-8);
+    }
+}
+
+#[test]
+fn periodic_trim_prefix_lengths_reject_missing_coverage_and_omit_partial_tables() {
+    use nurbs_core::editing::exact_periodic_surface::build_exact_periodic_surface_trim_input_edges;
+    let outer = [
+        [3.25, 3.25],
+        [0.75, 3.25],
+        [0.75, 0.75],
+        [3.25, 0.75],
+        [3.25, 3.25],
+    ];
+    let mut result = build_exact_periodic_surface_trim_input_edges(
+        &doubly_periodic_tensor(),
+        &[&outer],
+        1_000_000,
+    )
+    .unwrap();
+    let limited = result
+        .measure_input_contour_prefix_lengths(0, 1e-8, 7)
+        .unwrap();
+    assert!(limited.vertex_prefix_bounds.is_none());
+    assert_eq!(limited.minimum_cells, 8);
+    assert_eq!(limited.cells, 0);
+    result.sources[0][0][1].parameters[0] = num_rational::BigRational::new(3.into(), 4.into());
+    assert!(
+        result
+            .measure_input_contour_prefix_lengths(0, 1e-8, 100)
+            .is_err()
+    );
+}
+
+#[test]
+fn periodic_trim_contour_inversion_locates_vertices_and_splits() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicTrimLengthLocationStatus as Status, build_exact_periodic_surface_trim_input_edges,
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [3.5, 0.125],
+        [3.5, 0.875],
+        [0.5, 0.875],
+        [0.5, 0.125],
+        [3.5, 0.125],
+    ];
+    let result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    for (distance, expected) in [(0., 0.), (0.75, 0.5), (1.5, 1.), (2., 1.5), (4.5, 3.5)] {
+        let report = result
+            .locate_input_contour_at_length(0, distance, 1e-10, 1e-6, 1024)
+            .unwrap();
+        let [lo, hi] = report.parameter_bounds.unwrap();
+        assert!(lo <= expected && expected <= hi, "{report:?}");
+        assert_eq!(report.status, Status::Tolerance);
+        assert!(hi - lo <= 1e-6 && report.cells <= 1024);
+    }
+}
+
+#[test]
+fn periodic_trim_contour_inversion_retains_proved_bracket_on_cell_limit() {
+    use nurbs_core::editing::exact_periodic_surface::{
+        PeriodicTrimLengthLocationStatus as Status, build_exact_periodic_surface_trim_input_edges,
+    };
+    let mut profile = periodic_unit_square();
+    for point in &mut profile.control_points {
+        point.push(0.);
+    }
+    let source = nurbs_core::surface::extrude(&profile, [0., 0., 2.]).unwrap();
+    let outer = [
+        [3.5, 0.125],
+        [3.5, 0.875],
+        [0.5, 0.875],
+        [0.5, 0.125],
+        [3.5, 0.125],
+    ];
+    let result =
+        build_exact_periodic_surface_trim_input_edges(&source, &[&outer], 1_000_000).unwrap();
+    let report = result
+        .locate_input_contour_at_length(0, 2., 1e-10, 1e-6, 6)
+        .unwrap();
+    assert_eq!(report.parameter_bounds, Some([1., 2.]));
+    assert_eq!(report.status, Status::WorkLimit);
+    assert_eq!(report.cells, 6);
+    let outside = result
+        .locate_input_contour_at_length(0, 6., 1e-10, 1e-6, 6)
+        .unwrap();
+    assert!(outside.parameter_bounds.is_none());
+    assert_eq!(outside.status, Status::Outside);
 }

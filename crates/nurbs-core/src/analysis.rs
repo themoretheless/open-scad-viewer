@@ -75,3 +75,15 @@ pub mod planar_trim_projection;
 pub mod planar_face_area;
 
 pub mod exact_planar_face_mass;
+
+pub mod bounded_planar_face_mass;
+
+pub mod planar_face_perimeter;
+
+pub mod planar_boundary_distance;
+
+pub mod planar_face_ray;
+
+pub mod planar_coplanar_ray;
+
+pub mod exact_plane_intersection;

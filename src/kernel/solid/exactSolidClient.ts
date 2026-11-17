@@ -1,6 +1,12 @@
 import { parseDirectDocumentAsync, type DirectBody } from '../../app/directModeling'
+import { codedError } from '../../i18n/kernelErrors'
 import { warmGeometryKernel } from '../geometry/kernel'
-import { EXACT_SOLID_TIMEOUT_MS, isExactSolidRequest, isExactSolidResponse, type ExactSolidRequest } from './exactSolidProtocol'
+import {
+  EXACT_SOLID_TIMEOUT_MS,
+  isExactSolidRequest,
+  isExactSolidResponse,
+  type ExactSolidRequest,
+} from './exactSolidProtocol'
 
 export interface ExactSolidWorkerPort {
   postMessage(request: ExactSolidRequest): void
@@ -13,7 +19,8 @@ export interface ExactSolidWorkerPort {
 export function buildExactSolidsInWorker(
   source: string,
   signal?: AbortSignal,
-  factory: () => ExactSolidWorkerPort = () => new Worker(new URL('../../workers/geometry.worker.ts', import.meta.url), { type: 'module' }),
+  factory: () => ExactSolidWorkerPort = () =>
+    new Worker(new URL('../../workers/geometry.worker.ts', import.meta.url), { type: 'module' }),
 ): Promise<DirectBody[]> {
   const request: ExactSolidRequest = { kind: 'exact-solid', version: 1, source }
   if (!isExactSolidRequest(request)) return Promise.reject(new RangeError('Group source exceeds 100000 characters.'))
@@ -22,7 +29,7 @@ export function buildExactSolidsInWorker(
     const worker = factory()
     const validationAbort = new AbortController()
     let settled = false
-    let timer: ReturnType<typeof setTimeout> | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined = undefined
     const finish = (error?: unknown, bodies?: DirectBody[]) => {
       if (settled) return
       settled = true
@@ -37,16 +44,17 @@ export function buildExactSolidsInWorker(
       else resolve(bodies!)
     }
     const abort = () => finish(new DOMException('Operation cancelled', 'AbortError'))
-    const crash: EventListener = () => finish(new Error('Exact-solid worker stopped unexpectedly.'))
+    const crash: EventListener = () => finish(codedError('CAD_CRASH', 'Exact-solid worker stopped unexpectedly.'))
     const message: EventListener = async event => {
       if (settled) return
       worker.removeEventListener('message', message)
       try {
         const response: unknown = (event as MessageEvent).data
-        if (!isExactSolidResponse(response)) throw new Error('Invalid exact-solid worker response.')
+        if (!isExactSolidResponse(response)) throw codedError('CAD_PROTOCOL', 'Invalid exact-solid worker response.')
         if (!response.ok) {
-          const error = new Error(response.error.message)
+          const error: Error & { code?: string } = new Error(response.error.message)
           error.name = response.error.name
+          if (response.error.code) error.code = response.error.code
           throw error
         }
         // Validation inspects the returned B-rep in the receiving realm too.
@@ -54,17 +62,34 @@ export function buildExactSolidsInWorker(
         if (settled) return
         const document = await parseDirectDocumentAsync(response.document, { signal: validationAbort.signal })
         if (settled) return
-        if (document.sketches.length || document.curves?.length || document.surfaces?.length
-          || document.bodies.some(body => !body.brep)) throw new Error('Worker returned non-solid geometry.')
+        if (
+          document.sketches.length ||
+          document.curves?.length ||
+          document.surfaces?.length ||
+          document.bodies.some(body => !body.brep)
+        )
+          throw codedError('EXACT_SOLID_NOT_BREP', 'Worker returned non-solid geometry.')
         finish(undefined, document.bodies)
-      } catch (error) { finish(error) }
+      } catch (error) {
+        finish(error)
+      }
     }
     worker.addEventListener('message', message)
     worker.addEventListener('error', crash)
     worker.addEventListener('messageerror', crash)
     signal?.addEventListener('abort', abort, { once: true })
-    timer = setTimeout(() => finish(new Error('Exact-solid build exceeded its 120 second limit.')), EXACT_SOLID_TIMEOUT_MS)
-    if (signal?.aborted) { abort(); return }
-    try { worker.postMessage(request) } catch (error) { finish(error) }
+    timer = setTimeout(
+      () => finish(codedError('CAD_TIMEOUT', 'Exact-solid build exceeded its 120 second limit.')),
+      EXACT_SOLID_TIMEOUT_MS,
+    )
+    if (signal?.aborted) {
+      abort()
+      return
+    }
+    try {
+      worker.postMessage(request)
+    } catch (error) {
+      finish(error)
+    }
   })
 }

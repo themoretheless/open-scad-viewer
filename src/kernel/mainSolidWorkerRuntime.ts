@@ -75,32 +75,45 @@ import {resolvedInstanceGeometry} from './solidInstances'
 import {MAIN_SOLID_JOB_KINDS,isResidentDocumentRef,type MainSolidJob,type MainSolidProgress,type MainSolidProgressMessage,type MainSolidRequest,type MainSolidResponse,type MainSolidResults} from './mainSolidProtocol'
 
 /** Run the authoritative history parser here so the UI can commit without re-validating on its thread. */
-const validatedDocumentResult=<T extends {document:DirectDocument}>(result:T):T=>({...result,document:parseDirectDocument(serializeDirectDocument(result.document),instanceCache)})
+const validatedDocumentResult = <T extends { document: DirectDocument }>(result: T): T => ({
+  ...result,
+  document: parseDirectDocument(serializeDirectDocument(result.document), instanceCache),
+})
 /** Whole-scene rebuilds (Boolean, Minkowski) answer a `delta` request against the document the
  * client sent: unchanged objects travel as ids and stay the client's own objects. */
-const documentResult=<T extends {document:DirectDocument}>(job:{document:DirectDocument;delta?:true},result:T):T=>{
-  const validated=validatedDocumentResult(result)
-  return job.delta===true?{...validated,document:directDocumentDelta(job.document,validated.document) as unknown as DirectDocument}:validated
+const documentResult = <T extends { document: DirectDocument }>(
+  job: { document: DirectDocument; delta?: true },
+  result: T,
+): T => {
+  const validated = validatedDocumentResult(result)
+  return job.delta === true
+    ? { ...validated, document: directDocumentDelta(job.document, validated.document) as unknown as DirectDocument }
+    : validated
 }
 /** Undo/Redo: validate the snapshot; with `base`, answer only what differs from the client's state. */
 /** The last restored document stays resident with its snapshot text: Undo/Redo steps that start
  * from it (the client's base is that text) reuse its resolved linked instances instead of
  * resolving and copying them again. Worker-private; never mutated after it is stored. */
-let residentRestore:{text:string;document:DirectDocument}|null=null
-const restoreDocumentResult=(job:{text:string;base?:string}):DirectDocument=>{
-  let reuse:Map<string,Pick<DirectDocument['bodies'][number],'mesh'|'brep'>>|undefined
-  if(typeof job.base==='string'&&residentRestore?.text===job.base&&job.text.includes('"instance"')){
-    const ids=snapshotReusableInstances(job.base,job.text)
-    if(ids.size){reuse=new Map();for(const body of residentRestore.document.bodies)if(ids.has(body.id))reuse.set(body.id,resolvedInstanceGeometry(body))}
+let residentRestore: { text: string; document: DirectDocument } | null = null
+const restoreDocumentResult = (job: { text: string; base?: string; verifyNative?: true }): DirectDocument => {
+  let reuse: Map<string, Pick<DirectDocument['bodies'][number], 'mesh' | 'brep'>> | undefined
+  if (typeof job.base === 'string' && residentRestore?.text === job.base && job.text.includes('"instance"')) {
+    const ids = snapshotReusableInstances(job.base, job.text)
+    if (ids.size) {
+      reuse = new Map()
+      for (const body of residentRestore.document.bodies)
+        if (ids.has(body.id)) reuse.set(body.id, resolvedInstanceGeometry(body))
+    }
   }
-  residentRestore=null
-  const next=parseDirectDocument(job.text,instanceCache,reuse)
+  residentRestore = null
+  const parsed = parseDirectDocument(job.text, instanceCache, reuse),
+    next = job.verifyNative ? restoreSolidFullRoundBodies(parsed) : parsed
   // A commit payload (`DirectHistory.commitPayload`) is not always the canonical snapshot text
   // the client later names as `base`; keep the canonical form so the next commit or Undo/Redo
   // from this state finds it. Only linked instances benefit, so other documents keep the text.
-  residentRestore={text:job.text.includes('"instance"')?serializeDirectDocument(next):job.text,document:next}
-  if(typeof job.base!=='string')return next
-  return (directSnapshotDelta(job.base,job.text,next) as unknown as DirectDocument|undefined)??next
+  residentRestore = { text: job.text.includes('"instance"') ? serializeDirectDocument(next) : job.text, document: next }
+  if (typeof job.base !== 'string') return next
+  return (directSnapshotDelta(job.base, job.text, next) as unknown as DirectDocument | undefined) ?? next
 }
 async function execute(job:MainSolidJob,onProgress?:(progress:MainSolidProgress)=>void):Promise<MainSolidResults[keyof MainSolidResults]> {
   switch(job.kind) {
@@ -193,77 +206,142 @@ case 'transaction':return executeDirectTransaction(job.document,job.script)
     case 'bondedSolid':return solveBondedSolid(job.inputJson)
     case 'structuralSections': {
       checkLatticeGraphMeshInput(job.mesh)
-      return inspectStructuralSections(flattenGroupGeometry([job.mesh]),job.axis,job.stations)
+      return inspectStructuralSections(flattenGroupGeometry([job.mesh]), job.axis, job.stations)
     }
-    case 'meshContacts':return inspectSolidIntersections(job.mesh,{maxWork:job.maxWork,maxContacts:job.maxContacts})
-    case 'inspect':return inspectCadPairs(job.bodies)
-    case 'cad':return cadOperation(job.document,job.options)
-    case 'main':return mainOperation(job.meshes,job.selected,job.hit,job.operation,job.parameters)
-    case 'truss':return solveTruss(job.model)
-    case 'trussField':return trussFieldMeshes(job.model,job.result,job.markerMm)
-    case 'trussScreening':return screenTrussMembers(job.model,job.responses,job.limits)
-    case 'printStrengthProfile':return validatePrintStrengthProfile(job.profile)
-    case 'thermalStrength':return evaluateThermalStrength(job.request)
-    case 'trussTopology':return optimizeTrussTopology(job.model,job.cases,job.options)
-    case 'structuralProfiles':return listStructuralProfiles().map(profile=>lookupStructuralProfile(profile.designation))
+    case 'meshContacts':
+      return inspectSolidIntersections(job.mesh, { maxWork: job.maxWork, maxContacts: job.maxContacts })
+    case 'inspect':
+      return inspectCadPairs(job.bodies)
+    case 'cad':
+      return cadOperation(job.document, job.options)
+    case 'main':
+      return mainOperation(job.meshes, job.selected, job.hit, job.operation, job.parameters)
+    case 'truss':
+      return solveTruss(job.model)
+    case 'trussField':
+      return trussFieldMeshes(job.model, job.result, job.markerMm)
+    case 'trussScreening':
+      return screenTrussMembers(job.model, job.responses, job.limits)
+    case 'printStrengthProfile':
+      return validatePrintStrengthProfile(job.profile)
+    case 'thermalStrength':
+      return evaluateThermalStrength(job.request)
+    case 'trussTopology':
+      return optimizeTrussTopology(job.model, job.cases, job.options)
+    case 'structuralProfiles':
+      return listStructuralProfiles().map(profile => lookupStructuralProfile(profile.designation))
     case 'latticeGraph': {
-      checkLatticeGraphInput(job.mesh,job.options)
-      const graph={modelKind:'nominal-bounding-box-axial' as const,...spatialGraph({id:'nominal',name:'Nominal graph',mesh:flattenGroupGeometry([job.mesh])},job.options)}
-      if(!isNominalLatticeGraph(graph))throw new Error('Graph needs distinct nodes and 3D bounds; maximum 125 nodes, 400 members.')
+      checkLatticeGraphInput(job.mesh, job.options)
+      const graph = {
+        modelKind: 'nominal-bounding-box-axial' as const,
+        ...spatialGraph({ id: 'nominal', name: 'Nominal graph', mesh: flattenGroupGeometry([job.mesh]) }, job.options),
+      }
+      if (!isNominalLatticeGraph(graph))
+        throw new Error('Graph needs distinct nodes and 3D bounds; maximum 125 nodes, 400 members.')
       return graph
     }
   }
 }
 
 export function createMainSolidWorkerHandler(
-  post:(response:MainSolidResponse,transfer?:ArrayBuffer[])=>void,
-  postProgress:(response:MainSolidProgressMessage)=>void=()=>{},
+  post: (response: MainSolidResponse, transfer?: ArrayBuffer[]) => void,
+  postProgress: (response: MainSolidProgressMessage) => void = () => {},
 ) {
-  let kernelWarm=false
-  const timing=new Map<number,{warmupMs:number;executeMs:number;prepareMs:number}>()
-  return createWorkerHandler<MainSolidRequest,MainSolidResponse,MainSolidResults[keyof MainSolidResults]>(post,{
-    validate:(value)=>{
-      const request=value as Partial<MainSolidRequest>|null
-      if(!request || request.version!==1 || !Number.isSafeInteger(request.id) || request.id!<1
-        || !request.job || !Object.prototype.hasOwnProperty.call(MAIN_SOLID_JOB_KINDS,request.job.kind))return null
+  let kernelWarm = false
+  const timing = new Map<number, { warmupMs: number; executeMs: number; prepareMs: number }>()
+  return createWorkerHandler<MainSolidRequest, MainSolidResponse, MainSolidResults[keyof MainSolidResults]>(post, {
+    validate: value => {
+      const request = value as Partial<MainSolidRequest> | null
+      if (
+        !request ||
+        request.version !== 1 ||
+        !Number.isSafeInteger(request.id) ||
+        request.id! < 1 ||
+        !request.job ||
+        !Object.prototype.hasOwnProperty.call(MAIN_SOLID_JOB_KINDS, request.job.kind)
+      )
+        return null
       return request as MainSolidRequest
     },
-    busyError:{name:'Error',code:'CAD_BUSY',message:'CAD worker is busy'},
-    beforeExecute:async request=>{
-      if(request.traceTiming!==true){if(!kernelWarm){await warmGeometryKernel();kernelWarm=true;}return}
-      const entry={warmupMs:0,executeMs:0,prepareMs:0};timing.set(request.id,entry);const start=performance.now();try{await warmGeometryKernel()}finally{entry.warmupMs=performance.now()-start}
+    busyError: { name: 'Error', code: 'CAD_BUSY', message: 'CAD worker is busy' },
+    beforeExecute: async request => {
+      if (request.traceTiming !== true) {
+        if (!kernelWarm) {
+          await warmGeometryKernel()
+          kernelWarm = true
+        }
+        return
+      }
+      const entry = { warmupMs: 0, executeMs: 0, prepareMs: 0 }
+      timing.set(request.id, entry)
+      const start = performance.now()
+      try {
+        await warmGeometryKernel()
+      } finally {
+        entry.warmupMs = performance.now() - start
+      }
     },
-    execute:async request=>{
-      const onProgress=(progress:MainSolidProgress)=>postProgress({version:1,id:request.id,kind:request.job.kind,progress})
-      const entry=timing.get(request.id);if(!entry)return execute(request.job,onProgress)
-      const start=performance.now();try{return await execute(request.job,onProgress)}finally{entry.executeMs=performance.now()-start}
+    execute: async request => {
+      const onProgress = (progress: MainSolidProgress) =>
+        postProgress({ version: 1, id: request.id, kind: request.job.kind, progress })
+      const entry = timing.get(request.id)
+      if (!entry) return execute(request.job, onProgress)
+      const start = performance.now()
+      try {
+        return await execute(request.job, onProgress)
+      } finally {
+        entry.executeMs = performance.now() - start
+      }
     },
-    success:(request,result)=>{
+    success: (request, result) => {
       // Transfer only the freshly created response buffers; never the request's scene-owned ones.
-      const entry=timing.get(request.id),start=entry?performance.now():0
-      const prepared=prepareMainSolidTransfer({version:1,id:request.id,kind:request.job.kind,ok:true,result})
-      if(entry){entry.prepareMs=performance.now()-start;prepared.response.timing=entry;timing.delete(request.id)}
-      return {message:prepared.response,transfer:prepared.transfer}
+      const entry = timing.get(request.id),
+        start = entry ? performance.now() : 0
+      const prepared = prepareMainSolidTransfer({
+        version: 1,
+        id: request.id,
+        kind: request.job.kind,
+        ok: true,
+        result,
+      })
+      if (entry) {
+        entry.prepareMs = performance.now() - start
+        prepared.response.timing = entry
+        timing.delete(request.id)
+      }
+      return { message: prepared.response, transfer: prepared.transfer }
     },
-    failure:(request,error)=>{const entry=error.code==='CAD_BUSY'?undefined:timing.get(request.id);if(entry)timing.delete(request.id);return {version:1,id:request.id,kind:request.job.kind,ok:false,error,...(entry?{timing:entry}:{})}},
+    failure: (request, error) => {
+      const entry = error.code === 'CAD_BUSY' ? undefined : timing.get(request.id)
+      if (entry) timing.delete(request.id)
+      return {
+        version: 1,
+        id: request.id,
+        kind: request.job.kind,
+        ok: false,
+        error,
+        ...(entry ? { timing: entry } : {}),
+      }
+    },
   })
 }
 
-const instanceCache=new SolidInstanceBatchCache()
+const instanceCache = new SolidInstanceBatchCache()
 /** The base document of the current drag: sent once, then named by key on every move, so the
  * UI thread does not clone the whole scene per pointer event. One slot per worker realm. */
-let residentDocument:{key:string;document:DirectDocument}|null=null
-type ResidentJob=Extract<MainSolidJob,{kind:'sceneEdit'|'pointEdit'}>
-function residentBase(job:ResidentJob):DirectDocument {
-  const source=job.document
-  if(isResidentDocumentRef(source)) {
-    if(residentDocument?.key!==source.resident)throw Object.assign(Error('CAD worker does not hold the referenced document.'),{code:'CAD_RESIDENT_MISSING'})
+let residentDocument: { key: string; document: DirectDocument } | null = null
+type ResidentJob = Extract<MainSolidJob, { kind: 'sceneEdit' | 'pointEdit' }>
+function residentBase(job: ResidentJob): DirectDocument {
+  const source = job.document
+  if (isResidentDocumentRef(source)) {
+    if (residentDocument?.key !== source.resident)
+      throw Object.assign(Error('CAD worker does not hold the referenced document.'), { code: 'CAD_RESIDENT_MISSING' })
     return residentDocument.document
   }
-  const document=typeof source==='string'?parseDirectDocument(source,instanceCache):source
-  if(typeof job.retainAs==='string')residentDocument={key:job.retainAs,document}
+  const document = typeof source === 'string' ? parseDirectDocument(source, instanceCache) : source
+  if (typeof job.retainAs === 'string') residentDocument = { key: job.retainAs, document }
   return document
 }
 /** The client that asked for a delta rebuilds the document from its own copy of the base. */
-const residentResult=(job:ResidentJob,base:DirectDocument,result:DirectDocument):DirectDocument=>
-  job.delta===true?directDocumentDelta(base,result) as unknown as DirectDocument:result
+const residentResult = (job: ResidentJob, base: DirectDocument, result: DirectDocument): DirectDocument =>
+  job.delta === true ? (directDocumentDelta(base, result) as unknown as DirectDocument) : result

@@ -17,6 +17,11 @@ import { formatMeshImportNotice } from '../../exchange/meshImportReport'
 import { stringifyMeshJson } from '../../exchange/meshJson'
 import type { createSolidPreviewWorker } from '../../kernel/solidPreviewWorker'
 import { download, type Pane } from './helpers'
+import {
+  documentUnit,
+  stlExportPositionsFromMillimetres,
+  stlImportPositionsToMillimetres,
+} from '../../app/documentUnits'
 import { useSvgExchange } from './useSvgExchange'
 
 export interface UseFileExchangeOptions {
@@ -42,7 +47,7 @@ export interface UseFileExchangeOptions {
   mode: Ref<'2d' | '3d'>
   sketchPaneOpen: Ref<boolean>
   operation: Ref<'extrude' | 'revolve' | 'fillet' | 'dogear' | 'array' | null>
-  advancedOp: Ref<any>
+  advancedOp: Ref<string | null>
   subtract: Ref<{ a: string[]; b: string[]; active: 'a' | 'b' } | null>
   boxSelect: Ref<boolean>
   activePlane: Ref<SketchPlane>
@@ -66,6 +71,8 @@ export interface UseFileExchangeOptions {
   fit: (pane: Pane, selectedOnly?: boolean) => void
   pickObject: (id: string, pane: Pane, additive?: boolean) => void
 }
+
+const isStlFormat = (format: MeshExportFormat) => format === 'stl' || format === 'stl_binary'
 
 export function useFileExchange(options: UseFileExchangeOptions) {
   const {
@@ -129,9 +136,13 @@ export function useFileExchange(options: UseFileExchangeOptions) {
                   : label('Повторная проверка', 'Verifying the result')
     return `${phase} · ${progress.completed}/${progress.total}`
   })
-  watch(historyPending, pending => {
-    if (!pending) meshImportProgress.value = undefined
-  }, { flush: 'sync' })
+  watch(
+    historyPending,
+    pending => {
+      if (!pending) meshImportProgress.value = undefined
+    },
+    { flush: 'sync' },
+  )
   const { svgInput, svgBusy, importSvg, exportBodySvg } = useSvgExchange(options)
 
   const stepInput = ref<HTMLInputElement>()
@@ -214,7 +225,7 @@ export function useFileExchange(options: UseFileExchangeOptions) {
         const { validateLocked, added } = prepareCommit(imported, 'file')
         const payload = stringifyMeshJson(imported)
         const applied = await target.commitAsync(
-          () => historyWorker.run({ kind: 'restoreDocument', text: payload }),
+          () => historyWorker.run({ kind: 'restoreDocument', text: payload, verifyNative: true }),
           validateLocked,
         )
         if (!current() || !applied) return
@@ -241,18 +252,43 @@ export function useFileExchange(options: UseFileExchangeOptions) {
     cancelCommand()
     error.value = ''
     const body = selectedBody.value
-    if (!body) { error.value = label('Выберите тело.', 'Select a body.'); return }
-    const generation = bumpHistoryGeneration(), before = document.value, id = body.id
-    const name = body.name || 'body', format = bodyExportFormat.value
-    const current = () => generation === getHistoryGeneration() && !isRestoreDisposed()
-      && props.open && document.value === before && selectedBody.value?.id === id
+    if (!body) {
+      error.value = label('Выберите тело.', 'Select a body.')
+      return
+    }
+    const generation = bumpHistoryGeneration(),
+      before = document.value,
+      id = body.id
+    const name = body.name || 'body',
+      format = bodyExportFormat.value
+    const current = () =>
+      generation === getHistoryGeneration() &&
+      !isRestoreDisposed() &&
+      props.open &&
+      document.value === before &&
+      selectedBody.value?.id === id
     historyMode.value = 'export'
     historyPending.value = true
     workspace.value?.focus()
     try {
       const artifact = await historyWorker.run(
-        { kind: 'meshExport', mesh: body.mesh, target: format, options: {} },
-        { onProgress: progress => { if (current()) meshImportProgress.value = progress } },
+        {
+          kind: 'meshExport',
+          // STL has no unit field: write its coordinates in the document unit.
+          mesh: isStlFormat(format)
+            ? {
+                positions: stlExportPositionsFromMillimetres(body.mesh.positions, documentUnit(before)),
+                indices: body.mesh.indices,
+              }
+            : body.mesh,
+          target: format,
+          options: {},
+        },
+        {
+          onProgress: progress => {
+            if (current()) meshImportProgress.value = progress
+          },
+        },
       )
       if (!current()) return
       historyPending.value = false
@@ -294,19 +330,28 @@ export function useFileExchange(options: UseFileExchangeOptions) {
           input: bytes,
           options: { weld: preferences.importWeldEpsilonMm, repair: preferences.importRepair },
         },
-        { onProgress: progress => { if (current()) meshImportProgress.value = progress } },
+        {
+          onProgress: progress => {
+            if (current()) meshImportProgress.value = progress
+          },
+        },
       )
       if (!current()) return
       // Publishing the document must not make its watcher cancel this completed import.
       historyPending.value = false
       const id = crypto.randomUUID()
+      // STL coordinates are unitless and read in the document unit; the kernel stores millimetres.
+      const positions =
+        imported.format === 'stl'
+          ? stlImportPositionsToMillimetres(imported.positions, documentUnit(before))
+          : imported.positions
       await commitInWorker(
         () => {
           const d = history.document
           d.bodies.push({
             id,
             name: stripMeshExtension(file.name) || imported.format.toUpperCase(),
-            mesh: { positions: imported.positions, indices: imported.indices },
+            mesh: { positions, indices: imported.indices },
           })
           return d
         },

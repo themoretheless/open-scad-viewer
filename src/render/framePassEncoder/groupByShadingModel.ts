@@ -1,14 +1,7 @@
 // framePassEncoder: groupByShadingModel.
 import { invert, type Mat4, type Vec3 } from '../../kernel/geometry/math3d'
 
-import type {
-  DisplayMode,
-  PickHit,
-  RenderTheme,
-  SelectionMode,
-  ShadingModel,
-} from '../rendererContracts'
-
+import type { DisplayMode, PickHit, RenderTheme, SelectionMode, ShadingModel } from '../rendererContracts'
 
 import type { TransparentSortBuffer } from '../transparentOrdering'
 
@@ -17,31 +10,20 @@ import type { MeshDrawBundle } from '../meshDrawBundle'
 import type { ViewFrustum } from '../viewFrustum'
 
 import type { MeshInstances } from '../../kernel/meshInstances'
+import type { InstancedOpaquePass } from '../instancedOpaquePass'
+import type { InstanceStepRuns } from '../instanceStepRuns'
 
+import { OBJECT_UNIFORM_LAYOUT } from '../shaders'
 
-import {
-  OBJECT_UNIFORM_LAYOUT,
-} from '../shaders'
-
-import {
-  type PipelineFactory,
-} from '../pipelineFactory'
+import { type PipelineFactory } from '../pipelineFactory'
 
 import type { TextureResources } from '../textureResources'
-
 
 import { GpuCsgRenderer, type GpuCsgTree } from '../gpuCsgPreview'
 
 import type { GpuWboitRenderer } from '../gpuWboit'
 
-import {
-  type Bounds,
-  type GMesh,
-  type OverlaySlot,
-} from '../types'
-
-
-
+import { type Bounds, type GMesh, type OverlaySlot } from '../types'
 
 /**
  * Groups draws by shading model, preserving first-seen order. Used only when
@@ -57,7 +39,6 @@ export function groupByShadingModel(draws: readonly GMesh[]): GMesh[][] {
   return [...groups.values()]
 }
 
-
 export function setObjectStyleImmediate(
   pass: GPURenderPassEncoder,
   mesh: GMesh,
@@ -71,7 +52,6 @@ export function setObjectStyleImmediate(
   styleScratch[3] = mesh.styleHovered
   pass.setImmediates(0, styleScratch)
 }
-
 
 export interface AdvanceGeometryAnimationContext {
   readonly dev: GPUDevice | null
@@ -89,7 +69,6 @@ export interface AdvanceGeometryAnimationContext {
   readonly destroyMeshes: (meshes: GMesh[]) => void
   readonly clearDrawCaches: () => void
 }
-
 
 export function advanceSceneGeometryAnimation(
   ctx: AdvanceGeometryAnimationContext,
@@ -115,7 +94,7 @@ export function advanceSceneGeometryAnimation(
     else {
       active = true
       ghost.meshes.forEach((mesh, i) => {
-        mesh.alpha = ghost.alphas[i] * (1 - t * t * (3 - 2 * t))
+        mesh.alpha = ghost.alphas[i]! * (1 - t * t * (3 - 2 * t))
         ctx.styleScratch[0] = mesh.alpha
         ctx.styleScratch[1] = 0
         ctx.styleScratch[2] = 0
@@ -136,7 +115,7 @@ export function advanceSceneGeometryAnimation(
       const uniform = ctx.objectUniformScratch
       for (let row = 0; row < 4; row++) {
         for (let column = 0; column < 4; column++) {
-          uniform[column * 4 + row] = morph.currentMatrix[row * 4 + column]
+          uniform[column * 4 + row] = morph.currentMatrix[row * 4 + column]!
         }
       }
       invert(morph.currentMatrix, uniform.subarray(16, 32))
@@ -148,13 +127,19 @@ export function advanceSceneGeometryAnimation(
       // the stale blend state is inert: mix(dummy, pos, 1) = pos.
       mesh.morph = undefined
       mesh.morphSlot = ctx.morphDummyVB
-      ctx.morphScratch[0] = 1; ctx.morphScratch[1] = 0; ctx.morphScratch[2] = 0; ctx.morphScratch[3] = 0
+      ctx.morphScratch[0] = 1
+      ctx.morphScratch[1] = 0
+      ctx.morphScratch[2] = 0
+      ctx.morphScratch[3] = 0
       ctx.dev?.queue.writeBuffer(mesh.ub, OBJECT_UNIFORM_LAYOUT.morphByteOffset, ctx.morphScratch)
       morphFinished = true
     } else {
       // The vertex shader interpolates from the morph source; only the
       // blend weight travels to the GPU each frame.
-      ctx.morphScratch[0] = eased; ctx.morphScratch[1] = 0; ctx.morphScratch[2] = 0; ctx.morphScratch[3] = 0
+      ctx.morphScratch[0] = eased
+      ctx.morphScratch[1] = 0
+      ctx.morphScratch[2] = 0
+      ctx.morphScratch[3] = 0
       ctx.dev?.queue.writeBuffer(mesh.ub, OBJECT_UNIFORM_LAYOUT.morphByteOffset, ctx.morphScratch)
       active = true
     }
@@ -168,7 +153,6 @@ export function advanceSceneGeometryAnimation(
   }
   return active
 }
-
 
 export interface EncodeFramePassContext {
   readonly canvas: HTMLCanvasElement
@@ -203,6 +187,8 @@ export interface EncodeFramePassContext {
   readonly bounds: Bounds | null
   readonly displayMode: DisplayMode
   readonly transparencyMode: 'sorted' | 'wboit'
+  /** Opt-in instanced opaque path; off keeps the per-entity/MeshInstances path. */
+  readonly instancing?: boolean
   readonly selectionMode: SelectionMode
   readonly selected: number | null
   readonly selectedHit: PickHit | null
@@ -225,6 +211,14 @@ export interface EncodeFramePassContext {
   readonly transparentSort: TransparentSortBuffer
   readonly transparentDraws: GMesh[]
   readonly opaqueInstances: MeshInstances
+  readonly instancedOpaque: InstancedOpaquePass
+  /** Instance-step runs for the shadow, section cap, transparent and edge passes (read only when `instancing`). */
+  readonly instanceSteps?: {
+    readonly shadow: InstanceStepRuns
+    readonly sectionCap: InstanceStepRuns
+    readonly transparent: InstanceStepRuns
+    readonly edges: InstanceStepRuns
+  }
   readonly transparentInstances: MeshInstances
   readonly edgeInstances: MeshInstances
   readonly opaqueBundle: MeshDrawBundle

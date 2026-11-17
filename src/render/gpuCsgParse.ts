@@ -1,7 +1,15 @@
 /** Lowers OpenSCAD statements into a flat GPU CSG preview tree. */
 import { compileOpenSCAD, type Statement, type CallNode, type Expr } from '../language/openscadCompiler'
 import type { CsgOp, GpuCsgNode, GpuCsgPrimitive, GpuCsgTerm, GpuCsgTree } from './gpuCsgTypes'
-import { createCsgPrimitive, resetCsgIdCounter, identityMat4, multiplyMat4, rotationEulerMat4, scaleMat4, translationMat4 } from './gpuCsgPrimitives'
+import {
+  createCsgPrimitive,
+  resetCsgIdCounter,
+  identityMat4,
+  multiplyMat4,
+  rotationEulerMat4,
+  scaleMat4,
+  translationMat4,
+} from './gpuCsgPrimitives'
 
 /**
  * Recursively flattens an arbitrary CSG tree into Sequenced Convex Subtraction (SCS) terms:
@@ -11,11 +19,13 @@ import { createCsgPrimitive, resetCsgIdCounter, identityMat4, multiplyMat4, rota
 export function flattenCsgNode(node: GpuCsgNode, parentTransform: Float32Array = identityMat4()): GpuCsgTerm[] {
   if (node.type === 'primitive') {
     const combinedTransform = multiplyMat4(parentTransform, node.primitive.transform)
-    return [{
-      positive: { ...node.primitive, transform: combinedTransform },
-      cutters: [],
-      operation: 'difference',
-    }]
+    return [
+      {
+        positive: { ...node.primitive, transform: combinedTransform },
+        cutters: [],
+        operation: 'difference',
+      },
+    ]
   }
 
   const currentTransform = node.transform ? multiplyMat4(parentTransform, node.transform) : parentTransform
@@ -31,11 +41,11 @@ export function flattenCsgNode(node: GpuCsgNode, parentTransform: Float32Array =
   if (node.op === 'difference') {
     if (node.children.length === 0) return []
     // First child is positive base
-    const baseTerms = flattenCsgNode(node.children[0], currentTransform)
+    const baseTerms = flattenCsgNode(node.children[0]!, currentTransform)
     // Subsequent children are cutters
     const cutterPrimitives: GpuCsgPrimitive[] = []
     for (let i = 1; i < node.children.length; i++) {
-      const cutterTerms = flattenCsgNode(node.children[i], currentTransform)
+      const cutterTerms = flattenCsgNode(node.children[i]!, currentTransform)
       for (const ct of cutterTerms) {
         cutterPrimitives.push(ct.positive)
       }
@@ -50,11 +60,11 @@ export function flattenCsgNode(node: GpuCsgNode, parentTransform: Float32Array =
 
   if (node.op === 'intersection') {
     if (node.children.length === 0) return []
-    if (node.children.length === 1) return flattenCsgNode(node.children[0], currentTransform)
+    if (node.children.length === 1) return flattenCsgNode(node.children[0]!, currentTransform)
 
     // In SCS / Goldfeather, intersection A ∩ B is rendered as A clipped to B (and B clipped to A)
-    const termsA = flattenCsgNode(node.children[0], currentTransform)
-    const termsB = flattenCsgNode(node.children[1], currentTransform)
+    const termsA = flattenCsgNode(node.children[0]!, currentTransform)
+    const termsB = flattenCsgNode(node.children[1]!, currentTransform)
 
     const result: GpuCsgTerm[] = []
     for (const a of termsA) {

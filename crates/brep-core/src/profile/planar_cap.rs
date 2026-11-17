@@ -428,3 +428,31 @@ fn build_sheet_general_impl(
         orientation_reversed: report.orientation_reversed,
     })
 }
+
+mod section_sheets;
+pub use section_sheets::{
+    BoundedSectionSheetReport, SectionSheetOptions, SectionSheetReport, build_section_sheets,
+    build_section_sheets_with_expanded_exact_support, build_section_sheets_with_support_tolerance,
+};
+
+mod attach_sections;
+pub use attach_sections::{
+    AttachedSectionCaps, BoundedSectionAttachment, BoundedSectionPlane, DiscoveredBoundedSectionCaps,
+    DiscoveredSectionCaps, SectionAttachmentOptions,
+    SectionPlane, attach_section_caps, attach_section_caps_with_expanded_exact_support,
+    attach_section_caps_with_support_tolerance,
+    close_shell_with_bounded_section_caps, close_shell_with_expanded_exact_section_caps,
+    close_shell_with_section_caps, discover_and_attach_section_caps,
+    discover_and_attach_section_caps_with_expanded_exact_support,
+    discover_and_attach_section_caps_with_support_tolerance,
+};
+pub use attach_sections::{
+    BoundedSectionSolid, InferredSectionSolidAdmission, OrientedSectionSolid, SectionSolid, SectionSolidOptions, build_bounded_section_solid, build_expanded_inferred_section_solid, build_expanded_section_solid,
+    build_inferred_section_solid, build_outward_inferred_section_solid, build_outward_section_solid, build_section_solid, inspect_inferred_section_solid,
+};
+
+pub use attach_sections::{
+    InferredSectionPlane, InferredSectionPlanes, close_shell_with_bounded_inferred_section_caps,
+    close_shell_with_inferred_section_caps,
+    infer_section_planes,
+};

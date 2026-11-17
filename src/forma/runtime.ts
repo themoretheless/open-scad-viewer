@@ -1,17 +1,6 @@
 import { h, type Slots, type VNode, type VNodeChild } from 'svet'
-import {
-  parseFormaUi,
-  type FormaAstNode,
-  type FormaComponentAst,
-  type FormaElementNode,
-} from './parser'
-import {
-  batch,
-  compileFormaExpression,
-  type CompiledExprAst,
-  signal,
-  type Signal,
-} from './svet'
+import { parseFormaUi, type FormaAstNode, type FormaComponentAst, type FormaElementNode } from './parser'
+import { batch, compileFormaExpression, type CompiledExprAst, signal, type Signal } from './svet'
 
 export interface FormaRenderContext {
   state: Record<string, unknown>
@@ -28,7 +17,7 @@ function getByPathParts(obj: unknown, parts: readonly string[]): unknown {
   let cur: unknown = obj
   for (let i = 0; i < parts.length; i++) {
     if (cur == null || typeof cur !== 'object') return undefined
-    cur = (cur as Record<string, unknown>)[parts[i]]
+    cur = (cur as Record<string, unknown>)[parts[i]!]
   }
   return cur
 }
@@ -54,7 +43,7 @@ export function evalCompiledAst(ast: CompiledExprAst, ctx: FormaRenderContext): 
     case 'i18n':
       return ctx.i18n[ast.key] ?? ast.key
     case 'state': {
-      const head = ast.path[0]
+      const head = ast.path[0]!
       const rootVal = readStateField(ctx, head)
       return ast.path.length === 1 ? rootVal : getByPathParts(rootVal, ast.path.slice(1))
     }
@@ -75,18 +64,18 @@ export function evalCompiledAst(ast: CompiledExprAst, ctx: FormaRenderContext): 
     }
     case 'unary': {
       const v = evalCompiledAst(ast.arg, ctx)
-      if (ast.op === '!') return !Boolean(v)
+      if (ast.op === '!') return !v
       if (ast.op === '-') return -Number(v)
       return +Number(v)
     }
     case 'binary': {
       if (ast.op === '||') {
         const l = evalCompiledAst(ast.left, ctx)
-        return Boolean(l) ? l : evalCompiledAst(ast.right, ctx)
+        return l ? l : evalCompiledAst(ast.right, ctx)
       }
       if (ast.op === '&&') {
         const l = evalCompiledAst(ast.left, ctx)
-        return Boolean(l) ? evalCompiledAst(ast.right, ctx) : l
+        return l ? evalCompiledAst(ast.right, ctx) : l
       }
       if (ast.op === '??') {
         const l = evalCompiledAst(ast.left, ctx)
@@ -127,9 +116,7 @@ export function evalCompiledAst(ast: CompiledExprAst, ctx: FormaRenderContext): 
       }
     }
     case 'conditional':
-      return evalCompiledAst(ast.test, ctx)
-        ? evalCompiledAst(ast.consequent, ctx)
-        : evalCompiledAst(ast.alternate, ctx)
+      return evalCompiledAst(ast.test, ctx) ? evalCompiledAst(ast.consequent, ctx) : evalCompiledAst(ast.alternate, ctx)
   }
 }
 
@@ -159,25 +146,21 @@ function getCompiledActionArgs(act: { args: string[] }): CompiledExprAst[] {
 
 function evalProp(el: FormaElementNode, name: string, ctx: FormaRenderContext): unknown {
   if (name in el.bindings) {
-    const path = splitPathCached(el.bindings[name])
-    const rootVal = readStateField(ctx, path[0])
+    const path = splitPathCached(el.bindings[name]!)
+    const rootVal = readStateField(ctx, path[0]!)
     return path.length === 1 ? rootVal : getByPathParts(rootVal, path.slice(1))
   }
   if (!(name in el.props)) return undefined
-  return evalCompiledAst(compileFormaExpression(el.props[name]), ctx)
+  return evalCompiledAst(compileFormaExpression(el.props[name]!), ctx)
 }
 
-function buildAriaAndDomAttrs(
-  el: FormaElementNode,
-  ctx: FormaRenderContext,
-  extraClass = '',
-): Record<string, unknown> {
+function buildAriaAndDomAttrs(el: FormaElementNode, ctx: FormaRenderContext, extraClass = ''): Record<string, unknown> {
   const attrs: Record<string, unknown> = {}
   const cls: string[] = []
   if (extraClass) cls.push(extraClass)
   const userClass = evalProp(el, 'class', ctx) ?? evalProp(el, 'className', ctx)
   if (userClass) cls.push(String(userClass))
-  if (Boolean(evalProp(el, 'active', ctx))) cls.push('active')
+  if (evalProp(el, 'active', ctx)) cls.push('active')
   if (cls.length) attrs.class = cls.join(' ')
 
   const id = evalProp(el, 'id', ctx)
@@ -259,11 +242,8 @@ function renderElement(el: FormaElementNode, ctx: FormaRenderContext, key?: unkn
   const children = renderNodes(el.children, ctx)
   const textProp = evalProp(el, 'text', ctx) ?? evalProp(el, 'label', ctx)
   const content: VNodeChild[] =
-    textProp !== undefined && textProp !== null && textProp !== ''
-      ? [String(textProp), ...children]
-      : children
-  const withKey = (attrs: Record<string, unknown>) =>
-    key !== undefined ? { ...attrs, key } : attrs
+    textProp !== undefined && textProp !== null && textProp !== '' ? [String(textProp), ...children] : children
+  const withKey = (attrs: Record<string, unknown>) => (key !== undefined ? { ...attrs, key } : attrs)
 
   switch (el.type) {
     case 'Slot': {
@@ -436,10 +416,7 @@ export function renderNodes(nodes: FormaAstNode[], ctx: FormaRenderContext): VNo
   return out
 }
 
-export function syncFormaSignals(
-  signals: Map<string, Signal<unknown>>,
-  nextState: Record<string, unknown>,
-): void {
+export function syncFormaSignals(signals: Map<string, Signal<unknown>>, nextState: Record<string, unknown>): void {
   batch(() => {
     for (const key of Object.keys(nextState)) {
       const nextVal = nextState[key]

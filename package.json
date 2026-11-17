@@ -12,7 +12,6 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.mcp.json",
     "lint": "node scripts/audit-lint.mjs",
     "lint:update": "node scripts/audit-lint.mjs --update",
-    "check:unchecked-index": "node scripts/check-unchecked-index.mjs",
     "format": "prettier --write",
     "test": "vitest run",
     "test:gcode": "npm run build:geometry && cargo test --locked --manifest-path crates/Cargo.toml -p gcode-core -p slicer-core && cargo test --locked --manifest-path crates/Cargo.toml -p geometry-bridge --test gcode && vitest run tests/meshToolpathHostApi.test.ts tests/gcodePreviewWorker.test.ts tests/gcodePanel.test.ts",
@@ -89,7 +88,6 @@
   "dependencies": {
     "@codemirror/commands": "6.11.1",
     "@codemirror/language": "6.13.1",
-    "@codemirror/search": "6.7.2",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.15",
     "@duckdb/node-api": "^1.5.5-r.4",
@@ -106,6 +104,7 @@
     "@vue/compiler-sfc": "^3.5.42",
     "@webgpu/types": "^0.1.72",
     "ajv": "^8.20.0",
+    "axe-core": "4.14.0",
     "binaryen": "116.0.0",
     "eslint": "^10.14.0",
     "fake-indexeddb": "^6.2.5",

@@ -9,6 +9,7 @@ import type { ExportMeshQualityPreset } from '../exchange/meshConvert'
 import { SOURCE_FILE_EXTENSION, withSourceExtension } from '../language/rushFrontendDetect'
 import { MAX_WORKSPACE_FILE_NAME_LENGTH, MAX_WORKSPACE_SOURCE_LENGTH } from '../app/workspaceDocument'
 import { encodeWorkspaceShare } from '../app/workspaceShare'
+import { encodeGlb } from '../exchange/glbExport'
 
 export interface UseWorkspaceFileActionsOptions {
   code: Ref<string>
@@ -16,6 +17,8 @@ export interface UseWorkspaceFileActionsOptions {
   error: Ref<string>
   canExport: ComputedRef<boolean>
   sceneMeshes: ComputedRef<MeshData[]>
+  /** Meshes shown in the viewport (hidden and non-isolated bodies removed); defaults to every scene mesh. */
+  visibleMeshes?: () => readonly MeshData[]
   buildCounters: ShallowRef<{
     builds: number
     superseded: number
@@ -106,8 +109,13 @@ export function useWorkspaceFileActions(options: UseWorkspaceFileActionsOptions)
       await conversionTask.run(
         { kind: 'meshConvert', fileName: file.name, input, target, options: {} },
         result => {
-          downloadBlob(new Blob([result.data.slice().buffer as ArrayBuffer], { type: result.mimeType }), result.fileName)
-          showNotice(`${translate('converted')}: ${result.source.format.toUpperCase()} → ${result.format.toUpperCase()}`)
+          downloadBlob(
+            new Blob([result.data.slice().buffer as ArrayBuffer], { type: result.mimeType }),
+            result.fileName,
+          )
+          showNotice(
+            `${translate('converted')}: ${result.source.format.toUpperCase()} → ${result.format.toUpperCase()}`,
+          )
         },
         caught => showNotice(caught instanceof Error ? caught.message : 'Conversion failed'),
       )
@@ -150,7 +158,8 @@ export function useWorkspaceFileActions(options: UseWorkspaceFileActionsOptions)
 
   async function exportScene(target: MeshExportFormat, sourceExtension: RegExp) {
     if (disposed || conversionPending.value || !canExport.value) return
-    const mesh = sceneMeshes.value, sourceName = fileName.value
+    const mesh = sceneMeshes.value,
+      sourceName = fileName.value
     conversionOperation.value = 'export'
     await conversionTask.run(
       {
@@ -208,6 +217,16 @@ export function useWorkspaceFileActions(options: UseWorkspaceFileActionsOptions)
     return exportScene('obj', SOURCE_FILE_EXTENSION)
   }
 
+  /** Binary glTF of the visible bodies with their colours and materials. */
+  function exportGlb() {
+    if (disposed || !canExport.value) return
+    const meshes = options.visibleMeshes?.() ?? sceneMeshes.value
+    if (!meshes.length) return
+    const data = encodeGlb(meshes)
+    const stem = sanitizeFileName(fileName.value).replace(SOURCE_FILE_EXTENSION, '') || 'model'
+    downloadBlob(new Blob([data.buffer as ArrayBuffer], { type: 'model/gltf-binary' }), `${stem}.glb`)
+  }
+
   async function shareSource() {
     const url = new URL(window.location.href)
     url.hash = `code=${encodeWorkspaceShare(code.value)}`
@@ -244,6 +263,7 @@ export function useWorkspaceFileActions(options: UseWorkspaceFileActionsOptions)
     exportStl,
     exportPerformance,
     exportObj,
+    exportGlb,
     shareSource,
   }
 }

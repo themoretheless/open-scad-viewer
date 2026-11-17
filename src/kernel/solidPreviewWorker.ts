@@ -1,4 +1,4 @@
-import {MainSolidWorkerClient} from './mainSolidWorkerClient'
+import { MainSolidWorkerClient } from './mainSolidWorkerClient'
 /** Preview cancellation must not interrupt inspection or other modeling clients. */
 export function createSolidPreviewWorker() {
  return new MainSolidWorkerClient(()=>{

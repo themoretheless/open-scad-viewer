@@ -11,6 +11,7 @@ const {
 import {useBooleanOperations} from './directModeler/useBooleanOperations'
 import {prepareDocumentCommit} from './directModeler/prepareDocumentCommit'
 import {createSelectionHistory} from './directModeler/selectionHistory'
+import {useSubshapeSelection} from './directModeler/useSubshapeSelection'
 import {primitiveCreationError} from '../app/primitiveCreationError'
 import RoundSolidOptions from '../components/RoundSolidOptions.svt'
 import {sourceBodyRecordInspectionOptions} from '../kernel/sourceBodyArchive'
@@ -27,18 +28,24 @@ import SceneObjectControls from '../components/SceneObjectControls.svt'
 import CommandActions from '../components/CommandActions.svt'
 import { workbenchCssVars, workbenchLayout } from '../ui/workbenchLayout'
 import { DirectInputError, presentKernelError } from '../i18n/kernelErrors'
+import { invalidSubshapeTriangles } from './directModeler/invalidSubshape'
 import { resolveSelectionState, SELECTION_STATES, SELECTION_STATE_ORDER, selectionStateLabel, type SelectionState } from '../ui/selectionStates'
 import { connectedEdgeChain } from '../app/edgeSelection'
 import CadQuantityInput from '../components/CadQuantityInput.svt'
 import RunoutControls from '../components/RunoutControls.svt'
 import {numericRectangle,numericSlotSources} from '../app/numericSketchAuthoring'
+import {ellipseSketchCurve,resizeSlot,slotDimensions,slotMatchesSketch,tangentArc,tangentArcConstraint,type SlotDefinition} from '../app/sketchPrimitives'
+import {projectSketchToPlane,type ProjectedSketch} from '../app/sketchProjection'
+import {projectSolidFaceToPlane} from '../kernel/solidFaceSketch'
 import {type SurfaceBoundaryReport,type SurfaceBoundaryOptions} from '../kernel/solidSurfaceDiagnostics'
 import { computed, nextTick, onUnmounted, reactive, ref, shallowRef, watch, watchEffect } from 'svet'
 import {solidVertexCount} from '../kernel/solidMeasurements'
 import {isSolidProfileEdit,type SolidProfileEditOptions} from '../kernel/solidProfileEdit'
-import {combineSketchProfiles,sketchProfileRegions} from '../app/retainedSketchProfile'
+import {combineSketchProfiles,sketchProfileRegionDisplay,sketchProfileRegions} from '../app/retainedSketchProfile'
 import {isSolidSceneEdit} from '../kernel/solidSceneEdit'
 import {isSolidBodyEdit,type SolidBodyEditOptions} from '../kernel/solidBodyEdit'
+import {canRedoFullRound,canUndoFullRound} from '../app/directExactFullRound'
+import type {SolidFullRoundAction} from '../kernel/solidFullRound'
 import {assignSolidMaterial} from '../kernel/solidMaterial'
 import { stringifyMeshJson } from '../exchange/meshJson'
 import { PickCycle, pickDirectMesh, pickDirectMeshHits, type PickHit } from '../app/directPicking'
@@ -46,7 +53,7 @@ import { activeFrame, coordinateSystemLabel, COORDINATE_SYSTEMS, frameDeltaToWor
 import { cplaneFrame, cplaneFromFrame, pivotFrame, savedPivot, snapPivot, withSavedPivot, type PivotSnap } from '../app/directPivots'
 import { rememberEdgeFeature, recallEdgeFeature, type EdgeFeatureMemory } from '../app/edgeFeatureEditing'
 import { createDirectClipboardPayload, parseDirectClipboardPayload, pasteDirectClipboardPayload } from '../app/directClipboard'
-import { documentUnit, fromMillimetres } from '../app/documentUnits'
+import { DOCUMENT_LENGTH_UNITS, documentUnit, fromMillimetres, parseDocumentLengthUnit } from '../app/documentUnits'
 import { addToIsolation, isolateWithin, pruneIsolation, readIsolation, stepOutIsolation, type IsolationStack } from '../app/isolationStack'
 import ModelingFloorGrid from '../components/ModelingFloorGrid.svt'
 import ModelingGridControls from '../components/ModelingGridControls.svt'
@@ -59,10 +66,12 @@ import { resolveModelingSnap, type SnapKind, type SnapGeometry } from '../app/mo
 import CommandPalette from '../components/CommandPalette.svt'
 import type {NurbsCurve,NurbsScreenProjection} from '../kernel/nurbsCurve'
 import { bodyPoints, DirectHistory, directBodiesScad, parseDirectDocument, serializeDirectDocument, type DirectBody, type DirectDocument, type DirectSketch, type Point2 } from '../app/directModeling'
+import type { LiveBodyPattern } from '../app/liveBodyPattern'
 import type {SolidSketchEditOptions} from '../kernel/solidSketchEdit'
 import { validateSimpleSketch, slotSketch, sampleCurve, bakeSketch, trimSketchConstraints, worldPoint, xyPlane, unit3, cross3, type SketchPlane, type Vec3 } from '../app/directSketchGeometry'
-import { droppedConstraintsNotice } from '../app/sketchConstraints'
+import { droppedConstraintsNotice, droppedDimensionsNotice } from '../app/sketchConstraints'
 import { pruneSketchCurveConstraints, dropCurveConstraintsTo, droppedCurveConstraintsNotice } from '../app/sketchCurveConstraints'
+import { sketchConstraintGlyphs, removeSketchConstraintRef, isSketchConstraintRef, type SketchConstraintRef } from '../app/sketchConstraintGlyphs'
 import { storageGet, storageSet } from '../core/safeStorage'
 import type {SolidBooleanOptions} from '../kernel/solidBoolean'
 import { defaultDirectCamera, directExtrusionTool, projectDirectPoint, unprojectDirectXY, unprojectDirectPlane } from '../app/directModelingTools'
@@ -93,7 +102,7 @@ import DraftConflictCopies from './directModeler/DraftConflictCopies.svt'
 import { useFileExchange } from './directModeler/useFileExchange'
 import { useDisplayAndSnapQueues } from './directModeler/useDisplayAndSnapQueues'
 import { useViewportLayerAndPolygons } from './directModeler/useViewportLayerAndPolygons'
-import { rovingTabStopKey } from './directModeler/rovingTabStop'
+import { rovingTabStopKey, rowButtonArrowKey } from './directModeler/rovingTabStop'
 const props = defineProps<{ open: boolean; locale: string; canAppend: boolean; remainingSource: number; embedded?: boolean; initialDocument?: DirectDocument; initialSelection?: string; seedDocument?: DirectDocument | null; appendBodies?: { bodies: DirectBody[]; token: number; group?: { name: string; source: string; replaces: string | null } } | null; paletteRequest?: number }>()
 const emit = defineEmits<{ backend: [gpu: boolean]; close: []; append: [source: string]; toMesh: []; 'edit-group': [request: { name: string; source: string; replaces: string | null }] }>()
 const ru = computed(() => props.locale === 'ru')
@@ -151,6 +160,35 @@ const undoable = ref(false), redoable = ref(false)
 const selection = ref(props.initialSelection ?? ''), mode = ref<'2d' | '3d'>('2d'), tool = ref<'select' | 'rectangle' | 'circle' | 'arc' | 'polyline' | 'trim' | 'slot'>('select')
 const draftCursor=ref<Point2|null>(null)
 const slotWidth=ref(5), slotWidthValid=ref(true)
+const slotLength=computed({get:()=>slotDimensions({a:draftPoint.value,b:draftEnd.value,width:slotWidth.value})?.length??NaN,set:(length:number)=>{const next=Number.isFinite(length)?resizeSlot({a:draftPoint.value,b:draftEnd.value,width:slotWidth.value},{length}):null;slotLengthValid.value=!!next;if(next){draftEnd.value=next.b;draftEndValid.value=[true,true]}}}),slotLengthValid=ref(true)
+const ellipseRadiusB=ref(10),ellipseRotation=ref(0),ellipseValid=ref([true,true]),ellipseError=ref('')
+function createEllipse(){ellipseError.value='';if(!draftPointValid.value.every(Boolean)||!draftRadiusValid.value||!ellipseValid.value.every(Boolean)){ellipseError.value=presentKernelError(new DirectInputError('DIRECT_SKETCH_ELLIPSE_INPUT','x','ellipse'),props.locale==='ru'?'ru':'en').message;return}
+ let curve;try{curve=ellipseSketchCurve({center:[...draftPoint.value] as Point2,radiusA:draftRadius.value,radiusB:ellipseRadiusB.value,rotation:ellipseRotation.value})}catch(e){ellipseError.value=presentKernelError(e,props.locale==='ru'?'ru':'en').message;return}
+ run(()=>addSketch(sampleCurve(curve),true,curve,undefined,()=>{draft.value=[];draftCursor.value=null;tool.value='select'}))}
+const tangentArcEnd=ref<'start'|'end'>('end')
+const tangentArcCurve=computed(()=>{const s=selectedSketch.value;return tool.value==='arc'&&s&&!s.closed&&!s.analytic&&!s.retainedProfile&&draftPointValid.value.every(Boolean)?tangentArc(s,tangentArcEnd.value,[...draftPoint.value] as Point2):null})
+// The arc lives in the polyline's plane and keeps a persistent tangency to the end segment it continues.
+// Projection adds exact sketches without changing the sources: Shift-selected sketches go onto the plane of the first
+// selected sketch, a lone sketch on another plane goes onto the active plane, and a selected body face goes onto the
+// active plane. Refusals keep the document unchanged.
+function projectSketch(){
+ error.value=''
+ const sketch=selectedSketch.value,body=selectedBody.value,lang=props.locale==='ru'?'ru':'en'
+ const sources=document.value.sketches.filter(o=>extraSelection.value.includes(o.id))
+ let projected:ProjectedSketch[]
+ try{
+  if(sketch&&sources.length){const target=sketch.plane??xyPlane();projected=sources.map(o=>projectSketchToPlane(o,target))}
+  else if(sketch){if(samePlane(sketch.plane,activePlane.value))throw new DirectInputError('DIRECT_SKETCH_PROJECTION_INPUT','Select the target sketch first, then Shift-select the sketches to project.');projected=[projectSketchToPlane(sketch,activePlane.value)]}
+  else projected=body&&selectedFace.value?projectSolidFaceToPlane(body,faceIndex.value,activePlane.value):[]
+ }catch(e){error.value=presentKernelError(e,lang).message;return}
+ if(!projected.length)return
+ run(()=>{
+  projected.forEach(p=>validateSimpleSketch(p.points,p.closed))
+  const ids=projected.map(()=>crypto.randomUUID()),supportBodyId=workplaneBodyId.value
+  void commitInWorker(()=>{const d=history.document;projected.forEach((p,i)=>d.sketches.push({id:ids[i]!,name:label('Проекция ','Projection ')+(d.sketches.length+1),points:p.points,closed:p.closed,...(p.analytic?{analytic:p.analytic}:{}),plane:JSON.parse(JSON.stringify(p.plane)),...(supportBodyId?{supportBodyId}:{})}));return d},()=>pickObject(ids[0]!,'2d'))
+ })
+}
+function createTangentArc(){const curve=tangentArcCurve.value,s=selectedSketch.value;if(!curve||!s)return;run(()=>addSketch(sampleCurve(curve),false,curve,undefined,()=>{draft.value=[];draftCursor.value=null;tool.value='select'},{plane:s.plane,curveConstraints:[tangentArcConstraint(s,tangentArcEnd.value)]}))}
 const draftPoint=ref<Point2>([0,0]),draftPointValid=ref([true,true])
 const draftRadius=ref(10),draftRadiusValid=ref(true),draftArcStart=ref(0),draftArcSweep=ref(180),draftArcValid=ref([true,true])
 const exactRoundCurve=computed(()=>{
@@ -168,7 +206,29 @@ let numericSlotGeneration=0,numericSlotAutoApply=false
 function cancelNumericSlot(){numericSlotGeneration++;numericSlotWorker.cancel();numericSlotPending.value=false;numericSlotResult.value=null;numericSlotError.value=false;numericSlotAutoApply=false}
 onUnmounted(()=>{cancelNumericSlot();numericSlotWorker.dispose()})
 const numericSlotInput=computed(()=>draftPointValid.value.every(Boolean)&&draftEndValid.value.every(Boolean)&&slotWidthValid.value?numericSlotSources(draftPoint.value,draftEnd.value,slotWidth.value,activePlane.value):null)
-function createExactSlot(){const sketch=numericSlotResult.value;if(tool.value!=='slot'||numericSlotPending.value||!sketch?.retainedProfile||!numericSlotInput.value)return;run(()=>{addSketch(sketch.points,true,undefined,sketch.retainedProfile,()=>{draft.value=[];draftCursor.value=null;tool.value='select'})})}
+function createExactSlot(){const sketch=numericSlotResult.value;if(tool.value!=='slot'||numericSlotPending.value||!sketch?.retainedProfile||!numericSlotInput.value)return;const slot:SlotDefinition={a:[...draftPoint.value] as Point2,b:[...draftEnd.value] as Point2,width:slotWidth.value};run(()=>{addSketch(sketch.points,true,undefined,sketch.retainedProfile,()=>{draft.value=[];draftCursor.value=null;tool.value='select'},{slot})})}
+// A stored slot definition rebuilds the exact slot profile when its length or width is edited later; one history step, so undo restores it.
+const slotEditWorker=createSolidPreviewWorker(),slotEditError=ref(''),slotEditPending=ref(false)
+let slotEditGeneration=0
+onUnmounted(()=>{slotEditGeneration++;slotEditWorker.cancel();slotEditWorker.dispose()})
+const selectedSlot=computed(()=>{const s=selectedSketch.value;return s?.slot&&s.retainedProfile?slotDimensions(s.slot):null})
+async function editSlot(change:{length?:number;width?:number}){
+ const s=selectedSketch.value,generation=++slotEditGeneration;slotEditError.value=''
+ if(!s?.slot)return
+ const refuse=()=>{slotEditError.value=label('Длина паза должна быть больше ширины, ширина — от 0,02 мм.','Slot length must exceed the width; width starts at 0.02 mm.')}
+ if(!slotMatchesSketch(s.slot,s.points)){slotEditError.value=label('Контур паза изменён после создания; размеры паза к нему не применяются.','The slot outline changed after creation; slot dimensions no longer apply.');return}
+ const next=Number.isFinite(change.length??0)&&Number.isFinite(change.width??0)?resizeSlot(s.slot,change):null,input=next&&numericSlotSources(next.a,next.b,next.width,s.plane??xyPlane())
+ if(!next||!input){refuse();return}
+ const source=document.value;slotEditPending.value=true
+ try{
+  const result=await slotEditWorker.run({kind:'profilePrepare',...input,tolerance:1e-7})
+  if(generation!==slotEditGeneration||document.value!==source)return
+  const built=result.document.sketches.find(o=>o.id===result.id)
+  if(!result.report.accepted||!built?.retainedProfile)throw Error('Slot profile preparation failed')
+  await commitInWorker(()=>{const d=history.document,t=d.sketches.find(o=>o.id===s.id);if(!t)return undefined;t.points=built.points;t.closed=true;t.retainedProfile=built.retainedProfile;t.slot=next;return d})
+ }catch{if(generation===slotEditGeneration)refuse()}
+ finally{if(generation===slotEditGeneration)slotEditPending.value=false}
+}
 function refreshNumericSlot(){
  const autoApply=numericSlotAutoApply;cancelNumericSlot()
  if(!props.open||tool.value!=='slot'||!numericSlotInput.value)return
@@ -328,7 +388,7 @@ const previewWorker=createSolidPreviewWorker()
 let previewGeneration=0,previewIdentity=''
 const solidPreviewResult=shallowRef<DirectDocument|null>(null), previewPending=ref(false)
 // C4: the inspector field and scene objects a failed calculation points at.
-const errorField=ref(''), invalidSceneIds=shallowRef<readonly string[]>([])
+const errorField=ref(''), invalidSceneIds=shallowRef<readonly string[]>([]), invalidTriangles=shallowRef<ReadonlyMap<string,ReadonlySet<number>>>(new Map())
 function markError(error:unknown){
  const presented=presentKernelError(error,props.locale==='ru'?'ru':'en')
  // Curve/surface refusals of the NURBS commands point at their chosen inputs, others at the current selection.
@@ -342,8 +402,12 @@ function markError(error:unknown){
   :[]
  errorField.value=presented.field??''
  invalidSceneIds.value=presented.targetIds.length?presented.targetIds:fallback
+ // C4: a face/edge refusal tints only the selected subshape in the GPU viewport.
+ const body=selectedBody.value
+ const triangles=body&&isTopologyReadyFor(body)?invalidSubshapeTriangles(presented,topology.value,{faceIndexes:openingFaces.value.length?openingFaces.value:[faceIndex.value],edgeIndexes:edgeIndexes.value.length?edgeIndexes.value:[edgeIndex.value]}):[]
+ invalidTriangles.value=body&&triangles.length?new Map([[body.id,new Set(triangles)]]):new Map()
 }
-function clearErrorMark(){errorField.value='';invalidSceneIds.value=[]}
+function clearErrorMark(){errorField.value='';invalidSceneIds.value=[];invalidTriangles.value=new Map()}
 // keepPreview: a parameter edit of the same operation leaves the last preview on screen until its replacement arrives (no blinking).
 function invalidateSolidPreview(keepPreview=false) {
  clearTimeout(previewTimer);previewGeneration++;previewWorker.cancel();previewPending.value=false
@@ -362,13 +426,12 @@ function translationPreviewIds(ids:string[]){return [...new Set([...ids,...docum
 const extraSelection=ref<string[]>([]),pickMode=ref<'body'|'face'|'edge'|'vertex'>('body'),vertexIndexes=ref<number[]>([]),faceIndex=ref(-1),edgeIndex=ref(-1),edgeIndexes=ref<number[]>([]),openingFaces=ref<number[]>([])
 // The object selection of each history state, so Undo/Redo restores what was selected there.
 const selectionHistory=createSelectionHistory()
-watch([selection,extraSelection],([primary,extra])=>selectionHistory.remember(history.stateToken,{primary,extra}),{immediate:true})
 function recallHistorySelection(){
  const ids=new Set([...documentObjects(document.value),...document.value.sourceBodies??[]].map(o=>o.id))
  const saved=selectionHistory.recall(history.stateToken,id=>ids.has(id))
  if(!saved)return
- if(saved.primary!==selection.value){faceIndex.value=edgeIndex.value=-1;edgeIndexes.value=[];openingFaces.value=[]}
  selection.value=saved.primary;extraSelection.value=[...saved.extra]
+ subshapeSelection.restore(saved.subshape??null)
 }
 const workplaneOutline=ref<Point2[][]>([])
 const workplaneBodyId=ref(''), choosingSketchFace=ref(false)
@@ -408,7 +471,7 @@ function surfaceInputKey(e:KeyboardEvent,role:number){
 
 const boxSelect=ref(false),selectionBox=ref<{start:Point2;end:Point2;pane:Pane}|null>(null),gizmoMode=ref<'move'|'rotate'|'scale'>('move')
 const SKETCH_TOOLS=['select','rectangle','circle','arc','slot','trim','polyline'] as const,sketchToolFocus=ref(''),sketchToolStop=computed(()=>(SKETCH_TOOLS as readonly string[]).includes(sketchToolFocus.value)?sketchToolFocus.value:(SKETCH_TOOLS as readonly string[]).includes(tool.value)?tool.value:'select')
-const sketchToolKey=(e:KeyboardEvent)=>{const next=rovingTabStopKey(e,SKETCH_TOOLS,sketchToolStop.value);if(next)sketchToolFocus.value=next},gizmoModeKey=(e:KeyboardEvent)=>{const next=rovingTabStopKey(e,['move','rotate','scale'],gizmoMode.value);if(next)gizmoMode.value=next as typeof gizmoMode.value}
+const sketchToolKey=(e:KeyboardEvent)=>{const next=rovingTabStopKey(e,SKETCH_TOOLS,sketchToolStop.value);if(next)sketchToolFocus.value=next},pickModeKey=(e:KeyboardEvent)=>{const next=rovingTabStopKey(e,['body','face','vertex','edge'],pickMode.value);if(next){pickMode.value=next as typeof pickMode.value;advancedOp.value=null;boxSelect.value=false}},gizmoModeKey=(e:KeyboardEvent)=>{const next=rovingTabStopKey(e,['move','rotate','scale'],gizmoMode.value);if(next)gizmoMode.value=next as typeof gizmoMode.value}
 // Vertex editing of polygon bodies: drag selected vertices in the screen plane, one undo step on release.
 let vertexDrag:{svg:SVGSVGElement;pointer:number;start:Point2;ids:number[];before:DirectDocument;moved:boolean;inverse:DOMMatrix|null}|null=null
 // Tessellated bodies duplicate vertices per face; group indices by position so a drag moves the whole corner.
@@ -469,6 +532,17 @@ watch(() => props.open, async open => {
 }, { immediate: true })
 
 const selectedSketch = computed(() => document.value.sketches.find(s => s.id === selection.value))
+// A constraint glyph on the 2D canvas selects one stored constraint; Delete removes it instead of the sketch.
+const selectedConstraint = ref<SketchConstraintRef|null>(null)
+watch(selection, id => { if (selectedConstraint.value?.sketchId !== id) selectedConstraint.value = null })
+const constraintGlyphs = computed(() => sketchConstraintGlyphs(visibleSketches.value, views.value['2d'] / 40))
+function selectConstraint(ref: SketchConstraintRef) { selection.value = ref.sketchId; extraSelection.value = []; selectedConstraint.value = { sketchId: ref.sketchId, source: ref.source, index: ref.index } }
+function removeSelectedConstraint() {
+  const ref = selectedConstraint.value, sketch = ref && document.value.sketches.find(s => s.id === ref.sketchId)
+  const next = sketch && ref ? removeSketchConstraintRef(sketch, ref) : null
+  selectedConstraint.value = null
+  if (next) updateDimensionSketch(next)
+}
 function changeBodyMaterial(event:Event) {
  const color=(event.target as HTMLInputElement).value
  void commitInWorker(()=>assignSolidMaterial(snapDocument.value,selectedIds.value,{...selectedBody.value?.material,name:'Custom',color}))
@@ -485,6 +559,15 @@ function instanceArrayOptions(source:DirectDocument,options:typeof advanced.valu
  const pathId=source.sketches.find(s=>ids.includes(s.id))?.id??source.curves?.find(c=>ids.includes(c.id))?.id
  return {sourceId,array:{kind:options.arrayKind,count:options.arrayCount,distance:options.distance,pathId,align:options.arrayAlign}}
 }
+/** Live array (C3): a generated member edits its source body; the parameters stay on the source. */
+function livePatternSourceId(source:DirectDocument){const body=source.bodies.find(b=>b.id===selection.value);return body?.instance?.pattern?body.instance.sourceId:body?.id??selection.value}
+function livePatternOptions(options:typeof advanced.value):LiveBodyPattern|null{
+ const center:[number,number,number]=[options.patternCenterX,options.patternCenterY,options.patternCenterZ]
+ return options.patternKind==='grid'?{kind:'grid',rows:options.patternRows,columns:options.patternColumns,spacing:[options.patternSpacingX,options.patternSpacingY]}
+  :options.patternKind==='radial'?{kind:'radial',count:options.patternCount,axis:options.patternAxis,center}
+  :options.patternKind==='mirror'?{kind:'mirror',axis:options.patternAxis,center}:null
+}
+const livePatternSource=computed(()=>document.value.bodies.find(b=>b.id===livePatternSourceId(document.value)))
 const selectedNurbsCurve = computed(() => document.value.curves?.find(s => s.id === selection.value))
 const selectedNurbsSurface = computed(() => document.value.surfaces?.find(s => s.id === selection.value))
 const selectedNurbs = computed(() => selectedNurbsCurve.value ?? selectedNurbsSurface.value)
@@ -760,7 +843,7 @@ function surfaceInputLabel(i:number) {
  return advancedOp.value==='nurbs-sweep'?(i===0?label('Профиль','Profile'):label('Путь','Path')):label('Сечение ','Section ')+(i+1)
 }
 function beginAdvanced(kind:typeof advancedOp.value) {
- if(['push','chamfer','edge-fillet','shell','split'].includes(kind??'')) {
+ if(['push','chamfer','edge-fillet','shell','split','full-round'].includes(kind??'')) {
   const instance=document.value.bodies.find(body=>body.instance&&selectedIds.value.includes(body.id))
   if(instance)throw Error(label('Измените источник или отсоедините экземпляр: ','Edit the source or detach the instance: ')+instance.name)
  }
@@ -779,6 +862,10 @@ function beginAdvanced(kind:typeof advancedOp.value) {
  if(kind==='loft'||kind==='nurbs-loft'||kind==='nurbs-sweep'||kind==='nurbs-patch'){loftPreviewId.value=crypto.randomUUID();mode.value='3d';surfaceInputs.value=[...selectedIds.value];surfaceReversed.value=surfaceInputs.value.map(()=>false)}
  if(kind==='instance-create'){loftPreviewId.value=crypto.randomUUID();advanced.value={...advanced.value,x:10,y:0,z:0};mode.value='3d'}
  if(kind==='instance-array'){loftPreviewId.value=crypto.randomUUID();advanced.value={...advanced.value,distance:10,axis:'x',arrayKind:[...document.value.sketches,...document.value.curves??[]].some(s=>selectedIds.value.includes(s.id))?'path':'step'};mode.value='3d'}
+ if(kind==='live-pattern'){const p=livePatternSource.value?.livePattern,a=advanced.value;mode.value='3d'
+  if(!p)advanced.value={...a,patternKind:'grid',patternRows:2,patternColumns:3,patternSpacingX:15,patternSpacingY:25}
+  else if(p.kind==='grid')advanced.value={...a,patternKind:'grid',patternRows:p.rows,patternColumns:p.columns,patternSpacingX:p.spacing[0],patternSpacingY:p.spacing[1]}
+  else advanced.value={...a,patternKind:p.kind,patternCount:p.kind==='radial'?p.count:a.patternCount,patternAxis:p.axis,patternCenterX:p.center[0],patternCenterY:p.center[1],patternCenterZ:p.center[2]}}
  if(kind==='instance-place'&&selectedBody.value?.instance){const m=selectedBody.value.instance.matrix;advanced.value={...advanced.value,x:m[0][3],y:m[1][3],z:m[2][3]};mode.value='3d'}
  if(kind==='curve'&&selectedSketch.value?.analytic){const a=selectedSketch.value.analytic;advanced.value={...advanced.value,cx:a.center[0],cy:a.center[1],radius:a.radius,start:a.start,sweep:a.sweep}}
 }
@@ -936,6 +1023,11 @@ watch(()=>[props.open,bodyEditRevision.value,advancedOp.value,document.value,sel
     if(generation===bodyEditGeneration){bodyEditResult.value=result.document;curveOffsetState.value=result}
     return
    }
+   if(operation==='full-round'){
+    const result=await bodyEditWorker.run({kind:'fullRound',document:source,options:{id:options.id,action:options.fullRoundAction,faces:[options.fullRoundFaceA,options.fullRoundFaceB,options.fullRoundFaceC],segments:options.fullRoundSegments}})
+    if(generation===bodyEditGeneration)bodyEditResult.value=result
+    return
+   }
    if(operation==='nurbs-point-trim'){
     const dimension=source.curves?.find((c:SolidNurbsCurve)=>c.id===options.id)?.curve.controlPoints[0]?.length
     const result=await bodyEditWorker.run({kind:'nurbsEdit',document:source,options:screenPick?{kind:'trim-screen-point',id:options.id,...screenPick,keep:options.end}:{kind:'trim-point',id:options.id,point:dimension===2?[options.x,options.y]:[options.x,options.y,options.z],keep:options.end,maxDistance:options.profileGap}})
@@ -943,8 +1035,8 @@ watch(()=>[props.open,bodyEditRevision.value,advancedOp.value,document.value,sel
     return
    }
    if(isSolidSceneEdit(operation)){
-    const array=operation==='instance-array'?instanceArrayOptions(source,options):undefined
-    const result=await bodyEditWorker.run({kind:'sceneEdit',document:source,options:{operation,id:array?.sourceId??options.id,ids:[...selectedIds.value],createdId:loftPreviewId.value,x:options.x,y:options.y,z:options.z,axis:options.axis,angle:options.angle,scale:options.scale,array:array?.array}})
+    const array=operation==='instance-array'?instanceArrayOptions(source,options):undefined,live=operation==='live-pattern'
+    const result=await bodyEditWorker.run({kind:'sceneEdit',document:source,options:{operation,id:array?.sourceId??(live?livePatternSourceId(source):options.id),livePattern:live?livePatternOptions(options):undefined,ids:[...selectedIds.value],createdId:loftPreviewId.value,x:options.x,y:options.y,z:options.z,axis:options.axis,angle:options.angle,scale:options.scale,array:array?.array}})
     if(generation===bodyEditGeneration)bodyEditResult.value=result
     return
    }
@@ -1031,10 +1123,26 @@ const profileRegionChoices=computed(()=>{
  if(!operation||!advancedPreview.value.document)return []
  try{
   const inputs=surfaceInputs.value.map(id=>document.value.sketches.find(s=>s.id===id)!)
-  const regions=sketchProfileRegions(combineSketchProfiles(inputs,operation).retainedProfile!)
-  return regions.length>1?regions:[]
+  const profile=combineSketchProfiles(inputs,operation).retainedProfile!,regions=sketchProfileRegions(profile)
+  if(regions.length<2)return []
+  const display=sketchProfileRegionDisplay(profile)
+  const plane=inputs[0]?.plane??{origin:[0,0,0],u:[1,0,0],v:[0,1,0]}
+  return regions.map((r,i)=>({...r,display:display[i]??[],plane}))
  }catch{return []}
 })
+function profileRegionPath(region:{display:Point2[][];plane:{origin:number[];u:number[];v:number[]}},pane:Pane){
+ const {origin:o,u,v}=region.plane
+ const at=(p:Point2)=>pane==='2d'?project(p,pane):project([0,1,2].map(k=>o[k]+u[k]*p[0]+v[k]*p[1]),pane)
+ return region.display.map(loop=>'M '+loop.map(p=>at(p).join(',')).join(' L ')+' Z').join(' ')
+}
+// C9 region pick: hover highlights a region in the 2D viewport, click / Enter / Space toggles it.
+const hoveredProfileRegion=ref(-1)
+watch(profileRegionChoices,()=>{hoveredProfileRegion.value=-1})
+function pickProfileRegion(index:number){
+ const excluded=advanced.value.profileExcludedRegions.includes(index)
+ if(!excluded&&advanced.value.profileExcludedRegions.length>=profileRegionChoices.value.length-1)return
+ toggleProfileRegion(index,excluded)
+}
 function toggleProfileRegion(index:number,keep:boolean){
  const excluded=advanced.value.profileExcludedRegions.filter(i=>i!==index)
  advanced.value.profileExcludedRegions=keep?excluded:[...excluded,index].sort((a,b)=>a-b)
@@ -1143,6 +1251,7 @@ const {
   pickMode,
   hovered,
   invalidIds: invalidSceneIds,
+  invalidTriangles,
   extrusionMode,
   previewBody,
   previewReplacesTarget,
@@ -1275,7 +1384,7 @@ function trimAt(id:string,p:Point2){void commitInWorker(()=>{
  const d=history.document,s=d.sketches.find(s=>s.id===id);if(!s)return
  let best=Infinity,index=0,t=0
  for(let i=0;i<(s.closed?s.points.length:s.points.length-1);i++){const a=s.points[i],b=s.points[(i+1)%s.points.length],vx=b[0]-a[0],vy=b[1]-a[1],f=Math.max(0,Math.min(1,((p[0]-a[0])*vx+(p[1]-a[1])*vy)/(vx*vx+vy*vy))),dist=Math.hypot(p[0]-a[0]-f*vx,p[1]-a[1]-f*vy);if(dist<best){best=dist;index=i;t=f}}
- const {sketches:pieces,dropped}=trimSketchConstraints(s,index,t,d.sketches.filter(o=>samePlane(o.plane,s.plane)));const curves=dropCurveConstraintsTo(d.sketches,id);if(dropped.length||curves.dropped.length)notice.value=[droppedConstraintsNotice(dropped,props.locale),droppedCurveConstraintsNotice(curves.dropped,props.locale)].filter(Boolean).join(' ');pieces.forEach((p,i)=>{if(i)p.id=crypto.randomUUID()});d.sketches=curves.sketches.filter(o=>o.id!==id);d.sketches.push(...pieces);return d
+ const {sketches:pieces,dropped,droppedCurve,droppedDimensions}=trimSketchConstraints(s,index,t,d.sketches.filter(o=>samePlane(o.plane,s.plane)));const curves=dropCurveConstraintsTo(d.sketches,id);if(dropped.length||droppedDimensions.length||curves.dropped.length||droppedCurve.length)notice.value=[droppedConstraintsNotice(dropped,props.locale),droppedDimensionsNotice(droppedDimensions,props.locale),droppedCurveConstraintsNotice([...curves.dropped,...droppedCurve],props.locale)].filter(Boolean).join(' ');pieces.forEach((p,i)=>{if(i)p.id=crypto.randomUUID()});d.sketches=curves.sketches.filter(o=>o.id!==id);d.sketches.push(...pieces);return d
 })}
 
 function run(action: () => void) { error.value = ''; try { action() } catch (e) { error.value = e instanceof Error ? e.message : String(e) } }
@@ -1386,6 +1495,14 @@ let commitQueue:Promise<unknown>=Promise.resolve()
  * commit settled (so it sees the latest committed state), the worker runs the authoritative
  * parser, and the result commits only if the history did not move meanwhile (Undo, another
  * commit); a stale result is dropped. Errors land in `error`, as `run()` reports them. */
+const UNIT_LABELS={mm:['мм','mm'],cm:['см','cm'],m:['м','m'],in:['дюйм','in']} as const
+/** Document units (N5): metadata only, geometry stays in millimetres; unknown values are refused. */
+function setDocumentUnits(value:unknown){
+ let unit
+ try{unit=parseDocumentLengthUnit(value)}catch(e){error.value=label('Неизвестная единица длины: '+String(value)+'. Допустимо: мм, см, м, дюйм.','Unknown length unit: '+String(value)+'. Allowed: mm, cm, m, in.');return}
+ if(unit===documentUnit(history.document))return
+ void commitInWorker(()=>{const d=history.document;if(unit==='mm')delete d.units;else d.units=unit;return d},()=>{notice.value=label('Единицы документа: '+UNIT_LABELS[unit][0]+'. STL читается и пишется в этих единицах.','Document units: '+UNIT_LABELS[unit][1]+'. STL is read and written in these units.')})
+}
 function commitInWorker(build:()=>DirectDocument|undefined,after?:(next:DirectDocument)=>void,onError?:(message:string)=>void):Promise<boolean>{
  error.value=''
  const task=commitQueue.then(async()=>{
@@ -1416,11 +1533,11 @@ async function commitWorkerResult(next:DirectDocument):Promise<boolean>{
  if(!await history.commitAsync(async()=>next,validateLocked))return false
  finishCommit(added,next);return true
 }
-function cancelHistoryRestore(){historyGeneration++;historyWorker.cancel();history.cancelRestore();historyPending.value=false;loadingLatestDraft.value=false}
+function cancelHistoryRestore(){historyRestoring=false;historyGeneration++;historyWorker.cancel();history.cancelRestore();historyPending.value=false;loadingLatestDraft.value=false}
 async function undo(redo = false) {
  cancelCommand();error.value=''
  const generation=++historyGeneration,target=history
- historyMode.value='restore';historyPending.value=true
+ historyMode.value='restore';historyPending.value=true;historyRestoring=true
  // The history button becomes disabled; keep Escape routed to this workspace.
  workspace.value?.focus()
  try{
@@ -1433,24 +1550,24 @@ async function undo(redo = false) {
   historyPending.value=false
   if(applied&&restored){sync(restored);recallHistorySelection()}
  }catch(e){if(generation===historyGeneration)error.value=e instanceof Error?e.message:String(e)}
- finally{if(generation===historyGeneration)historyPending.value=false}
+ finally{if(generation===historyGeneration){historyPending.value=false;historyRestoring=false;rememberSelection()}}
 }
 watch(()=>[props.open,document.value,lockedIds.value.join(','),activeGroup.value],()=>{if(historyPending.value)cancelHistoryRestore()},{flush:'sync'})
 onUnmounted(()=>{cancelHistoryRestore();historyWorker.dispose();commitWorker.dispose()})
 /** Validates the outline here (throws like before), commits in the worker, then selects the new
  * sketch and runs `after` (draft reset, tool switch) only once the commit landed. */
-function addSketch(points: Point2[], closed: boolean, analytic?: import('../app/directSketchGeometry').AnalyticCurve,retainedProfile?:import('../kernel/geometry/brepProfile').BrepProfile,after?:()=>void) {
+function addSketch(points: Point2[], closed: boolean, analytic?: import('../app/directSketchGeometry').AnalyticCurve,retainedProfile?:import('../kernel/geometry/brepProfile').BrepProfile,after?:()=>void,extra?:{plane?:unknown;curveConstraints?:import('../app/sketchCurveConstraints').SketchCurveConstraint[];slot?:SlotDefinition}) {
   validateSimpleSketch(points,closed)
-  const id = crypto.randomUUID(), plane = JSON.parse(JSON.stringify(activePlane.value)), supportBodyId = workplaneBodyId.value
+  const id = crypto.randomUUID(), plane = JSON.parse(JSON.stringify(extra&&'plane' in extra?extra.plane??null:activePlane.value)), supportBodyId = workplaneBodyId.value
   void commitInWorker(() => {
     const d = history.document
-    d.sketches.push({ id, name: label('Эскиз ', 'Sketch ') + (d.sketches.length + 1), points, closed, analytic, ...(retainedProfile?{retainedProfile}:{}), plane, ...(supportBodyId?{supportBodyId}:{}) })
+    d.sketches.push({ id, name: label('Эскиз ', 'Sketch ') + (d.sketches.length + 1), points, closed, analytic, ...(retainedProfile?{retainedProfile}:{}), ...(plane?{plane}:{}), ...(supportBodyId?{supportBodyId}:{}), ...(extra?.curveConstraints?.length?{curveConstraints:extra.curveConstraints}:{}), ...(extra?.slot?{slot:extra.slot}:{}) })
     return d
   }, () => { pickObject(id,'2d'); after?.() })
 }
 function beginSketch(value: typeof tool.value) {
   cancelGesture(); operation.value = null; advancedOp.value = null; boxSelect.value = false
-  choosingSketchFace.value=false;draftPoint.value=[0,0];draftPointValid.value=[true,true];draftRadius.value=10;draftRadiusValid.value=true;draftArcStart.value=0;draftArcSweep.value=180;draftArcValid.value=[true,true];draftSize.value=[20,10];draftSizeValid.value=[true,true];draftEnd.value=[20,0];draftEndValid.value=[true,true];tool.value = value; mode.value = workplaneBodyId.value ? '3d' : '2d'; sketchPaneOpen.value = true
+  choosingSketchFace.value=false;ellipseError.value='';slotLengthValid.value=true;draftPoint.value=[0,0];draftPointValid.value=[true,true];draftRadius.value=10;draftRadiusValid.value=true;draftArcStart.value=0;draftArcSweep.value=180;draftArcValid.value=[true,true];draftSize.value=[20,10];draftSizeValid.value=[true,true];draftEnd.value=[20,0];draftEndValid.value=[true,true];tool.value = value; mode.value = workplaneBodyId.value ? '3d' : '2d'; sketchPaneOpen.value = true
 }
 const canExtrudeSketch = computed(() => !!selectedSketch.value?.closed && tool.value === 'select' && !draft.value.length)
 function finish(closed: boolean) { run(() => { if (draft.value.length < (closed ? 3 : 2)) return; addSketch(draft.value, closed, undefined, undefined, () => { draft.value = []; draftCursor.value=null; tool.value = 'select' }) }) }
@@ -1525,7 +1642,7 @@ const extraTargetChoices=computed(()=>document.value.bodies.filter(b=>b.id!==tar
 function sweepBodyOptions(operation:string|null,a:typeof advanced.value){
  if(operation!=='nurbs-sweep'||a.sweepResult==='surface')return {}
  const [targetId='',...targetIds]=a.sweepResult==='new'?[]:[a.sweepTarget,...a.sweepExtraTargets.filter(id=>id!==a.sweepTarget)]
- return {body:{operation:a.sweepResult,targetId,targetIds,name:label('Тело протяжки','Sweep body'),tessellation:brepSegments.value}}
+ return {body:{operation:a.sweepResult,targetId,targetIds,name:label('Тело протяжки','Sweep body'),tessellation:brepSegments.value,pathTolerance:a.sweepPathTolerance}}
 }
 function setSweepResult(mode:SweepResultMode){const a=advanced.value;a.sweepResult=mode;if(mode!=='surface'&&mode!=='new'&&!document.value.bodies.some(b=>b.id===a.sweepTarget))a.sweepTarget=document.value.bodies.find(b=>b.brep)?.id??document.value.bodies[0]?.id??''}
 function extrusionOptions(id='preview') { return {sketchIds:[...profileIds.value],height:height.value,offset:baseZ.value,operation:extrusionMode.value,targetId:targetBody.value,targetIds:[...extraTargetIds.value],id,segments:brepSegments.value} }
@@ -2001,6 +2118,7 @@ const commandHint = computed(() => {
   if (advancedOp.value === 'nurbs-prepare') return label('Подготовка меняет базис обеих поверхностей. Проверьте отклонение и подтвердите.', 'Preparation changes both surface bases. Check the deviation and confirm.')
   if (advancedOp.value === 'profile-difference') return label('Выберите основной профиль. Остальные вырезают из него области. Enter — применить, Esc — отменить.','Choose the target profile. The other profiles remove material from it. Enter applies, Esc cancels.')
   if (advancedOp.value === 'profile-intersection') return label('Оставьте общую область выбранных профилей. Enter — применить, Esc — отменить.','Keep the common region of the selected profiles. Enter applies, Esc cancels.')
+  if (advancedOp.value === 'profile-xor') return label('Оставьте области, принадлежащие ровно одному из выбранных профилей. Enter — применить, Esc — отменить.','Keep regions covered by exactly one of the selected profiles. Enter applies, Esc cancels.')
   if (advancedOp.value === 'profile-union') return label('Объедините замкнутые профили. Линии и круговые дуги сохраняются. Enter — применить, Esc — отменить.','Union closed profiles. Lines and circular arcs are retained. Enter applies, Esc cancels.')
   if (advancedOp.value === 'profile-prepare') return label('Соберите один замкнутый профиль. Допуск добавляет прямые соединения; Enter — применить, Esc — отменить.','Prepare one closed profile. Tolerance adds straight connectors; Enter applies, Esc cancels.')
   if (advancedOp.value === 'nurbs-point-trim') return label('Задайте точку и сохраняемый конец. Зелёный — результат; Enter применяет, Esc отменяет.','Set the cut point and retained endpoint. Green is the result; Enter applies, Esc cancels.')
@@ -2519,7 +2637,7 @@ function keydown(e: KeyboardEvent) {
     if (k === '?') showHelp.value = !showHelp.value
   }
   if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'y')) { e.preventDefault(); e.stopPropagation(); undo(e.shiftKey || e.key.toLowerCase() === 'y') }
-  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove() }
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (selectedConstraint.value) removeSelectedConstraint(); else remove() }
   if (e.key === 'Escape' && (gesture || draft.value.length)) { e.preventDefault(); e.stopPropagation(); cancelGesture() }
 }
 
@@ -2666,8 +2784,10 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
     const next = parseDirectDocument(stringifyMeshJson(seed))
     next.blenderProjectId ??= crypto.randomUUID()
     cancelGesture()
-    history.commit(next)
-    selection.value = next.bodies[0]?.id ?? ''
+    const first = next.bodies[0]?.id ?? ''
+    // `next` is a fresh authoritative parse: hand it over instead of parsing it a second time.
+    history.commitParsed(next)
+    selection.value = first
     extraSelection.value = []; faceIndex.value = edgeIndex.value = -1
     edgeIndexes.value = []; openingFaces.value = []
     operation.value = null; advancedOp.value = null; previewBody.value = null
@@ -2914,14 +3034,14 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
               <button class="tool-icon" :title="label('Скрыть панель эскизов', 'Hide sketch pane')" :aria-label="label('Скрыть панель эскизов', 'Hide sketch pane')" @click="toggleSketchPane(false)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
             </template>
             <template v-else>
-              <button class="tool-icon" :title="label('Тела','Bodies')" :aria-label="label('Тела','Bodies')" :aria-pressed="pickMode==='body'" @click="pickMode='body';advancedOp=null;boxSelect=false"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" fill-opacity="0.35" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path :d="TOOL_ICONS.body" /></svg></button>
-              <button class="tool-icon" :title="label('Грани','Faces')" :aria-label="label('Грани','Faces')" :aria-pressed="pickMode==='face'" @click="pickMode='face';advancedOp=null;boxSelect=false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 7l8-4 8 4-8 4z" fill="currentColor" fill-opacity="0.45" /><path :d="TOOL_ICONS.face" /></svg></button>
+              <button class="tool-icon" :title="label('Тела','Bodies')" :aria-label="label('Тела','Bodies')" :aria-pressed="pickMode==='body'" :tabindex="pickMode==='body'?0:-1" data-roving="body" @keydown="pickModeKey" @click="pickMode='body';advancedOp=null;boxSelect=false"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" fill-opacity="0.35" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path :d="TOOL_ICONS.body" /></svg></button>
+              <button class="tool-icon" :title="label('Грани','Faces')" :aria-label="label('Грани','Faces')" :aria-pressed="pickMode==='face'" :tabindex="pickMode==='face'?0:-1" data-roving="face" @keydown="pickModeKey" @click="pickMode='face';advancedOp=null;boxSelect=false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 7l8-4 8 4-8 4z" fill="currentColor" fill-opacity="0.45" /><path :d="TOOL_ICONS.face" /></svg></button>
               <select v-if="pickMode==='face' && selectedBody" v-model.number="faceIndex" @keydown="faceSelectionKey" :disabled="topologyPending" :aria-label="label('Выбрать грань','Select face')" style="max-width:12rem" @change="edgeIndex=-1;edgeIndexes=[];openingFaces=[]">
                 <option :value="-1">{{ label('Выберите грань','Choose face') }}</option>
                 <option v-for="(face,i) in topology.faces" :key="i" :value="i">{{ label('Грань','Face') }} {{ i+1 }} · {{ face.center.map(v=>Number(v.toFixed(2))).join(', ') }} mm</option>
               </select>
-              <button class="tool-icon" :title="label('Вершины','Vertices')" :aria-label="label('Вершины','Vertices')" :aria-pressed="pickMode==='vertex'" @click="pickMode='vertex';advancedOp=null;boxSelect=false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 7l8-4 8 4-8 4zM4 7v10l8 4 8-4V7"/><path d="M4 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM20 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM12 8.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z" fill="currentColor"/></svg></button>
-              <button class="tool-icon" :title="label('Рёбра','Edges')" :aria-label="label('Рёбра','Edges')" :aria-pressed="pickMode==='edge'" @click="pickMode='edge';advancedOp=null;boxSelect=false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path :d="TOOL_ICONS.edge" /><path d="M12 11v10" stroke-width="3.5" /></svg></button>
+              <button class="tool-icon" :title="label('Вершины','Vertices')" :aria-label="label('Вершины','Vertices')" :aria-pressed="pickMode==='vertex'" :tabindex="pickMode==='vertex'?0:-1" data-roving="vertex" @keydown="pickModeKey" @click="pickMode='vertex';advancedOp=null;boxSelect=false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 7l8-4 8 4-8 4zM4 7v10l8 4 8-4V7"/><path d="M4 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM20 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM12 8.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z" fill="currentColor"/></svg></button>
+              <button class="tool-icon" :title="label('Рёбра','Edges')" :aria-label="label('Рёбра','Edges')" :aria-pressed="pickMode==='edge'" :tabindex="pickMode==='edge'?0:-1" data-roving="edge" @keydown="pickModeKey" @click="pickMode='edge';advancedOp=null;boxSelect=false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path :d="TOOL_ICONS.edge" /><path d="M12 11v10" stroke-width="3.5" /></svg></button>
               <button class="tool-icon" :title="label('Рамка','Box select')" :aria-label="label('Рамка','Box select')" :aria-pressed="boxSelect" @click="boxSelect=!boxSelect"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path :d="TOOL_ICONS.box" /></svg></button>
               <span v-if="selectedBody || twoSelectedBodies" class="tool-divider" aria-hidden="true"></span>
               <div v-if="selectedBody || twoSelectedBodies" class="tool-group" role="group" :aria-label="label('Булевы операции','Boolean operations')">
@@ -2964,7 +3084,7 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
               <button type="button" role="menuitem" @click="closePickCandidates">{{ label('Закрыть', 'Close') }}</button>
             </div>
             <canvas v-if="pane === '3d'" :ref="mountGpuCanvas" class="gpu-layer" :style="{visibility:gpuActive?'visible':'hidden'}" aria-hidden="true"></canvas>
-            <svg @pointerdown.capture="touchDown($event, pane)" @pointermove.capture="touchMove" @pointerup.capture="touchEnd" :viewBox="viewBox(pane)" tabindex="0" :aria-label="pane === '2d' ? label('Холст эскизов 2D', '2D sketch canvas') : label('Холст тел 3D', '3D body canvas')" @contextmenu.prevent="openPickCandidates($event, pane)" @wheel.prevent="wheelZoom($event, pane)" @pointerdown="downAt($event, pane)" @pointermove="moveAt" @pointerleave="gpuActive && (hovered = '')" @pointerup="up" @pointercancel="cancelInputGesture" @lostpointercapture="touchPointers.has($event.pointerId) ? cancelInputGesture() : !multiTouch && (gesture || manipulatorDrag || heightDrag || orbitDrag || curveDrag || cvDrag || vertexDrag || selectionBox) && cancelGesture()" @dragstart.prevent @selectstart.prevent @mousedown.prevent draggable="false">
+            <svg @pointerdown.capture="touchDown($event, pane)" @pointermove.capture="touchMove" @pointerup.capture="touchEnd" :viewBox="viewBox(pane)" tabindex="0" :aria-label="pane === '2d' ? label('Холст эскизов 2D', '2D sketch canvas') : label('Холст тел 3D', '3D body canvas')" @contextmenu.prevent="openPickCandidates($event, pane)" @wheel.prevent="wheelZoom($event, pane)" @pointerdown="selectedConstraint = null; downAt($event, pane)" @pointermove="moveAt" @pointerleave="gpuActive && (hovered = '')" @pointerup="up" @pointercancel="cancelInputGesture" @lostpointercapture="touchPointers.has($event.pointerId) ? cancelInputGesture() : !multiTouch && (gesture || manipulatorDrag || heightDrag || orbitDrag || curveDrag || cvDrag || vertexDrag || selectionBox) && cancelGesture()" @dragstart.prevent @selectstart.prevent @mousedown.prevent draggable="false">
               <defs><pattern :id="'direct-grid-' + pane" :width="sketchGridStep" :height="sketchGridStep" patternUnits="userSpaceOnUse"><path :d="`M ${sketchGridStep} 0 L 0 0 0 ${sketchGridStep}`" fill="none" stroke="var(--border)" stroke-opacity=".45" stroke-width=".5" vector-effect="non-scaling-stroke" /></pattern></defs>
               <rect v-if="pane === '2d'" x="-2000000" y="-2000000" width="4000000" height="4000000" :fill="'url(#direct-grid-' + pane + ')'" />
               <ModelingFloorGrid v-if="pane === '3d' && floorVisible" :camera="camera" :size="views['3d']" :center="centers['3d']" />
@@ -2977,8 +3097,14 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
                 </g>
                 <path v-for="(loop,i) in workplaneOutline" :key="'workplane-'+i" :d="'M '+loop.map(p=>project(p,'2d').join(',')).join(' L ')+' Z'" fill="var(--border)" fill-opacity=".2" stroke="var(--text-dim)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" pointer-events="none" />
                 <g v-for="s in visibleSketches" v-show="!(profileBooleanOperation(advancedOp) && advancedPreview.document && surfaceInputs.includes(s.id))" :key="s.id" :pointer-events="objectSelectable(s.id)?undefined:'none'">
-                  <path :d="sketchPath(s,'2d')" :data-sel-state="invalidSceneIds.includes(s.id)?'invalid':undefined" fill-rule="evenodd" :class="{ selected: selectedIds.includes(s.id), hovered: hovered === s.id }" @pointerenter="hovered = s.id" @pointerleave="hovered = ''" :fill="selectedIds.includes(s.id) && s.closed ? 'var(--accent)' : 'none'" fill-opacity=".08" pointer-events="all" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke" @pointerdown.stop="down($event, pane, s.id)" />
+                  <path :d="sketchPath(s,'2d')" :data-sel-state="invalidSceneIds.includes(s.id)?'invalid':undefined" fill-rule="evenodd" :class="{ selected: selectedIds.includes(s.id), hovered: hovered === s.id }" @pointerenter="hovered = s.id" @pointerleave="hovered = ''" :fill="selectedIds.includes(s.id) && s.closed ? 'var(--accent)' : 'none'" fill-opacity=".08" pointer-events="all" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke" @pointerdown.stop="selectedConstraint = null; down($event, pane, s.id)" />
                   <template v-if="selection === s.id && tool === 'select' && !s.analytic && !s.retainedProfile"><circle v-for="(p, i) in s.points" :key="i" :cx="p[0]" :cy="-p[1]" :r="views['2d'] / 150" fill="var(--accent)" @pointerdown.stop="down($event, pane, s.id, i)" /></template>
+                </g>
+                <g v-if="tool === 'select'" class="constraint-glyphs" :font-size="views['2d']/45" text-anchor="middle" dominant-baseline="central">
+                  <g v-for="g in constraintGlyphs" :key="g.key" role="button" :data-constraint-glyph="g.kind" :aria-pressed="isSketchConstraintRef(selectedConstraint, g)" :aria-label="label('Ограничение ','Constraint ')+g.symbol" style="cursor:pointer" @pointerdown.stop="selectConstraint(g)">
+                    <rect :x="g.at[0]-views['2d']/70" :y="-g.at[1]-views['2d']/70" :width="views['2d']/35" :height="views['2d']/35" rx="2" :fill="isSketchConstraintRef(selectedConstraint, g)?'#ffc977':'var(--surface)'" stroke="#ffc977" vector-effect="non-scaling-stroke" />
+                    <text :x="g.at[0]" :y="-g.at[1]" :fill="isSketchConstraintRef(selectedConstraint, g)?'#2a2114':'#ffc977'" pointer-events="none">{{ g.symbol }}</text>
+                  </g>
                 </g>
                 <line v-if="operation === 'revolve'" :x1="revolveAxis === 'y' ? revolveOffset : -2000000" :x2="revolveAxis === 'y' ? revolveOffset : 2000000" :y1="revolveAxis === 'x' ? -revolveOffset : -2000000" :y2="revolveAxis === 'x' ? -revolveOffset : 2000000" stroke="#77eac5" stroke-dasharray="8 4" vector-effect="non-scaling-stroke" pointer-events="none" />
                 <path v-if="cornerPreview.sketch" :d="'M '+cornerPreview.sketch.points.map(p=>project(p,'2d').join(',')).join(' L ')+' Z'" fill="#77eac5" fill-opacity=".1" stroke="#77eac5" stroke-width="3" vector-effect="non-scaling-stroke" pointer-events="none" />
@@ -3129,6 +3255,9 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
                 <circle v-for="(point,i) in patchGapPoints" :key="i" :cx="project(point,'3d')[0]" :cy="project(point,'3d')[1]" :r="views['3d']/100" vector-effect="non-scaling-stroke" />
               </g>
               <path v-if="pane==='2d' && profileBooleanOperation(advancedOp) && advancedPreview.document" data-preview="retained-profile" :d="profileLoops(advancedPreview.document.sketches.find(s=>s.id===surfaceInputs[0])!).map(loop=>'M '+loop.map(p=>[p[0],-p[1]].join(',')).join(' L ')+' Z').join(' ')" fill="#77eac520" fill-rule="evenodd" stroke="#77eac5" stroke-width="3" vector-effect="non-scaling-stroke" pointer-events="none"/>
+              <g v-if="profileRegionChoices.length" data-region-pick role="group" :aria-label="label('Области результата во вьюпорте','Result regions in the viewport')">
+                <path v-for="(region,i) in profileRegionChoices" :key="'region'+i" :data-region-index="i" :data-region-hover="hoveredProfileRegion===i?'':undefined" :data-region-excluded="advanced.profileExcludedRegions.includes(i)?'':undefined" :d="profileRegionPath(region,pane)" fill-rule="evenodd" :fill="advanced.profileExcludedRegions.includes(i)?(hoveredProfileRegion===i?'#ff647c30':'#00000000'):(hoveredProfileRegion===i?'#77eac570':'#77eac530')" :stroke="hoveredProfileRegion===i?'#f4afee':'none'" stroke-width="3" vector-effect="non-scaling-stroke" tabindex="0" role="checkbox" :aria-checked="!advanced.profileExcludedRegions.includes(i)" :aria-label="label('Область','Region')+' '+(i+1)+': '+(advanced.profileExcludedRegions.includes(i)?label('исключена, нажмите чтобы включить','excluded, press to include'):label('включена, нажмите чтобы исключить','included, press to exclude'))" style="cursor:pointer;outline:none" @pointerenter="hoveredProfileRegion=i" @pointerleave="hoveredProfileRegion===i&&(hoveredProfileRegion=-1)" @focus="hoveredProfileRegion=i" @blur="hoveredProfileRegion===i&&(hoveredProfileRegion=-1)" @pointerdown.stop.prevent="pickProfileRegion(i)" @keydown.enter.stop.prevent="pickProfileRegion(i)" @keydown.space.stop.prevent="pickProfileRegion(i)"><title>{{ label('Область','Region') }} {{ i+1 }}</title></path>
+              </g>
               <g v-if="pane==='2d' && advancedOp==='profile-prepare' && profilePreparation?.value" pointer-events="none" data-diagnostic="profile-preparation">
                 <polygon v-if="profilePreparation.value.report.accepted" data-preview="prepared-profile" :points="profilePreparation.value.report.points.map(p=>[p[0],-p[1]].join(',')).join(' ')" fill="#77eac520" stroke="#77eac5" stroke-width="3" vector-effect="non-scaling-stroke"/>
                 <polyline v-for="segment in profilePreparation.value.report.segmentDefect?.segments??[]" :key="'defect-edge'+segment.index" data-diagnostic="profile-segment" :data-segment-index="segment.index" :points="[segment.a,segment.b].map(p=>[p[0],-p[1]].join(',')).join(' ')" fill="none" stroke="#ff647c" stroke-width="5" vector-effect="non-scaling-stroke"/>
@@ -3196,6 +3325,8 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
               <template v-else>
                 <label v-for="(axis,i) in ['X','Y']" :key="axis">B · {{ axis }}<CadQuantityInput v-model="draftEnd[i]" :locale="locale" :min="-1000000" :max="1000000" :aria-label="label('Конечная координата ','End coordinate ')+axis" @validity="draftEndValid[i]=$event" /></label>
                 <label>{{ label('Ширина паза, мм','Slot width, mm') }}<CadQuantityInput v-model="slotWidth" :locale="locale" :min=".02" :max="1000000" :aria-label="label('Ширина паза, мм','Slot width, mm')" @validity="slotWidthValid=$event" /></label>
+                <label>{{ label('Длина паза, мм','Slot length, mm') }}<CadQuantityInput v-model="slotLength" :locale="locale" :min=".02" :max="2000000" :aria-label="label('Длина паза, мм','Slot length, mm')" /></label>
+                <small v-if="!slotLengthValid" role="alert">{{ label('Длина паза должна быть больше ширины.','Slot length must exceed the width.') }}</small>
 
 
 
@@ -3212,6 +3343,18 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
                 <template v-if="tool==='arc'">
                   <label>{{ label('Начальный угол','Start angle') }}<CadQuantityInput v-model="draftArcStart" kind="angle" :locale="locale" :min="-360000" :max="360000" :aria-label="label('Начальный угол дуги','Arc start angle')" @validity="draftArcValid[0]=$event" /></label>
                   <label>{{ label('Разворот','Sweep') }}<CadQuantityInput v-model="draftArcSweep" kind="angle" :locale="locale" :min="-359.999999" :max="359.999999" :aria-label="label('Разворот дуги','Arc sweep')" @validity="draftArcValid[1]=$event" /></label>
+                </template>
+                <template v-if="tool==='circle'">
+                  <label>{{ label('Второй радиус эллипса, мм','Ellipse second radius, mm') }}<CadQuantityInput v-model="ellipseRadiusB" :locale="locale" :min=".01" :max="1000000" :aria-label="label('Второй радиус эллипса','Ellipse second radius')" @validity="ellipseValid[0]=$event" /></label>
+                  <label>{{ label('Поворот эллипса','Ellipse rotation') }}<CadQuantityInput v-model="ellipseRotation" kind="angle" :locale="locale" :min="-360000" :max="360000" :aria-label="label('Поворот эллипса','Ellipse rotation')" @validity="ellipseValid[1]=$event" /></label>
+                  <button @click="createEllipse">{{ label('Создать эллипс','Create ellipse') }}</button>
+                  <small v-if="ellipseError" role="alert" aria-label="ellipse-refusal">{{ ellipseError }}</small>
+                </template>
+                <template v-if="tool==='arc'&&selectedSketch&&!selectedSketch.closed&&!selectedSketch.analytic">
+                  <small>{{ label('Касательная дуга: продолжает выбранную ломаную от выбранного конца до точки X/Y и остаётся касательной к концевому отрезку при правке ломаной.','Tangent arc: continues the selected polyline from the chosen end to point X/Y and stays tangent to that end segment when the polyline is edited.') }}</small>
+                  <select v-model="tangentArcEnd" :aria-label="label('Конец ломаной для касательной дуги','Tangent arc polyline end')"><option value="end">{{ label('Последняя точка','Last point') }}</option><option value="start">{{ label('Первая точка','First point') }}</option></select>
+                  <button :disabled="!tangentArcCurve" @click="createTangentArc">{{ label('Создать касательную дугу','Create tangent arc') }}</button>
+                  <small v-if="!tangentArcCurve" role="alert">{{ label('Касательная дуга невозможна: точка лежит на продолжении отрезка или радиус вне 0,01–1 000 000 мм.','Tangent arc is impossible: the point lies on the segment line or the radius is outside 0.01–1,000,000 mm.') }}</small>
                 </template>
                 <button :disabled="!exactRoundCurve" @click="createExactRoundCurve">{{ tool==='arc'?label('Создать дугу','Create arc'):label('Создать круг','Create circle') }}</button>
                 <small v-if="!exactRoundCurve" role="alert">{{ tool==='arc'?label('Исправьте центр, радиус и углы. Радиус от 0,01 мм; модуль разворота от 0,1° до 360° без полного оборота.','Correct center, radius and angles. Radius starts at 0.01 mm; absolute sweep starts at 0.1° and must be below 360°.'):label('Исправьте центр и радиус (0,01–1 000 000 мм).','Correct the center and radius (0.01–1,000,000 mm).') }}</small>
@@ -3247,6 +3390,7 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
                 <fieldset v-if="profileRegionChoices.length" data-testid="profile-regions"><legend>{{ label('Области результата','Result regions') }}</legend>
                   <label v-for="(region,i) in profileRegionChoices" :key="i"><input type="checkbox" :checked="!advanced.profileExcludedRegions.includes(i)" :disabled="!advanced.profileExcludedRegions.includes(i) && advanced.profileExcludedRegions.length===profileRegionChoices.length-1" :aria-label="label('Область','Region')+' '+(i+1)" @change="toggleProfileRegion(i,($event.target as HTMLInputElement).checked)">{{ label('Область','Region') }} {{ i+1 }} · {{ region.areaMm2.toFixed(2) }} {{ label('мм²','mm²') }}<template v-if="region.loops.length>1"> · {{ label('отверстий','holes') }}: {{ region.loops.length-1 }}</template></label>
                   <small>{{ label('Снимите отметку с областей, которые не нужны для выдавливания. Хотя бы одна область остаётся.','Clear the regions you do not want to extrude. At least one region stays.') }}</small>
+                  <small data-region-pick-hint>{{ label('Области можно включать и исключать кликом во вьюпорте или клавишами Enter / Пробел.','Click a region in the viewport, or press Enter / Space on it, to include or exclude it.') }}</small>
                 </fieldset>
                 <small>{{ label('Кривые и отверстия сохраняются. ID — первого профиля. Размеры удаляются; Undo возвращает входы.','Curves, holes and the first profile identity are retained. Dimensions are removed; Undo restores the inputs.') }}</small>
                 <small>{{ label('Прямые и круговые дуги; неоднозначные пересечения отклоняются.','Lines and circular arcs; ambiguous intersections are refused.') }}</small>
@@ -3257,6 +3401,14 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
                 <label class="preparation-tolerance">{{ label('Допуск разрыва, мм','Gap tolerance, mm') }}<CadQuantityInput v-model="advanced.profileGap" :locale="locale" :min="0" :max="1000000" style="width:110px" :aria-label="label('Допуск разрыва, мм','Gap tolerance, mm')" @validity="quantityValidity('profileGap',$event)" /></label>
                 <output v-if="profilePreparation?.value?.report.accepted" data-testid="profile-preparation-report">{{ profilePreparation.value.report.accepted?label('Контур замкнут. Добавлено отрезков: ','Closed contour. Added connectors: ')+profilePreparation.value.report.connectors.length:profilePreparationError(profilePreparation.value.report.reason,profilePreparation.value.report.segmentDefect?.kind) }}</output>
                 <ProfileIntersectionPresentation v-if="profilePreparation?.value" mode="status" :report="profilePreparation.value.report" :locale="locale"/>
+              </template>
+              <template v-if="advancedOp==='full-round'">
+                <label>{{ label('Сегменты отображения','Display segments') }}<input v-model.number="advanced.fullRoundSegments" data-field="fullRoundSegments" type="number" min="1" max="32" step="1" :aria-label="label('Сегменты отображения','Display segments')"></label>
+                <div v-if="selectedBody?.exactFullRound" class="segmented" role="radiogroup" data-full-round-history :aria-label="label('История скругления','Full Round history')"><button v-for="(name,value) in {undo:label('Шаг назад','Step back'),redo:label('Шаг вперёд','Step forward')}" :key="value" type="button" role="radio" :aria-checked="advanced.fullRoundAction===value" :disabled="value==='undo'?!canUndoFullRound(selectedBody):!canRedoFullRound(selectedBody)" :data-mode="value" @click="advanced={...advanced,fullRoundAction:value}">{{ name }}</button></div>
+                <template v-else>
+                  <label v-for="(key,i) in (['fullRoundFaceA','fullRoundFaceB','fullRoundFaceC'] as const)" :key="key">{{ label('Грань ','Face ')+(i+1) }}<input v-model.number="advanced[key]" :data-field="key" type="number" min="0" step="1" :aria-label="label('Грань ','Face ')+(i+1)"></label>
+                </template>
+                <small>{{ selectedBody?.exactFullRound?label('Шаги нативной истории скругления. Undo приложения отменяет и этот шаг.','Steps through the native Full Round history. App Undo also reverts this step.'):label('Три разные исходные грани тела выдавливания: две боковые и средняя. Точное тело строит и проверяет ядро; отображается сетка, её погрешность не сертифицирована.','Three distinct original faces of an extrusion body: two sides and the middle face. The kernel builds and proves the exact body; the display mesh error is not certified.') }}</small>
               </template>
               <CurvePointTrimControls v-if="advancedOp==='nurbs-point-trim'" :advanced="advanced" @update:advanced="value=>advanced={...advanced,...value}" :locale="locale" :dimension="selectedNurbsCurve?.curve.controlPoints[0]?.length??3" :pick="pointTrimPick" :cut="pointTrimCut" @numeric="pointTrimNumeric" @validity="quantityValidity" />
               <template v-if="advancedOp==='nurbs-curve-match'">
@@ -3298,7 +3450,8 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
                 <small v-if="advancedOp!=='nurbs-patch' &amp;&amp; (advancedOp!=='nurbs-sweep'||advanced.sweepMode==='translation')">{{ advancedOp==='nurbs-sweep'?label('Профиль переносится вдоль пути с неизменной ориентацией. Результат — открытая NURBS-поверхность.','The profile translates along the path with fixed orientation. The result is an open NURBS surface.'):label('Сечения соединяются линейчато в указанном порядке. Степени и узлы согласуются без изменения кривых.','Sections are joined with ruled spans in the given order. Degrees and knots are aligned without changing the curves.') }}</small>
                 <template v-if="advancedOp==='nurbs-sweep'">
                   <div class="segmented" role="radiogroup" data-sweep-result :aria-label="label('Результат протяжки','Sweep result')"><button v-for="(name,value) in {surface:label('Поверхность','Surface'),new:label('Новое тело','New body'),union:label('Добавить','Add'),difference:label('Вычесть','Cut'),intersection:label('Пересечь','Intersect')}" :key="value" type="button" role="radio" :aria-checked="advanced.sweepResult===value" :data-mode="value" @click="setSweepResult(value)">{{ name }}</button></div>
-                  <small v-if="advanced.sweepResult!=='surface'">{{ label('Замкнутый профиль протягивается по ломаной пути с торцами. Профиль должен лежать в плоскости, перпендикулярной первому отрезку пути.','The closed profile is swept along a polyline path and capped. The profile must lie in the plane normal to the first path segment.') }}</small>
+                  <small v-if="advanced.sweepResult!=='surface'">{{ label('Замкнутый профиль протягивается по ломаной, дуге, кругу или сплайну с торцами (по замкнутому пути получается кольцо). Профиль должен лежать в плоскости, перпендикулярной пути в его начале, и не может быть шире радиуса кривизны пути.','The closed profile is swept along a polyline, arc, circle or spline path and capped (a closed path gives a ring). The profile must lie in the plane normal to the path at its start and cannot be wider than the path curvature radius.') }}</small>
+                  <label v-if="advanced.sweepResult!=='surface'" data-sweep-path-tolerance>{{ label('Точность гладкого пути, мм','Smooth path tolerance, mm') }}<CadQuantityInput :aria-label="label('Точность гладкого пути, мм','Smooth path tolerance, mm')" data-field="sweepPathTolerance" v-model="advanced.sweepPathTolerance" kind="length" :locale="locale" :min="0.000001" @validity="quantityValidity('sweepPathTolerance',$event)" /></label>
                   <label v-if="advanced.sweepResult!=='surface'&amp;&amp;advanced.sweepResult!=='new'">{{ label('Тело','Body') }}<select v-model="advanced.sweepTarget" data-sweep-target><option v-for="b in document.bodies" :key="b.id" :value="b.id">{{ b.name }}</option></select></label>
                   <fieldset v-if="advanced.sweepResult!=='surface'&amp;&amp;advanced.sweepResult!=='new'&amp;&amp;document.bodies.length>1" class="profile-choices" data-sweep-extra-targets><legend>{{ label('Также применить к телам','Also apply to bodies') }}</legend><label v-for="b in document.bodies.filter(b=>b.id!==advanced.sweepTarget)" :key="b.id"><input v-model="advanced.sweepExtraTargets" type="checkbox" :value="b.id">{{ b.name }}</label><small>{{ label('Каждое тело комбинируется с инструментом отдельно.','Each body is combined with the tool separately.') }}</small></fieldset>
                   <label>{{ label('Ориентация профиля','Profile orientation') }}<select v-model="advanced.sweepMode" aria-label="Sweep orientation" @change="quantityValidity('sweepDeviation',true)"><option value="translation">{{ label('Постоянная','Fixed') }}</option><option value="framed">{{ label('По касательной пути','Follow path tangent') }}</option></select></label>
@@ -3358,6 +3511,23 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
                   <label>{{ advanced.arrayKind==='step'?label('Шаг','Step'):label('Охват','Extent') }}<CadQuantityInput :aria-label="advanced.arrayKind==='step'?label('Шаг','Step'):label('Охват','Extent')" v-model="advanced.distance" kind="length" :locale="locale" @validity="quantityValidity('array.distance',$event)" /></label>
                 </template>
                 <label v-else><input type="checkbox" v-model="advanced.arrayAlign" />{{ label('Выравнивать по касательной','Align to tangent') }}</label>
+              </template>
+              <template v-if="advancedOp==='live-pattern'">
+                <small>{{ label('Параметры хранятся на теле-источнике: копии пересчитываются при правке источника, массив можно изменить позже этой же командой.','Parameters are stored on the source body: copies follow source edits, and this command edits the array later.') }}</small>
+                <label>{{ label('Тип массива','Array type') }}<select v-model="advanced.patternKind" data-field="patternKind"><option value="grid">{{ label('Сетка','Grid') }}</option><option value="radial">{{ label('По кругу','Radial') }}</option><option value="mirror">{{ label('Зеркало','Mirror') }}</option><option v-if="livePatternSource?.livePattern" value="none">{{ label('Убрать массив','Remove array') }}</option></select></label>
+                <template v-if="advanced.patternKind==='grid'">
+                  <label>{{ label('Строки','Rows') }}<CadQuantityInput :aria-label="label('Строки','Rows')" data-field="patternCount" :aria-invalid="errorField==='patternCount'?'true':undefined" :aria-describedby="errorField==='patternCount'?'advanced-command-error':undefined" v-model="advanced.patternRows" kind="scalar" :locale="locale" @validity="quantityValidity('pattern.rows',$event)" :min="1" :max="256" step="1" /></label>
+                  <label>{{ label('Столбцы','Columns') }}<CadQuantityInput :aria-label="label('Столбцы','Columns')" data-field="patternCount" :aria-invalid="errorField==='patternCount'?'true':undefined" :aria-describedby="errorField==='patternCount'?'advanced-command-error':undefined" v-model="advanced.patternColumns" kind="scalar" :locale="locale" @validity="quantityValidity('pattern.columns',$event)" :min="1" :max="256" step="1" /></label>
+                  <label>{{ label('Шаг X','Spacing X') }}<CadQuantityInput :aria-label="label('Шаг X','Spacing X')" v-model="advanced.patternSpacingX" kind="length" :locale="locale" @validity="quantityValidity('pattern.spacingX',$event)" /></label>
+                  <label>{{ label('Шаг Y','Spacing Y') }}<CadQuantityInput :aria-label="label('Шаг Y','Spacing Y')" v-model="advanced.patternSpacingY" kind="length" :locale="locale" @validity="quantityValidity('pattern.spacingY',$event)" /></label>
+                </template>
+                <template v-else-if="advanced.patternKind!=='none'">
+                  <label v-if="advanced.patternKind==='radial'">{{ label('Количество','Count') }}<CadQuantityInput :aria-label="label('Количество','Count')" data-field="patternCount" :aria-invalid="errorField==='patternCount'?'true':undefined" :aria-describedby="errorField==='patternCount'?'advanced-command-error':undefined" v-model="advanced.patternCount" kind="scalar" :locale="locale" @validity="quantityValidity('pattern.count',$event)" :min="2" :max="256" step="1" /></label>
+                  <label>{{ label('Ось','Axis') }}<select v-model="advanced.patternAxis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
+                  <label>{{ label('Центр X','Center X') }}<CadQuantityInput :aria-label="label('Центр X','Center X')" v-model="advanced.patternCenterX" kind="length" :locale="locale" @validity="quantityValidity('pattern.cx',$event)" /></label>
+                  <label>{{ label('Центр Y','Center Y') }}<CadQuantityInput :aria-label="label('Центр Y','Center Y')" v-model="advanced.patternCenterY" kind="length" :locale="locale" @validity="quantityValidity('pattern.cy',$event)" /></label>
+                  <label>{{ label('Центр Z','Center Z') }}<CadQuantityInput :aria-label="label('Центр Z','Center Z')" v-model="advanced.patternCenterZ" kind="length" :locale="locale" @validity="quantityValidity('pattern.cz',$event)" /></label>
+                </template>
               </template>
               <template v-if="advancedOp==='instance-create'||advancedOp==='instance-place'">
                 <small>{{ label('Смещение относительно источника. Правки источника обновляют экземпляр.','Offset from the source. Editing the source updates the instance.') }}</small>
@@ -3503,9 +3673,11 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
       </template>
     </div>
     <aside class="side-dock" :class="{ collapsed: !dockOpen }" :aria-label="label('Панель', 'Panel')">
-      <div class="dock-rail" role="tablist" aria-orientation="vertical">
-        <button type="button" role="tab" :aria-selected="dockOpen && dockTab === 'scene'" :aria-label="label('Сцена', 'Scene')" :title="label('Сцена', 'Scene')" @click="dockTab = 'scene'; dockOpen = true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-        <button type="button" role="tab" :aria-selected="dockOpen && dockTab === 'props'" :aria-label="label('Свойства', 'Properties')" :title="label('Свойства', 'Properties')" @click="dockTab = 'props'; dockOpen = true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h10M18 8h2M4 16h4M12 16h8M16 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM10 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></button>
+      <div class="dock-rail">
+        <div class="dock-rail-tabs" role="tablist" aria-orientation="vertical">
+          <button type="button" role="tab" :aria-selected="dockOpen && dockTab === 'scene'" :aria-label="label('Сцена', 'Scene')" :title="label('Сцена', 'Scene')" @click="dockTab = 'scene'; dockOpen = true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+          <button type="button" role="tab" :aria-selected="dockOpen && dockTab === 'props'" :aria-label="label('Свойства', 'Properties')" :title="label('Свойства', 'Properties')" @click="dockTab = 'props'; dockOpen = true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h10M18 8h2M4 16h4M12 16h8M16 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM10 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></button>
+        </div>
         <span class="dock-rail-spacer"></span>
         <button type="button" :aria-label="dockOpen ? label('Свернуть панель', 'Collapse panel') : label('Развернуть панель', 'Expand panel')" :title="dockOpen ? label('Свернуть панель', 'Collapse panel') : label('Развернуть панель', 'Expand panel')" @click="dockOpen = !dockOpen"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="dockOpen ? 'M9 6l6 6-6 6' : 'M15 6l-6 6 6 6'"/></svg></button>
       </div>
@@ -3542,12 +3714,12 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
                   @click="removeGroup(row.section.name)"
                 >×</button>
               </li>
-            <li v-else-if="row.kind==='source' && row.item" :data-scene-key="row.key" :style="style" :aria-posinset="position" :aria-setsize="total" class="object-row" :class="{muted:!objectVisible(row.item.id),locked:lockedIds.includes(row.item.id)}">
+            <li v-else-if="row.kind==='source' && row.item" :data-scene-key="row.key" :style="style" :aria-posinset="position" :aria-setsize="total" class="object-row" :class="{muted:!objectVisible(row.item.id),locked:lockedIds.includes(row.item.id)}" @keydown="rowButtonArrowKey">
               <button type="button" :disabled="!objectSelectable(row.item.id)||!sourceDisplayResults[row.item.id]?.edges.length" :aria-label="row.item.name" :aria-pressed="sourceEdgeSelection.startsWith(row.item.id+':')" @click="pickSourceBody(row.item.id)"><span class="dot nurbs"></span><span class="object-name" :title="row.item.name">{{ row.item.name }}</span><small>preview</small></button>
               <button :aria-label="label('Изолировать: ','Isolate: ')+row.item.name" :aria-pressed="isolatedBodyIds.length===1&&isolatedBodyIds[0]===row.item.id" @click="isolatedBodyIds=isolatedBodyIds.length===1&&isolatedBodyIds[0]===row.item.id?[]:[row.item.id]">◎</button>
               <SceneObjectControls :name="row.item.name" :locale="locale" :hidden="!objectVisible(row.item.id)" :locked="lockedIds.includes(row.item.id)" @visibility="toggleObjectState(row.item.id,'hidden')" @lock="toggleObjectState(row.item.id,'locked')" />
             </li>
-            <li v-else-if="row.kind==='object' && row.item" :data-scene-key="row.key" :aria-posinset="position" :aria-setsize="total" :style="style" class="object-row" :class="{muted:!objectVisible(row.item.id),locked:lockedIds.includes(row.item.id)}" :data-sel-state="sceneRowState(row.item.id)"><button type="button" :disabled="!objectSelectable(row.item.id)" :aria-label="row.item.name" :aria-pressed="selectedIds.includes(row.item.id)" :title="sceneRowState(row.item.id)?selectionStateLabel(sceneRowState(row.item.id)!,locale):undefined" @click="pickObject(row.item.id,row.pane!,$event.shiftKey)" @pointerenter="hovered=row.item.id" @pointerleave="hovered=''"><span class="dot" :class="row.dot" :style="row.item.material?{background:row.item.material.color}:undefined"></span><span class="object-name" :title="row.item.name">{{row.item.name}}</span><span class="sel-state-mark" aria-hidden="true">{{ sceneRowState(row.item.id)?SELECTION_STATES[sceneRowState(row.item.id)!].glyph:'' }}</span><small v-if="row.item.instance">{{label('Экземпляр','Instance')}}</small><small v-if="row.item.brep">B-rep</small><small v-if="row.dot!=='body' && row.item.group">{{row.item.group}}</small></button><SceneObjectControls :name="row.item.name" :locale="locale" :hidden="!objectVisible(row.item.id)" :locked="lockedIds.includes(row.item.id)" @visibility="toggleObjectState(row.item.id,'hidden')" @lock="toggleObjectState(row.item.id,'locked')" /></li>
+            <li v-else-if="row.kind==='object' && row.item" :data-scene-key="row.key" :aria-posinset="position" :aria-setsize="total" :style="style" class="object-row" :class="{muted:!objectVisible(row.item.id),locked:lockedIds.includes(row.item.id)}" :data-sel-state="sceneRowState(row.item.id)" @keydown="rowButtonArrowKey"><button type="button" :disabled="!objectSelectable(row.item.id)" :aria-label="row.item.name" :aria-pressed="selectedIds.includes(row.item.id)" :title="sceneRowState(row.item.id)?selectionStateLabel(sceneRowState(row.item.id)!,locale):undefined" @click="pickObject(row.item.id,row.pane!,$event.shiftKey)" @pointerenter="hovered=row.item.id" @pointerleave="hovered=''"><span class="dot" :class="row.dot" :style="row.item.material?{background:row.item.material.color}:undefined"></span><span class="object-name" :title="row.item.name">{{row.item.name}}</span><span class="sel-state-mark" aria-hidden="true">{{ sceneRowState(row.item.id)?SELECTION_STATES[sceneRowState(row.item.id)!].glyph:'' }}</span><small v-if="row.item.instance">{{label('Экземпляр','Instance')}}</small><small v-if="row.item.brep">B-rep</small><small v-if="row.dot!=='body' && row.item.group">{{row.item.group}}</small></button><SceneObjectControls :name="row.item.name" :locale="locale" :hidden="!objectVisible(row.item.id)" :locked="lockedIds.includes(row.item.id)" @visibility="toggleObjectState(row.item.id,'hidden')" @lock="toggleObjectState(row.item.id,'locked')" :tabbable="!objectSelectable(row.item.id)" /></li>
             <li v-else-if="row.kind==='label'" :data-scene-key="row.key" :aria-posinset="position" :aria-setsize="total" :style="style" class="scene-group">{{row.title}}</li>
             <li v-else :data-scene-key="row.key" :aria-posinset="position" :aria-setsize="total" :style="style" class="scene-empty">{{label('Сцена пуста. Добавьте примитив или нарисуйте эскиз.','The scene is empty. Add a primitive or draw a sketch.')}}</li>
           </SceneVirtualList>
@@ -3604,6 +3776,11 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
       </template>
       <button v-if="selectedBody?.material" @click="resetBodyMaterial">{{ label('Сбросить материал','Reset material') }}</button>
       <SketchDimensionPanel v-if="selectedSketch && !selectedSketch.retainedProfile" :key="selectedSketch.id" :sketch="selectedSketch" :sketches="document.sketches" :locale="locale" @change="updateDimensionSketch" />
+      <section v-if="selectedSlot" :key="'slot-'+selectedSketch!.id" :aria-label="label('Размеры паза','Slot dimensions')">
+        <label>{{ label('Длина паза, мм','Slot length, mm') }}<CadQuantityInput :model-value="selectedSlot.length" :locale="locale" :min=".02" :max="2000000" :aria-label="label('Длина выбранного паза, мм','Selected slot length, mm')" @update:model-value="value=>editSlot({length:value})" /></label>
+        <label>{{ label('Ширина паза, мм','Slot width, mm') }}<CadQuantityInput :model-value="selectedSlot.width" :locale="locale" :min=".02" :max="1000000" :aria-label="label('Ширина выбранного паза, мм','Selected slot width, mm')" @update:model-value="value=>editSlot({width:value})" /></label>
+        <small v-if="slotEditError" role="alert">{{ slotEditError }}</small>
+      </section>
       <section v-if="selectedBody" class="body-diagnostics" :aria-label="label('Измерения','Measurements')">
         <button @click="measurementOpen=!measurementOpen" :aria-pressed="measurementOpen">{{ label('Измерения','Measurements') }}</button>
         <template v-if="measurementOpen">

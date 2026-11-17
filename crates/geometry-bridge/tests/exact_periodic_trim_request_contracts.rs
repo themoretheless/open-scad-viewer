@@ -1,0 +1,268 @@
+use geometry_bridge::execute;
+use nurbs_core::{
+    curve::Curve,
+    surface::{Surface, extrude},
+};
+use value_codec::{Value, json};
+
+fn support() -> Surface {
+    extrude(
+        &Curve {
+            degree: 1,
+            knots: vec![-1., 0., 1., 2., 3., 4., 5.],
+            control_points: vec![
+                vec![0., 0., 0.],
+                vec![1., 0., 0.],
+                vec![1., 1., 0.],
+                vec![0., 1., 0.],
+                vec![0., 0., 0.],
+            ],
+            weights: vec![1.; 5],
+            periodic: true,
+        },
+        [0., 0., 2.],
+    )
+    .unwrap()
+}
+
+fn request() -> Value {
+    json!({
+        "op": "brep_build_exact_periodic_trim_sheet",
+        "surface": support(),
+        "contours": [
+            [[3.5, 0.125], [0.5, 0.125], [0.5, 0.875], [3.5, 0.875], [3.5, 0.125]],
+            [[0.125, 0.25], [0.375, 0.25], [0.375, 0.75], [0.125, 0.75], [0.125, 0.25]]
+        ],
+        "toleranceMm": 1e-8,
+        "maxWork": 1_000_000
+    })
+}
+
+fn run(request: &Value) -> Value {
+    value_codec::from_str(&execute(&request.to_string())).unwrap()
+}
+
+#[test]
+fn json_round_trip_preserves_open_sheet_and_hole() {
+    let response = run(&request());
+    assert_eq!(response["ok"], true, "{response}");
+    let report = &response["value"];
+    assert!(report["refusalStage"].is_null());
+    assert!(report["workUsed"].as_u64().unwrap() > 0);
+    let model: brep_core::Model = value_codec::from_str(&report["model"].to_string()).unwrap();
+    model.validate().unwrap();
+    assert_eq!(model.faces.len(), 1);
+    assert_eq!(model.faces[0].holes, vec![1]);
+    assert!(!model.shells[0].closed);
+    assert!(model.bodies.is_empty());
+}
+
+#[test]
+fn refusal_and_invalid_budget_do_not_publish_geometry() {
+    let mut request = request();
+    request["maxWork"] = json!(1);
+    let response = run(&request);
+    assert_eq!(response["ok"], true, "{response}");
+    assert!(response["value"]["model"].is_null());
+    assert_eq!(response["value"]["refusalStage"], "patch");
+
+    request["maxWork"] = json!(1_000_001);
+    let response = run(&request);
+    assert_eq!(response["ok"], false, "{response}");
+}
+
+#[test]
+fn binding_operation_retains_model_and_returns_edge_id_and_segment_intervals() {
+    let mut request = request();
+    let original = run(&request);
+    assert!(original["value"].get("edgeBindings").is_none());
+    request["op"] = json!("brep_build_exact_periodic_trim_sheet_with_bindings");
+    let response = run(&request);
+    assert_eq!(response["ok"], true, "{response}");
+    let report = &response["value"];
+    assert_eq!(report["model"], original["value"]["model"]);
+    let bindings = report["edgeBindings"].as_array().unwrap();
+    let ids = report["model"]["topologyIds"]["edges"].as_array().unwrap();
+    assert_eq!(bindings.len(), ids.len());
+    for (binding, id) in bindings.iter().zip(ids) {
+        assert_eq!(&binding["edgeId"], id);
+    }
+    assert_eq!(bindings[0]["interval"], json!([0., 0.5]));
+    assert_eq!(bindings[1]["interval"], json!([0.5, 1.]));
+    assert_eq!(bindings[1]["segment"], 0);
+    assert!(bindings.iter().any(|binding| binding["contour"] == 1));
+}
+
+#[test]
+fn exhausted_binding_request_withholds_model_and_bindings() {
+    let mut request = request();
+    request["op"] = json!("brep_build_exact_periodic_trim_sheet_with_bindings");
+    request["maxWork"] = json!(1);
+    let response = run(&request);
+    assert_eq!(response["ok"], true, "{response}");
+    assert!(response["value"]["model"].is_null());
+    assert_eq!(response["value"]["edgeBindings"], json!([]));
+    assert_eq!(response["value"]["refusalStage"], "patch");
+}
+
+#[test]
+fn input_binding_operation_serializes_exact_directed_rationals() {
+    let mut request = request();
+    let original = run(&request);
+    request["op"] = json!("brep_build_exact_periodic_trim_sheet_with_input_bindings");
+    let response = run(&request);
+    assert_eq!(response["ok"], true, "{response}");
+    let report = &response["value"];
+    assert_eq!(report["model"], original["value"]["model"]);
+    let bindings = report["edgeBindings"].as_array().unwrap();
+    let ids = report["model"]["topologyIds"]["edges"].as_array().unwrap();
+    assert_eq!(bindings.len(), ids.len());
+    for (binding, id) in bindings.iter().zip(ids) {
+        assert_eq!(&binding["edgeId"], id);
+    }
+    let rational =
+        |numerator, denominator| json!({"numerator": numerator, "denominator": denominator});
+    assert_eq!(
+        bindings[0]["parameters"],
+        json!([rational("0", "1"), rational("1", "2")])
+    );
+    let hole = bindings
+        .iter()
+        .find(|binding| binding["contour"] == 1)
+        .unwrap();
+    assert_eq!(hole["segment"], 3);
+    assert_eq!(
+        hole["parameters"],
+        json!([rational("1", "1"), rational("0", "1")])
+    );
+}
+
+#[test]
+fn input_binding_operation_withholds_sources_when_work_is_exhausted() {
+    let mut request = request();
+    request["op"] = json!("brep_build_exact_periodic_trim_sheet_with_input_bindings");
+    request["maxWork"] = json!(1);
+    let response = run(&request);
+    assert_eq!(response["ok"], true, "{response}");
+    assert!(response["value"]["model"].is_null());
+    assert_eq!(response["value"]["edgeBindings"], json!([]));
+    assert_eq!(response["value"]["refusalStage"], "patch");
+}
+
+#[test]
+fn contour_audit_returns_ordered_exact_split_parameters() {
+    let mut request = request();
+    request["op"] = json!("brep_audit_exact_periodic_trim_contour");
+    request["contour"] = json!(0);
+    let response = run(&request);
+    assert_eq!(response["ok"], true, "{response}");
+    let report = &response["value"];
+    assert!(report["refusalStage"].is_null());
+    let joins = report["joins"].as_array().unwrap();
+    assert_eq!(joins.len(), 6);
+    assert_eq!(
+        joins[1],
+        json!({
+            "segment": 0, "parameter": {"numerator": "1", "denominator": "2"}, "kind": "corner",
+        })
+    );
+    assert_eq!(joins[4]["segment"], 2);
+
+    request["contour"] = json!(2);
+    assert_eq!(run(&request)["ok"], false);
+}
+
+#[test]
+fn contour_audit_withholds_partial_joins_with_only_build_budget() {
+    let mut request = request();
+    let model = run(&request);
+    let build_work = model["value"]["workUsed"].as_u64().unwrap();
+    request["op"] = json!("brep_audit_exact_periodic_trim_contour");
+    request["contour"] = json!(0);
+    request["maxWork"] = json!(build_work + 1);
+    let response = run(&request);
+    assert_eq!(response["ok"], true, "{response}");
+    assert!(response["value"]["joins"].is_null());
+    assert_eq!(response["value"]["refusalStage"], "audit");
+    assert!(response["value"]["workUsed"].as_u64().unwrap() <= build_work + 1);
+}
+
+fn range_length_request() -> Value {
+    let mut request = request();
+    request["op"] = json!("brep_measure_exact_periodic_trim_range");
+    request["contour"] = json!(0);
+    request["segment"] = json!(0);
+    request["maxCells"] = json!(100);
+    request["range"] = json!([
+        {"numerator": "4", "denominator": "5"},
+        {"numerator": "1", "denominator": "3"},
+    ]);
+    request
+}
+
+#[test]
+fn range_length_operation_encloses_exact_rational_endpoints() {
+    let response = run(&range_length_request());
+    assert_eq!(response["ok"], true, "{response}");
+    let report = &response["value"];
+    assert!(report["refusalStage"].is_null());
+    assert_eq!(report["minimumCells"], 4);
+    let length = &report["length"];
+    let bounds = &length["boundsMm"];
+    let expected = 7. / 15.;
+    assert!(bounds[0].as_f64().unwrap() <= expected && expected <= bounds[1].as_f64().unwrap());
+    assert_eq!(length["withinTolerance"], true);
+}
+
+#[test]
+fn range_length_operation_reports_budget_and_rejects_zero_denominator() {
+    let mut request = range_length_request();
+    request["maxCells"] = json!(3);
+    let response = run(&request);
+    assert_eq!(response["ok"], true, "{response}");
+    assert!(response["value"]["length"].is_null());
+    assert_eq!(response["value"]["refusalStage"], "measure");
+    request["range"][0]["denominator"] = json!("0");
+    assert_eq!(run(&request)["ok"], false);
+}
+
+fn contour_station_request(distance: f64, cells: usize) -> Value {
+    let mut request = request();
+    request["op"] = json!("brep_locate_exact_periodic_trim_contour_station");
+    request["contour"] = json!(0);
+    request["distanceMm"] = json!(distance);
+    request["parameterTolerance"] = json!(1e-6);
+    request["maxCells"] = json!(cells);
+    request
+}
+
+#[test]
+fn contour_station_operation_contains_seam_and_original_vertex() {
+    for (distance, parameter) in [(0.5, 0.5), (1., 1.)] {
+        let response = run(&contour_station_request(distance, 1024));
+        assert_eq!(response["ok"], true, "{response}");
+        let report = &response["value"];
+        assert_eq!(report["status"], "tolerance");
+        let lo = report["parameterBounds"][0].as_f64().unwrap();
+        let hi = report["parameterBounds"][1].as_f64().unwrap();
+        assert!(lo <= parameter && parameter <= hi && hi - lo <= 1e-6);
+    }
+}
+
+#[test]
+fn contour_station_operation_distinguishes_limits_from_outside() {
+    for (distance, cells, status, bounds) in [
+        (0.5, 6, "workLimit", json!([0., 1.])),
+        (6., 6, "outside", Value::Null),
+    ] {
+        let response = run(&contour_station_request(distance, cells));
+        assert_eq!(response["ok"], true, "{response}");
+        assert_eq!(response["value"]["status"], status);
+        assert_eq!(response["value"]["parameterBounds"], bounds);
+    }
+    let mut request = contour_station_request(0.5, 6);
+    request["maxWork"] = json!(1);
+    let response = run(&request);
+    assert_eq!(response["value"]["status"], "buildRefused");
+    assert!(response["value"]["parameterBounds"].is_null());
+}

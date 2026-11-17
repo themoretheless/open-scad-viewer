@@ -1,7 +1,35 @@
-import {createRenderer,nextTick,ref,h} from 'svet'
-import {it,expect,vi} from 'vitest'
-const state=vi.hoisted(()=>({tasks:[] as any[],worker:null as any}))
-vi.mock('../src/kernel/solidPreviewWorker',()=>({createSolidPreviewWorker:()=>{state.tasks=[];state.worker={cancel:vi.fn(),dispose:vi.fn(),run:vi.fn((job:any)=>new Promise((resolve,reject)=>state.tasks.push({resolve,reject,job})))};return state.worker}}))
+import { createRenderer, nextTick, ref, h } from 'svet'
+import { it, expect, vi, type Mock } from 'vitest'
+type Task = { resolve: (value: unknown) => void; reject: (reason: unknown) => void; job: unknown }
+type FakeWorker = { cancel: Mock; dispose: Mock; run: Mock }
+type FakeNode = {
+  type: string
+  tagName: string
+  children: FakeNode[]
+  props: Record<string, unknown>
+  parent: FakeNode | null
+  text: string
+  _value?: unknown
+  value?: unknown
+  readonly options: FakeNode[]
+  addEventListener(): void
+  removeEventListener(): void
+  getRootNode(): object
+  setAttribute(): void
+  removeAttribute(): void
+}
+const state = vi.hoisted(() => ({ tasks: [] as Task[], worker: null as FakeWorker | null }))
+vi.mock('../src/kernel/solidPreviewWorker', () => ({
+  createSolidPreviewWorker: () => {
+    state.tasks = []
+    state.worker = {
+      cancel: vi.fn(),
+      dispose: vi.fn(),
+      run: vi.fn((job: unknown) => new Promise((resolve, reject) => state.tasks.push({ resolve, reject, job }))),
+    }
+    return state.worker
+  },
+}))
 import Panel from '../src/components/FrozenGraphBodyPanel.svt'
 it('offers only a verified body for saving, selects an edge and discards late results',async()=>{
  const node=(type:string):any=>({type,tagName:type.toUpperCase(),children:[],props:{},parent:null,text:'',get options(){return this.children.filter((n:any)=>n.type==='option')},addEventListener(){},removeEventListener(){},getRootNode(){return {}},setAttribute(){},removeAttribute(){}})

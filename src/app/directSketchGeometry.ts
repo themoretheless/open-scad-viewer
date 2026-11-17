@@ -5,8 +5,9 @@ import {
   resolveEditedSketchConstraints,
   type RemappedSketchConstraints,
 } from './sketchConstraints'
-import { dimensionSolverExtras } from './directDimensions'
+import { dimensionSolverExtras, type SketchDimension } from './directDimensions'
 import type { DirectSketch, Point2 } from './directModeling'
+import type { SketchCurveConstraint } from './sketchCurveConstraints'
 import { dot3, cross3, unit3, type Vec3 } from '../kernel/geometry/math3d'
 export { dot3, cross3, unit3, type Vec3 }
 export interface SketchPlane {
@@ -32,9 +33,9 @@ export function worldPoint(p: number[], plane: SketchPlane = xyPlane()): Vec3 {
   const nx = u[1] * v[2] - u[2] * v[1]
   const ny = u[2] * v[0] - u[0] * v[2]
   const nz = u[0] * v[1] - u[1] * v[0]
-  const x = p[0],
-    y = p[1],
-    z = p.length === 3 ? p[2] : 0
+  const x = p[0]!,
+    y = p[1]!,
+    z = p.length === 3 ? p[2]! : 0
   if (
     !Number.isFinite(o[0]) ||
     !Number.isFinite(o[1]) ||
@@ -93,9 +94,9 @@ export function worldPoints(points: number[][], plane: SketchPlane = xyPlane()):
     if (!Array.isArray(p) || (p.length !== 2 && p.length !== 3)) {
       throw new Error('Sketch placement requires 2D or 3D points.')
     }
-    const x = p[0],
-      y = p[1],
-      z = p.length === 3 ? p[2] : 0
+    const x = p[0]!,
+      y = p[1]!,
+      z = p.length === 3 ? p[2]! : 0
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
       throw new Error('Sketch geometry exceeds finite numeric range.')
     }
@@ -204,8 +205,8 @@ export function transformSketch(
     cy = 0
     const n = pts.length
     for (let i = 0; i < n; i++) {
-      cx += pts[i][0] / n
-      cy += pts[i][1] / n
+      cx += pts[i]![0]! / n
+      cy += pts[i]![1]! / n
     }
   }
   if (!Number.isFinite(cx) || !Number.isFinite(cy)) {
@@ -221,7 +222,7 @@ export function transformSketch(
   }
   let moved = new Array<Point2>(pts.length)
   for (let i = 0; i < pts.length; i++) {
-    const mp = apply(pts[i])
+    const mp = apply(pts[i]!)
     if (!Number.isFinite(mp[0]) || !Number.isFinite(mp[1])) {
       throw new Error('Sketch geometry exceeds finite numeric range.')
     }
@@ -289,14 +290,64 @@ export function trimSketchConstraints(
   edge: number,
   at: number,
   boundaries: DirectSketch[],
-): RemappedSketchConstraints<DirectSketch> {
+): RemappedSketchConstraints<DirectSketch> & {
+  droppedCurve: SketchCurveConstraint[]
+  droppedDimensions: SketchDimension[]
+} {
   requirePolylineSketch(s)
   boundaries.forEach(requirePolylineSketch)
   // Trim renumbers points: constraints follow surviving points and the rest are dropped.
-  return remapSketchConstraints(
+  const remapped = remapSketchConstraints(
     s,
     callGeometryRust<DirectSketch[]>('cad_trim_sketch', { sketch: s, edge, at, boundaries }),
   )
+  // Coincident vertices of the trimmed polyline follow the same surviving points.
+  const droppedCurve: SketchCurveConstraint[] = []
+  const carried = remapped.sketches.map(piece => {
+    const next = { ...piece }
+    delete next.curveConstraints
+    delete next.dimensions
+    return next
+  })
+  // Dimensions are measured, not stored values: a dimension whose points all survive (same coordinates,
+  // exactly one match) in one piece keeps measuring the same distance or angle there; the rest are dropped.
+  const droppedDimensions: SketchDimension[] = []
+  for (const d of s.dimensions ?? []) {
+    const ends = 'a' in d ? ('c' in d ? [d.a, d.b, d.c] : [d.a, d.b]) : []
+    const hit = ends.length
+      ? carried.flatMap(piece => {
+          const to = ends.map(k => {
+            const p = s.points[k]
+            const at = p ? piece.points.flatMap((q, j) => (q[0] === p[0] && q[1] === p[1] ? [j] : [])) : []
+            return at.length === 1 ? at[0]! : -1
+          })
+          return to.every(k => k >= 0) ? [{ piece, to }] : []
+        })[0]
+      : undefined
+    if (!hit) {
+      droppedDimensions.push(d)
+      continue
+    }
+    const [a, b, c] = hit.to as [number, number, number]
+    const moved = ('c' in d ? { ...d, a, b, c } : { ...d, a, b }) as SketchDimension
+    hit.piece.dimensions = [...(hit.piece.dimensions ?? []), moved]
+  }
+  for (const c of s.curveConstraints ?? []) {
+    const p = c.kind === 'coincident' ? s.points[c.point] : undefined
+    const hit =
+      c.kind === 'coincident' && p
+        ? carried.flatMap(piece => {
+            const at = piece.points.flatMap((q, j) => (q[0] === p[0] && q[1] === p[1] ? [j] : []))
+            return at.length === 1 ? [{ piece, point: at[0]! }] : []
+          })[0]
+        : undefined
+    if (c.kind !== 'coincident' || !hit) {
+      droppedCurve.push(c)
+      continue
+    }
+    hit.piece.curveConstraints = [...(hit.piece.curveConstraints ?? []), { ...c, point: hit.point }]
+  }
+  return { ...remapped, sketches: carried, droppedCurve, droppedDimensions }
 }
 
 export function extendSketch(s: DirectSketch, end: 'start' | 'end', boundaries: DirectSketch[]): DirectSketch {
@@ -336,7 +387,7 @@ export function slotSketch(a: Point2, b: Point2, width: number): Point2[] {
     [a, angle + Math.PI / 2],
   ]
   for (let c = 0; c < 2; c++) {
-    const [center, start] = caps[c]
+    const [center, start] = caps[c]!
     for (let i = 0; i <= 32; i++) {
       const t = start + (Math.PI * i) / 32
       const px = center[0] + width * 0.5 * Math.cos(t)

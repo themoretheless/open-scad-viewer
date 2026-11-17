@@ -12,7 +12,13 @@ import { evaluateNurbsCurve, type NurbsCurve } from '../../kernel/nurbsCurve'
 import { isProfileCommand, type Pane } from './helpers'
 import { type solidBodyEdges } from '../../kernel/solidBodyEdges'
 import { createSolidPreviewWorker } from '../../kernel/solidPreviewWorker'
-import { type DirectMaterial, type DirectDocument, type DirectSketch, type Point2, type DirectBody } from '../../app/directModeling'
+import {
+  type DirectMaterial,
+  type DirectDocument,
+  type DirectSketch,
+  type Point2,
+  type DirectBody,
+} from '../../app/directModeling'
 import { type directExtrusionTool } from '../../app/directModelingTools'
 import { type SolidNurbsSurface } from '../../kernel/solidNurbs'
 import { computed, ref, shallowRef, onUnmounted, type Ref, type ShallowRef, type ComputedRef } from 'svet'
@@ -38,13 +44,31 @@ export interface AdvancedPreviewOptions {
   /** Read lazily: declared after this composable runs. */
   kernelReady: () => Ref<boolean>
   loftPreviewId: Ref<string>
-  meshPolygons: (b: ReturnType<typeof directExtrusionTool>, preview?: number, projectPoint?: (p: number[]) => [number, number, number], world?: boolean) => { preview: number; surface: boolean; normal: number[]; closed: boolean; vertices: [number, number, number][]; id: string; material: DirectMaterial | undefined; triangle: number; key: string; points: string; shade: number; depth: number; }[]
+  meshPolygons: (
+    b: ReturnType<typeof directExtrusionTool>,
+    preview?: number,
+    projectPoint?: (p: number[]) => [number, number, number],
+    world?: boolean,
+  ) => {
+    preview: number
+    surface: boolean
+    normal: number[]
+    closed: boolean
+    vertices: [number, number, number][]
+    id: string
+    material: DirectMaterial | undefined
+    triangle: number
+    key: string
+    points: string
+    shade: number
+    depth: number
+  }[]
   openingFaces: Ref<number[]>
-  pickMode: Ref<"body" | "vertex" | "edge" | "face">
+  pickMode: Ref<'body' | 'vertex' | 'edge' | 'face'>
   pickObject: (id: string, pane: Pane, add?: boolean) => void
   profileLoops: (sketch: DirectSketch) => Point2[][]
   props: Readonly<{ open: boolean }>
-  resultAdvanced: (onSweepReport?: (report: FramedSweepResult["report"]) => void) => DirectDocument
+  resultAdvanced: (onSweepReport?: (report: FramedSweepResult['report']) => void) => DirectDocument
   run: (action: () => void) => void
   samePlane: (a?: SketchPlane, b?: SketchPlane) => boolean
   /** Read lazily: declared after this composable runs. */
@@ -55,7 +79,20 @@ export interface AdvancedPreviewOptions {
   surfaceBuildResult: ShallowRef<ReturnType<typeof buildSolidSurface> | null>
   surfaceConstructionError: (error: unknown) => string
   surfaceInputs: Ref<string[]>
-  surfacePolygons: (item: SolidNurbsSurface) => { preview: number; surface: boolean; normal: number[]; closed: boolean; vertices: [number, number, number][]; id: string; material: DirectMaterial | undefined; triangle: number; key: string; points: string; shade: number; depth: number; }[]
+  surfacePolygons: (item: SolidNurbsSurface) => {
+    preview: number
+    surface: boolean
+    normal: number[]
+    closed: boolean
+    vertices: [number, number, number][]
+    id: string
+    material: DirectMaterial | undefined
+    triangle: number
+    key: string
+    points: string
+    shade: number
+    depth: number
+  }[]
   surfaceReversed: Ref<boolean[]>
 }
 

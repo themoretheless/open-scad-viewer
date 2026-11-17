@@ -56,7 +56,10 @@ export interface ParseOptions {
   yieldControl?: () => Promise<void>
 }
 
-export type ParseOpenScadProjectOptions = Omit<ParseOptions, 'languageProfile'>
+export type ParseOpenScadProjectOptions = Omit<ParseOptions, 'languageProfile'> & {
+  /** Project-relative library directories searched after the importer's directory. */
+  readonly libraryPaths?: readonly string[] | undefined
+}
 
 /** @deprecated Prefer the kernel-neutral GeometryEvaluationResult contract. */
 export type ParseResult = GeometryEvaluationResult
@@ -164,8 +167,18 @@ export interface PassedCallChildren {
   readonly continuation?: Statement[] | PassedCallChildren | undefined
 }
 
-export interface Shape2D { dimension: 2; geometry: CadKernelHandle; color: RGBA; entityId: SceneEntityId }
-export interface Shape3D { dimension: 3; geometry: CadKernelHandle; color: RGBA; entityId: SceneEntityId }
+export interface Shape2D {
+  dimension: 2
+  geometry: CadKernelHandle
+  color: RGBA
+  entityId: SceneEntityId
+}
+export interface Shape3D {
+  dimension: 3
+  geometry: CadKernelHandle
+  color: RGBA
+  entityId: SceneEntityId
+}
 export type Shape = Shape2D | Shape3D
 
 export class StableViewportRootSelection {

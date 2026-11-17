@@ -33,13 +33,13 @@ export function normalizeDepthCandidates<T>(
   if (!limit) return []
   const result: Array<{ candidate: DepthCandidate<T>; order: number }> = []
   for (let order = 0; order < candidates.length; order += 1) {
-    const candidate = candidates[order]
+    const candidate = candidates[order]!
     if (!candidate.key.length || !Number.isFinite(candidate.distance) || candidate.distance < 0) continue
 
     const duplicate = result.findIndex(item => item.candidate.key === candidate.key)
     if (duplicate >= 0) {
-      if (candidate.distance < result[duplicate].candidate.distance) {
-        result[duplicate] = { candidate, order: result[duplicate].order }
+      if (candidate.distance < result[duplicate]!.candidate.distance) {
+        result[duplicate] = { candidate, order: result[duplicate]!.order }
       }
     } else {
       result.push({ candidate, order })
@@ -70,11 +70,12 @@ export function chooseDepthCandidate<T>(
   const radius = Math.max(0, options.radiusPx ?? 4)
   const timeout = Math.max(0, options.timeoutMs ?? 1_500)
   const signature = candidates.map(candidate => candidate.key).join('\u001f')
-  const canContinue = previous !== null
-    && previous.signature === signature
-    && timestamp >= previous.timestamp
-    && timestamp - previous.timestamp <= timeout
-    && Math.hypot(x - previous.x, y - previous.y) <= radius
+  const canContinue =
+    previous !== null &&
+    previous.signature === signature &&
+    timestamp >= previous.timestamp &&
+    timestamp - previous.timestamp <= timeout &&
+    Math.hypot(x - previous.x, y - previous.y) <= radius
   const index = canContinue ? (previous.index + 1) % candidates.length : 0
   const state: DepthCycleState = {
     x: canContinue ? previous.x : x,

@@ -25,6 +25,8 @@ import { useViewportDisplayControls } from './composables/useViewportDisplayCont
 import { useWorkspaceFileActions } from './composables/useWorkspaceFileActions'
 import { useWorkspacePersistenceLifecycle } from './composables/useWorkspacePersistenceLifecycle'
 import { useWorkspaceModes } from './composables/useWorkspaceModes'
+import { useProjectFiles } from './composables/useProjectFiles'
+import ProjectFilesPanel from './components/ProjectFilesPanel.svt'
 import { useMainSourceHistory } from './composables/useMainSourceHistory'
 import { useCustomizerSource, useGeometryAnalysis } from './composables/useSourceInspection'
 import { useCommandDispatch, usePaletteCommands, type MainToolsHandle } from './composables/useAppCommands'
@@ -47,6 +49,7 @@ import { BOX_DEFAULTS, generateBox } from './app/boxGenerator'
 import { BUSHING_DEFAULTS, generateBushing } from './app/bushingGenerator'
 import { SPINNER_DEFAULTS, SPINNER_SAFE_DEFAULTS, generateSpinner, generateSpinnerSafe } from './app/spinnerGenerator'
 import { translate, type TranslateParams } from './i18n/appStrings'
+import { presentBuildWarning } from './i18n/kernelErrors'
 import { useAppearance } from './composables/useAppearance'
 import { useEditorFind } from './composables/useEditorFind'
 import { createTextareaEditorAdapter } from './editor/EditorAdapter'
@@ -281,6 +284,17 @@ const {
   code, editor, workspaceDocument, lang, customizerParameters, bumpWorkspaceEditGeneration, scheduleWorkspacePersistence
 })
 
+const projectFiles = useProjectFiles({
+  workspaceDocument,
+  persist: () => {
+    bumpWorkspaceEditGeneration()
+    scheduleWorkspacePersistence()
+  },
+  onProjectChanged: () => {
+    advanceBuildGeneration(performance.now())
+    if (autoRender.value) scheduleRender()
+  },
+})
 const stale = computed(() => renderedSource.value !== '' && (renderedSource.value !== code.value || renderedQuality.value === 'preview'))
 const sourceMatchesEditor = computed(() => renderedSource.value !== '' && renderedSource.value === code.value)
 const exportEligibility = computed(() => geometryExportEligibility({
@@ -298,7 +312,7 @@ const {
   code, editor, selectedEditorName, sceneMeshes, sourceMatchesEditor, getRenderer: () => getRenderer(), showNotice, translate: t
 })
 const build = useBuildAndRendererLifecycle({
-  canvasRef, code, lang, autoRender, sourceViewportVisible, viewportController, sceneController, sceneMeshes, meshVisibility, selectedMesh, selectedHit, isolated,
+  canvasRef, code, project: () => projectFiles.project.value, lang, autoRender, sourceViewportVisible, viewportController, sceneController, sceneMeshes, meshVisibility, selectedMesh, selectedHit, isolated,
   measurement, measureActive, displayMode, shadingModel, matcapId, envId, shadowsEnabled, renderThemeId, selectionMode, gridVisible, gridStep, error, editorDiagnostic,
   warnings, meshCount, triangleCount, volume, surfaceArea, renderDuration, rendering, renderingQuality, renderedQuality, renderedSource, gpuOk, rendererInitializing,
   rendererUnavailableMessage, mainSelectedIndices, mainShiftSelection, sweepViewportProgress, defaultMaterialState, effectiveCanvasColor, applySection, syncSectionRange,
@@ -311,7 +325,9 @@ const {
 } = build
 watch(code, clearSweepViewportPreview, { flush: 'sync' })
 const files = useWorkspaceFileActions({
-  code, fileName, error, canExport, sceneMeshes, buildCounters, performanceSamples, markFitNextRender, showNotice, translate: t
+  code, fileName, error, canExport, sceneMeshes,
+  visibleMeshes: () => sceneMeshes.value.filter((_, index) => meshVisibility.value[index] !== false && (!sceneState.value.isolated || index === selectedMesh.value)),
+  buildCounters, performanceSamples, markFitNextRender, showNotice, translate: t
 })
 const {
   fileInputRef, convertInputRef, exportDialogOpen, additionalExportFormat, exportMeshQuality, conversionPending, conversionProgress, conversionOperation,
@@ -690,6 +706,22 @@ const { startResize, moveResize, stopResize, resizeEditorWithKeyboard } = useEdi
           </template>
         </FormaRegion>
 
+        <ProjectFilesPanel
+          :locale="lang"
+          :main-file-name="fileName"
+          :files="projectFiles.files.value"
+          :active-path="projectFiles.activePath.value"
+          :active-source="projectFiles.activeSource.value"
+          :library-paths="projectFiles.libraryPaths.value"
+          :error="projectFiles.error.value"
+          @select="path => (projectFiles.activePath.value = path)"
+          @add="projectFiles.addFile"
+          @rename="projectFiles.renameFile"
+          @remove="projectFiles.removeFile"
+          @update-source="projectFiles.updateActiveSource"
+          @library-paths="projectFiles.setLibraryPaths"
+        />
+
         <div v-if="findOpen" class="find-bar" role="search" @keydown="handleFindKeydown">
           <input
             ref="findInputRef"
@@ -718,8 +750,8 @@ const { startResize, moveResize, stopResize, resizeEditorWithKeyboard } = useEdi
           <button type="button" :aria-label="t('closeSearch')" @click="closeEditorFind">×</button>
         </div>
 
-        <div v-if="editorEngine === 'codemirror'" ref="codeMirrorHostRef" class="code-editor code-editor-cm" data-editor-engine="codemirror" />
-        <div v-else class="code-editor" :style="{ '--line-number-digits': Math.max(2, String(editorLineCount).length) }">
+        <div v-if="editorEngine === 'codemirror'" v-show="projectFiles.activePath.value === null" ref="codeMirrorHostRef" class="code-editor code-editor-cm" data-editor-engine="codemirror" />
+        <div v-else v-show="projectFiles.activePath.value === null" class="code-editor" :style="{ '--line-number-digits': Math.max(2, String(editorLineCount).length) }">
         <div v-if="foldedLines.size" class="folded-editor code" aria-label="Свернутый код">
           <div v-for="row in foldedRows" :key="row.line" class="folded-row">
             <span class="folded-number">{{ row.line + 1 }}</span>
@@ -763,7 +795,7 @@ const { startResize, moveResize, stopResize, resizeEditorWithKeyboard } = useEdi
           <template v-else>{{ error }}</template>
         </div>
         <div v-if="warnings.length" class="message warning" role="status">
-          <div v-for="warning in warnings" :key="warning">⚠ {{ warning }}</div>
+          <div v-for="warning in warnings" :key="warning">⚠ {{ presentBuildWarning(warning, t) }}</div>
         </div>
 
         <FormaRegion :source="editorStatsUi" :locale="lang" :state="{ meshesLabel: t('meshes'), meshesValue: formatNumber(meshCount), trianglesLabel: t('triangles'), trianglesValue: formatNumber(triangleCount), hasMeshes: meshCount > 0, volumeLabel: t('volume'), volumeValue: formatNumber(volume, 2), areaLabel: t('area'), areaValue: formatNumber(surfaceArea, 2), statusClass: ['status', stale ? 'stale' : '', rendering ? 'busy' : '', error ? 'failed' : ''].filter(Boolean).join(' '), statusSummary: `${statusText} · ${formatNumber(renderDuration, 0)} ms` }" />
@@ -854,7 +886,7 @@ const { startResize, moveResize, stopResize, resizeEditorWithKeyboard } = useEdi
         <p :id="viewportKeysId" class="sr-only">{{ lang === 'ru' ? 'Стрелки вращают камеру, Shift со стрелками сдвигает, плюс и минус приближают и отдаляют.' : 'Arrow keys orbit the camera, Shift with arrows pans, plus and minus zoom.' }}</p>
         <SweepEvidenceStatus :lang="lang" :meshes="sceneMeshes" :current="!rendering && !stale && renderedSource === code" :progress="sweepViewportProgress" :format-number="formatNumber" />
         <div v-if="!gpuOk" class="no-gpu" role="alert"><span>{{ rendererInitializing ? t('initializingViewport') : (rendererUnavailableMessage || t('noGpu')) }}</span><button v-if="!rendererInitializing" class="btn" type="button" @click="initializeViewportRenderer">{{ t('retryRenderer') }}</button></div>
-        <div class="view-cube-wrap" :class="{ 'with-dock': dockOpen }"><ViewCube :active-view="activeView" :yaw="cameraYaw" :pitch="cameraPitch" @view="setStandardView" @orbit-step="angles => getRenderer()?.setOrbitAngles(angles.yaw, angles.pitch)" /></div>
+        <div class="view-cube-wrap" :class="{ 'with-dock': dockOpen }"><ViewCube :active-view="activeView" :yaw="cameraYaw" :pitch="cameraPitch" @view="setStandardView" @orbit-step="angles => getRenderer()?.setOrbitAngles(angles.yaw, angles.pitch)" @orient="target => getRenderer()?.setOrbitAngles(target.yaw, target.pitch)" /></div>
         <div v-if="dockOpen" id="cad-sidebar" class="cad-dock">
           <div class="dock-body">
           <div id="dock-panel" class="dock-panel" role="tabpanel" :aria-labelledby="`dock-tab-${dockTab}`">

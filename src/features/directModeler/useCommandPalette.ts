@@ -25,8 +25,8 @@ export interface CommandPaletteOptions {
   applyBrepBoolean: (operation: BrepBooleanOperation) => void
   baseZ: Ref<number>
   beginAdvanced: (kind: CommandPaletteOptions['advancedOp']['value']) => void
-  beginCorner: (kind: "fillet" | "dogear") => void
-  beginExtrude: (kind?: "extrude" | "revolve") => void
+  beginCorner: (kind: 'fillet' | 'dogear') => void
+  beginExtrude: (kind?: 'extrude' | 'revolve') => void
   beginSketch: (value: CommandPaletteOptions['tool']['value']) => void
   beginSubtract: () => void
   boxSelect: Ref<boolean>
@@ -36,7 +36,17 @@ export interface CommandPaletteOptions {
   cancelCommand: () => void
   clearanceOpen: Ref<boolean>
   commandActive: ComputedRef<boolean>
-  commitDirectTransform: (before: DirectDocument, ids: string[], delta: Vec3, rotation?: number, factor?: number, localSketch?: boolean, resetFields?: boolean, detach?: boolean, metadata?: { operation: "group-create" | "group-move"; group: string; }) => Promise<true | undefined>
+  commitDirectTransform: (
+    before: DirectDocument,
+    ids: string[],
+    delta: Vec3,
+    rotation?: number,
+    factor?: number,
+    localSketch?: boolean,
+    resetFields?: boolean,
+    detach?: boolean,
+    metadata?: { operation: 'group-create' | 'group-move'; group: string },
+  ) => Promise<true | undefined>
   copyCount: Ref<number>
   copySweep: Ref<number>
   copyX: Ref<number>
@@ -53,10 +63,11 @@ export interface CommandPaletteOptions {
   extraSelection: Ref<string[]>
   extrusionMode: Ref<DirectExtrusionOperation>
   faceSketch: () => Promise<void>
+  projectSketch: () => void
   filletSegments: Ref<number>
   fit: (pane: Pane, selectedOnly?: boolean) => void
   floorVisible: Ref<boolean>
-  gizmoMode: Ref<"scale" | "rotate" | "move">
+  gizmoMode: Ref<'scale' | 'rotate' | 'move'>
   height: Ref<number>
   kernelReady: Ref<boolean>
   kernelLoadError: Ref<string>
@@ -65,13 +76,13 @@ export interface CommandPaletteOptions {
   measureSelectedBrep: () => void
   measureTarget: Ref<string>
   measurementOpen: Ref<boolean>
-  mode: Ref<"2d" | "3d">
+  mode: Ref<'2d' | '3d'>
   movingBody: Ref<boolean>
-  operation: Ref<"array" | "extrude" | "revolve" | "fillet" | "dogear" | null>
-  pickMode: Ref<"body" | "vertex" | "edge" | "face">
+  operation: Ref<'array' | 'extrude' | 'revolve' | 'fillet' | 'dogear' | null>
+  pickMode: Ref<'body' | 'vertex' | 'edge' | 'face'>
   pickObject: (id: string, pane: Pane, add?: boolean) => void
   pointTrimCut: ComputedRef<number[] | undefined>
-  pointTrimPick: ShallowRef<{ point: [number, number]; matrix: NurbsScreenProjection; radius: number; } | null>
+  pointTrimPick: ShallowRef<{ point: [number, number]; matrix: NurbsScreenProjection; radius: number } | null>
   primitiveLabel: (kind: (typeof primitiveKinds)[number]) => string
   props: Readonly<{ paletteRequest?: number; open: boolean; canAppend: boolean }>
   redoable: Ref<boolean>
@@ -79,8 +90,8 @@ export interface CommandPaletteOptions {
   restoringDraft: Ref<boolean>
   retessellateSelectedBrep: () => void
   revolveAngle: Ref<number>
-  revolveAxis: Ref<"x" | "y">
-  revolveGeometry: Ref<"exact" | "faceted">
+  revolveAxis: Ref<'x' | 'y'>
+  revolveGeometry: Ref<'exact' | 'faceted'>
   revolveOffset: Ref<number>
   revolveSegments: Ref<number>
   run: (action: () => void) => void
@@ -101,11 +112,14 @@ export interface CommandPaletteOptions {
   sketchPaneOpen: Ref<boolean>
   smoothDisplay: Ref<boolean>
   snapDocument: ShallowRef<DirectDocument>
-  subtract: Ref<{ a: string[]; b: string[]; active: "a" | "b"; } | null, { a: string[]; b: string[]; active: "a" | "b"; } | { a: string[]; b: string[]; active: "a" | "b"; } | null>
+  subtract: Ref<
+    { a: string[]; b: string[]; active: 'a' | 'b' } | null,
+    { a: string[]; b: string[]; active: 'a' | 'b' } | { a: string[]; b: string[]; active: 'a' | 'b' } | null
+  >
   surfaceInputs: Ref<string[]>
   surfaceReversed: Ref<boolean[]>
   toggleSketchPane: (open?: boolean) => void
-  tool: Ref<"trim" | "select" | "slot" | "circle" | "polyline" | "rectangle" | "arc">
+  tool: Ref<'trim' | 'select' | 'slot' | 'circle' | 'polyline' | 'rectangle' | 'arc'>
   twoSelectedBodies: ComputedRef<boolean>
   undo: (redo?: boolean) => Promise<void>
   undoable: Ref<boolean>
@@ -289,10 +303,24 @@ const solidCommands = computed<SolidCommand[]>(() => [...availableSolidCommands.
   enabled:!repeatReason.value, disabledReason:repeatReason.value, detail:repeatEntry.value?.label,
 }])
 
-function executeSolidCommand(id: string) {
-  paletteOpen.value = false
-  const target = solidCommands.value.find(command => command.id === id)
-  if (target && target.enabled !== false) run(target.run)
-}
-  return { paletteOpen, notice, createOpen, dockOpen, dockTab, exactCardOpen, captureCommand, lastCommand, repeatEntry, repeatReason, repeatCommand, solidCommands, executeSolidCommand }
+  function executeSolidCommand(id: string) {
+    paletteOpen.value = false
+    const target = solidCommands.value.find(command => command.id === id)
+    if (target && target.enabled !== false) run(target.run)
+  }
+  return {
+    paletteOpen,
+    notice,
+    createOpen,
+    dockOpen,
+    dockTab,
+    exactCardOpen,
+    captureCommand,
+    lastCommand,
+    repeatEntry,
+    repeatReason,
+    repeatCommand,
+    solidCommands,
+    executeSolidCommand,
+  }
 }

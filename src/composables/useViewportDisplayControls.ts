@@ -9,6 +9,7 @@ import type {
 import type { MeshData } from '../core/mesh'
 import type { CameraState } from '../render/cameraHistory'
 import { inspectMesh } from '../kernel/meshInspection'
+import { measureBodyProperties, type BodyProperties } from '../app/bodyProperties'
 import { useModelingGrid } from '../app/modelingGrid'
 import type {
   DisplayMode,
@@ -64,8 +65,6 @@ export function useViewportDisplayControls(options: UseViewportDisplayControlsOp
     measurement,
     renderedSource,
     code,
-    surfaceArea,
-    volume,
     mainCameraRevision,
     dockOpen,
     dockTab,
@@ -143,10 +142,28 @@ export function useViewportDisplayControls(options: UseViewportDisplayControlsOp
     }),
   )
 
-  const sceneMeshId = (index: number | null) =>
-    index === null ? null : sceneMeshes.value[index]?.entityId ?? index
+  const sceneMeshId = (index: number | null) => (index === null ? null : (sceneMeshes.value[index]?.entityId ?? index))
   const selectedSceneMeshId = computed(() => sceneMeshId(selectedMesh.value))
   const hoveredMesh = computed(() => sceneMeshId(hoveredHit.value?.meshIndex ?? null))
+
+  const bodyPropertiesCache = new WeakMap<MeshData, BodyProperties>()
+  /** Per-body measured properties of the selected body; volume only when the body is closed. */
+  function bodyInspection(mesh: MeshData): Partial<InspectSelection> {
+    let properties = bodyPropertiesCache.get(mesh)
+    if (!properties) {
+      properties = measureBodyProperties(mesh)
+      bodyPropertiesCache.set(mesh, properties)
+    }
+    return {
+      surfaceArea: properties.surfaceArea,
+      ...(properties.closed ? { volume: Math.abs(properties.volume) } : {}),
+      vertexCount: properties.vertexCount,
+      edgeCount: properties.edgeCount,
+      faceCount: properties.faceCount,
+      closed: properties.closed,
+      ...(properties.centroid ? { centroid: properties.centroid } : {}),
+    }
+  }
 
   const currentInspection = computed<InspectSelection | null>(() => {
     const index = selectedMesh.value
@@ -173,8 +190,7 @@ export function useViewportDisplayControls(options: UseViewportDisplayControlsOp
       meshId: mesh.entityId ?? index,
       meshName: `${t('object')} ${index + 1}`,
       triangleCount: facts.triangles,
-      ...(sceneMeshes.value.length === 1 && surfaceArea.value !== undefined ? { surfaceArea: surfaceArea.value } : {}),
-      ...(sceneMeshes.value.length === 1 && volume.value !== undefined ? { volume: volume.value } : {}),
+      ...bodyInspection(mesh),
       ...(hit?.point !== undefined ? { position: hit.point } : {}),
       ...(hit?.normal !== undefined ? { normal: hit.normal } : {}),
       ...(facts.bounds != null ? { bounds: facts.bounds } : {}),
@@ -311,12 +327,16 @@ export function useViewportDisplayControls(options: UseViewportDisplayControlsOp
 
   function setMatcap(id: string) {
     matcapId.value = id
-    void getRenderer()?.setMatcapTexture(id)?.catch(() => {})
+    void getRenderer()
+      ?.setMatcapTexture(id)
+      ?.catch(() => {})
   }
 
   function setEnv(id: string) {
     envId.value = id
-    void getRenderer()?.setEnvMap(id)?.catch(() => {})
+    void getRenderer()
+      ?.setEnvMap(id)
+      ?.catch(() => {})
   }
 
   function setShadows(enabled: boolean) {
@@ -351,8 +371,7 @@ export function useViewportDisplayControls(options: UseViewportDisplayControlsOp
   }
 
   function meshIndex(id: number | string) {
-    const entityIndex =
-      typeof id === 'string' ? sceneMeshes.value.findIndex(mesh => mesh.entityId === id) : -1
+    const entityIndex = typeof id === 'string' ? sceneMeshes.value.findIndex(mesh => mesh.entityId === id) : -1
     const index = entityIndex >= 0 ? entityIndex : typeof id === 'number' ? id : Number(id)
     return Number.isInteger(index) && index >= 0 && index < sceneMeshes.value.length ? index : null
   }
@@ -414,9 +433,7 @@ export function useViewportDisplayControls(options: UseViewportDisplayControlsOp
     const dz = b[2] - a[2]
     const distance = value.distance ?? (dx * dx + dy * dy + dz * dz) ** 0.5
     try {
-      await navigator.clipboard.writeText(
-        `A ${a.join(', ')}\nB ${b.join(', ')}\nDistance ${distance}`,
-      )
+      await navigator.clipboard.writeText(`A ${a.join(', ')}\nB ${b.join(', ')}\nDistance ${distance}`)
       showNotice(t('copied'))
     } catch {
       /* Clipboard may be unavailable outside a secure context. */

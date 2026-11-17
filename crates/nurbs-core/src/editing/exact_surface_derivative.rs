@@ -321,3 +321,32 @@ fn apply(source: &Surface, field: Field, max_work: u64) -> Result<Report> {
         },
     })
 }
+
+mod plane_side;
+pub use plane_side::{
+    BoundedPlanarCapSupport, BoundedPlanarCapSupportReport, lift_planar_cap_support_bounded,
+    PlanarSectionCapArrangement, PlanarSectionCapArrangementReport, PlanarSectionCapRegion,
+    arrange_surface_plane_section_caps,
+    PlanarSectionCap, PlanarSectionCapReport, PlanarSectionCapWithHoles, PlanarSectionCapWithHolesReport, cap_surface_plane_section, cap_surface_plane_section_with_holes,
+    PeriodicSurfacePlaneTrimSplit, PeriodicSurfacePlaneTrimSplitReport, split_periodic_surface_strip_by_plane,
+    StoredPeriodicSurfacePlaneSection, StoredPeriodicSurfacePlaneSectionReport,
+    store_periodic_surface_plane_section,
+    close_periodic_surface_plane_strip_xyz,
+    SurfacePlaneWorldStrip, SurfacePlaneWorldStripOptions, SurfacePlaneWorldStripReport,
+    approximate_surface_plane_strip_xyz,
+    SurfacePlaneGraphJunction, SurfacePlaneGraphStrip, SurfacePlaneGraphStripCell,
+    SurfacePlaneGraphStripOptions, SurfacePlaneGraphStripReport, stitch_surface_plane_graph_strip,
+    SurfacePlaneTrimSplit, SurfacePlaneTrimSplitReport, split_surface_cell_by_plane,
+    StoredSurfacePlaneSectionPair, StoredSurfacePlaneSectionPairReport, store_surface_plane_section_pair,
+    StoredSurfacePlaneCurve, StoredSurfacePlaneCurveReport, store_surface_plane_section_curve,
+    SurfacePlaneWorldPolyline, SurfacePlaneWorldPolylineOptions, SurfacePlaneWorldPolylineReport,
+    approximate_surface_plane_graph_xyz,
+    SurfacePlanePolyline, SurfacePlanePolylineOptions, SurfacePlanePolylineReport,
+    approximate_surface_plane_graph,
+    SurfacePlaneGraphSample, SurfacePlaneGraphSampleOptions, SurfacePlaneGraphSampleReport,
+    SurfacePlaneGraphSamples, sample_surface_plane_graph,
+    PlaneGraphPosition, SurfacePlaneGraph, SurfacePlaneGraphAudit, SurfacePlaneGraphCell,
+    SurfacePlaneGraphStatus, audit_surface_plane_graphs,
+    RefinedSurfacePlaneAudit, SurfacePlaneAudit, SurfacePlaneCell, SurfacePlaneRegion,
+    SurfacePlaneSide, audit_surface_plane_side, refine_surface_plane_side,
+};

@@ -17,31 +17,74 @@ export interface DiagnosticsOptions {
 
 export function useDiagnostics(options: DiagnosticsOptions) {
   const { document, label, props, selectedBody } = options
-const diagnosticPanel=ref<HTMLElement>()
-const diagnosticsOpen=ref(false),sectionZ=ref(5),sectionNormal=ref([0,0,1]),diagnosticsRevision=ref(0)
-const boundaryOpen=ref(false),boundaryBudget=ref(10000),boundaryRevision=ref(0),boundaryAgreementPending=ref(false),boundaryIndex=ref(0)
-const boundaryResult=shallowRef<BoundaryAgreement|null>(null),boundaryError=ref('')
-const boundaryAgreementWorker=createSolidPreviewWorker()
-onUnmounted(()=>boundaryAgreementWorker.dispose())
-const boundaryBudgetInvalid=computed(()=>!Number.isInteger(boundaryBudget.value)||boundaryBudget.value<1||boundaryBudget.value>1000000)
-watchEffect(onCleanup=>{
- void boundaryRevision.value
- const enabled=props.open&&diagnosticsOpen.value&&boundaryOpen.value,body=selectedBody.value,snapshot=document.value,maxCells=boundaryBudget.value,invalid=boundaryBudgetInvalid.value
- let current=true
- onCleanup(()=>{current=false;boundaryAgreementWorker.cancel()})
- boundaryResult.value=null;boundaryError.value='';boundaryAgreementPending.value=false;boundaryIndex.value=0
- if(!enabled||!body)return
- if(invalid){boundaryError.value=label('Введите целый лимит от 1 до 1000000.','Enter an integer limit from 1 to 1000000.');return}
- if(!body.brep){boundaryError.value=label('Выберите тело с исходной B-rep геометрией.','Choose a body with original B-rep geometry.');return}
- boundaryAgreementPending.value=true
- const valid=()=>current&&document.value===snapshot&&selectedBody.value?.id===body.id
- void boundaryAgreementWorker.run({kind:'boundaryAgreement',model:body.brep,maxCells}).then(value=>{if(valid())boundaryResult.value=value})
- .catch(()=>{if(valid())boundaryError.value=label('Не удалось проверить границы этого тела. Повторите проверку; при повторном отказе проверьте структуру модели.','Could not inspect this body’s boundaries. Retry; if it fails again, inspect the model structure.')})
- .finally(()=>{if(valid())boundaryAgreementPending.value=false})
-})
-const boundaryDefects=computed(()=>boundaryResult.value?.uses.filter(u=>u.status==='mismatch')??[])
-const boundarySelected=computed(()=>boundaryDefects.value[boundaryIndex.value])
-const boundaryLine=computed(()=>boundaryResult.value?.lines.find(line=>line.edge===boundarySelected.value?.edge))
+  const diagnosticPanel = ref<HTMLElement>()
+  const diagnosticsOpen = ref(false),
+    sectionZ = ref(5),
+    sectionNormal = ref([0, 0, 1]),
+    diagnosticsRevision = ref(0)
+  const boundaryOpen = ref(false),
+    boundaryBudget = ref(10000),
+    boundaryRevision = ref(0),
+    boundaryAgreementPending = ref(false),
+    boundaryIndex = ref(0)
+  const boundaryResult = shallowRef<BoundaryAgreement | null>(null),
+    boundaryError = ref('')
+  const boundaryAgreementWorker = createSolidPreviewWorker()
+  onUnmounted(() => boundaryAgreementWorker.dispose())
+  const boundaryBudgetInvalid = computed(
+    () => !Number.isInteger(boundaryBudget.value) || boundaryBudget.value < 1 || boundaryBudget.value > 1000000,
+  )
+  watchEffect(onCleanup => {
+    void boundaryRevision.value
+    const enabled = props.open && diagnosticsOpen.value && boundaryOpen.value,
+      body = selectedBody.value,
+      snapshot = document.value,
+      maxCells = boundaryBudget.value,
+      invalid = boundaryBudgetInvalid.value
+    let current = true
+    onCleanup(() => {
+      current = false
+      boundaryAgreementWorker.cancel()
+    })
+    boundaryResult.value = null
+    boundaryError.value = ''
+    boundaryAgreementPending.value = false
+    boundaryIndex.value = 0
+    if (!enabled || !body) return
+    if (invalid) {
+      boundaryError.value = label('Введите целый лимит от 1 до 1000000.', 'Enter an integer limit from 1 to 1000000.')
+      return
+    }
+    if (!body.brep) {
+      boundaryError.value = label(
+        'Выберите тело с исходной B-rep геометрией.',
+        'Choose a body with original B-rep geometry.',
+      )
+      return
+    }
+    boundaryAgreementPending.value = true
+    const valid = () => current && document.value === snapshot && selectedBody.value?.id === body.id
+    void boundaryAgreementWorker
+      .run({ kind: 'boundaryAgreement', model: body.brep, maxCells })
+      .then(value => {
+        if (valid()) boundaryResult.value = value
+      })
+      .catch(() => {
+        if (valid())
+          boundaryError.value = label(
+            'Не удалось проверить границы этого тела. Повторите проверку; при повторном отказе проверьте структуру модели.',
+            'Could not inspect this body’s boundaries. Retry; if it fails again, inspect the model structure.',
+          )
+      })
+      .finally(() => {
+        if (valid()) boundaryAgreementPending.value = false
+      })
+  })
+  const boundaryDefects = computed(() => boundaryResult.value?.uses.filter(u => u.status === 'mismatch') ?? [])
+  const boundarySelected = computed(() => boundaryDefects.value[boundaryIndex.value])
+  const boundaryLine = computed(() =>
+    boundaryResult.value?.lines.find(line => line.edge === boundarySelected.value?.edge),
+  )
 
 const faceContactsOpen=ref(false),faceContactsBudget=ref(10000),faceContactsRevision=ref(0),faceContactsPending=ref(false),faceContactIndex=ref(0)
 const unresolvedFacePairIndex=ref(-1)

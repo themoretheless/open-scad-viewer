@@ -3,7 +3,7 @@ use crate::core::bounded_rational::{Error, Work};
 use crate::{Result, check, curve::Curve, surface::Surface};
 use num_rational::BigRational as Q;
 use num_traits::{Signed, Zero};
-mod affine_curve;
+pub(super) mod affine_curve;
 pub use affine_curve::affine_curve_clock;
 mod affine_surface;
 pub use affine_surface::affine_surface_clock;
@@ -20,7 +20,7 @@ pub use mobius_piecewise::{
     BezierSpanLayout, mobius_piecewise_bezier_curve, mobius_piecewise_bezier_surface,
     relayout_bezier_curve, relayout_bezier_surface,
 };
-mod mobius_spline;
+pub(super) mod mobius_spline;
 pub use mobius_spline::{
     MobiusLandmark, fit_mobius_spline_curve, fit_mobius_spline_surface, mobius_spline_curve,
     mobius_spline_surface,
@@ -33,7 +33,7 @@ mod pcurve_angle;
 pub use pcurve_angle::{PcurveAngleOutcome, PcurveAngleReport, certify_pcurve_seam_angle};
 mod pcurve_angle_bands;
 pub use pcurve_angle_bands::{PcurveAngleBandsOutcome, PcurveAngleBandsReport, isolate_pcurve_seam_angle};
-mod pcurve_gap;
+pub(super) mod pcurve_gap;
 pub use pcurve_gap::{PcurveGapOutcome, PcurveGapReport, certify_pcurve_seam_gap};
 mod pcurve_gap_bands;
 pub use pcurve_gap_bands::{
@@ -56,10 +56,10 @@ mod pcurve_seam;
 pub use pcurve_seam::{
     PcurveSeamContact, PcurveSeamReport, PcurveSeamSpan, UvAxis, classify_pcurve_seam,
 };
-mod pcurve_seam_isolation;
+pub(crate) mod pcurve_seam_isolation;
 pub use pcurve_seam_isolation::{
     PcurveSeamIsolatedSpan, PcurveSeamIsolation, PcurveSeamIsolationReport, PcurveSeamRoot,
-    isolate_pcurve_seam,
+    isolate_pcurve_line, isolate_pcurve_seam,
 };
 mod pcurve_seam_split;
 pub use pcurve_seam_split::{
