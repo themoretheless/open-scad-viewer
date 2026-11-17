@@ -7,19 +7,18 @@ import { BoundedTransport, MAX_MCP_SUBSCRIPTIONS } from './boundedTransport'
 import { createRushGraphMcpServer as createOpenScadMcpServer } from './createRushGraphServer'
 import { DirectGeometrySupervisor } from './directGeometrySupervisor'
 import { DuckDbModelStore } from './duckdbModelStore'
-import {
-  HeadlessGeometryService,
-  type McpGeometryBuildRuntime,
-} from './geometryService'
+import { HeadlessGeometryService, type McpGeometryBuildRuntime } from './geometryService'
 import type { ModelStore } from './modelStore'
 import {
   OfficialOpenScadRuntimeSupervisor,
   type OfficialOpenScadRuntimeService,
 } from './officialOpenScadRuntimeService'
+import { MCP_TOOLSET_PROFILES, parseMcpToolsetProfiles, type McpToolsetProfile } from './toolsetProfiles'
 
 export interface McpCliOptions {
   databasePath: string
   showHelp: boolean
+  toolsetProfiles?: ReadonlySet<McpToolsetProfile>
 }
 
 interface ClosableModelStore extends ModelStore {
@@ -55,6 +54,7 @@ export function parseMcpCliOptions(
     ? resolve(cwd, environment.OPENSCAD_VIEWER_DUCKDB)
     : resolve(cwd, '.open-scad-viewer.duckdb')
   let showHelp = false
+  let rawProfiles = environment.OPENSCAD_VIEWER_MCP_PROFILES
 
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index]
@@ -64,27 +64,38 @@ export function parseMcpCliOptions(
       const value = argv[++index]
       if (!value) throw new TypeError('--db requires a file path')
       databasePath = value === ':memory:' ? value : resolve(cwd, value)
+    } else if (argument === '--profiles') {
+      const value = argv[++index]
+      if (!value) throw new TypeError('--profiles requires a comma-separated list or "all"')
+      rawProfiles = value
     } else if (argument === '--help' || argument === '-h') {
       showHelp = true
     } else {
       throw new TypeError(`Unknown argument: ${argument}`)
     }
   }
-  return { databasePath, showHelp }
+  const toolsetProfiles = rawProfiles !== undefined ? parseMcpToolsetProfiles(rawProfiles) : undefined
+  return {
+    databasePath,
+    showHelp,
+    ...(toolsetProfiles !== undefined ? { toolsetProfiles } : {}),
+  }
 }
 
 function helpText(): string {
   return `OpenSCAD Viewer MCP server
 
-Usage: npm run --silent mcp -- [--db PATH | --memory]
+Usage: npm run --silent mcp -- [--db PATH | --memory] [--profiles LIST]
 
 Options:
-  --db PATH   DuckDB file (default: .open-scad-viewer.duckdb)
-  --memory    Use an ephemeral in-memory DuckDB database
-  -h, --help  Show this help
+  --db PATH        DuckDB file (default: .open-scad-viewer.duckdb)
+  --memory         Use an ephemeral in-memory DuckDB database
+  --profiles LIST  "all" (default) or comma-separated: ${MCP_TOOLSET_PROFILES.join(',')}
+  -h, --help       Show this help
 
 Environment:
-  OPENSCAD_VIEWER_DUCKDB  Alternate DuckDB path
+  OPENSCAD_VIEWER_DUCKDB        Alternate DuckDB path
+  OPENSCAD_VIEWER_MCP_PROFILES  Default --profiles value
 `
 }
 
@@ -121,32 +132,37 @@ export async function runMcpServer(
     const geometry = new HeadlessGeometryService(defaultGeometryBuildEngine, runtime)
     const activeTransport = dependencies.createTransport()
     transport = activeTransport
-    handle = dependencies.startServer(() => createOpenScadMcpServer({
-      store,
-      geometry,
-      officialRuntime: activeOfficialRuntime,
-      localEditor: true,
-      onRequestSettled: requestId => activeTransport.settleRequest(requestId),
-      onRequestCancelled: requestId => activeTransport.cancelRequest(requestId),
-    }), {
-      transport: activeTransport,
-      maxSubscriptions: MAX_MCP_SUBSCRIPTIONS,
-      onerror: error => {
-        console.error('MCP transport error:', error)
-        process.exitCode = 1
-        queueMicrotask(() => void close().catch(closeError => {
-          console.error('MCP shutdown failed:', closeError)
-        }))
+    handle = dependencies.startServer(
+      () =>
+        createOpenScadMcpServer({
+          store,
+          geometry,
+          officialRuntime: activeOfficialRuntime,
+          localEditor: true,
+          ...(options.toolsetProfiles !== undefined ? { toolsetProfiles: options.toolsetProfiles } : {}),
+          onRequestSettled: requestId => activeTransport.settleRequest(requestId),
+          onRequestCancelled: requestId => activeTransport.cancelRequest(requestId),
+        }),
+      {
+        transport: activeTransport,
+        maxSubscriptions: MAX_MCP_SUBSCRIPTIONS,
+        onerror: error => {
+          console.error('MCP transport error:', error)
+          process.exitCode = 1
+          queueMicrotask(
+            () =>
+              void close().catch(closeError => {
+                console.error('MCP shutdown failed:', closeError)
+              }),
+          )
+        },
       },
-    })
+    )
   } catch (error) {
     try {
       await close()
     } catch (closeError) {
-      throw new AggregateError(
-        [error, closeError],
-        'Could not start or clean up the OpenSCAD Viewer MCP server',
-      )
+      throw new AggregateError([error, closeError], 'Could not start or clean up the OpenSCAD Viewer MCP server')
     }
     throw error
   }
@@ -176,16 +192,20 @@ async function main() {
     const stop = () => {
       if (stopping) return
       stopping = true
-      void running.close().then(() => {
-        console.error('OpenSCAD Viewer MCP server closed')
-      }).catch(error => {
-        console.error('MCP shutdown failed:', error)
-        process.exitCode = 1
-      }).finally(() => {
-        // The stdio transport pauses stdin; explicitly release its owned pipe
-        // after joining workers and closing the store, including on macOS.
-        process.stdin.destroy()
-      })
+      void running
+        .close()
+        .then(() => {
+          console.error('OpenSCAD Viewer MCP server closed')
+        })
+        .catch(error => {
+          console.error('MCP shutdown failed:', error)
+          process.exitCode = 1
+        })
+        .finally(() => {
+          // The stdio transport pauses stdin; explicitly release its owned pipe
+          // after joining workers and closing the store, including on macOS.
+          process.stdin.destroy()
+        })
     }
     process.once('SIGINT', stop)
     process.once('SIGTERM', stop)
@@ -197,6 +217,5 @@ async function main() {
   }
 }
 
-const isMain = process.argv[1] !== undefined
-  && fileURLToPath(import.meta.url) === resolve(process.argv[1])
+const isMain = process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolve(process.argv[1])
 if (isMain) void main()
