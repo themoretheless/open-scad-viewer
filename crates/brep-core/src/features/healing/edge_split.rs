@@ -81,7 +81,7 @@ fn edge_tolerance(model: &Model, edge: usize) -> f64 {
 }
 
 /// Outward-rounded Euclidean distance; None when it is not a finite bound.
-fn distance_upper(a: &[f64], b: &[f64]) -> Option<f64> {
+pub(super) fn distance_upper(a: &[f64], b: &[f64]) -> Option<f64> {
     if a.len() != 3 || b.len() != 3 {
         return None;
     }

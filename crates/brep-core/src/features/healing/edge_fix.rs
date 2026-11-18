@@ -1,5 +1,6 @@
 //! Atomic edge-fixing pipeline: snap, same-parameter, safe degenerate removal,
-//! and caller-requested, re-proved edge splits (see `edge_split`).
+//! caller-requested, re-proved edge splits (see `edge_split`) and opt-in,
+//! re-proved free-edge sewing (see `edge_sew`).
 
 use crate::defects::{DefectBudget, DefectKind, DefectReport, classify_defects};
 use crate::healing_report::{
@@ -10,6 +11,10 @@ use crate::{ChangeKind, ChangeProvenance, Model, TopoKind, TopologyChange};
 use nurbs_core::{Error, Result, curve::Curve, surface::Surface};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub use super::edge_sew::{
+    EDGE_SEW_MAX_CELLS, EDGE_SEW_MAX_CHAIN, SewnChain, free_edges, sew_edge_chain, sew_free_edges,
+    verify_sewn_chain,
+};
 pub use super::edge_split::{EDGE_SPLIT_MAX_CELLS, EdgeSplitRequest, split_edge};
 
 pub const EDGE_FIX_BUDGET: &str = "BREP_EDGE_FIX_BUDGET_EXCEEDED";
@@ -17,6 +22,7 @@ pub const EDGE_FIX_AUDIT_INCOMPLETE: &str = "BREP_EDGE_FIX_AUDIT_INCOMPLETE";
 pub const EDGE_FIX_INCOMPLETE: &str = "BREP_EDGE_FIX_INCOMPLETE";
 pub const EDGE_FIX_UNSUPPORTED: &str = "BREP_EDGE_FIX_UNSUPPORTED";
 pub const EDGE_SPLIT_REFUSED: &str = "BREP_HEAL_SPLIT_REFUSED";
+pub const EDGE_SEW_REFUSED: &str = "BREP_HEAL_SEW_REFUSED";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EdgeFixBudget {
@@ -435,6 +441,30 @@ pub fn fix_edges_with_splits(
     budget: EdgeFixBudget,
     splits: &[EdgeSplitRequest],
 ) -> Result<HealingRun> {
+    run_stages(model, budget, splits, false)
+}
+
+/// As `fix_edges_with_splits`, followed by the opt-in `freeEdgeSew` stage:
+/// free (single-use) edges that cover the same curve within the authorized
+/// tolerance are merged into shared two-use edges, and a free edge with other
+/// free edges' vertices in its interior is cut and sewn onto them in one step
+/// (see `edge_sew`). Every sewn chain is re-proved; a chain that cannot be
+/// proved is left alone and reported as a typed skipped residual. Requested
+/// splits run first, so a caller may split and sew in one run.
+pub fn fix_edges_with_sewing(
+    model: &Model,
+    budget: EdgeFixBudget,
+    splits: &[EdgeSplitRequest],
+) -> Result<HealingRun> {
+    run_stages(model, budget, splits, true)
+}
+
+fn run_stages(
+    model: &Model,
+    budget: EdgeFixBudget,
+    splits: &[EdgeSplitRequest],
+    sew: bool,
+) -> Result<HealingRun> {
     if budget.max_candidates_per_stage == 0 || budget.max_candidates_per_stage > 4096 {
         return Err(fail(
             EDGE_FIX_BUDGET,
@@ -457,6 +487,17 @@ pub fn fix_edges_with_splits(
     let (staged, split) = super::edge_split::split_stage(&run.model, budget, splits)?;
     run.model = staged;
     run.report.stages.push(split);
+    if sew {
+        let (staged, stage, sewn) = super::edge_sew::sew_stage(&run.model, budget)?;
+        run.model = staged;
+        run.report.stages.push(stage);
+        for id in sewn {
+            if !run.report.sewn_edges.contains(&id) {
+                run.report.sewn_edges.push(id);
+            }
+        }
+        run.report.sewn_edges.sort();
+    }
     run.report.output_hash = model_hash(&run.model);
     append_skip_reasons(&mut run.report);
     run.report.validate()?;
