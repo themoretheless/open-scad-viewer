@@ -47,6 +47,12 @@ pub struct ClosedCutCandidate {
     domain_cells: usize,
 }
 impl ClosedCutCandidate {
+    pub(super) fn open_descendant_source(&self) -> (
+        &crate::closed_solid::QualifiedClosedSolid, usize, &ss::OriginalSsRootWire, usize, f64,
+    ) {
+        (&self.source, self.face, &self.wire, self.support, self.limits.tolerance_uv)
+    }
+
     pub fn model(&self) -> &MixedBrep {
         &self.model
     }
@@ -180,7 +186,7 @@ pub fn split_closed_contour_candidate(
     if original.faces[face].holes.len() > 64 {
         return Err(unproved("Finite-face cut hole allowance exhausted"));
     }
-    let domain = crate::face_domain::FaceDomain::new(original, face, limits.tolerance_uv)?;
+    let mut native_domain = None;
     let support_axes = 2 * support..2 * support + 2;
     let needs_lift = wire.edges().iter().any(|edge| {
         [edge.start(), edge.end()].iter().any(|port| port.phase()[support_axes.clone()] != [0; 2])
@@ -204,7 +210,9 @@ pub fn split_closed_contour_candidate(
     let mut queries = 0;
     let mut domain_cells = 0;
     let crossed_cut = |queries: usize, domain_cells: usize, geometry, original_refusal| {
-        if periodic_chart.is_none() || original.faces[face].holes.is_empty() {
+        if ((surface.periodic_u || surface.periodic_v) && periodic_chart.is_none())
+            || original.faces[face].holes.is_empty()
+        {
             return Err(original_refusal);
         }
         let crossed = crossed_hole::assemble_crossed_holes(
@@ -217,6 +225,9 @@ pub fn split_closed_contour_candidate(
                 ..limits
             },
         )?;
+        let &[inside] = crossed.inside_faces() else {
+            return Err(unproved("This contour candidate requires one inner face"));
+        };
         Ok(ClosedCutCandidate {
             source: source.clone(),
             face,
@@ -228,7 +239,7 @@ pub fn split_closed_contour_candidate(
             periodic_chart: periodic_chart.clone(),
             limits,
             model: crossed.model,
-            inside: crossed.inside_face,
+            inside,
             inherited_holes: crossed.inherited_holes,
             placement_queries: queries + crossed.work[0],
             domain_cells: domain_cells + crossed.work[1],
@@ -275,6 +286,12 @@ pub fn split_closed_contour_candidate(
             let (location, cells) = if let Some(proof) = proof {
                 proof
             } else {
+                let domain = match &mut native_domain {
+                    Some(domain) => domain,
+                    None => native_domain.insert(crate::face_domain::FaceDomain::new(
+                        original, face, limits.tolerance_uv,
+                    )?),
+                };
                 let classification = domain.classify(uv, remaining_cells.min(100000))?;
                 (classification.location, classification.cells)
             };
@@ -402,10 +419,10 @@ mod material;
 pub use material::{CutMaterialLimits, QualifiedCutMaterialRectangle};
 
 mod jordan;
-pub use jordan::{PairedRootSolidAdmission, QualifiedPairedRootSolid, QualifiedRootBoolean, SeparatedRootBoolean, QualifiedRootShellForest, RootRelationKind, RootRelationLimits, RootRelationWork, QualifiedRootRelation, RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits, RootCavityCoverageWork, QualifiedRootCavitySolid, RootSurfaceMaterialLimits, QualifiedRootSurfaceMaterialBox, RootMaterialBoxLimits, RootMaterialBoxWork, QualifiedRootMaterialBox, RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport, RootBoundaryVolumeLimits, RootBoundaryVolumeReport, PairedBooleanPatches, QualifiedPairedRootBoundary, QualifiedArrangementMaterialRectangle, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, QualifiedCensusMaterialRectangle, InteriorCensusAnchor, InteriorCensusLimits, QualifiedInteriorSsCensus, qualify_interior_ss_census, InteriorLoopLimits, QualifiedInteriorSsLoop, qualify_paired_interior_loop, qualify_loop_neighborhoods, ClosedSsBooleanLimits, ClosedSsCensusLimits};
+pub use jordan::{RetainedFaceMap, PairedRootSolidAdmission, QualifiedPairedRootSolid, QualifiedRootBoolean, SeparatedRootBoolean, QualifiedRootShellForest, RootRelationKind, RootRelationLimits, RootRelationWork, QualifiedRootRelation, RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits, RootCavityCoverageWork, QualifiedRootCavitySolid, RootSurfaceMaterialLimits, QualifiedRootSurfaceMaterialBox, RootMaterialBoxLimits, RootMaterialBoxWork, QualifiedRootMaterialBox, RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport, RootBoundaryVolumeLimits, RootBoundaryVolumeReport, PairedBooleanPatches, QualifiedPairedRootBoundary, QualifiedArrangementMaterialRectangle, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, QualifiedCensusMaterialRectangle, InteriorCensusAnchor, InteriorCensusLimits, QualifiedInteriorSsCensus, qualify_interior_ss_census, InteriorLoopLimits, QualifiedInteriorSsLoop, qualify_paired_interior_loop, qualify_loop_neighborhoods, ClosedSsBooleanLimits, ClosedSsCensusLimits};
 
 mod rim_events;
-pub use rim_events::{RimEvent, RimEventLimits, RimEdgePartition, RimEdgeFragment, RimUseFragment, IsoRimSplit, discover_iso_rim_events, split_ss_wire_at_iso_rims, partition_iso_rim_edges, split_iso_rims_and_ss_wire};
+pub use rim_events::{RimEvent, RimEventLimits, RimEdgePartition, RimEdgeFragment, RimUseFragment, IsoRimSplit, discover_iso_rim_events, discover_open_ss_rim_events, split_ss_wire_at_open_ss_rims, split_ss_wire_at_iso_rims, partition_iso_rim_edges, split_iso_rims_and_ss_wire};
 
 mod crossed_hole;
 pub use crossed_hole::{CrossedHoleCut, split_contour_crossing_iso_hole};
@@ -464,6 +481,44 @@ impl ClosedCutCandidate {
         }
         let source_faces = source_faces.into_iter().collect::<Option<_>>()
             .ok_or_else(|| unproved("Refined shell lost a source face"))?;
+        Ok(RefinedCutShell { cut: self, model: target, shell, source_faces })
+    }
+
+    /// Bind the cut's trim proof to a shell reconstructed by retained-face
+    /// sewing. A complete bijection and a uniform orientation are required.
+    pub fn bind_resewn_shell<'a>(
+        &'a self,
+        target: &'a MixedBrep,
+        map: &RetainedFaceMap,
+    ) -> Result<RefinedCutShell<'a>> {
+        if !map.source_matches(self.model()) || !map.target_matches(target) {
+            return Err(unproved("Retained face map does not bind the required snapshots"));
+        }
+        let original_shell = self.original_shell_id()?;
+        let source = &self.model().topology().shells[original_shell].faces;
+        let mut origins = std::collections::BTreeMap::new();
+        for use_ in source {
+            let face = map.face(use_.face).ok_or_else(|| unproved("Sewing removed a refined face"))?;
+            if origins.insert(face, use_).is_some() {
+                return Err(unproved("Sewing merged distinct refined faces"));
+            }
+        }
+        let (shell, sewn) = target.topology().shells.iter().enumerate().find(|(_, shell)| {
+            shell.faces.iter().any(|use_| origins.contains_key(&use_.face))
+        }).ok_or_else(|| unproved("Sewing removed the refined shell"))?;
+        if !sewn.closed || sewn.faces.len() != source.len() {
+            return Err(unproved("Sewing changed the complete refined boundary"));
+        }
+        let mut reversed = None;
+        let source_faces = sewn.faces.iter().map(|use_| {
+            let original = origins.remove(&use_.face)
+                .ok_or_else(|| unproved("Sewn shell contains a foreign refined face"))?;
+            let flip = original.reversed ^ use_.reversed;
+            if reversed.replace(flip).is_some_and(|old| old != flip) {
+                return Err(unproved("Sewing changed the relative refined face orientation"));
+            }
+            Ok(original.face)
+        }).collect::<Result<Vec<_>>>()?;
         Ok(RefinedCutShell { cut: self, model: target, shell, source_faces })
     }
 

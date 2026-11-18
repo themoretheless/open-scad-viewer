@@ -341,3 +341,11 @@ fn exact_affine_clock_equality_composes_polynomials_without_rounding() {
     assert!(local.equals_affine(&original,&Q::new_raw(2.into(),16.into()),&q(5,8),Default::default()).is_err());
     assert!(local.equals_affine(&original,&q(1,8),&q(5,8),ss::SsAlgebraicClockLimits {max_operations:10,..Default::default()}).is_err());
 }
+
+#[test]
+fn a_linear_algebraic_clock_encloses_its_nonbinary_rational_root_exactly() {
+    let root = clock(&[-1., 6.], [0.125, 0.25]);
+    let bounds = root.enclose(1, Default::default()).unwrap().bounds;
+    let expected = num_rational::BigRational::new(1.into(), 6.into());
+    assert_eq!(bounds, [expected.clone(), expected]);
+}

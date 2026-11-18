@@ -681,8 +681,16 @@ fn overlapping_face_pairs(
     solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
     max_pair_attempts: usize,
 ) -> Result<Vec<[usize; 2]>> {
+    ranked_ss_face_pairs(solids, max_pair_attempts, true)
+}
+
+fn ranked_ss_face_pairs(
+    solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
+    max_pair_attempts: usize,
+    closed: bool,
+) -> Result<Vec<[usize; 2]>> {
     if max_pair_attempts == 0 {
-        return Err(unproved("Automatic closed SS discovery needs a face-pair budget"));
+        return Err(unproved("Automatic SS discovery needs a face-pair budget"));
     }
     use nurbs_core::analysis::exact_affine_hull::{SurfaceAffineHull, classify_surface_affine_hull};
     let bounds = solids.map(|solid| {
@@ -702,7 +710,7 @@ fn overlapping_face_pairs(
             // Distinct planes intersect in at most a line. Coincident
             // planes have no transverse SS branch. Neither can consume a
             // closed-branch attempt; assembly still checks their contacts.
-            if *a_planar && *b_planar {
+            if closed && *a_planar && *b_planar {
                 continue;
             }
             let overlap: [f64; 3] = std::array::from_fn(|axis| {
@@ -710,7 +718,7 @@ fn overlapping_face_pairs(
             });
             // A finite embedded loop cannot lie in a point or line.
             if overlap.iter().all(|width| *width >= 0.)
-                && overlap.iter().filter(|&&width| width > 0.).count() >= 2
+                && overlap.iter().filter(|&&width| width > 0.).count() >= if closed { 2 } else { 1 }
             {
                 // Rank by relative overlap. A long side wall with only a
                 // narrow common strip should not outrank two matching caps.
@@ -741,4 +749,4 @@ mod arrangement;
 pub use arrangement::{QualifiedArrangementMaterialRectangle, CensusArrangementLimits, CensusFaceArrangement};
 
 mod sew;
-pub use sew::{PairedRootSolidAdmission, QualifiedPairedRootSolid, QualifiedRootBoolean, SeparatedRootBoolean,QualifiedRootShellForest,RootRelationKind,RootRelationLimits,RootRelationWork,QualifiedRootRelation,RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits,RootCavityCoverageWork,QualifiedRootCavitySolid,RootSurfaceMaterialLimits,QualifiedRootSurfaceMaterialBox,RootMaterialBoxLimits,RootMaterialBoxWork,QualifiedRootMaterialBox,RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport, RootBoundaryVolumeLimits, RootBoundaryVolumeReport, ClosedSsBooleanLimits, PairedBooleanPatches, QualifiedPairedRootBoundary};
+pub use sew::{RetainedFaceMap, PairedRootSolidAdmission, QualifiedPairedRootSolid, QualifiedRootBoolean, SeparatedRootBoolean,QualifiedRootShellForest,RootRelationKind,RootRelationLimits,RootRelationWork,QualifiedRootRelation,RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits,RootCavityCoverageWork,QualifiedRootCavitySolid,RootSurfaceMaterialLimits,QualifiedRootSurfaceMaterialBox,RootMaterialBoxLimits,RootMaterialBoxWork,QualifiedRootMaterialBox,RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport, RootBoundaryVolumeLimits, RootBoundaryVolumeReport, ClosedSsBooleanLimits, PairedBooleanPatches, QualifiedPairedRootBoundary};

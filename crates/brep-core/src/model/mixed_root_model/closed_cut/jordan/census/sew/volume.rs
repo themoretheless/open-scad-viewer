@@ -130,6 +130,94 @@ impl QualifiedPairedRootBoundary {
 }
 
 impl MixedBrep {
+    /// Integrate a sewn shell from the independently owned domains of its
+    /// selected source faces. A cut supplies the classification of its
+    /// original and descendant faces, including mixed SS and rim loops.
+    pub fn signed_resewn_shell_volume(
+        &self,
+        shell: usize,
+        sources: &[(&MixedBrep, &super::RetainedFaceMap, Option<&ClosedCutCandidate>)],
+        tolerance_uv: f64,
+        limits: RootBoundaryVolumeLimits,
+    ) -> Result<RootBoundaryVolumeReport> {
+        if !tolerance_uv.is_finite() || tolerance_uv <= 0. {
+            return Err(unproved("Sewn shell flux needs positive finite UV tolerance"));
+        }
+        let topology = self.topology();
+        let shell = topology.shells.get(shell).filter(|shell| shell.closed)
+            .ok_or_else(|| unproved("Sewn flux requires a closed shell"))?;
+        let mut positions = std::collections::BTreeMap::new();
+        for (position, use_) in shell.faces.iter().enumerate() {
+            positions.insert(use_.face, position);
+        }
+        let mut owners = vec![None; shell.faces.len()];
+        let mut groups = Vec::new();
+        for (model, map, cut) in sources {
+            if !map.source_matches(model) || !map.target_matches(self)
+                || cut.is_some_and(|cut| !map.source_matches(cut.model()))
+            {
+                return Err(unproved("Sewn flux source does not match its topology map"));
+            }
+            let selected = (0..model.topology().faces.len()).filter_map(|source| {
+                let target = map.face(source)?;
+                positions.get(&target).map(|&slot| (source, slot))
+            }).collect::<Vec<_>>();
+            if selected.is_empty() {
+                continue;
+            }
+            for &(source, slot) in &selected {
+                if owners[slot].replace((groups.len(), source)).is_some() {
+                    return Err(unproved("Sewn flux face has multiple source owners"));
+                }
+            }
+            groups.push((*cut, selected));
+        }
+        let owners = owners.into_iter().collect::<Option<Vec<_>>>()
+            .ok_or_else(|| unproved("Sewn flux face has no source owner"))?;
+        let mut out = initialize_flux(limits)?;
+        let mut domains = Vec::with_capacity(groups.len());
+        let mut roots = vec![[[0.; 2]; 2]; shell.faces.len()];
+        let mut direct_faces = Vec::new();
+        let mut direct_slots = vec![None; shell.faces.len()];
+        for (cut, selected) in groups {
+            if let Some(cut) = cut {
+                let Some(domain) = RefinedShellDomains::new(cut, limits, &mut out)? else {
+                    return Ok(out);
+                };
+                for (source, slot) in selected {
+                    roots[slot] = domain.root(topology, source, shell.faces[slot].face);
+                }
+                domains.push(Some(domain));
+            } else {
+                for (_, slot) in selected {
+                    direct_slots[slot] = Some(direct_faces.len());
+                    direct_faces.push(shell.faces[slot].clone());
+                }
+                domains.push(None);
+            }
+        }
+        // A sewn SS edge can appear in several sources. The direct faces
+        // share its one band census in the target topology.
+        let Some(mut direct) = domain::Domains::from_shell(
+            topology, &direct_faces, Some(tolerance_uv), limits, &mut out,
+        )? else {
+            return Ok(out);
+        };
+        for (slot, index) in direct_slots.iter().enumerate() {
+            if let Some(index) = index {
+                roots[slot] = direct.roots[*index];
+            }
+        }
+        integrate_flux(topology, &shell.faces, &roots, limits, out, |slot, rectangle, out| {
+            let (group, source) = owners[slot];
+            if let Some(domain) = &mut domains[group] {
+                domain.classify(source, rectangle, limits, out, false)
+            } else {
+                direct.classify(direct_slots[slot].unwrap(), rectangle, limits, out)
+            }
+        })
+    }
+
     /// Bound signed flux through one trimmed face in its stored orientation.
     /// A single face flux does not qualify a solid or establish its volume.
     pub fn signed_trim_face_flux(
@@ -294,36 +382,50 @@ fn integrate_flux(
     Ok(out)
 }
 
-use crate::mixed_root_model::{ClosedCutCandidate, RefinedCutShell};
+use crate::mixed_root_model::{ClosedCutCandidate, CrossedHoleCut, RefinedCutShell};
 use crate::root_model::QualifiedRootPeriodicFace;
 use nurbs_core::trim_domain::Location;
 
 struct CutFluxDomain<'a> {
-    cut: &'a ClosedCutCandidate,
-    source: crate::face_domain::FaceDomain,
+    stock: &'a crate::closed_solid::QualifiedClosedSolid,
+    face: usize,
+    wire: &'a ss::OriginalSsRootWire,
+    support: usize,
+    orientation: i32,
+    tolerance_uv: f64,
+    periodic_chart: Option<&'a crate::face_domain::PeriodicRectangleDomain>,
+    source: Option<crate::face_domain::FaceDomain>,
     periodic: Option<Arc<QualifiedRootPeriodicFace>>,
     known: Vec<([[f64; 2]; 2], (Option<bool>, Option<bool>))>,
 }
 
 impl<'a> CutFluxDomain<'a> {
     fn new(cut: &'a ClosedCutCandidate, limits: RootBoundaryVolumeLimits) -> Result<Self> {
-        let source = crate::face_domain::FaceDomain::new(
-            cut.source.model(), cut.face, cut.limits.tolerance_uv,
-        )?;
+        let source = if cut.periodic_chart.is_some() {
+            None
+        } else {
+            Some(crate::face_domain::FaceDomain::new(
+                cut.source.model(), cut.face, cut.limits.tolerance_uv,
+            )?)
+        };
         let periodic = cut.lifted.as_ref().map(|lift| {
             QualifiedRootPeriodicFace::qualify(lift.clone(), 0, limits.winding).map(Arc::new)
         }).transpose()?;
-        Ok(Self { cut, source, periodic, known: Vec::new() })
+        Ok(Self {
+            stock: &cut.source, face: cut.face, wire: &cut.wire, support: cut.support,
+            orientation: cut.orientation, tolerance_uv: cut.limits.tolerance_uv,
+            periodic_chart: cut.periodic_chart.as_deref(), source, periodic, known: Vec::new(),
+        })
     }
 
     fn classify(
         &mut self,
-        face: usize,
+        inside: bool,
         rectangle: [[f64; 2]; 2],
         limits: RootBoundaryVolumeLimits,
         out: &mut RootBoundaryVolumeReport,
     ) -> Result<Option<bool>> {
-        let select = |(inner, outer)| if face == self.cut.inside_face() { inner } else { outer };
+        let select = |(inner, outer)| if inside { inner } else { outer };
         if let Some(value) = self.known.iter().find_map(|(bounds, proof)| {
             let contains = (0..2).all(|axis|
                 bounds[axis][0] <= rectangle[axis][0] && rectangle[axis][1] <= bounds[axis][1]
@@ -337,11 +439,18 @@ impl<'a> CutFluxDomain<'a> {
             return Ok(None);
         }
         out.winding_queries += 1;
-        let parent = self.cut.periodic_chart.as_ref().map(|chart| chart.classify(rectangle, 4096))
+        let parent = self.periodic_chart.map(|chart| chart.classify_closed_outer(rectangle, 4096))
             .transpose()?.flatten().map(|proof| proof.0);
         let parent = match parent {
             Some(location) => location,
-            None => self.source.classify(rectangle, 4096)?.location,
+            None => {
+                if self.source.is_none() {
+                    self.source = Some(crate::face_domain::FaceDomain::new(
+                        self.stock.model(), self.face, self.tolerance_uv,
+                    )?);
+                }
+                self.source.as_ref().unwrap().classify(rectangle, 4096)?.location
+            }
         };
         let inside_parent = (parent == Location::Inside).then_some(true);
         let proof = if parent == Location::Outside {
@@ -350,12 +459,12 @@ impl<'a> CutFluxDomain<'a> {
             let winding = if let Some(domain) = &self.periodic {
                 domain.classify_box(rectangle).map(|proof| proof.outer_winding())
             } else {
-                self.cut.wire.winding_box(self.cut.support, rectangle, limits.winding)
+                self.wire.winding_box(self.support, rectangle, limits.winding)
                     .map(|proof| proof.winding()).map_err(Into::into)
             };
             match winding {
                 Ok(0) => (Some(false), inside_parent),
-                Ok(w) if w == self.cut.orientation => (inside_parent, Some(false)),
+                Ok(w) if w == self.orientation => (inside_parent, Some(false)),
                 _ => (None, None),
             }
         };
@@ -364,6 +473,72 @@ impl<'a> CutFluxDomain<'a> {
             out.seeds += 1;
         }
         Ok(select(proof))
+    }
+}
+
+impl CrossedHoleCut {
+    /// Integrate one nonperiodic inner component when its outer UV enclosure
+    /// is strictly disjoint from the other components of the original cut.
+    pub fn signed_inner_flux(
+        &self,
+        face: usize,
+        limits: RootBoundaryVolumeLimits,
+    ) -> Result<RootBoundaryVolumeReport> {
+        if self.model.snapshot != self.cut_snapshot || !self.inside_faces().contains(&face) {
+            return Err(unproved("Inner flux needs a face from this crossed-hole cut"));
+        }
+        let topology = self.model.topology();
+        let surface = &topology.faces[face].surface;
+        if surface.periodic_u || surface.periodic_v {
+            return Err(unproved("Component flux needs a nonperiodic trim chart"));
+        }
+        let native = crate::boolean_robustness::surface_uv_domains(surface);
+        let enclose = |id: usize| -> Result<[[f64; 2]; 2]> {
+            let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
+            for coedge in &topology.loops[topology.faces[id].outer].coedges {
+                let uv = match (&coedge.pcurve, &topology.edges[coedge.edge].curve) {
+                    (MixedPcurve::Root(uv), MixedEdge::Root(edge)) => {
+                        let bounds = edge.enclose(limits.geometry)?.uv;
+                        [bounds[2 * uv.support], bounds[2 * uv.support + 1]]
+                    }
+                    (MixedPcurve::RestrictedRim(uv), _) => std::array::from_fn(|axis| {
+                        uv.carrier().control_points.iter().fold(
+                            [f64::INFINITY, f64::NEG_INFINITY],
+                            |[lo, hi], point| [lo.min(point[axis]), hi.max(point[axis])],
+                        )
+                    }),
+                    _ => return Err(unproved("Unknown crossed-hole contour edge")),
+                };
+                for (range, [lo, hi]) in bounds.iter_mut().zip(uv) {
+                    range[0] = range[0].min(lo);
+                    range[1] = range[1].max(hi);
+                }
+            }
+            for (range, domain) in bounds.iter_mut().zip(native) {
+                range[0] = range[0].max(domain[0]);
+                range[1] = range[1].min(domain[1]);
+            }
+            Ok(bounds)
+        };
+        let bounds = enclose(face)?;
+        for &other in self.inside_faces().iter().filter(|&&other| other != face) {
+            if !bounds.iter().zip(enclose(other)?)
+                .any(|(a, b)| a[1] < b[0] || b[1] < a[0])
+            {
+                return Err(unproved("Inner flux component enclosures overlap"));
+            }
+        }
+        let out = initialize_flux(limits)?;
+        let mut domain = CutFluxDomain {
+            stock: &self.source, face: self.source_face, wire: &self.source_wire,
+            support: self.support, orientation: self.orientation, tolerance_uv: self.tolerance_uv,
+            periodic_chart: None, source: None, periodic: None, known: Vec::new(),
+        };
+        integrate_flux(
+            topology, &[brep_topology::FaceUse { face, reversed: false }],
+            &[bounds], limits, out,
+            |_, rectangle, out| domain.classify(true, rectangle, limits, out),
+        )
     }
 }
 
@@ -383,7 +558,7 @@ impl ClosedCutCandidate {
         let roots = [crate::boolean_robustness::surface_uv_domains(&topology.faces[face].surface)];
         let mut cut = CutFluxDomain::new(self, limits)?;
         integrate_flux(topology, &[brep_topology::FaceUse { face, reversed: false }],
-            &roots, limits, out, |_, rectangle, out| cut.classify(face, rectangle, limits, out))
+            &roots, limits, out, |_, rectangle, out| cut.classify(face == self.inside_face(), rectangle, limits, out))
     }
 
     /// Integrate the refined closed shell with its actual face uses. Unchanged
@@ -414,6 +589,7 @@ impl RefinedCutShell<'_> {
 }
 
 struct RefinedShellDomains<'a> {
+    inside_face: usize,
     unchanged_positions: std::collections::BTreeMap<usize, usize>,
     unchanged: domain::Domains,
     cut: CutFluxDomain<'a>,
@@ -436,7 +612,7 @@ impl<'a> RefinedShellDomains<'a> {
         )? else { return Ok(None); };
         let unchanged_positions = original_uses.iter().enumerate()
             .map(|(index, use_)| (use_.face, index)).collect();
-        Ok(Some(Self { unchanged_positions, unchanged, cut: CutFluxDomain::new(cut, limits)? }))
+        Ok(Some(Self { inside_face: cut.inside_face(), unchanged_positions, unchanged, cut: CutFluxDomain::new(cut, limits)? }))
     }
 
     fn root(&self, topology: &MixedTopology, face: usize, target: usize) -> [[f64; 2]; 2] {
@@ -455,7 +631,7 @@ impl<'a> RefinedShellDomains<'a> {
         direct_fallback: bool,
     ) -> Result<Option<bool>> {
         let Some(&index) = self.unchanged_positions.get(&face) else {
-            return self.cut.classify(face, rectangle, limits, out);
+            return self.cut.classify(face == self.inside_face, rectangle, limits, out);
         };
         let location = self.unchanged.classify(index, rectangle, limits, out)?;
         if location.is_none() && direct_fallback {

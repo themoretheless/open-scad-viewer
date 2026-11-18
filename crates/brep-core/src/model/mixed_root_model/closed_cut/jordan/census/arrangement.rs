@@ -180,6 +180,250 @@ impl QualifiedInteriorSsCensus {
         Ok((MixedBrep::from_topology(topology)?, groups))
     }
 
+    /// Subdivide an open-network descendant with the closed contours on the
+    /// same original face. Each loop must be strictly contained in a single
+    /// descendant. Crossings require a joint graph.
+    pub fn build_face_arrangement_on_open_network(
+        &self,
+        support: usize,
+        open: &crate::ss_face_membership::QualifiedOpenSSNetwork<'_, '_, '_, '_, '_>,
+        open_side: usize,
+        tolerance_uv: f64,
+        domain_cells: usize,
+        limits: CensusArrangementLimits,
+    ) -> Result<(MixedBrep, Vec<usize>)> {
+        let (model, groups) = Self::build_joint_face_arrangement_on_open_network(
+            &[(self, support)], open, open_side, tolerance_uv, domain_cells, limits,
+        )?;
+        let [faces] = groups.try_into().map_err(|_| {
+            unproved("Closed SS contours are not enclosed by one open descendant")
+        })?;
+        Ok((model, faces))
+    }
+
+    /// Place each separate closed contour in its proved open descendant.
+    /// Each result group starts with its open descendant, followed by the
+    /// new faces on that descendant in input contour order.
+    pub fn build_joint_face_arrangement_on_open_network(
+        censuses: &[(&Self, usize)],
+        open: &crate::ss_face_membership::QualifiedOpenSSNetwork<'_, '_, '_, '_, '_>,
+        open_side: usize,
+        tolerance_uv: f64,
+        domain_cells: usize,
+        limits: CensusArrangementLimits,
+    ) -> Result<(MixedBrep, Vec<Vec<usize>>)> {
+        let (model, groups, _) = Self::locate_joint_open_face_regions(
+            censuses, open, open_side, tolerance_uv, domain_cells, limits, &[],
+        )?;
+        Ok((model, groups))
+    }
+
+    /// Resolve UV probes against both cuts of the original face. A probe
+    /// needs a strict open-region owner and a complete closed-contour
+    /// signature. Probes on a trim or across a cut have no region owner.
+    pub fn locate_joint_open_face_regions(
+        censuses: &[(&Self, usize)],
+        open: &crate::ss_face_membership::QualifiedOpenSSNetwork<'_, '_, '_, '_, '_>,
+        open_side: usize,
+        tolerance_uv: f64,
+        domain_cells: usize,
+        limits: CensusArrangementLimits,
+        probes: &[[[f64; 2]; 2]],
+    ) -> Result<(MixedBrep, Vec<Vec<usize>>, Vec<Option<usize>>)> {
+        if probes.len() > 1024 {
+            return Err(unproved("Shared SS placement exceeds the probe work bound"));
+        }
+        let &(first, support) = censuses.first()
+            .ok_or_else(|| unproved("Shared SS placement needs a closed census"))?;
+        let parent = first.parent(support)?;
+        let original = parent.source.model();
+        if open.original_face_on(open_side, original)? != parent.face {
+            return Err(unproved("Closed and open SS cuts must share their original face"));
+        }
+        let model = &open.models()[open_side];
+        let surface = &original.faces[parent.face].surface;
+        if surface.periodic_u || surface.periodic_v {
+            return Err(unproved("Shared SS placement requires a nonperiodic source chart"));
+        }
+        let domains = open.faces()[open_side].iter().map(|&face| {
+            if model.faces[face].surface != *surface {
+                return Err(unproved("Open SS descendant has a different support chart"));
+            }
+            Ok((face, crate::face_domain::FaceDomain::new(model, face, tolerance_uv)?))
+        }).collect::<Result<Vec<_>>>()?;
+        let mut remaining = domain_cells;
+        let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+        let mut count = 0;
+        for (index, &(census, support)) in censuses.iter().enumerate() {
+            let source = census.parent(support)?;
+            if source.face != parent.face || source.source.model() != original {
+                return Err(unproved("Closed SS censuses do not share the original open SS face"));
+            }
+            count += census.loops.len();
+            if count > 64 {
+                return Err(unproved("Shared SS placement exceeds the contour work bound"));
+            }
+            for component in &census.loops {
+                let cut = &component.cuts[support];
+                let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
+                let mut edge_boxes = Vec::with_capacity(cut.wire.edges().len());
+                for edge in cut.wire.edges() {
+                    let enclosed = edge.enclose(limits.geometry)?;
+                    let edge_box = [enclosed.uv[2 * support], enclosed.uv[2 * support + 1]];
+                    for (range, [lo, hi]) in bounds.iter_mut().zip(edge_box) {
+                        range[0] = range[0].min(lo);
+                        range[1] = range[1].max(hi);
+                    }
+                    edge_boxes.push(edge_box);
+                }
+                let mut owner = None;
+                for (face, domain) in &domains {
+                    let mut classify = |rectangle| {
+                        let proof = domain.classify(rectangle, remaining)?;
+                        remaining = remaining.checked_sub(proof.cells)
+                            .ok_or_else(|| unproved("Shared SS placement exhausted its domain budget"))?;
+                        Ok::<_, Error>(proof.location)
+                    };
+                    let inside = match classify(bounds)? {
+                        Location::Inside => true,
+                        Location::Outside => false,
+                        Location::Unresolved => {
+                            // The whole box may cross an open cut even when the
+                            // individual contour edges lie entirely on one side.
+                            let mut contained = !edge_boxes.is_empty();
+                            for &edge_box in &edge_boxes {
+                                if classify(edge_box)? != Location::Inside {
+                                    contained = false;
+                                    break;
+                                }
+                            }
+                            contained
+                        }
+                    };
+                    if inside && owner.replace(*face).is_some() {
+                        return Err(unproved("A closed SS contour has multiple open descendants"));
+                    }
+                }
+                let face = owner.ok_or_else(|| unproved("Closed SS contour is not enclosed by one open descendant"))?;
+                let group = groups.entry(face).or_default();
+                if group.iter().any(|(_, previous, enclosure): &(_, usize, [[f64; 2]; 2])| {
+                    *previous != index && !bounds.iter().zip(enclosure).any(|(a,b)| a[1] < b[0] || b[1] < a[0])
+                }) {
+                    return Err(unproved("Closed SS contours from distinct censuses need proved separation"));
+                }
+                group.push(((cut, support), index, bounds));
+            }
+        }
+        let mut topology = MixedBrep::from_active_edge_model(model)?.topology;
+        let mut layouts = std::collections::BTreeMap::new();
+        for (face, group) in groups {
+            let cuts: Vec<_> = group.into_iter().map(|(cut, _, _)| cut).collect();
+            if model.faces[face].holes.len() > 64 {
+                return Err(unproved("Shared SS placement exceeds the inherited hole work bound"));
+            }
+            let (parents, faces) = append_face_contours(
+                &mut topology, face, &cuts, limits, |cut, support, hole| {
+                    let coedge = &model.loops[hole].coedges[0];
+                    let curve = &coedge.pcurve;
+                    let parameter = coedge.trim().map_or_else(
+                        || curve.domain()[0], |trim| trim.pcurve_parameter[0],
+                    );
+                    let uv = interval_eval::evaluate_interval(curve, Interval::point(parameter))?;
+                    let rectangle = [[uv[0].lo, uv[0].hi], [uv[1].lo, uv[1].hi]];
+                    let winding = cut.wire.winding_box(support, rectangle, limits.winding)?.winding();
+                    match winding {
+                        0 => Ok(false),
+                        w if w == cut.orientation => Ok(true),
+                        _ => Err(unproved("Shared SS hole has inconsistent contour winding")),
+                    }
+                },
+            )?;
+            layouts.insert(face, (cuts, parents, faces));
+        }
+        let mut locations = Vec::with_capacity(probes.len());
+        for &probe in probes {
+            let mut owner = None;
+            for (face, domain) in &domains {
+                let proof = domain.classify(probe, remaining)?;
+                remaining = remaining.checked_sub(proof.cells)
+                    .ok_or_else(|| unproved("Shared SS placement exhausted its domain budget"))?;
+                if proof.location == Location::Inside && owner.replace(*face).is_some() {
+                    return Err(unproved("Shared SS probe has multiple open descendants"));
+                }
+            }
+            let Some(owner) = owner else {
+                locations.push(None);
+                continue;
+            };
+            let Some((cuts, parents, faces)) = layouts.get(&owner) else {
+                locations.push(Some(owner));
+                continue;
+            };
+            let mut signature = Vec::with_capacity(cuts.len());
+            for &(cut, support) in cuts {
+                // Winding is defined only for rectangles separated from the contour.
+                let Ok(winding) = cut.wire.winding_box(support, probe, limits.winding) else {
+                    break;
+                };
+                let w = winding.winding();
+                if w != 0 && w != cut.orientation {
+                    return Err(unproved("Shared SS probe has inconsistent winding"));
+                }
+                signature.push(w != 0);
+            }
+            let face = if signature.len() == cuts.len() {
+                Some(face_for_signature(parents, faces, &signature)?)
+            } else {
+                None
+            };
+            locations.push(face);
+        }
+        let groups = layouts.into_values().map(|(_, _, faces)| faces).collect();
+        Ok((MixedBrep::from_topology(topology)?, groups, locations))
+    }
+
+    /// Certify Boolean material on the supplied rectangles and associate
+    /// each certificate with its output face in the joint arrangement.
+    /// An owned rectangle only certifies material within that rectangle.
+    pub fn qualify_joint_open_face_material(
+        censuses: &[(&Self, usize)],
+        open: &crate::ss_face_membership::QualifiedOpenSSNetwork<'_, '_, '_, '_, '_>,
+        open_side: usize,
+        query: crate::closed_solid::BooleanFace<'_>,
+        probes: &[[[f64; 2]; 2]],
+        directions: &[[f64; 3]],
+        limits: CensusArrangementLimits,
+        tolerance_uv: f64,
+        material: crate::closed_solid::BooleanFaceBoxLimits,
+    ) -> Result<(MixedBrep, Vec<Option<(usize, crate::closed_solid::QualifiedBooleanFaceBox)>>)> {
+        use crate::closed_solid::{BooleanSourceSide, qualify_boolean_face_box};
+
+        let source = match query.side {
+            BooleanSourceSide::First => query.solids[0],
+            BooleanSourceSide::Second => query.solids[1],
+        };
+        if open.original_face_on(open_side, source.model())? != query.face {
+            return Err(unproved("Boolean material query does not match the shared SS source face"));
+        }
+        let (model, _, faces) = Self::locate_joint_open_face_regions(
+            censuses, open, open_side, tolerance_uv,
+            material.domain_cells, limits, probes,
+        )?;
+        let certificates = probes.iter().zip(faces).map(|(&probe, face)| {
+            face.map(|face| {
+                let proof = qualify_boolean_face_box(
+                    crate::closed_solid::BooleanFace {
+                        solids: query.solids, operation: query.operation,
+                        side: query.side, face: query.face,
+                    },
+                    probe, directions, material,
+                )?;
+                Ok((face, proof))
+            }).transpose()
+        }).collect::<Result<Vec<_>>>()?;
+        Ok((model, certificates))
+    }
+
     pub(super) fn build_network_face_layout(
         solid: &crate::closed_solid::QualifiedClosedSolid,
         groups: &std::collections::BTreeMap<usize, Vec<(&ClosedCutCandidate, usize)>>,
@@ -191,7 +435,7 @@ impl QualifiedInteriorSsCensus {
             if cuts.len() > 64 {
                 return Err(unproved("Network face exceeds the supported contour work bound"));
             }
-            layouts.push(append_face_contours(&mut topology, face, cuts, limits)?);
+            layouts.push(append_face_contours(&mut topology, face, cuts, limits, original_hole_membership)?);
         }
         Ok((MixedBrep::from_topology(topology)?, layouts))
     }
@@ -204,8 +448,12 @@ impl QualifiedInteriorSsCensus {
     ) -> Result<(Vec<Option<usize>>, Vec<usize>)> {
         let base = self.parent(support)?;
         let cuts: Vec<_> = self.loops.iter().map(|component| (&component.cuts[support], support)).collect();
-        append_face_contours(t, base.face, &cuts, limits)
+        append_face_contours(t, base.face, &cuts, limits, original_hole_membership)
     }
+}
+
+fn original_hole_membership(cut: &ClosedCutCandidate, _: usize, hole: usize) -> Result<bool> {
+    Ok(cut.inherited_holes.contains(&hole))
 }
 
 fn append_face_contours(
@@ -213,6 +461,7 @@ fn append_face_contours(
     face: usize,
     cuts: &[(&ClosedCutCandidate, usize)],
     limits: CensusArrangementLimits,
+    classify_hole: impl Fn(&ClosedCutCandidate, usize, usize) -> Result<bool>,
 ) -> Result<(Vec<Option<usize>>, Vec<usize>)> {
     let parents = nesting(cuts, limits)?;
     let n = cuts.len();
@@ -255,9 +504,9 @@ fn append_face_contours(
         t.faces[owner].holes.push(holes[i]);
     }
     for hole in old_holes {
-        let signature: Vec<_> = cuts.iter()
-            .map(|(cut, _)| cut.inherited_holes.contains(&hole))
-            .collect();
+        let signature = cuts.iter()
+            .map(|(cut, support)| classify_hole(cut, *support, hole))
+            .collect::<Result<Vec<_>>>()?;
         let mut owner = None;
         for i in 0..n {
             if signature[i] {

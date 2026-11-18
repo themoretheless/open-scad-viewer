@@ -119,7 +119,6 @@ fn classify(
             "Cut rectangle needs finite ordered UV bounds and bounded positive domain work",
         ));
     }
-    let domain = crate::face_domain::FaceDomain::new(d.source.model(), d.face, d.tolerance_uv)?;
     let proof = match &d.periodic_chart {
         Some(chart) => chart.classify(rectangle, limits.domain_cells)?,
         None => None,
@@ -127,6 +126,7 @@ fn classify(
     let (parent, domain_cells) = if let Some(proof) = proof {
         proof
     } else {
+        let domain = crate::face_domain::FaceDomain::new(d.source.model(), d.face, d.tolerance_uv)?;
         let classification = domain.classify(rectangle, limits.domain_cells)?;
         (classification.location, classification.cells)
     };

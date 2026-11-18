@@ -41,16 +41,17 @@ impl PairedBooleanPatches {
         tolerance_uv: f64,
         limits: super::RootBoundaryVolumeLimits,
     ) -> Result<super::RootBoundaryVolumeReport> {
-        if !tolerance_uv.is_finite() || tolerance_uv <= 0. {
-            return Err(unproved("Shell flux needs positive finite UV tolerance"));
-        }
-        let model = self.sew_closed_shells(tolerance_mm)?;
-        let topology = model.topology();
-        let shell = topology
-            .shells
-            .get(shell)
-            .ok_or_else(|| unproved("Boolean shell does not exist"))?;
-        super::volume::shell_volume(topology, &shell.faces, Some(tolerance_uv), limits)
+        let layouts = self.arrangements().map(|layout| layout.model());
+        let sources = (0..2).map(|side| {
+            let cut_faces = self.regions[side].iter().map(|region| FaceUse {
+                face: region.face(),
+                reversed: region.material().boolean_material().reversed_surface(),
+            });
+            (layouts[side], cut_faces.chain(self.uncut[side].iter().cloned()).collect())
+        });
+        let (model, maps) = MixedBrep::sew_retained_faces_with_maps(sources, tolerance_mm)?;
+        let domains = [(layouts[0], &maps[0], None), (layouts[1], &maps[1], None)];
+        model.signed_resewn_shell_volume(shell, &domains, tolerance_uv, limits)
     }
 
     /// Compute complete ray parity against one selected shell. Crossing
@@ -100,6 +101,21 @@ impl PairedBooleanPatches {
         containment: super::RootMaterialBoxLimits,
         volume: super::RootBoundaryVolumeLimits,
     ) -> Result<(MixedBrep, [f64; 2])> {
+        let halves = self.into_directed_differences()?;
+        // Split the tolerance between both differences and reserve room for rounding.
+        let limit = super::RootBoundaryVolumeLimits {
+            absolute_error: volume.absolute_error / 2.1,
+            ..volume
+        };
+        let [first, second] = halves;
+        let (a, [a_lo, a_hi]) =
+            first.assemble_bodies(tolerance_mm, directions, containment, limit)?;
+        let (b, [b_lo, b_hi]) =
+            second.assemble_bodies(tolerance_mm, directions, containment, limit)?;
+        combine_boolean_differences((a, [a_lo, a_hi]), (b, [b_lo, b_hi]), volume)
+    }
+
+    pub(super) fn into_directed_differences(self) -> Result<[Self; 2]> {
         let PairedBooleanPatches {
             layouts,
             regions,
@@ -136,17 +152,7 @@ impl PairedBooleanPatches {
                 halves[side ^ usize::from(face.reversed != original)].uncut[side].push(face);
             }
         }
-        // Split the tolerance between both differences and reserve room for rounding.
-        let limit = super::RootBoundaryVolumeLimits {
-            absolute_error: volume.absolute_error / 2.1,
-            ..volume
-        };
-        let [first, second] = halves;
-        let (a, [a_lo, a_hi]) =
-            first.assemble_bodies(tolerance_mm, directions, containment, limit)?;
-        let (b, [b_lo, b_hi]) =
-            second.assemble_bodies(tolerance_mm, directions, containment, limit)?;
-        combine_boolean_differences((a, [a_lo, a_hi]), (b, [b_lo, b_hi]), volume)
+        Ok(halves)
     }
 
     /// Assemble material bodies using the complete containment forest and the
@@ -174,6 +180,36 @@ impl PairedBooleanPatches {
         let model = self.sew_closed_shells(tolerance_mm)?;
         require_separate_shell_vertices(model.topology())?;
         Ok(model)
+    }
+
+    /// Sew the closed SS selection together with oriented completion patches,
+    /// including output from the open SS material selector. Replacements name
+    /// uncut faces in the respective arrangements. The caller supplies the
+    /// completed material selection and certifies embedding separately.
+    pub fn sew_closed_shells_with_completion<'a>(
+        &'a self,
+        replaced_uncut: [&[usize]; 2],
+        completion: impl IntoIterator<Item = (&'a MixedBrep, Vec<FaceUse>)>,
+        max_pairs: usize,
+        tolerance_mm: f64,
+    ) -> Result<(MixedBrep, Vec<RetainedFaceMap>)> {
+        let mut sources = Vec::new();
+        for (side, replaced) in replaced_uncut.into_iter().enumerate() {
+            let mut omitted = std::collections::BTreeSet::new();
+            for &face in replaced {
+                if !omitted.insert(face) || !self.uncut[side].iter().any(|use_| use_.face == face) {
+                    return Err(unproved("Completion must replace distinct selected uncut faces"));
+                }
+            }
+            let cut = self.regions[side].iter().map(|region| FaceUse {
+                face: region.face(),
+                reversed: region.material().boolean_material().reversed_surface(),
+            });
+            let uncut = self.uncut[side].iter().filter(|use_| !omitted.contains(&use_.face)).cloned();
+            sources.push((self.layouts[side].model(), cut.chain(uncut).collect()));
+        }
+        sources.extend(completion);
+        MixedBrep::sew_retained_faces_automatic(&sources, max_pairs, tolerance_mm)
     }
 
     /// Sew the selected faces by original topological identity and exact SS
@@ -300,6 +336,108 @@ pub(super) fn admit_disjoint_boolean_shells(
     Ok((MixedBrep::from_topology(topology)?, [total.lo, total.hi]))
 }
 
+/// Correspondence of retained original faces to one validated sewn topology.
+pub struct RetainedFaceMap {
+    source: crate::mixed_root_model::StorageSnapshot,
+    target: crate::mixed_root_model::StorageSnapshot,
+    faces: Vec<Option<usize>>,
+}
+
+impl RetainedFaceMap {
+    pub fn source_matches(&self, model: &MixedBrep) -> bool {
+        self.source == model.snapshot
+    }
+
+    pub fn target_matches(&self, model: &MixedBrep) -> bool {
+        self.target == model.snapshot
+    }
+
+    pub fn face(&self, source: usize) -> Option<usize> {
+        self.faces.get(source).copied().flatten()
+    }
+}
+
+impl MixedBrep {
+    /// Assemble selected, oriented faces into closed shells, retaining
+    /// rational and algebraic edge carriers and their original UV uses.
+    /// This operation establishes topology; material admission is separate.
+    pub fn sew_retained_faces<'a>(
+        sources: impl IntoIterator<Item = (&'a MixedBrep, Vec<FaceUse>)>,
+        tolerance_mm: f64,
+    ) -> Result<Self> {
+        sew_selected_shells(
+            sources.into_iter().map(|(model, faces)| (model.topology(), faces)),
+            tolerance_mm,
+        )
+    }
+
+    /// Sew exact rational rims between retained patches from independent
+    /// sources. Each pair names two `[source, edge]` owners with the same
+    /// oriented carrier and active interval under an exact affine parameter
+    /// map. SS edges still use exact root selectors.
+    pub fn sew_retained_faces_with_rims(
+        sources: &[(&MixedBrep, Vec<FaceUse>)],
+        rims: &[[[usize; 2]; 2]],
+        tolerance_mm: f64,
+    ) -> Result<(Self, Vec<RetainedFaceMap>)> {
+        let mut exact_work = cad_predicates::MAX_WORK;
+        let bindings = RimBindings::new(sources, rims, &mut exact_work)?;
+        Self::sew_bound_faces(sources, bindings, tolerance_mm)
+    }
+
+    fn sew_bound_faces(
+        sources: &[(&MixedBrep, Vec<FaceUse>)],
+        bindings: RimBindings,
+        tolerance_mm: f64,
+    ) -> Result<(Self, Vec<RetainedFaceMap>)> {
+        let (model, mappings) = sew_selected_faces(
+            sources.iter().map(|(model, faces)| (model.topology(), faces.iter().cloned())),
+            tolerance_mm,
+            bindings,
+        )?;
+        let maps = sources.iter().zip(mappings).map(|((source, _), faces)| RetainedFaceMap {
+            source: source.snapshot.clone(), target: model.snapshot.clone(), faces,
+        }).collect();
+        Ok((model, maps))
+    }
+
+    /// Find unique, oppositely traversed rational rims across retained
+    /// patches and sew them alongside the exact implicit SS edges.
+    pub fn sew_retained_faces_automatic(
+        sources: &[(&MixedBrep, Vec<FaceUse>)],
+        max_pairs: usize,
+        tolerance_mm: f64,
+    ) -> Result<(Self, Vec<RetainedFaceMap>)> {
+        let mut exact_work = cad_predicates::MAX_WORK;
+        let rims = discover_rim_pairs(sources, max_pairs, &mut exact_work)?;
+        let bindings = RimBindings::new(sources, &rims, &mut exact_work)?;
+        Self::sew_bound_faces(sources, bindings, tolerance_mm)
+    }
+
+    /// Sew retained faces and record their source ownership. Each source
+    /// topology must be supplied once so its rational edges stay shared.
+    pub fn sew_retained_faces_with_maps<'a>(
+        sources: impl IntoIterator<Item = (&'a MixedBrep, Vec<FaceUse>)>,
+        tolerance_mm: f64,
+    ) -> Result<(Self, Vec<RetainedFaceMap>)> {
+        let mut snapshots = Vec::new();
+        let (model, mappings) = sew_selected_faces(
+            sources.into_iter().map(|(model, faces)| {
+                snapshots.push(model.snapshot.clone());
+                (model.topology(), faces)
+            }),
+            tolerance_mm,
+            RimBindings::default(),
+        )?;
+        let maps = snapshots.into_iter().zip(mappings).map(|(source, faces)| RetainedFaceMap {
+            source,
+            target: model.snapshot.clone(),
+            faces,
+        }).collect();
+        Ok((model, maps))
+    }
+}
+
 /// Copy retained faces from one topology per operand into closed shells.
 /// Rational indices are local to that topology. Exact SS curves can be shared
 /// across operands when both faces reference the same root-edge definition.
@@ -307,6 +445,214 @@ pub(super) fn sew_selected_shells<'a>(
     sources: impl IntoIterator<Item = (&'a MixedTopology, impl IntoIterator<Item = FaceUse>)>,
     tolerance_mm: f64,
 ) -> Result<MixedBrep> {
+    Ok(sew_selected_faces(sources, tolerance_mm, RimBindings::default())?.0)
+}
+
+type SourceEntity = [usize; 2];
+
+type RimEndpoints = [[u64; 3]; 2];
+
+struct RetainedRim<'a> {
+    owner: SourceEntity,
+    ends: RimEndpoints,
+    curve: &'a crate::Curve,
+    range: [f64; 2],
+    reversed: bool,
+}
+
+fn orient<T>(mut pair: [T; 2], reversed: bool) -> [T; 2] {
+    if reversed {
+        pair.reverse();
+    }
+    pair
+}
+
+// Verify the affine clock in exact arithmetic, including knots outside the
+// active period. Reverse the poles along with the knot order.
+fn same_rim_interval(
+    a: &crate::Curve,
+    ra: [f64; 2],
+    b: &crate::Curve,
+    rb: [f64; 2],
+    flipped: bool,
+    remaining: &mut u64,
+) -> Result<bool> {
+    if !flipped && a == b {
+        return Ok(ra == rb);
+    }
+    use crate::contact::rim_curve::{map_clock, same_curve};
+    let matches_window = ra.into_iter().zip(orient(rb, flipped))
+        .all(|(x, y)| map_clock(x, a.domain(), b.domain(), flipped) == Some(y));
+    if !matches_window {
+        return Ok(false);
+    }
+    same_curve(a, b, flipped, remaining)
+}
+
+fn discover_rim_pairs(
+    sources: &[(&MixedBrep, Vec<FaceUse>)],
+    max_pairs: usize,
+    remaining: &mut u64,
+) -> Result<Vec<[SourceEntity; 2]>> {
+    if !(1..=1_000_000).contains(&max_pairs) {
+        return Err(unproved("Automatic rim pairing needs a bounded pair budget"));
+    }
+    let mut candidates = std::collections::BTreeMap::<RimEndpoints, Vec<RetainedRim<'_>>>::new();
+    for (side, (model, selected)) in sources.iter().enumerate() {
+        let topology = model.topology();
+        let mut uses = vec![None; topology.edges.len()];
+        let mut repeated = vec![false; topology.edges.len()];
+        for use_ in selected {
+            let face = topology.faces.get(use_.face)
+                .ok_or_else(|| unproved("Automatic rim source face is absent"))?;
+            for &wire in std::iter::once(&face.outer).chain(&face.holes) {
+                for coedge in &topology.loops[wire].coedges {
+                    let edge = &topology.edges[coedge.edge];
+                    let MixedEdge::Rational(curve) = &edge.curve else { continue };
+                    if edge.degenerate {
+                        continue;
+                    }
+                    let mut range = coedge.trim().map_or_else(|| curve.domain(), |trim| trim.curve_parameter);
+                    range.sort_by(f64::total_cmp);
+                    if uses[coedge.edge].replace((range, use_.reversed ^ coedge.reversed)).is_some() {
+                        repeated[coedge.edge] = true;
+                    }
+                }
+            }
+        }
+        for (id, use_) in uses.into_iter().enumerate() {
+            let Some((range, reversed)) = use_ else { continue };
+            if repeated[id] {
+                continue;
+            }
+            let edge = &topology.edges[id];
+            let [a, b] = edge.vertices.map(|v| &topology.vertices[v].point);
+            let (super::MixedVertex::Rational(a), super::MixedVertex::Rational(b)) = (a, b)
+                else { continue };
+            let MixedEdge::Rational(curve) = &edge.curve else { unreachable!() };
+            let ends = [a, b].map(|point| point.map(|x| if x == 0. { 0 } else { x.to_bits() }));
+            let mut key = ends;
+            key.sort_unstable();
+            candidates.entry(key).or_default().push(RetainedRim {
+                owner: [side, id], ends, curve, range, reversed,
+            });
+        }
+    }
+    let mut pairs = Vec::new();
+    let mut tested = 0;
+    for rims in candidates.values() {
+        let mut matches = vec![None; rims.len()];
+        for (i, a) in rims.iter().enumerate() {
+            for (j, b) in rims[..i].iter().enumerate() {
+                if tested == max_pairs {
+                    return Err(unproved("Automatic rim pairing exhausted its pair budget"));
+                }
+                tested += 1;
+                let flipped = a.reversed == b.reversed;
+                if a.owner[0] == b.owner[0] || a.ends != orient(b.ends, flipped)
+                    || !same_rim_interval(a.curve, a.range, b.curve, b.range, flipped, remaining)?
+                {
+                    continue;
+                }
+                if matches[i].replace(j).is_some() || matches[j].replace(i).is_some() {
+                    return Err(unproved("Automatic rim pairing found multiple exact counterparts"));
+                }
+                pairs.push([b.owner, a.owner]);
+            }
+        }
+    }
+    Ok(pairs)
+}
+
+#[derive(Default)]
+struct RimBindings {
+    edges: std::collections::BTreeMap<SourceEntity, SourceEntity>,
+    vertices: std::collections::BTreeMap<SourceEntity, SourceEntity>,
+    remapped: std::collections::BTreeMap<SourceEntity, ([f64; 2], bool)>,
+}
+
+impl RimBindings {
+    fn new(
+        sources: &[(&MixedBrep, Vec<FaceUse>)],
+        pairs: &[[SourceEntity; 2]],
+        remaining: &mut u64,
+    ) -> Result<Self> {
+        let mut result = Self::default();
+        for &[a, b] in pairs {
+            if a[0] == b[0] || result.edges.contains_key(&a) || result.edges.contains_key(&b) {
+                return Err(unproved("Rim pairs must name distinct independent edge owners"));
+            }
+            let edge = |[side, id]: SourceEntity| -> Result<_> {
+                let (model, faces) = sources.get(side).ok_or_else(|| unproved("Rim source is absent"))?;
+                let topology = model.topology();
+                let edge = topology.edges.get(id).filter(|edge| !edge.degenerate)
+                    .ok_or_else(|| unproved("Rim edge is absent or degenerate"))?;
+                let mut uses = Vec::new();
+                for selection in faces {
+                    let face = topology.faces.get(selection.face)
+                        .ok_or_else(|| unproved("Retained rim face is absent"))?;
+                    for &wire in std::iter::once(&face.outer).chain(&face.holes) {
+                        uses.extend(topology.loops[wire].coedges.iter().filter(|c| c.edge == id)
+                            .map(|c| (c, c.reversed ^ selection.reversed)));
+                    }
+                }
+                let [(coedge, reversed)] = uses.as_slice() else {
+                    return Err(unproved("A paired rim needs one retained use per source"));
+                };
+                let range = coedge.trim().map(|trim| {
+                    let mut range = trim.curve_parameter;
+                    range.sort_by(f64::total_cmp);
+                    range
+                });
+                Ok((topology, edge, range, *reversed))
+            };
+            let (first, ea, range_a, reversed_a) = edge(a)?;
+            let (second, eb, range_b, reversed_b) = edge(b)?;
+            let (MixedEdge::Rational(ca), MixedEdge::Rational(cb)) = (&ea.curve, &eb.curve) else {
+                return Err(unproved("Explicit rim bindings require original rational carriers"));
+            };
+            let flipped = reversed_a == reversed_b;
+            let range_a = range_a.unwrap_or_else(|| ca.domain());
+            let range_b = range_b.unwrap_or_else(|| cb.domain());
+            if !same_rim_interval(ca, range_a, cb, range_b, flipped, remaining)? {
+                return Err(unproved("Paired rims differ in their original oriented curve or active use"));
+            }
+            let canonical = a.min(b);
+            result.edges.insert(a, canonical);
+            result.edges.insert(b, canonical);
+            if a < b {
+                result.remapped.insert(b, (range_a, flipped));
+            } else {
+                result.remapped.insert(a, (range_b, flipped));
+            }
+            for (v, w) in ea.vertices.into_iter().zip(orient(eb.vertices, flipped)) {
+                match (&first.vertices[v].point, &second.vertices[w].point) {
+                    (super::MixedVertex::Rational(p), super::MixedVertex::Rational(q)) if p == q => {}
+                    _ => return Err(unproved("Paired rims have different original endpoints")),
+                }
+                let a = result.vertex_key([a[0], v]);
+                let b = result.vertex_key([b[0], w]);
+                if a != b {
+                    result.vertices.insert(a.max(b), a.min(b));
+                }
+            }
+        }
+        Ok(result)
+    }
+
+    fn vertex_key(&self, mut vertex: SourceEntity) -> SourceEntity {
+        while let Some(&parent) = self.vertices.get(&vertex) {
+            vertex = parent;
+        }
+        vertex
+    }
+}
+
+fn sew_selected_faces<'a>(
+    sources: impl IntoIterator<Item = (&'a MixedTopology, impl IntoIterator<Item = FaceUse>)>,
+    tolerance_mm: f64,
+    rims: RimBindings,
+) -> Result<(MixedBrep, Vec<Vec<Option<usize>>>)> {
     if !tolerance_mm.is_finite() || tolerance_mm <= 0. {
         return Err(unproved(
             "Boolean shell assembly needs positive finite tolerance",
@@ -323,37 +669,74 @@ pub(super) fn sew_selected_shells<'a>(
     };
     let mut face_uses = Vec::new();
     let mut root_index = RootSewIndex::default();
-    for (source, selected_faces) in sources {
-        // Original indices are shared within one operand only.
+    let mut mappings = Vec::new();
+    let mut paired_edges = std::collections::BTreeMap::new();
+    let mut rational_vertices = std::collections::BTreeMap::new();
+    for (side, (source, selected_faces)) in sources.into_iter().enumerate() {
+        // Original indices remain local unless a rim or root selector joins them.
         let mut vertices = vec![None; source.vertices.len()];
         let mut edges = vec![None; source.edges.len()];
+        let mut mapping = vec![None; source.faces.len()];
         for face_use in selected_faces {
-            let mut face = source.faces[face_use.face].clone();
+            let id = face_use.face;
+            let mut face = source.faces.get(id)
+                .ok_or_else(|| unproved("Retained face index is outside its source topology"))?
+                .clone();
+            if mapping[id].replace(target.faces.len()).is_some() {
+                return Err(unproved("Retained source face appears twice"));
+            }
             for loop_id in std::iter::once(&mut face.outer).chain(&mut face.holes) {
                 let mut wire = source.loops[*loop_id].clone();
                 for coedge in &mut wire.coedges {
                     let old_id = coedge.edge;
+                    let remapped = rims.remapped.get(&[side, old_id]);
                     let (edge_id, reversed) = if let Some(binding) = edges[old_id] {
                         binding
                     } else {
                         let old = &source.edges[old_id];
-                        let binding = match &old.curve {
-                            MixedEdge::Root(root) => root_index.insert_edge(&mut target, root)?,
-                            MixedEdge::Rational(_) | MixedEdge::RestrictedRim(_) => {
-                                let mut edge = old.clone();
-                                edge.vertices = old.vertices.map(|vertex| {
-                                    *vertices[vertex].get_or_insert_with(|| {
-                                        target.vertices.push(source.vertices[vertex].clone());
-                                        target.vertices.len() - 1
-                                    })
-                                });
-                                target.edges.push(edge);
-                                (target.edges.len() - 1, false)
+                        let rim = rims.edges.get(&[side, old_id]);
+                        let binding = if let Some(&id) = rim.and_then(|rim| paired_edges.get(rim)) {
+                            (id, remapped.is_some_and(|&(_, flipped)| flipped))
+                        } else {
+                            let binding = match &old.curve {
+                                MixedEdge::Root(root) => root_index.insert_edge(&mut target, root)?,
+                                MixedEdge::Rational(_) | MixedEdge::RestrictedRim(_) => {
+                                    let mut edge = old.clone();
+                                    edge.vertices = old.vertices.map(|vertex| {
+                                        *vertices[vertex].get_or_insert_with(|| {
+                                            match &source.vertices[vertex].point {
+                                                super::MixedVertex::Root(point) => root_index.insert_vertex(&mut target, point),
+                                                super::MixedVertex::Rational(_) => {
+                                                    let key = rims.vertex_key([side, vertex]);
+                                                    *rational_vertices.entry(key).or_insert_with(|| {
+                                                        target.vertices.push(source.vertices[vertex].clone());
+                                                        target.vertices.len() - 1
+                                                    })
+                                                }
+                                            }
+                                        })
+                                    });
+                                    target.edges.push(edge);
+                                    (target.edges.len() - 1, false)
+                                }
+                            };
+                            if let Some(&rim) = rim {
+                                paired_edges.insert(rim, binding.0);
                             }
+                            binding
                         };
                         edges[old_id] = Some(binding);
                         binding
                     };
+                    if let Some((&(range, _), mut trim)) = remapped.zip(coedge.trim()) {
+                        let decreasing = trim.curve_parameter[0] > trim.curve_parameter[1];
+                        trim.curve_parameter = if decreasing { [range[1], range[0]] } else { range };
+                        *coedge = if coedge.edge_interval().is_some() {
+                            coedge.clone().with_edge_interval(trim)?
+                        } else {
+                            coedge.clone().with_trim(trim)?
+                        };
+                    }
                     coedge.edge = edge_id;
                     coedge.reversed ^= reversed;
                     if let MixedPcurve::Root(pcurve) = &mut coedge.pcurve {
@@ -370,6 +753,7 @@ pub(super) fn sew_selected_shells<'a>(
             });
             target.faces.push(face);
         }
+        mappings.push(mapping);
     }
 
     let mut incident = vec![Vec::new(); target.edges.len()];
@@ -414,7 +798,7 @@ pub(super) fn sew_selected_shells<'a>(
             closed: true,
         });
     }
-    MixedBrep::from_topology(target)
+    Ok((MixedBrep::from_topology(target)?, mappings))
 }
 
 /// All rational vertices preserve source identity, while the sewn SS edges

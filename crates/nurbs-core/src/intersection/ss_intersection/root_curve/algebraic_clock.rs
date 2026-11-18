@@ -129,6 +129,19 @@ impl QualifiedSsAlgebraicClock {
         let equal=equality::compare((&self.polynomial,&self.interval),(&other.polynomial,&other.interval),&mut w)?;
         Ok((equal,w.used))
     }
+    /// Test a polynomial at the selected real root. The gcd inherits the
+    /// uniqueness and the endpoint exclusion of the original isolator.
+    pub(crate) fn is_root_of(&self, polynomial: &[Q], limits: SsAlgebraicClockLimits) -> Result<bool> {
+        let mut work = Work::new(limits)?;
+        check(self.polynomial.len() <= limits.max_degree + 1
+            && polynomial.len() <= limits.max_degree + 1, "Common-root degree allowance exceeded")?;
+        for coefficient in self.polynomial.iter().chain(polynomial).chain(&self.interval) {
+            work.keep(coefficient.clone())?;
+        }
+        equality::compare(
+            (&self.polynomial, &self.interval), (polynomial, &self.interval), &mut work,
+        )
+    }
     /// Tests self_root = scale * other_root + shift with exact rational work.
     pub fn equals_affine(&self, other: &Self, scale: &Q, shift: &Q, limits: SsAlgebraicClockLimits) -> Result<(bool,usize)> {
         equality::affine(self,other,scale,shift,limits)

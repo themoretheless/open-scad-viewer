@@ -98,6 +98,15 @@ impl QualifiedOpenSSNetwork<'_, '_, '_, '_, '_> {
         crate::closed_solid::qualify_boolean_face_box(query, rectangle, directions, limits)
     }
 
+    pub(crate) fn original_surface(&self, side: usize) -> Option<&crate::Surface> {
+        let input = match &self.source {
+            NetworkSource::Paths(paths) => paths[0].input,
+            NetworkSource::Boundary { input, .. } => input,
+        };
+        let (model, face) = *input.source.roots.faces.get(side)?;
+        Some(&model.faces[face].surface)
+    }
+
     pub fn models(&self) -> &[Model] {
         &self.models
     }

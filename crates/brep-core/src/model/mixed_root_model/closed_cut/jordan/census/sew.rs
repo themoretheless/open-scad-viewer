@@ -2,6 +2,7 @@
 //! literal common root boundary. Outward material orientation remains separate.
 use super::*;
 mod patch_shells;
+pub use patch_shells::RetainedFaceMap;
 
 type RegionSeed = [[f64; 2]; 2];
 type MaterialSeed = (RegionSeed, Option<bool>);
@@ -132,23 +133,24 @@ struct RootSewIndex {
 }
 
 impl RootSewIndex {
+    fn insert_vertex(&mut self, topology: &mut MixedTopology, point: &Arc<ss::OriginalSsRootPoint>) -> usize {
+        // Literal curve identity narrows the candidates. Exact clock
+        // equality still decides whether two uses own the same selector.
+        let candidates = self.vertices_by_curve.entry(Arc::as_ptr(point.curve())).or_default();
+        if let Some(id) = candidates.iter().copied().find(|&id| {
+            matches!(&topology.vertices[id].point, MixedVertex::Root(p) if p.same_selector(point))
+        }) {
+            return id;
+        }
+        let id = topology.vertices.len();
+        topology.vertices.push(brep_topology::Vertex { point: MixedVertex::Root(point.clone()) });
+        candidates.push(id);
+        id
+    }
+
     fn insert_edge(&mut self, topology: &mut MixedTopology, edge: &ss::OriginalSsRootEdge) -> Result<(usize, bool)> {
         use crate::root_model::same_root_port;
-        let vertices = [edge.start(), edge.end()].map(|port| {
-            let point = port.point();
-            // Literal curve identity is required by same_selector. The map
-            // narrows candidates while exact clock equality still decides.
-            let candidates = self.vertices_by_curve.entry(Arc::as_ptr(point.curve())).or_default();
-            if let Some(id) = candidates.iter().copied().find(|&id| {
-                matches!(&topology.vertices[id].point, MixedVertex::Root(p) if p.same_selector(point))
-            }) {
-                return id;
-            }
-            let id = topology.vertices.len();
-            topology.vertices.push(brep_topology::Vertex { point: MixedVertex::Root(point.clone()) });
-            candidates.push(id);
-            id
-        });
+        let vertices = [edge.start(), edge.end()].map(|port| self.insert_vertex(topology, port.point()));
         let mut key = vertices;
         key.sort_unstable();
         let candidates = self.edges_by_vertices.entry(key).or_default();
@@ -173,6 +175,57 @@ impl RootSewIndex {
 }
 
 /// Classify every untouched finite face, excluding cells outside its trim.
+// An open network may finish its own bodies when their control hulls
+// strictly separate them from every other body in both operands.
+fn isolated_open_component_faces(
+    solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
+    cut_faces: &[std::collections::BTreeSet<usize>; 2],
+) -> Option<[Vec<usize>; 2]> {
+    let mut deferred = [Vec::new(), Vec::new()];
+    let mut open_bounds = Vec::new();
+    let mut remaining_bounds = Vec::new();
+    for (side, solid) in solids.into_iter().enumerate() {
+        let model = solid.model();
+        for body in &model.bodies {
+            let faces = std::iter::once(body.outer_shell).chain(body.inner_shells.iter().copied())
+                .flat_map(|shell| model.shells[shell].faces.iter().map(|use_| use_.face));
+            let bounds = carrier_bounds(faces.clone().map(|face| &model.faces[face].surface));
+            if faces.clone().any(|face| cut_faces[side].contains(&face)) {
+                open_bounds.push(bounds);
+                deferred[side].extend(faces);
+            } else {
+                remaining_bounds.push(bounds);
+            }
+        }
+    }
+    (!open_bounds.is_empty() && !remaining_bounds.is_empty()
+        && open_bounds.iter().all(|a| remaining_bounds.iter().all(|b| bounds_separated(a, b))))
+        .then_some(deferred)
+}
+
+fn complete_isolated_open_networks<'s, 'i, 'p, 'r, 'a>(
+    first: &crate::ss_face_membership::QualifiedOpenSSNetwork<'s, 'i, 'p, 'r, 'a>,
+    others: &[&crate::ss_face_membership::QualifiedOpenSSNetwork<'s, 'i, 'p, 'r, 'a>],
+    solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
+    operation: crate::closed_solid::BooleanMaterialOp,
+    directions: &[[f64; 3]],
+    open_limits: crate::closed_solid::BooleanFaceSeedLimits,
+    max_rim_pairs: usize,
+    faces: [&[usize]; 2],
+) -> Result<Vec<crate::closed_solid::QualifiedClosedSolid>> {
+    let admission = solids[0].admission_policy();
+    first.complete_source_boolean_faces(
+        others, solids, operation, directions, open_limits,
+        crate::ss_face_membership::OpenSSIntersectionCompletionLimits {
+            face_pairs: max_rim_pairs, polygon_tests_per_pair: 256, rim_pairs: max_rim_pairs,
+        },
+        crate::closed_solid::ShellRepairPolicy {
+            establish_forest: admission, establish_orientation: admission, readmit: admission,
+        },
+        Some(faces),
+    )
+}
+
 fn classify_uncut_faces(
     solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
     is_cut: impl Fn(usize) -> bool,
@@ -359,9 +412,7 @@ impl QualifiedInteriorSsCensus {
         }
         let [(a, first), (b, second)] =
             Self::select_multi_face_boolean(solids, censuses, operation, directions, limits)?;
-        patch_shells::sew_selected_shells(
-            [(a.topology(), first), (b.topology(), second)], tolerance_mm,
-        )
+        MixedBrep::sew_retained_faces([(&a, first), (&b, second)], tolerance_mm)
     }
 
     fn select_multi_face_boolean(
@@ -792,7 +843,261 @@ impl QualifiedInteriorSsCensus {
     ) -> Result<PairedBooleanPatches> {
         self.select_paired_boolean_patches(
             operation, RegionSearch::Automatic { cells_per_support }, directions,
-            material, arrangement, max_carrier_cells,
+            material, arrangement, max_carrier_cells, [&[], &[]],
+        )
+    }
+
+    /// Search ranked source pairs for a closed census and exact open graph
+    /// networks, then sew their selected boundaries. The mixed result is a
+    /// shell candidate requiring full coverage and material admission.
+    pub fn discover_mixed_ss_boolean_between(
+        solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
+        operation: crate::closed_solid::BooleanMaterialOp,
+        directions: &[[f64; 3]],
+        closed_limits: ClosedSsBooleanLimits,
+        open_limits: crate::closed_solid::BooleanFaceSeedLimits,
+        max_rim_pairs: usize,
+        tolerance_mm: f64,
+    ) -> Result<MixedBrep> {
+        Self::with_discovered_mixed_ss_networks(solids, closed_limits, |closed, networks| {
+            if networks.is_empty() {
+                return Err(unproved("No qualified open SS network in the ranked face pairs"));
+            }
+            closed.sew_boolean_with_open_networks(
+                networks, operation, directions, closed_limits, open_limits, max_rim_pairs, tolerance_mm,
+            )
+        })
+    }
+
+    /// Discover the mixed networks, then assemble material on strictly
+    /// separated source groups. The bounded search and the supported cut
+    /// families limit coverage; the interval bounds the assembled bodies.
+    pub fn assemble_discovered_mixed_ss_boolean(
+        solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
+        operation: crate::closed_solid::BooleanMaterialOp,
+        directions: &[[f64; 3]],
+        closed_limits: ClosedSsBooleanLimits,
+        open_limits: crate::closed_solid::BooleanFaceSeedLimits,
+        max_rim_pairs: usize,
+        tolerance_mm: f64,
+    ) -> Result<(MixedBrep, [f64; 2])> {
+        Self::with_discovered_mixed_ss_networks(solids, closed_limits, |closed, networks| {
+            if networks.is_empty() {
+                return closed.assemble_automatic_paired_boolean(
+                    operation, directions, tolerance_mm, closed_limits.material,
+                    closed_limits.arrangement, closed_limits.volume,
+                    closed_limits.max_carrier_cells, closed_limits.cells_per_support,
+                );
+            }
+            closed.assemble_isolated_mixed_ss_boolean(
+                networks, operation, directions, closed_limits, open_limits, max_rim_pairs, tolerance_mm,
+            )
+        })
+    }
+
+    fn with_discovered_mixed_ss_networks<T>(
+        solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
+        closed_limits: ClosedSsBooleanLimits,
+        assemble: impl FnOnce(
+            &Arc<Self>,
+            &[&crate::ss_face_membership::QualifiedOpenSSNetwork<'_, '_, '_, '_, '_>],
+        ) -> Result<T>,
+    ) -> Result<T> {
+        use crate::ss_face_membership as trim;
+        let closed = Arc::new(Self::discover_closed_branches_between(
+            solids, closed_limits.census, closed_limits.max_pair_attempts,
+        )?);
+        let models = solids.map(crate::closed_solid::QualifiedClosedSolid::model);
+        let mut graphs = Vec::new();
+        for faces in ranked_ss_face_pairs(solids, closed_limits.max_pair_attempts, false)? {
+            let surfaces = std::array::from_fn::<_, 2, _>(|side| &models[side].faces[faces[side]].surface);
+            let source = ss::FiberSources::new(surfaces[0], surfaces[1])?;
+            let Ok(graph) = ss::qualify_quadratic_graph_ss(&source, Default::default()) else {
+                continue;
+            };
+            if graph.branches().iter().any(|branch| !branch.closed) {
+                graphs.push((faces, graph));
+            }
+        }
+        let tolerance_uv = solids.iter().map(|solid| solid.admission_policy().tolerance_uv)
+            .fold(f64::INFINITY, f64::min);
+        let roots = graphs.iter().map(|(faces, graph)| {
+            trim::qualify_coedge_roots(
+                graph, [(models[0], faces[0]), (models[1], faces[1])],
+                tolerance_uv, Default::default(),
+            )
+        }).collect::<Result<Vec<_>>>()?;
+        let reps = roots.iter()
+            .map(|roots| trim::qualify_cut_representatives(roots, Default::default()))
+            .collect::<Result<Vec<_>>>()?;
+        let inputs = reps.iter()
+            .map(|reps| trim::partition_cut_representatives(reps, Default::default()))
+            .collect::<Result<Vec<_>>>()?;
+        let networks = inputs.iter().map(|input| {
+            trim::discover_open_ss_network(input, 0, Default::default(), Default::default())
+        }).collect::<Result<Vec<_>>>()?;
+        let networks = networks.iter().filter_map(Option::as_ref).collect::<Vec<_>>();
+        assemble(&closed, &networks)
+    }
+
+    /// Select and sew certified open and closed SS networks on distinct
+    /// source faces. The caller supplies the networks and their coverage.
+    /// Shell embedding and material admission remain separate checks.
+    pub fn sew_boolean_with_open_networks(
+        self: &Arc<Self>,
+        open: &[&crate::ss_face_membership::QualifiedOpenSSNetwork<'_, '_, '_, '_, '_>],
+        operation: crate::closed_solid::BooleanMaterialOp,
+        directions: &[[f64; 3]],
+        closed_limits: ClosedSsBooleanLimits,
+        open_limits: crate::closed_solid::BooleanFaceSeedLimits,
+        max_rim_pairs: usize,
+        tolerance_mm: f64,
+    ) -> Result<MixedBrep> {
+        use crate::closed_solid::BooleanMaterialOp;
+        use crate::ss_face_membership::QualifiedOpenSSNetwork;
+        let solids = [&self.parent(0)?.source, &self.parent(1)?.source];
+        let (cut_faces, _) = QualifiedOpenSSNetwork::partitioned_source_faces(
+            open.iter().copied(), solids,
+        )?;
+        let isolated = isolated_open_component_faces(solids, &cut_faces);
+        let deferred = isolated.clone().unwrap_or_else(|| cut_faces.map(|faces| faces.into_iter().collect()));
+        let closed = self.select_paired_boolean_patches_deferring_faces(
+            operation, directions, closed_limits, deferred.each_ref().map(Vec::as_slice),
+        )?;
+        let xor = operation == BooleanMaterialOp::Xor;
+        let mut patches = [Vec::new(), Vec::new()];
+        let mut independent = Vec::new();
+        if let (Some(isolated_faces), Some((first, others))) = (isolated, open.split_first()) {
+            let completed = complete_isolated_open_networks(
+                first, others, solids, operation, directions, open_limits,
+                max_rim_pairs, isolated_faces.each_ref().map(Vec::as_slice),
+            )?;
+            for body in &completed {
+                let patch = MixedBrep::from_legacy(body.model())?;
+                if xor {
+                    let mut topology = patch.topology;
+                    topology.bodies.clear();
+                    independent.push(MixedBrep::from_topology(topology)?);
+                } else {
+                    patches[0].push(patch);
+                }
+            }
+        } else {
+            for network in open {
+                let selected = network.sew_mixed_boolean_patches(
+                    solids, operation, directions, open_limits,
+                )?;
+                for (group, patch) in patches.iter_mut().zip(selected) {
+                    group.push(patch);
+                }
+            }
+        }
+        let sew = |closed: PairedBooleanPatches, patches: &[MixedBrep]| {
+            let completion = patches.iter().map(|patch| {
+                let faces = patch.topology().shells.iter()
+                    .flat_map(|shell| shell.faces.iter().cloned()).collect();
+                (patch, faces)
+            });
+            closed.sew_closed_shells_with_completion(
+                [&[], &[]], completion, max_rim_pairs, tolerance_mm,
+            ).map(|(model, _)| model)
+        };
+        let mut model = if xor {
+            let [ab, ba] = closed.into_directed_differences()?;
+            let first = sew(ab, &patches[0])?;
+            let second = sew(ba, &patches[1])?;
+            first.concatenate(&second)?.into_parts().0
+        } else {
+            sew(closed, &patches[0])?
+        };
+        for component in independent {
+            model = model.concatenate(&component)?.into_parts().0;
+        }
+        Ok(model)
+    }
+
+    /// Assign material bodies and bound their total volume when the open
+    /// network belongs to a strictly separated group of original bodies.
+    pub fn assemble_isolated_mixed_ss_boolean(
+        self: &Arc<Self>,
+        open: &[&crate::ss_face_membership::QualifiedOpenSSNetwork<'_, '_, '_, '_, '_>],
+        operation: crate::closed_solid::BooleanMaterialOp,
+        directions: &[[f64; 3]],
+        closed_limits: ClosedSsBooleanLimits,
+        open_limits: crate::closed_solid::BooleanFaceSeedLimits,
+        max_rim_pairs: usize,
+        tolerance_mm: f64,
+    ) -> Result<(MixedBrep, [f64; 2])> {
+        use crate::closed_solid::{BooleanMaterialOp, VolumeLimits};
+        use crate::ss_face_membership::QualifiedOpenSSNetwork;
+        use nurbs_core::interval_eval::Interval;
+
+        let (first, others) = open.split_first()
+            .ok_or_else(|| unproved("Mixed body admission requires an open SS network"))?;
+        let solids = [&self.parent(0)?.source, &self.parent(1)?.source];
+        let (cut_faces, _) = QualifiedOpenSSNetwork::partitioned_source_faces(
+            open.iter().copied(), solids,
+        )?;
+        for (side, faces) in cut_faces.iter().enumerate() {
+            if faces.contains(&self.parent(side)?.face) {
+                return Err(unproved("Mixed Boolean needs a joint trim on a face shared by open and closed SS cuts"));
+            }
+        }
+        let isolated = isolated_open_component_faces(solids, &cut_faces)
+            .ok_or_else(|| unproved("Mixed body admission needs strictly separated source groups"))?;
+        let faces = isolated.each_ref().map(Vec::as_slice);
+        let closed = self.select_paired_boolean_patches_deferring_faces(
+            operation, directions, closed_limits, faces,
+        )?;
+        let completed = complete_isolated_open_networks(
+            first, others, solids, operation, directions, open_limits, max_rim_pairs, faces,
+        )?;
+        let requested = closed_limits.volume;
+        if completed.len() > 64 || !requested.absolute_error.is_finite() || requested.absolute_error <= 0. {
+            return Err(unproved("Invalid mixed Boolean component count or volume accuracy"));
+        }
+        let volume = RootBoundaryVolumeLimits {
+            absolute_error: requested.absolute_error / (2. * (completed.len() + 1) as f64),
+            ..requested
+        };
+        let containment = Default::default();
+        let (mut model, [lo, hi]) = if operation == BooleanMaterialOp::Xor {
+            closed.assemble_symmetric_difference(tolerance_mm, directions, containment, volume)?
+        } else {
+            closed.assemble_bodies(tolerance_mm, directions, containment, volume)?
+        };
+        let mut total = Interval::new(lo, hi)?;
+        for component in completed {
+            let report = component.volume_bounds(VolumeLimits {
+                axis: volume.axis, origin: volume.origin, absolute_error: volume.absolute_error,
+                cells: volume.cells, spans: volume.spans, domain_cells: volume.cells,
+                algebra: Default::default(),
+            })?;
+            let [lo, hi] = report.positive_volume.ok_or_else(|| {
+                unproved("Open SS component has no proved positive volume")
+            })?;
+            total = total.add(Interval::new(lo, hi)?)?;
+            let patch = MixedBrep::from_legacy(component.model())?;
+            model = model.concatenate(&patch)?.into_parts().0;
+        }
+        if Interval::point(total.hi).sub(Interval::point(total.lo))?.hi > requested.absolute_error {
+            return Err(unproved("Mixed Boolean material volume does not meet accuracy"));
+        }
+        Ok((model, [total.lo, total.hi]))
+    }
+
+    /// Select the closed SS regions while leaving named original faces to
+    /// a separately qualified cut network on disjoint supports.
+    pub fn select_paired_boolean_patches_deferring_faces(
+        self: &Arc<Self>,
+        operation: crate::closed_solid::BooleanMaterialOp,
+        directions: &[[f64; 3]],
+        limits: ClosedSsBooleanLimits,
+        deferred: [&[usize]; 2],
+    ) -> Result<PairedBooleanPatches> {
+        self.select_paired_boolean_patches(
+            operation, RegionSearch::Automatic { cells_per_support: limits.cells_per_support },
+            directions, limits.material, limits.arrangement, limits.max_carrier_cells, deferred,
         )
     }
 
@@ -804,6 +1109,7 @@ impl QualifiedInteriorSsCensus {
         material: CutMaterialLimits,
         arrangement: [CensusArrangementLimits; 2],
         mut max_carrier_cells: usize,
+        deferred: [&[usize]; 2],
     ) -> Result<PairedBooleanPatches> {
         if let RegionSearch::Automatic { cells_per_support } = &search {
             if !(1..=16384).contains(cells_per_support) {
@@ -815,6 +1121,17 @@ impl QualifiedInteriorSsCensus {
             return Err(unproved("Boolean requires a bounded carrier cover"));
         }
         let parents = [self.parent(0)?, self.parent(1)?];
+        let mut omitted = [std::collections::BTreeSet::new(), std::collections::BTreeSet::new()];
+        for side in 0..2 {
+            for &face in deferred[side] {
+                if face == parents[side].face
+                    || face >= parents[side].source.model().faces.len()
+                    || !omitted[side].insert(face)
+                {
+                    return Err(unproved("Deferred faces must be distinct original faces outside the closed SS supports"));
+                }
+            }
+        }
         let layouts = [
             Arc::new(self.build_face_arrangement(0, arrangement[0])?),
             Arc::new(self.build_face_arrangement(1, arrangement[1])?),
@@ -851,7 +1168,7 @@ impl QualifiedInteriorSsCensus {
             };
             uncut[side] = classify_uncut_faces(
                 [&cut.source, &parents[1 - side].source],
-                |face| face == cut.face,
+                |face| face == cut.face || omitted[side].contains(&face),
                 cut.limits.tolerance_uv,
                 operation,
                 role,
@@ -877,7 +1194,7 @@ impl QualifiedInteriorSsCensus {
     ) -> Result<(Vec<Arc<QualifiedPairedRootSolid>>, Vec<Arc<QualifiedRootRelation>>)> {
         let PairedBooleanPatches { layouts, regions: selections, uncut } =
             self.select_paired_boolean_patches(
-                operation, search, directions, material, arrangement, max_carrier_cells,
+                operation, search, directions, material, arrangement, max_carrier_cells, [&[], &[]],
             )?;
         if uncut.iter().any(|side| !side.is_empty()) {
             return Err(unproved("Paired root sewing needs mixed original and root rim stitching"));
@@ -1118,3 +1435,31 @@ pub use volume::{QualifiedRootBoolean, SeparatedRootBoolean,QualifiedRootShellFo
 
 mod material;
 pub use material::{PairedRootSolidAdmission,QualifiedPairedRootSolid};
+
+impl MixedBrep {
+    /// Build a mixed Boolean from original BRep operands, preserving exact
+    /// SS edges in the returned model and bounding the resulting volume.
+    pub fn boolean_from_models(
+        operands: [crate::Model; 2],
+        operation: crate::closed_solid::BooleanMaterialOp,
+        admission: [crate::closed_solid::AdmissionPolicy; 2],
+        directions: &[[f64; 3]],
+        closed_limits: ClosedSsBooleanLimits,
+        open_limits: crate::closed_solid::BooleanFaceSeedLimits,
+        max_rim_pairs: usize,
+        tolerance_mm: f64,
+    ) -> Result<(Self, [f64; 2])> {
+        let [a, b] = operands;
+        let [a_policy, b_policy] = admission;
+        let qualify = |model: crate::Model, policy| {
+            crate::closed_solid::qualify(model, policy)?
+                .into_solid()
+                .ok_or_else(|| crate::Error::new("BREP_CLOSED_SOLID_UNPROVED", "Mixed SS Boolean operand is not a qualified solid"))
+        };
+        let a = qualify(a, a_policy)?;
+        let b = qualify(b, b_policy)?;
+        QualifiedInteriorSsCensus::assemble_discovered_mixed_ss_boolean(
+            [&a, &b], operation, directions, closed_limits, open_limits, max_rim_pairs, tolerance_mm,
+        )
+    }
+}

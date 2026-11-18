@@ -110,6 +110,36 @@ impl OriginalSsRootEdge {
         };
         Ok([endpoint(low, 1), endpoint(high, 0)])
     }
+    /// Bound one original UV coordinate over this entire edge by its
+    /// exact source clock or a shared affine world-coordinate identity.
+    pub fn affine_support_range(&self, support: usize, axis: usize) -> Result<Option<[f64; 2]>> {
+        check(support < 2 && axis < 2, "Invalid SS edge coordinate")?;
+        let curve = self.curve();
+        let free = curve.free_axis().index();
+        let [offset, scale] = &frames::frame(curve)?[free];
+        let clock = self.parameter_bounds().map(|t| offset + scale * t);
+        let mapped = if 2 * support + axis == free {
+            clock
+        } else {
+            use crate::surface_injectivity::exact_affine_xy::native_coordinate;
+            let source = curve.source();
+            let surfaces = [source.first(), source.second()];
+            let relation = (0..3).find_map(|world| {
+                Some((
+                    native_coordinate(surfaces[free / 2], free % 2, world).ok()?,
+                    native_coordinate(surfaces[support], axis, world).ok()?,
+                ))
+            });
+            let Some(([source_origin, source_slope], [target_origin, target_slope])) = relation else {
+                return Ok(None);
+            };
+            clock.map(|t| (&source_origin + &source_slope * t - &target_origin) / &target_slope)
+        };
+        let [a, b] = mapped;
+        let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+        Ok(Some([frames::outward(lo)?[0], frames::outward(hi)?[1]]))
+    }
+
     pub fn enclose(&self, limits: OriginalSsCurveLimits) -> Result<OriginalSsCurveBounds> {
         let bounds = self.parameter_bounds();
         let natural = self.curve().parameter_domain();
@@ -161,6 +191,50 @@ impl OriginalSsRootWire {
         }
         Ok(Self { edges })
     }
+    /// Recover directed cycles from already selected boundary fragments.
+    /// Shared selectors join fragments from different original graph pairs.
+    /// A branch at a selected vertex requires sector selection upstream.
+    pub fn assemble_selected_cycles(edges: Vec<OriginalSsRootEdge>) -> Result<Vec<Self>> {
+        check(
+            (1..=256).contains(&edges.len()),
+            "SS boundary assembly requires bounded nonempty fragments",
+        )?;
+        let mut successor = Vec::with_capacity(edges.len());
+        let mut incoming = vec![false; edges.len()];
+        for edge in &edges {
+            let mut matches = edges.iter().enumerate().filter(|(_, next)| {
+                edge.end().point().same_selector(next.start().point())
+            });
+            let (next, _) = matches.next()
+                .ok_or_else(|| crate::input("Selected SS boundary has an open endpoint"))?;
+            check(
+                matches.next().is_none() && !incoming[next],
+                "Selected SS boundary branches at an exact vertex",
+            )?;
+            incoming[next] = true;
+            successor.push(next);
+        }
+        let mut fragments: Vec<_> = edges.into_iter().map(Some).collect();
+        let mut cycles = Vec::new();
+        for first in 0..fragments.len() {
+            if fragments[first].is_none() {
+                continue;
+            }
+            let mut cycle = Vec::new();
+            let mut index = first;
+            loop {
+                cycle.push(fragments[index].take()
+                    .ok_or_else(|| crate::input("Selected SS boundary has inconsistent incidence"))?);
+                index = successor[index];
+                if index == first {
+                    break;
+                }
+            }
+            cycles.push(Self::new(cycle)?);
+        }
+        Ok(cycles)
+    }
+
     /// Reconcile independent endpoint owners by exact original graph/root
     /// identity, then retain ordinary literal incidence in the returned wire.
     pub fn reconcile_selectors(edges: Vec<OriginalSsRootEdge>, limits: SsAlgebraicClockLimits) -> Result<Self> {
@@ -191,6 +265,17 @@ pub use winding::{OriginalSsWindingLimits,QualifiedOriginalSsWinding,qualify_ori
 mod path_parity;
 pub use path_parity::{OriginalSsPathLimits,QualifiedOriginalSsPathParity,qualify_original_ss_path_box_parity,qualify_original_ss_path_parity};
 impl OriginalSsRootWire {
+    /// Certify a winding number on a shared nonperiodic support. Each edge
+    /// names its local support slot, and the joins must preserve native UV.
+    pub fn mixed_winding_box(
+        &self,
+        supports: &[usize],
+        query: [[f64; 2]; 2],
+        limits: OriginalSsWindingLimits,
+    ) -> Result<QualifiedOriginalSsWinding> {
+        winding::qualify_mixed_box(self, supports, query, limits)
+    }
+
     /// One winding for every point of a closed UV query box, not just its
     /// midpoint. Entire original arcs must be separated from the whole box.
     pub fn winding_box(&self,support:usize,query:[[f64;2];2],limits:OriginalSsWindingLimits)->Result<QualifiedOriginalSsWinding> {

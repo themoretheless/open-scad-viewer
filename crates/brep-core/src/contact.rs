@@ -14,6 +14,7 @@ pub(crate) mod face_contact_groups;
 pub mod face_contacts;
 pub mod fillet_contact;
 pub mod fillet_radius;
+pub(crate) mod rim_curve;
 pub mod shared_boundary;
 pub mod sweep_cap_contacts;
 pub mod sweep_smoothness;

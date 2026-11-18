@@ -504,11 +504,26 @@ pub(crate) fn exact_coplanar_linear_patches(
             Ok(ring)
         }).collect::<Result<Vec<_>>>()
     };
+    let first_rings = rings(first, faces[0], &a.chart, false)?;
+    let second_rings = rings(second, faces[1], &b.chart, reverse)?;
+    // These candidates complete shared coplanar regions. A difference of
+    // separated faces would emit an unrelated whole face into the rim pool.
+    let bounds = |ring: &[[Q; 2]], axis: usize| {
+        std::array::from_fn::<_, 2, _>(|i| {
+            let values = ring.iter().map(|point| &point[axis]);
+            if i == 0 { values.min().cloned() } else { values.max().cloned() }
+        })
+    };
+    if (0..2).any(|axis| {
+        let [alo, ahi] = bounds(&first_rings[0], axis);
+        let [blo, bhi] = bounds(&second_rings[0], axis);
+        ahi.zip(blo).is_some_and(|(hi, lo)| hi < lo)
+            || bhi.zip(alo).is_some_and(|(hi, lo)| hi < lo)
+    }) {
+        return Ok(Vec::new());
+    }
     let regions = crate::profile::profile_certificate::boolean_rings(
-        rings(first, faces[0], &a.chart, false)?,
-        rings(second, faces[1], &b.chart, reverse)?,
-        material,
-        max_tests,
+        first_rings, second_rings, material, max_tests,
     )?;
     let mut ports = BTreeSet::new();
     for &point in rim_ports {

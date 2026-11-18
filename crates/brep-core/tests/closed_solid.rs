@@ -3,6 +3,10 @@ use brep_core::{closed_solid as solid, healing_report::{AutoRepairOperation, Hea
 #[path = "common/full_periodic_cylinder.rs"]
 mod full_periodic_cylinder;
 
+#[path = "support/open_ss_operands.rs"]
+mod open_ss_operands;
+use open_ss_operands::open_ss_intersection_operands;
+
 #[test]
 fn closed_ss_search_skips_pairs_whose_world_bounds_meet_only_on_a_line() {
     let first = full_periodic_cylinder::source();
@@ -142,6 +146,39 @@ fn sews_independent_periodic_cylinder_patches_before_boolean() {
             union.classify_point(point, &[[0., 0., 1.]], 10_000, 100_000).unwrap().parity,
             Some(inside),
         );
+    }
+
+    let xor = brep_core::operations::boolean(cylinder.model(), &stock, "xor").unwrap();
+    assert!(brep_topology::explorer::boundary_edges(&xor.0).is_empty());
+    let material = solid::qualify_material_set(xor, admission).unwrap();
+    assert_eq!(material.components().len(), 2);
+    for (point, expected_components) in [
+        ([-0.5, 0., 1.], 1),
+        ([1.5, 0., 1.], 1),
+        ([0.5, 0., 1.], 0),
+    ] {
+        let inside = material.components().iter().filter(|component| {
+            component.classify_point(point, &[[0., 0., 1.]], 10_000, 100_000)
+                .unwrap().parity.expect("XOR material classification")
+        }).count();
+        assert_eq!(inside, expected_components, "XOR material at {point:?}");
+    }
+    let mut volumes = Vec::new();
+    for component in material.components() {
+        component.reverify().unwrap();
+        let volume = component.volume_bounds(solid::VolumeLimits {
+            axis: 0, origin: 0., absolute_error: 0.06,
+            cells: 100_000, spans: 200_000, domain_cells: 200_000,
+            algebra: Default::default(),
+        }).unwrap();
+        volumes.push(volume.positive_volume.expect(volume.reason));
+    }
+    volumes.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    for ([lo, hi], expected) in volumes.into_iter().zip([
+        std::f64::consts::PI,
+        16. - std::f64::consts::PI,
+    ]) {
+        assert!((lo..=hi).contains(&expected), "XOR volume {lo}..{hi}, expected {expected}");
     }
 }
 
@@ -926,25 +963,6 @@ fn policy() -> solid::AdmissionPolicy {
     }
 }
 
-fn open_ss_intersection_operands() -> [brep_core::Model; 2] {
-    use nurbs_core::{surface::Axis, surface_edit::elevate};
-    let a = brep_core::cuboid([0., 0., -1.], [1., 1., 0.]).unwrap();
-    let taller = brep_core::cuboid([0., 0., -2.], [1., 1., 0.]).unwrap();
-    let mut b = brep_core::transform::affine(&taller, [
-        [1., 0., 0., 0.], [0., 1., 0., 0.],
-        [1., 0., 1., -0.5], [0., 0., 0., 1.],
-    ]).unwrap();
-    let bottom = elevate(&b.faces[0].surface, Axis::U, 2).unwrap();
-    let mut bottom = elevate(&bottom, Axis::V, 2).unwrap();
-    bottom.control_points[1][1][2] -= 0.25;
-    b.faces[0].surface = bottom;
-    b.faces[1].surface = elevate(&b.faces[1].surface, Axis::U, 2).unwrap();
-    let certify_affine = nurbs_core::surface_injectivity::certify_affine_parameterization;
-    assert!(certify_affine(&b.faces[0].surface).is_none());
-    assert!(certify_affine(&b.faces[1].surface).is_some());
-    b.rebuild_topology_ids();
-    [a, b]
-}
 
 #[test]
 fn independent_open_ss_networks_complete_both_intersection_bodies() {
@@ -1181,6 +1199,35 @@ fn open_ss_network_selects_boolean_material_inside_its_actual_descendants() {
         .map(|(index, _)| index).collect();
     assert_eq!(remaining.len(), 5);
     let completion = [open_patch(&reference, &remaining)];
+    let mixed_patches = network.sew_mixed_boolean_patches(
+        [&a, &b], solid::BooleanMaterialOp::Intersection, &directions, Default::default(),
+    ).unwrap();
+    let [mixed_patch] = mixed_patches.as_slice() else {
+        panic!("Expected one open SS intersection patch");
+    };
+    let mixed_completion = brep_core::mixed_root_model::MixedBrep::from_active_edge_model(
+        &completion[0],
+    ).unwrap();
+    let mixed_sources = [mixed_patch, &mixed_completion].map(|model| {
+        let selected = model.topology().shells.iter()
+            .flat_map(|shell| shell.faces.iter().cloned()).collect();
+        (model, selected)
+    });
+    let (mixed_result, maps) = brep_core::mixed_root_model::MixedBrep::sew_retained_faces_automatic(
+        &mixed_sources, 4096, 1e-9,
+    ).unwrap();
+    assert_eq!(mixed_result.topology().shells.len(), 1);
+    assert!(mixed_result.topology().boundary_edges().is_empty());
+    let flux = mixed_result.signed_resewn_shell_volume(
+        0, &[(mixed_patch, &maps[0], None), (&mixed_completion, &maps[1], None)], 1e-9,
+        brep_core::mixed_root_model::RootBoundaryVolumeLimits {
+            axis: 2, absolute_error: 0.01, cells: 65_536, spans: 131_072,
+            ..Default::default()
+        },
+    ).unwrap();
+    assert!(flux.accuracy_proven, "{flux:?}");
+    let [lo, hi] = flux.signed_bounds.unwrap();
+    assert!(lo > 0. && (lo..=hi).contains(&0.875), "{flux:?}");
     let shell = solid::ShellRepairPolicy {
         establish_forest: policy(), establish_orientation: policy(), readmit: policy(),
     };

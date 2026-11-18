@@ -155,7 +155,7 @@ fn audit_boundary(
     for id in std::iter::once(f.outer).chain(f.holes.iter().copied()) {
         for c in &t.loops[id].coedges {
             let edge = &t.edges[c.edge].curve;
-            let range = edge.parameter_bounds();
+            let range = edge.curve().original_clock_bounds(&edge.parameter_bounds())?;
             if let Some(chord_bounds) = chord_world {
                 let bounds = edge.enclose(limits.geometry)?.world;
                 if bounds
@@ -166,15 +166,22 @@ fn audit_boundary(
                     continue;
                 }
             }
+            let chart = edge.curve().qualify_third_surface_chart(
+                limits.algebra, ss::DeflatedSsFiberLimits {
+                    max_interval_operations: limits.geometry.interval_operations,
+                    projection: limits.geometry.projection,
+                    ..Default::default()
+                },
+            )?;
             for &span in &spans {
-                let candidates = Arc::new(edge.curve().third_surface_candidates(
+                let candidates = Arc::new(chart.third_surface_candidates(
                     third,
                     span,
                     limits.algebra,
                 )?);
                 let census = Arc::new(ss::QualifiedSsThirdSurfaceBranchCensus::qualify(
                     candidates,
-                    edge.curve().clone(),
+                    chart.clone(),
                     limits.branch,
                 )?);
                 for entry in census.entries() {
@@ -185,22 +192,18 @@ fn audit_boundary(
                     if !entry.is_inside() {
                         continue;
                     }
-                    let bounds = entry.point().clock_bounds()?;
+                    let contact = entry.point().with_query_policy(ss::SsAlgebraicPointLimits {
+                        bisections: limits.branch.point.bisections,
+                        clock: limits.clock,
+                        geometry: limits.geometry,
+                    })?;
+                    let bounds = chart.original_clock_bounds(&contact.clock_bounds()?)?;
                     if bounds[1] < range[0] || range[1] < bounds[0] {
                         continue;
                     }
                     if !path_bounds.is_empty()
-                        && let Ok(contact) = entry
-                            .point()
-                            .with_query_policy(ss::SsAlgebraicPointLimits {
-                                bisections: 24,
-                                clock: limits.clock,
-                                geometry: limits.geometry,
-                            })
-                            .and_then(|point| point.enclose(limits.geometry))
-                        && path_bounds
-                            .iter()
-                            .all(|segment| boxes_disjoint(&contact.world, segment))
+                        && let Ok(enclosure) = contact.enclose(limits.geometry)
+                        && path_bounds.iter().all(|segment| boxes_disjoint(&enclosure.world, segment))
                     {
                         continue;
                     }
@@ -212,8 +215,8 @@ fn audit_boundary(
                             ));
                         }
                         identities += 1;
-                        if entry.point().same_source_point_in_charts(
-                            endpoint.point(),
+                        if endpoint.point().same_source_point_in_charts(
+                            &contact,
                             limits.clock,
                             limits.geometry,
                         )? {

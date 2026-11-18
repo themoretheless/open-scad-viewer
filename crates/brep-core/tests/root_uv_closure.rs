@@ -314,14 +314,28 @@ fn actual_mixed_pair_face_preserves_world_and_uv_curves() {
         ss::OriginalSsRootEdge::new(chord.start().clone(), joint.clone()).unwrap(),
         ss::OriginalSsRootEdge::new(joint, chord.end().clone()).unwrap(),
     ];
+    let mut graph_domain = ab.coordinate_domain();
+    graph_domain[0] = [0.05, 0.29];
+    graph_domain[2] = graph_domain[0];
+    let graph = ab.source().certify_quotient(graph_domain, ab.free_axis(), Default::default())
+        .unwrap().into_fiber().unwrap();
+    let graph = Arc::new(ss::OriginalSsRootCurve::from_quotient(graph));
+    let mut original_edges = wire.edges().to_vec();
+    let rebind = |port: &ss::QualifiedOriginalSsPort| ss::bind_original_ss_port(
+        port.point().clone(), graph.clone(), [0; 4], Default::default(),
+    ).unwrap();
+    original_edges[2] = ss::OriginalSsRootEdge::new(
+        rebind(wire.edges()[2].start()), rebind(wire.edges()[2].end()),
+    ).unwrap();
+    let original_wire = ss::OriginalSsRootWire::new(original_edges).unwrap();
     let original = Arc::new(RootBrep::face_contours(
         ab.source().first().clone(),
-        RootFaceContour { supports: vec![0; wire.edges().len()], wire },
+        RootFaceContour { supports: vec![0; original_wire.edges().len()], wire: original_wire },
         vec![],
         1e-7,
     ).unwrap());
     use brep_core::root_model::{RootFacePathBoundaryCut as Cut, RootFacePathSplit};
-    let cuts = [Cut { edge: 2, port: plain(0) }, Cut { edge: 2, port: plain(1) }];
+    let cuts = [Cut { edge: 2, port: rebind(&plain(0)) }, Cut { edge: 2, port: rebind(&plain(1)) }];
     let direct = RootFacePathSplit::split_at_boundary_cuts(
         original.clone(), 0, &chain, 0, &[], cuts.clone(),
     ).unwrap();
@@ -1374,4 +1388,301 @@ fn periodic_stock_with_a_pocket_proves_exact_rim_agreement() {
         point[1] += 0.0078125;
     }
     assert_eq!(check(&pcurve), BezierIdentity::Different);
+}
+
+#[test]
+fn an_original_pocket_rim_crosses_the_same_seam_as_the_ss_contour() {
+    let ring = [[0.25, 0.25], [1., 1.], [2., 0.], [1., -1.], [0., 0.], [0.25, 0.25]];
+    let mut tube = sheet(0., 0.);
+    tube.periodic_v = true;
+    tube.knots_v = vec![-0.0625, 0., 0.1875, 0.4375, 0.6875, 0.9375, 1., 1.1875];
+    tube.control_points = [0., 1.].map(|y| ring.map(|[x, z]| vec![x, y, z]).to_vec()).to_vec();
+    tube.weights = vec![vec![1.; 6]; 2];
+    let mut stock = square_tube(&tube);
+    add_square_tube_pocket(&mut stock, [0.4375, 0.625]);
+    let mut policy = solid_policy::policy();
+    policy.geometry.boundary.contacts.cells_per_pair = 128;
+    let audit = brep_core::closed_solid::qualify(stock, policy).unwrap();
+    let stock = audit.solid().unwrap_or_else(|| {
+        let boundary = &audit.geometry().boundary;
+        panic!("Seam pocket admission: agreement={} trim={} injectivity={} contacts={:?}",
+            boundary.agreement.all_equal, boundary.trim.all_valid,
+            boundary.intersections.faces.all_faces_injective,
+            boundary.intersections.pairs.pairs.iter().filter(|pair| pair.boundary.is_none() && !pair.hull_disjoint && pair.reason != "pair-disjoint")
+                .map(|pair| (pair.faces, pair.reason)).collect::<Vec<_>>());
+    });
+
+    let plane = |axis: usize, station: f64| {
+        let mut carrier = sheet(0., 0.);
+        for (i, row) in carrier.control_points.iter_mut().enumerate() {
+            for (j, point) in row.iter_mut().enumerate() {
+                point[axis] = station;
+                point[1 - axis] = -1. + 4. * i as f64;
+                point[2] = -2. + 4. * j as f64;
+                if axis == 1 {
+                    point[1] += 0.375 * point[2];
+                }
+            }
+        }
+        carrier
+    };
+    let graph = |other: &Surface, span, axis, range| {
+        let sources = ss::FiberSources::new(&tube, other).unwrap();
+        let ideal = ss::qualify_original_ss_ideal(&sources, [1, span, 1, 1], Default::default()).unwrap();
+        let basis = ss::qualify_ss_groebner_basis(&ideal, Default::default()).unwrap();
+        let system = ss::qualify_ss_deflated_system(&basis, Default::default()).unwrap();
+        let fiber = ss::qualify_deflated_ss_fiber(
+            &system, [[0.02, 0.98], range, [0.2, 0.6], [0.2, 0.8]], axis, Default::default(),
+        ).unwrap();
+        let report = format!("{:?}", fiber.report());
+        Arc::new(ss::OriginalSsRootCurve::from_deflated(fiber.into_fiber().unwrap_or_else(|| panic!("{report}"))))
+    };
+    let sides = [plane(1, 0.375), plane(1, 0.75)];
+    let left = plane(0, 0.0625);
+    let right = plane(0, 0.625);
+    let seam = plane(0, 0.25);
+    let traces = sides.each_ref().map(|side| [
+        graph(side, 1, ss::FiberAxis::FirstV, [0., 0.5]),
+        graph(side, 5, ss::FiberAxis::FirstV, [0.25, 1.]),
+    ]);
+    let ends = [
+        graph(&right, 1, ss::FiberAxis::FirstU, [0.4, 0.6]),
+        graph(&left, 5, ss::FiberAxis::FirstU, [0.15, 0.35]),
+    ];
+    let witness = |curve: &Arc<ss::OriginalSsRootCurve>, clock, support: &Surface| {
+        Arc::new(ss::QualifiedSsThirdSurfacePoint::qualify(
+            candidate(curve, support), Arc::new(ss::OriginalSsRootPoint::new(curve.clone(), clock).unwrap()),
+            Default::default(),
+        ).unwrap())
+    };
+    let port = |point: &Arc<ss::QualifiedSsThirdSurfacePoint>, target: &Arc<ss::OriginalSsRootCurve>, role, phase| {
+        ss::bind_original_ss_third_port_with_phase(
+            point.clone(), target.clone(), [0, role], [0, phase, 0, 0], Default::default(),
+        ).unwrap()
+    };
+    let seam_points = traces.each_ref().map(|row| witness(&row[0], 0., &seam));
+    let corners = traces.each_ref().map(|row| [witness(&row[0], 0.5, &right), witness(&row[1], 0.25, &left)]);
+    let [low, high] = &traces;
+    let [bottom, top] = &corners;
+    let edge = |a, b| ss::OriginalSsRootEdge::new(a, b).unwrap();
+    let wire = ss::OriginalSsRootWire::new(vec![
+        edge(port(&seam_points[0], &low[0], 1, 0), port(&bottom[0], &low[0], 1, 0)),
+        edge(port(&bottom[0], &ends[0], 2, 0), port(&top[0], &ends[0], 2, 0)),
+        edge(port(&top[0], &high[0], 1, 0), port(&seam_points[1], &high[0], 1, 0)),
+        edge(port(&seam_points[1], &high[1], 1, 1), port(&top[1], &high[1], 1, 0)),
+        edge(port(&top[1], &ends[1], 2, 0), port(&bottom[1], &ends[1], 2, 0)),
+        edge(port(&bottom[1], &low[1], 1, 0), port(&seam_points[0], &low[1], 1, 1)),
+    ]).unwrap();
+    let events = brep_core::mixed_root_model::discover_iso_rim_events(stock, 0, &wire, 0, Default::default()).unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events.iter().map(|e| e.rim_phase()).collect::<std::collections::BTreeSet<_>>(),
+        [[0, -1], [0, 0]].into_iter().collect());
+    let cut = brep_core::mixed_root_model::split_closed_contour_candidate(
+        stock, 0, &wire, 0, [0.7, 0.], Default::default(),
+    ).unwrap();
+    assert!(cut.model().topology().boundary_edges().is_empty());
+    assert_eq!(cut.model().topology().euler_characteristic(), stock.model().euler_characteristic());
+    cut.reverify().unwrap();
+}
+
+#[test]
+fn mixed_contour_material_is_bound_to_the_original_finite_face() {
+    use brep_core::{closed_solid as solid, mixed_root_model as mixed};
+
+    let qualify = |lo, hi| {
+        solid::qualify(brep_core::cuboid(lo, hi).unwrap(), solid_policy::policy())
+            .unwrap().into_solid().unwrap()
+    };
+    let stock = qualify([0., 0., -1.], [1., 1., 0.]);
+    let opposing = qualify([0., 0., -0.5], [0.25, 1., 0.5]);
+    let face = 1;
+    let plane = &stock.model().faces[face].surface;
+    let wire = fixture::wire_on(plane.clone());
+    let circle = wire.edges()[2].curve();
+    let third = sheet(0.25, 0.);
+    let candidates = candidate(circle, &third);
+    let source = ss::FiberSources::new(plane, &third).unwrap();
+    let ideal = ss::qualify_original_ss_ideal(&source, [1; 4], Default::default()).unwrap();
+    let basis = ss::qualify_ss_groebner_basis(&ideal, Default::default()).unwrap();
+    let system = ss::qualify_ss_deflated_system(&basis, Default::default()).unwrap();
+    let chord = ss::qualify_deflated_ss_fiber(
+        &system, [[0.2, 0.3], [0.3, 0.7], [0.29, 0.71], [0.4, 0.6]],
+        ss::FiberAxis::FirstV, Default::default(),
+    ).unwrap().into_fiber().unwrap();
+    let chord = Arc::new(ss::OriginalSsRootCurve::from_deflated(chord));
+    let ports = |parameter| {
+        let point = Arc::new(ss::OriginalSsRootPoint::new(circle.clone(), parameter).unwrap());
+        let witness = Arc::new(ss::QualifiedSsThirdSurfacePoint::qualify(
+            candidates.clone(), point, Default::default(),
+        ).unwrap());
+        [
+            ss::bind_original_ss_third_port(witness.clone(), circle.clone(), [0, 1], Default::default()).unwrap(),
+            ss::bind_original_ss_third_port(witness, chord.clone(), [0, 2], Default::default()).unwrap(),
+        ]
+    };
+    let [arc_start, chord_end] = ports(0.6875);
+    let [arc_end, chord_start] = ports(0.3125);
+    let contour = ss::OriginalSsRootWire::new(vec![
+        ss::OriginalSsRootEdge::new(chord_start, chord_end).unwrap(),
+        ss::OriginalSsRootEdge::new(arc_start, arc_end).unwrap(),
+    ]).unwrap();
+    let select = |operation, face, rectangle| mixed::qualify_mixed_contour_boolean_rectangle(
+        solid::BooleanFace {
+            solids: [&stock, &opposing], operation, side: solid::BooleanSourceSide::First, face,
+        },
+        &contour, &[0, 0], rectangle,
+        &[[1., 0.317, 0.173], [0.239, 1., 0.419], [0.137, 0.283, 1.]],
+        Default::default(), Default::default(),
+    );
+    let inside = [[0.215, 0.225], [0.495, 0.505]];
+    let kept = select(solid::BooleanMaterialOp::Intersection, face, inside).unwrap();
+    assert!(kept.material().retain());
+    kept.reverify().unwrap();
+    let discarded = select(solid::BooleanMaterialOp::Difference, face, inside).unwrap();
+    assert!(!discarded.material().retain());
+    assert!(select(solid::BooleanMaterialOp::Intersection, 0, inside).is_err());
+    assert!(select(solid::BooleanMaterialOp::Intersection, face, [[0.27, 0.28], inside[1]]).is_err());
+    assert!(select(solid::BooleanMaterialOp::Intersection, face, [[0.245, 0.255], inside[1]]).is_err());
+}
+
+#[test]
+fn native_ss_contour_splits_a_planar_hole_rim() {
+    use brep_core::{closed_solid as solid, mixed_root_model as mixed};
+
+    let stock = brep_core::extrude_polygon_with_holes(
+        &[[0., 0.], [1., 0.], [1., 1.], [0., 1.]],
+        &[vec![[0.1, 0.25], [0.1, 0.75], [0.22, 0.75], [0.22, 0.25]]],
+        -1., 0.,
+    ).unwrap();
+    let stock = solid::qualify(stock, solid_policy::policy()).unwrap().into_solid().unwrap();
+    let face = stock.model().faces.iter().position(|face| {
+        face.surface.control_points.iter().flatten().all(|point| point[2] == 0.)
+    }).unwrap();
+    let original = fixture::wire_on(stock.model().faces[face].surface.clone());
+    let edge = &original.edges()[2];
+    let source = edge.curve().source();
+    let mut domain = edge.curve().coordinate_domain();
+    domain[0] = [0.05, 0.29];
+    domain[2] = domain[0];
+    let native = source.certify_quotient(domain, edge.curve().free_axis(), Default::default())
+        .unwrap().into_fiber().unwrap();
+    let native = Arc::new(ss::OriginalSsRootCurve::from_quotient(native));
+    let bind = |port: &ss::QualifiedOriginalSsPort| {
+        ss::bind_original_ss_port(port.point().clone(), native.clone(), [0; 4], Default::default()).unwrap()
+    };
+    let mut edges = original.edges().to_vec();
+    edges[2] = ss::OriginalSsRootEdge::new(bind(edge.start()), bind(edge.end())).unwrap();
+    let contour = ss::OriginalSsRootWire::new(edges).unwrap();
+    let (split, events) = mixed::split_ss_wire_at_iso_rims(
+        &stock, face, &contour, 0, Default::default(),
+    ).unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(split.edges().len(), original.edges().len() + 2);
+    for (index, event) in events {
+        assert_eq!(event.contour_edge, 2);
+        assert!(Arc::ptr_eq(split.edges()[index].curve(), &native));
+        assert!(split.edges()[index].end().point().same_selector(event.point()));
+        assert_eq!(split.edges()[index].end().parameter_bounds(), event.contour_clock());
+    }
+    split.reverify().unwrap();
+}
+
+#[test]
+fn four_crossings_on_one_rim_create_two_inner_faces() {
+    use brep_core::{closed_solid as solid, mixed_root_model as mixed};
+
+    let stock = brep_core::extrude_polygon_with_holes(
+        &[[0., 0.], [1., 0.], [1., 1.], [0., 1.]],
+        &[vec![[0.4, 0.1], [0.4, 0.9], [0.6, 0.9], [0.6, 0.1]]],
+        -1., 0.,
+    ).unwrap();
+    let stock = solid::qualify(stock, solid_policy::policy()).unwrap().into_solid().unwrap();
+    let face = stock.model().faces.iter().position(|face| {
+        face.surface.control_points.iter().flatten().all(|point| point[2] == 0.)
+    }).unwrap();
+    let contour = fixture::wire_on(stock.model().faces[face].surface.clone());
+    let events = mixed::discover_iso_rim_events(
+        &stock, face, &contour, 0, Default::default(),
+    ).unwrap();
+    assert_eq!(events.len(), 4);
+    let cut = mixed::split_contour_crossing_iso_hole(
+        &stock, face, &contour, 0, [0.3, 0.5], Default::default(),
+    ).unwrap();
+    assert_eq!(cut.inside_faces().len(), 2);
+    let topology = cut.model().topology();
+    assert_eq!(topology.faces.len(), stock.model().faces.len() + 2);
+    assert_eq!(topology.euler_characteristic(), stock.model().euler_characteristic());
+    assert!(topology.boundary_edges().is_empty());
+    let limits = mixed::RootBoundaryVolumeLimits {
+        axis: 2, origin: -1., absolute_error: 0.02, arc_subdivisions: 32,
+        winding_queries: 4096, ..Default::default()
+    };
+    let r = 0.3125_f64;
+    let x = 0.1_f64;
+    let expected = r * r * (x / r).acos() - x * (r * r - x * x).sqrt();
+    for &face in cut.inside_faces() {
+        let flux = cut.model().signed_trim_face_flux(face, 1e-8, limits).unwrap();
+        let [lo, hi] = flux.signed_bounds.expect("inner component flux");
+        assert!(flux.accuracy_proven && lo <= expected && expected <= hi, "{flux:?}");
+    }
+    assert!(mixed::split_closed_contour_candidate(
+        &stock, face, &contour, 0, [0.3, 0.5], Default::default(),
+    ).unwrap_err().message.contains("requires one inner face"));
+}
+
+#[test]
+fn closed_contour_finds_both_crossings_on_an_open_ss_rim() {
+    use brep_core::{mixed_root_model as mixed, ss_face_membership as trim};
+    #[path = "support/open_ss_operands.rs"]
+    mod open_ss_operands;
+
+    let [stock, cutter] = open_ss_operands::open_ss_intersection_operands();
+    let cutter = brep_core::transform::affine(&cutter, [
+        [1., 0., 0., 0.], [0., 1., 0., 0.],
+        [0., 0., 1., 0.28125], [0., 0., 0., 1.],
+    ]).unwrap();
+    let source = ss::FiberSources::new(&stock.faces[1].surface, &cutter.faces[1].surface).unwrap();
+    let graph = ss::qualify_quadratic_graph_ss(&source, Default::default()).unwrap();
+    let roots = trim::qualify_coedge_roots(
+        &graph, [(&stock, 1), (&cutter, 1)], 1e-8, Default::default(),
+    ).unwrap();
+    let reps = trim::qualify_cut_representatives(&roots, Default::default()).unwrap();
+    let input = trim::partition_cut_representatives(&reps, Default::default()).unwrap();
+    let network = trim::discover_open_ss_network(&input, 0, Default::default(), Default::default())
+        .unwrap().unwrap();
+    let wire = fixture::wire_on(stock.faces[1].surface.clone());
+    for &face in &network.faces()[0] {
+        let events = mixed::discover_open_ss_rim_events(
+            &network, 0, face, &wire, 0, Default::default(),
+        ).unwrap();
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|event| event.contour_edge == 2));
+    }
+}
+
+#[test]
+fn subdivided_material_cover_proves_a_diagonal_face_is_outside() {
+    use brep_core::closed_solid as solid;
+
+    let model = brep_core::cuboid([0.; 3], [1.; 3]).unwrap();
+    let mut surface = model.faces[1].surface.clone();
+    for (u, row) in surface.control_points.iter_mut().enumerate() {
+        for (v, point) in row.iter_mut().enumerate() {
+            *point = vec![u as f64, u as f64, v as f64];
+        }
+    }
+    let obstacle = brep_core::cuboid([0.125, 0.75, 0.125], [0.25, 0.875, 0.875]).unwrap();
+    let obstacle = solid::qualify(obstacle, solid_policy::policy()).unwrap().into_solid().unwrap();
+    let directions = [[0., 0., 1.], [1., 0.317, 0.173]];
+    let rectangle = [[0., 1.]; 2];
+    assert!(solid::qualify_surface_material_box(
+        &obstacle, &surface, rectangle, &directions, Default::default(),
+    ).is_err());
+    let (inside, cover) = solid::qualify_surface_material_cover(
+        &obstacle, &surface, rectangle, &directions, Default::default(), 1,
+    ).unwrap();
+    assert!(!inside);
+    assert_eq!(cover.iter().map(|tile| tile.rectangle()).collect::<Vec<_>>(),
+        [[[0., 0.5], [0., 1.]], [[0.5, 1.], [0., 1.]]]);
+    for tile in cover { tile.reverify().unwrap(); }
 }

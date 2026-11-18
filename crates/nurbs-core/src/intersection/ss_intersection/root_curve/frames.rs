@@ -3,7 +3,7 @@ use num_traits::ToPrimitive;
 fn q(x: f64) -> Result<Q> {
     Q::from_float(x).ok_or_else(|| crate::input("Nonfinite original root coordinate"))
 }
-fn outward(x: Q) -> Result<[f64; 2]> {
+pub(super) fn outward(x: Q) -> Result<[f64; 2]> {
     let value = x
         .to_f64()
         .filter(|x| x.is_finite())

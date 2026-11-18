@@ -55,6 +55,16 @@ fn axis(s: &Surface, parameter: usize, coordinate: usize) -> Result<[Q; 2]> {
     Ok([lo.clone(), hi - lo])
 }
 
+pub(crate) fn native_coordinate(s: &Surface, parameter: usize, coordinate: usize) -> Result<[Q; 2]> {
+    admit(s)?;
+    let [origin, width] = axis(s, parameter, coordinate)?;
+    let (knots, degree) = if parameter == 0 { (&s.knots_u, s.degree_u) } else { (&s.knots_v, s.degree_v) };
+    let lo = Q::from_float(knots[degree]).unwrap();
+    let hi = Q::from_float(knots[degree + 1]).unwrap();
+    let slope = width / (hi - &lo);
+    Ok([origin - &slope * lo, slope])
+}
+
 pub(crate) fn frame_on(s: &Surface, axes: [usize; 2]) -> Result<[Q; 4]> {
     admit(s)?;
     let [x, dx] = axis(s, 0, axes[0])?;

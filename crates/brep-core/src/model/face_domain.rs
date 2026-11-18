@@ -111,6 +111,15 @@ impl FaceDomain {
         Ok(domain)
     }
 
+    pub(crate) fn nonperiodic_outer(model: &Model, face: usize, tolerance_uv: f64) -> Result<Self> {
+        let face = &model.faces[face];
+        if face.surface.periodic_u || face.surface.periodic_v {
+            return Err(Error::new("BREP_INVALID_INPUT", "Outer domain requires a nonperiodic chart"));
+        }
+        let outer = wire_pcurves(&face.surface, &model.loops[face.outer])?;
+        Self::from_pcurves(&face.surface, &[outer], tolerance_uv)
+    }
+
     pub(crate) fn from_pcurves(
         s: &crate::Surface,
         loops: &[Vec<nurbs_core::curve::Curve>],
@@ -515,6 +524,7 @@ pub fn active_pcurve_spans(coedge: &crate::Coedge) -> Result<Vec<ExactPcurveSpan
 }
 
 pub struct TrimAudit {
+    pub unsupported_active_faces: Vec<(usize, Error)>,
     /// Missing entries remain explicit for unsupported or unvisited faces.
     pub faces: Vec<Option<nurbs_core::trim_region_audit::Report>>,
     pub all_valid: bool,
@@ -576,16 +586,18 @@ fn audit_trim_regions_impl(
         ));
     }
     let mut out = TrimAudit {
+        unsupported_active_faces: Vec::new(),
         faces: Vec::new(),
         all_valid: !model.faces.is_empty(),
         pairs: 0,
         cells: 0,
         domain_cells: 0,
     };
-    for face in &model.faces {
+    for (index, face) in model.faces.iter().enumerate() {
         let (mut loops, periodic) = match face_pcurves(model, face, edge_refinement) {
             Ok(contours) => contours,
             Err(error) if active_intervals && error.code == "BREP_UNSUPPORTED_OPERATION" => {
+                out.unsupported_active_faces.push((index, error));
                 out.faces.push(None);
                 out.all_valid = false;
                 continue;
@@ -595,9 +607,16 @@ fn audit_trim_regions_impl(
         if periodic {
             // Prove one-copy coverage before auditing the original outer/hole
             // orientation. Clipping can produce several positive outer loops.
-            let (projected, kind) = periodic_wire::project(&face.surface, &loops)?;
-            if kind == periodic_wire::Projection::Wrapped {
-                loops = projected;
+            match periodic_wire::project(&face.surface, &loops) {
+                Ok((projected, periodic_wire::Projection::Wrapped)) => loops = projected,
+                Ok(_) => {}
+                Err(error) if error.code == "BREP_UNSUPPORTED_OPERATION" => {
+                    let Some(relocated) = periodic_rectangle::relocate_audit_chart(model, face)? else {
+                        return Err(error);
+                    };
+                    loops = relocated;
+                }
+                Err(error) => return Err(error),
             }
         }
         for wire in &mut loops {

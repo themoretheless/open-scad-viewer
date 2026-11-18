@@ -7,6 +7,8 @@ use num_traits::{One, Zero};
 use std::sync::Arc;
 mod frames;
 mod window;
+mod sector;
+pub use sector::{compare_original_ss_outgoing_turn, walk_original_ss_sectors};
 mod joint;
 pub use joint::QualifiedOriginalSsJoint;
 mod knot_joint;

@@ -16,6 +16,82 @@ fn point(curve:Arc<ss::OriginalSsRootCurve>,candidate:&ss::QualifiedSsThirdSurfa
     Arc::new(ss::OriginalSsRootPoint::from_algebraic(ss::OriginalSsAlgebraicPoint::new(curve,clock).unwrap(),Default::default()).unwrap())
 }
 #[test]
+fn native_chart_transfers_to_an_exact_third_surface_census() {
+    let wire = circle::wire();
+    let curve = wire.edges()[2].curve();
+    let source = curve.source();
+    let domain = [[0.24, 0.27], [0.675, 0.705], [0.24, 0.27], [0.68, 0.70]];
+    let result = source.certify_contracted(domain, curve.free_axis(), 100_000).unwrap();
+    let native = ss::OriginalSsRootCurve::from_native(result.into_fiber().unwrap());
+    let ideal = ss::qualify_original_ss_ideal(source, [1, 1, 2, 2], Default::default()).unwrap();
+    let basis = ss::qualify_ss_groebner_basis(&ideal, Default::default()).unwrap();
+    let system = ss::qualify_ss_deflated_system(&basis, Default::default()).unwrap();
+    let window = native.qualify_deflated_graph_window(&system, Default::default()).unwrap();
+    window.reverify().unwrap();
+    assert_eq!(window.original_window(), &native.original_graph_domain().unwrap());
+    let chart = Arc::new(native.clone())
+        .qualify_third_surface_chart(Default::default(), Default::default()).unwrap();
+    assert_eq!(chart.original_graph_domain().unwrap(), native.original_graph_domain().unwrap());
+    let third = candidate(&chart, &sheet(257. / 1024., 0.));
+    let census = ss::QualifiedSsThirdSurfaceBranchCensus::qualify(
+        third, chart.clone(), Default::default(),
+    ).unwrap();
+    let mut contacts = census.entries().iter().filter_map(|entry| match entry {
+        ss::SsThirdSurfaceBranchEntry::Inside(contact) => Some(contact),
+        _ => None,
+    });
+    let contact = contacts.next().unwrap();
+    assert!(contacts.next().is_none());
+    let port = ss::bind_original_ss_port(
+        contact.point().clone(), Arc::new(native.clone()), [0; 4], Default::default(),
+    ).unwrap();
+    assert!(Arc::ptr_eq(port.point(), contact.point()));
+    port.reverify().unwrap();
+    let native_curve = Arc::new(native.clone());
+    let port_at = |parameter| {
+        let point = ss::OriginalSsRootPoint::new(native_curve.clone(), parameter).unwrap();
+        ss::bind_original_ss_port(
+            Arc::new(point), native_curve.clone(), [0; 4], Default::default(),
+        ).unwrap()
+    };
+    let start = port_at(0.681);
+    let end = port_at(0.699);
+    for (a, b) in [(start.clone(), end.clone()), (end.clone(), start.clone())] {
+        let edge = ss::OriginalSsRootEdge::new(a, b).unwrap();
+        let (partition, contacts) = census.partition_original_edge(edge, Default::default()).unwrap();
+        assert_eq!(partition.cut_vertices(), &[1]);
+        let [before, after] = partition.pieces() else { panic!("expected two fragments") };
+        assert!(Arc::ptr_eq(before.end().point(), after.start().point()));
+        assert!(before.end().point().same_selector(contacts[0].point()));
+        partition.reverify().unwrap();
+    }
+    let other = target_pair(contact, [0, 2]);
+    let other_port = |parameter| {
+        let point = ss::OriginalSsRootPoint::new(other.clone(), parameter).unwrap();
+        ss::bind_original_ss_port(
+            Arc::new(point), other.clone(), [0; 4], Default::default(),
+        ).unwrap()
+    };
+    let other_edge = ss::OriginalSsRootEdge::new(other_port(0.681), other_port(0.699)).unwrap();
+    let crossing = ss::bind_original_ss_third_port(
+        contact.clone(), other, [0, 2], Default::default(),
+    ).unwrap();
+    let partition = ss::QualifiedOriginalSsEdgePartition::qualify(
+        other_edge, vec![crossing], Default::default(),
+    ).unwrap();
+    assert_eq!(partition.cut_vertices(), &[1]);
+    assert!(partition.pieces()[0].end().point().same_selector(contact.point()));
+    partition.reverify().unwrap();
+    let after_contact = ss::OriginalSsRootEdge::new(port_at(0.693), end).unwrap();
+    let (partition, contacts) = census.partition_original_edge(after_contact, Default::default()).unwrap();
+    assert!(contacts.is_empty());
+    assert_eq!(partition.pieces().len(), 1);
+    assert!(native.qualify_deflated_graph_window(&system, ss::DeflatedSsFiberLimits {
+        max_interval_operations: 1, ..Default::default()
+    }).is_err());
+}
+
+#[test]
 fn irrational_original_point_has_proved_real_finite_third_uv_and_replays() {
     let wire=circle::wire();let curve=wire.edges()[2].curve().clone();
     let third=sheet(257./1024.,0.);let source=candidate(&curve,&third);let selected=point(curve,&source);
@@ -184,4 +260,50 @@ fn triple_port_transports_an_exact_periodic_seam() {
     assert!(bind([0; 4]).is_err());
     assert!(bind([1, 0, 0, 1]).is_err());
     assert!(bind([0, 0, 0, 2]).is_err());
+}
+
+#[test]
+fn assembles_a_closed_boundary_from_two_original_ss_pairs() {
+    let wire = circle::wire();
+    let circle = wire.edges()[2].curve();
+    let plane = circle.source().first();
+    let third = sheet(0.25, 0.);
+    let candidates = candidate(circle, &third);
+
+    let source = ss::FiberSources::new(plane, &third).unwrap();
+    let ideal = ss::qualify_original_ss_ideal(&source, [1; 4], Default::default()).unwrap();
+    let basis = ss::qualify_ss_groebner_basis(&ideal, Default::default()).unwrap();
+    let system = ss::qualify_ss_deflated_system(&basis, Default::default()).unwrap();
+    let chord = ss::qualify_deflated_ss_fiber(
+        &system, [[0.2, 0.3], [0.3, 0.7], [0.29, 0.71], [0.4, 0.6]],
+        ss::FiberAxis::FirstV, Default::default(),
+    ).unwrap().into_fiber().unwrap();
+    let chord = Arc::new(ss::OriginalSsRootCurve::from_deflated(chord));
+    let ports = |parameter| {
+        let point = Arc::new(ss::OriginalSsRootPoint::new(circle.clone(), parameter).unwrap());
+        let witness = Arc::new(ss::QualifiedSsThirdSurfacePoint::qualify(
+            candidates.clone(), point.clone(), Default::default(),
+        ).unwrap());
+        let arc_port = ss::bind_original_ss_port(
+            point, circle.clone(), [0; 4], Default::default(),
+        ).unwrap();
+        let chord_port = ss::bind_original_ss_third_port(
+            witness, chord.clone(), [0, 2], Default::default(),
+        ).unwrap();
+        [arc_port, chord_port]
+    };
+    let [arc_start, chord_end] = ports(0.6875);
+    let [arc_end, chord_start] = ports(0.3125);
+    let arc = ss::OriginalSsRootEdge::new(arc_start, arc_end).unwrap();
+    let line = ss::OriginalSsRootEdge::new(chord_start, chord_end).unwrap();
+    let cycles = ss::OriginalSsRootWire::assemble_selected_cycles(vec![line.clone(), arc.clone()])
+        .unwrap();
+    assert_eq!(cycles.len(), 1);
+    let [first, second] = cycles[0].edges() else { panic!("expected two fragments") };
+    assert!(Arc::ptr_eq(first.curve(), &chord));
+    assert!(Arc::ptr_eq(second.curve(), circle));
+    assert!(Arc::ptr_eq(first.end().point(), second.start().point()));
+    assert!(Arc::ptr_eq(second.end().point(), first.start().point()));
+    assert!(ss::OriginalSsRootWire::assemble_selected_cycles(vec![arc.clone()]).is_err());
+    assert!(ss::OriginalSsRootWire::assemble_selected_cycles(vec![arc.clone(), line, arc]).is_err());
 }

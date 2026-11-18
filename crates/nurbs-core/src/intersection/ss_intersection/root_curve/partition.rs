@@ -70,3 +70,61 @@ impl QualifiedOriginalSsEdgePartition {
         Ok(())
     }
 }
+
+impl QualifiedSsThirdSurfaceBranchCensus {
+    /// Partition an original edge at the certified contacts with this finite
+    /// third span. The contacts are returned in source traversal order, with
+    /// one entry per input cut (including contacts at original endpoints).
+    pub fn partition_original_edge(
+        &self,
+        edge: OriginalSsRootEdge,
+        limits: SsRootEdgePartitionLimits,
+    ) -> Result<(
+        QualifiedOriginalSsEdgePartition,
+        Vec<Arc<QualifiedSsThirdSurfacePoint>>,
+    )> {
+        let source = edge.curve();
+        let target = self.curve();
+        check(
+            source.source().first() == target.source().first()
+                && source.source().second() == target.source().second()
+                && source.free_axis() == target.free_axis(),
+            "Third-surface edge partition requires the same original carrier pair and axis",
+        )?;
+        if !source.same_definition(target)? {
+            let uv = edge.enclose(limits.geometry)?.uv;
+            target.qualify_graph_window(uv.map(|d| d.map(|x| Q::from_float(x).unwrap())))?;
+        }
+        let axis = source.free_axis().index();
+        let [source_origin, source_scale] = &frames::frame(source)?[axis];
+        let [target_origin, target_scale] = &frames::frame(target)?[axis];
+        let [start, end] = edge.parameter_bounds();
+        let mut cuts = Vec::new();
+        for entry in self.entries() {
+            let SsThirdSurfaceBranchEntry::Inside(contact) = entry else {
+                continue;
+            };
+            let point = contact.point().with_query_policy(SsAlgebraicPointLimits {
+                geometry: limits.geometry,
+                clock: limits.clock,
+                ..Default::default()
+            })?;
+            let clock = point.clock_bounds()?.map(|t| {
+                (target_origin + target_scale * t - source_origin) / source_scale
+            });
+            if clock[1] < start || end < clock[0] {
+                continue;
+            }
+            let point = Arc::new(point);
+            let port = bind_original_ss_port(point, source.clone(), [0; 4], limits.geometry)?;
+            cuts.push((port, contact.clone()));
+        }
+        cuts.sort_by(|(a, _), (b, _)| a.parameter_bounds()[0].cmp(&b.parameter_bounds()[0]));
+        if !edge.forward() {
+            cuts.reverse();
+        }
+        let (ports, contacts) = cuts.into_iter().unzip();
+        let partition = QualifiedOriginalSsEdgePartition::qualify(edge, ports, limits)?;
+        Ok((partition, contacts))
+    }
+}

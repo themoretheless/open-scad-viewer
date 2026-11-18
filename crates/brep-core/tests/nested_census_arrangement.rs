@@ -2,6 +2,8 @@
 mod graph;
 #[path = "support/closed_solid_policy.rs"]
 mod policy;
+#[path = "support/open_ss_operands.rs"]
+mod open_ss_operands;
 use brep_core::{closed_solid as solid, mixed_root_model as mixed};
 use nurbs_core::{ss_intersection as ss, trim_domain::Location};
 use std::sync::Arc;
@@ -110,6 +112,380 @@ fn wire(charts: &[ss::QualifiedFiber], radius: f64) -> ss::OriginalSsRootWire {
     )
     .unwrap()
 }
+#[test]
+fn closed_contours_subdivide_their_open_network_descendant() {
+    use brep_core::ss_face_membership as trim;
+
+    let (stock, face, _) = operands(false, false);
+    let mut admission = policy::policy();
+    admission.geometry.boundary.contacts.cells_per_pair = 1024;
+    admission.geometry.boundary.contacts.domain_cells_per_pair = 10_000;
+    let opposing = solid::qualify(graph::above_body(), admission).unwrap().into_solid().unwrap();
+    let census = census_for(&stock, face, &opposing, false);
+    let [_, cutter] = open_ss_operands::open_ss_intersection_operands();
+    let build = |shift, transverse_slope| {
+        let cutter = brep_core::transform::affine(&cutter, [
+            [1., 0., 0., 0.], [0., 1., 0., 0.],
+            [0., transverse_slope, 1., shift], [0., 0., 0., 1.],
+        ]).unwrap();
+        let source = ss::FiberSources::new(
+            &stock.model().faces[face].surface, &cutter.faces[1].surface,
+        ).unwrap();
+        let graph = ss::qualify_quadratic_graph_ss(&source, Default::default()).unwrap();
+        let roots = trim::qualify_coedge_roots(
+            &graph, [(stock.model(), face), (&cutter, 1)], 1e-8, Default::default(),
+        ).unwrap();
+        let reps = trim::qualify_cut_representatives(&roots, Default::default()).unwrap();
+        let input = trim::partition_cut_representatives(&reps, Default::default()).unwrap();
+        let network = trim::discover_open_ss_network(&input, 0, Default::default(), Default::default())
+            .unwrap().unwrap();
+        let (model, faces) = census.build_face_arrangement_on_open_network(
+            0, &network, 0, 1e-8, 65_536, Default::default(),
+        )?;
+        assert_eq!(faces.len(), 3);
+        assert!(network.faces()[0].contains(&faces[0]));
+        assert_eq!(model.topology().faces.len(), network.models()[0].faces.len() + 2);
+        assert!(model.topology().boundary_edges().is_empty());
+        assert!(model.topology().edges.iter().any(|edge| matches!(edge.curve, mixed::MixedEdge::Root(_))));
+        if transverse_slope != 0. {
+            return Ok(());
+        }
+        let point = |u, v| [[u; 2], [v; 2]];
+        let (_, groups, ownership) = mixed::QualifiedInteriorSsCensus::locate_joint_open_face_regions(
+            &[(&census, 0)], &network, 0, 1e-8, 65_536, Default::default(),
+            &[point(0.5, 0.5), point(0.75, 0.5), point(0.125, 0.5),
+                point(0.9375, 0.5), point(0.875, 0.5), point(0.8125, 0.5)],
+        )?;
+        let group = &groups[0];
+        assert_eq!(&ownership[..3], &[Some(group[2]), Some(group[1]), Some(group[0])]);
+        assert!(network.faces()[0].contains(&ownership[3].unwrap()));
+        assert_ne!(ownership[3], Some(group[0]));
+        assert_eq!(&ownership[4..], &[None, None]);
+
+        let rectangle = |u: f64, v: f64| {
+            let half = 1. / 1024.;
+            [[u - half, u + half], [v - half, v + half]]
+        };
+        let (_, material) = mixed::QualifiedInteriorSsCensus::qualify_joint_open_face_material(
+            &[(&census, 0)], &network, 0,
+            solid::BooleanFace {
+                solids: [&stock, &opposing],
+                operation: solid::BooleanMaterialOp::Intersection,
+                side: solid::BooleanSourceSide::First,
+                face,
+            },
+            &[rectangle(0.5, 0.5), rectangle(0.75, 0.5), rectangle(0.125, 0.5),
+                rectangle(0.875, 0.5), rectangle(0.8125, 0.5)],
+            &[[1., 0.317, 0.173], [0.239, 1., 0.419], [0.137, 0.283, 1.]],
+            Default::default(), 1e-8, Default::default(),
+        )?;
+        for (index, retain) in [false, true, false].into_iter().enumerate() {
+            let (output_face, proof) = material[index].as_ref().unwrap();
+            assert_eq!(Some(*output_face), ownership[index]);
+            assert_eq!(proof.face(), face);
+            assert_eq!(proof.retain(), retain);
+            proof.reverify()?;
+        }
+        assert!(material[3..].iter().all(Option::is_none));
+        Ok::<_, nurbs_core::Error>(())
+    };
+
+    build(-0.375, 0.).unwrap();
+    // The open line x+y=1.5625 clears the circular contour, but cuts
+    // through the upper corner of its full axis-aligned enclosure.
+    build(-1.0625, 1.).unwrap();
+    assert!(build(0., 0.).unwrap_err().message.contains("not enclosed by one open descendant"));
+}
+
+#[test]
+fn closed_contours_subdivide_open_descendant_with_inherited_holes() {
+    use brep_core::ss_face_membership as trim;
+
+    let (stock, face, _) = operands(true, false);
+    let mut admission = policy::policy();
+    admission.geometry.boundary.contacts.cells_per_pair = 1024;
+    admission.geometry.boundary.contacts.domain_cells_per_pair = 10_000;
+    let opposing = solid::qualify(graph::above_body(), admission).unwrap().into_solid().unwrap();
+    let census = census_for(&stock, face, &opposing, false);
+    let [_, cutter] = open_ss_operands::open_ss_intersection_operands();
+    let cutter = brep_core::transform::affine(&cutter, [
+        [1., 0., 0., 0.], [0., 1., 0., 0.],
+        [0., 1., 1., -1.0625], [0., 0., 0., 1.],
+    ]).unwrap();
+    let source = ss::FiberSources::new(&stock.model().faces[face].surface, &cutter.faces[1].surface).unwrap();
+    let graph = ss::qualify_quadratic_graph_ss(&source, Default::default()).unwrap();
+    let roots = trim::qualify_coedge_roots(
+        &graph, [(stock.model(), face), (&cutter, 1)], 1e-8, Default::default(),
+    ).unwrap();
+    let reps = trim::qualify_cut_representatives(&roots, Default::default()).unwrap();
+    let input = trim::partition_cut_representatives(&reps, Default::default()).unwrap();
+    let network = trim::discover_open_ss_network(&input, 0, Default::default(), Default::default())
+        .unwrap().unwrap();
+    let (model, faces) = census.build_face_arrangement_on_open_network(
+        0, &network, 0, 1e-8, 65_536, Default::default(),
+    ).unwrap();
+    let descendant = &network.models()[0];
+    let original_holes = &descendant.faces[faces[0]].holes;
+    assert_eq!(original_holes.len(), 3);
+    assert!(model.topology().boundary_edges().is_empty());
+    let topology = model.topology();
+    for (point, region) in [([0.05, 0.05], 0), ([0.5, 0.725], 1), ([0.5, 0.5], 2)] {
+        let hole = original_holes.iter().copied().find(|&hole| {
+            let p = &descendant.loops[hole].coedges[0].pcurve.control_points[0];
+            (p[0] - point[0]).abs() <= 0.05 && (p[1] - point[1]).abs() <= 0.05
+        }).unwrap();
+        for (index, &face) in faces.iter().enumerate() {
+            assert_eq!(topology.faces[face].holes.contains(&hole), index == region);
+        }
+    }
+}
+
+#[test]
+fn closed_censuses_subdivide_distinct_open_descendants() {
+    use brep_core::ss_face_membership as trim;
+
+    let stock = brep_core::cuboid([0., 0., -10.], [8., 1., 0.]).unwrap();
+    let stock = solid::qualify(stock, policy::policy()).unwrap().into_solid().unwrap();
+    let base = graph::above_body();
+    let translated = brep_core::transform::affine(&base, [
+        [1., 0., 0., 4.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.],
+    ]).unwrap();
+    let mut admission = policy::policy();
+    admission.geometry.boundary.contacts.cells_per_pair = 1024;
+    admission.geometry.boundary.contacts.domain_cells_per_pair = 10_000;
+    let opponents = [base, translated].map(|model| {
+        solid::qualify(model, admission).unwrap().into_solid().unwrap()
+    });
+    let closed = opponents.each_ref().map(|opponent| {
+        mixed::QualifiedInteriorSsCensus::discover_closed_branches(
+            [(&stock, 1), (opponent, 1)], automatic_census_limits(),
+        ).unwrap()
+    });
+    let [_, cutter] = open_ss_operands::open_ss_intersection_operands();
+    let cutter = brep_core::transform::affine(&cutter, [
+        [8., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.25], [0., 0., 0., 1.],
+    ]).unwrap();
+    let source = ss::FiberSources::new(&stock.model().faces[1].surface, &cutter.faces[1].surface).unwrap();
+    let graph = ss::qualify_quadratic_graph_ss(&source, Default::default()).unwrap();
+    let roots = trim::qualify_coedge_roots(
+        &graph, [(stock.model(), 1), (&cutter, 1)], 1e-8, Default::default(),
+    ).unwrap();
+    let reps = trim::qualify_cut_representatives(&roots, Default::default()).unwrap();
+    let input = trim::partition_cut_representatives(&reps, Default::default()).unwrap();
+    let network = trim::discover_open_ss_network(&input, 0, Default::default(), Default::default())
+        .unwrap().unwrap();
+    let (result, groups) = mixed::QualifiedInteriorSsCensus::build_joint_face_arrangement_on_open_network(
+        &[(&closed[0], 0), (&closed[1], 0)], &network, 0, 1e-8, 65_536, Default::default(),
+    ).unwrap();
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups.iter().map(|group| group[0]).collect::<Vec<_>>(), network.faces()[0]);
+    assert!(groups.iter().all(|group| group.len() == 3));
+    assert_eq!(result.topology().faces.len(), network.models()[0].faces.len() + 4);
+    assert!(result.topology().boundary_edges().is_empty());
+}
+
+#[test]
+fn intersection_sews_open_and_closed_ss_networks_in_one_result() {
+    use solid::BooleanMaterialOp;
+    check_mixed_ss_networks(BooleanMaterialOp::Intersection, false);
+}
+
+#[test]
+fn xor_sews_open_and_closed_ss_networks_in_one_result() {
+    check_mixed_ss_networks(solid::BooleanMaterialOp::Xor, false);
+}
+
+#[test]
+fn xor_sews_open_and_closed_ss_networks_in_one_result_with_detached_remainder() {
+    check_mixed_ss_networks(solid::BooleanMaterialOp::Xor, true);
+}
+
+fn check_mixed_ss_networks(operation: solid::BooleanMaterialOp, detached: bool) {
+    use brep_core::ss_face_membership as trim;
+
+    let closed = [
+        brep_core::cuboid([0., 0., -10.], [1., 1., 0.]).unwrap(),
+        graph::above_body(),
+    ];
+    let xor = operation == solid::BooleanMaterialOp::Xor;
+    let (open, open_faces) = if xor && !detached {
+        use nurbs_core::{surface::Axis, surface_edit::elevate};
+        let a = brep_core::cuboid([0., 0., -1.], [1., 1., 0.]).unwrap();
+        let mut b = a.clone();
+        let tilt_top = |p: &mut [f64]| {
+            if p[2] == 0. {
+                p[2] = p[0] - 0.5;
+            }
+        };
+        for vertex in &mut b.vertices {
+            tilt_top(&mut vertex.point);
+        }
+        for edge in &mut b.edges {
+            for point in &mut edge.curve.control_points {
+                tilt_top(point);
+            }
+        }
+        let topology = &mut b.0;
+        for face in &mut topology.faces {
+            let poles = &mut face.surface.control_points;
+            let fixed_axis = (0..2).find(|&axis| {
+                poles.iter().flatten().all(|p| p[axis] == poles[0][0][axis])
+            });
+            if let Some(axis) = fixed_axis {
+                let coordinate = poles[0][0][axis];
+                let across = 1 - axis;
+                let p = &poles[0][0];
+                let u = &poles[1][0];
+                let v = &poles[0][1];
+                let determinant = (u[across] - p[across]) * (v[2] - p[2])
+                    - (u[2] - p[2]) * (v[across] - p[across]);
+                let [low, high] = if determinant > 0. { [0., 1.] } else { [1., 0.] };
+                *poles = [low, high].map(|value| {
+                    [-1., 1.].map(|z| {
+                        let mut point = vec![0., 0., z];
+                        point[axis] = coordinate;
+                        point[across] = value;
+                        point
+                    }).to_vec()
+                }).to_vec();
+                face.surface.knots_v = vec![0., 0., 2., 2.];
+                for coedge in &mut topology.loops[face.outer].coedges {
+                    let edge = &topology.edges[coedge.edge];
+                    let mut ends = edge.vertices;
+                    if coedge.reversed {
+                        ends.reverse();
+                    }
+                    coedge.pcurve.control_points = ends.map(|v| {
+                        let point = topology.vertices[v].point;
+                        vec![(point[across] - low) / (high - low), point[2] + 1.]
+                    }).to_vec();
+                }
+            } else {
+                for point in poles.iter_mut().flatten() {
+                    tilt_top(point);
+                }
+            }
+        }
+        let top = 1;
+        b.faces[top].surface = elevate(&b.faces[top].surface, Axis::U, 2).unwrap();
+        b.rebuild_topology_ids();
+        ([a, b], [1, top])
+    } else {
+        (open_ss_operands::open_ss_intersection_operands(), [1, 1])
+    };
+    let mut admission_policy = policy::policy();
+    admission_policy.geometry.boundary.contacts.cells_per_pair = 1024;
+    admission_policy.geometry.boundary.contacts.domain_cells_per_pair = 10_000;
+    let solids = std::array::from_fn::<_, 2, _>(|side| {
+        let shifted = brep_core::transform::affine(&open[side], [
+            [1., 0., 0., 4.], [0., 1., 0., 0.],
+            [0., 0., 1., 0.], [0., 0., 0., 1.],
+        ]).unwrap();
+        let model = brep_core::operations::boolean(&closed[side], &shifted, "union").unwrap();
+        let admission = solid::qualify(model, admission_policy).unwrap();
+        let geometry = admission.geometry();
+        admission.solid().unwrap_or_else(|| panic!(
+            "Mixed fixture operand {side}: trim={}, exact={}, pairs={:?}",
+            geometry.boundary.trim.all_valid,
+            geometry.boundary.agreement.all_equal,
+            geometry.boundary.intersections.pairs.pairs.iter()
+                .filter(|pair| pair.reason == "pair-unresolved")
+                .map(|pair| pair.faces).collect::<Vec<_>>(),
+        )).clone()
+    });
+    let [a, b] = solids.each_ref();
+    let census = census_for(a, 1, b, false);
+    let faces = std::array::from_fn::<_, 2, _>(|side| closed[side].faces.len() + open_faces[side]);
+    let source = ss::FiberSources::new(
+        &a.model().faces[faces[0]].surface,
+        &b.model().faces[faces[1]].surface,
+    ).unwrap();
+    let branches = ss::qualify_quadratic_graph_ss(&source, Default::default()).unwrap();
+    let roots = trim::qualify_coedge_roots(
+        &branches, [(a.model(), faces[0]), (b.model(), faces[1])], 1e-8, Default::default(),
+    ).unwrap();
+    let reps = trim::qualify_cut_representatives(&roots, Default::default()).unwrap();
+    let input = trim::partition_cut_representatives(&reps, Default::default()).unwrap();
+    let network = trim::discover_open_ss_network(&input, 0, Default::default(), Default::default())
+        .unwrap().unwrap();
+    let directions = [[0., 0., 1.], [1., 0.317, 0.173], [0.239, 1., 0.419]];
+    let result = census.sew_boolean_with_open_networks(
+        &[&network], operation, &directions,
+        Default::default(), Default::default(), 4096, 1e-9,
+    );
+    let model = result.unwrap();
+    let automatic = mixed::QualifiedInteriorSsCensus::discover_mixed_ss_boolean_between(
+        solids.each_ref(), operation, &directions,
+        mixed::ClosedSsBooleanLimits {
+            census: automatic_census_limits(), max_pair_attempts: 32, ..Default::default()
+        },
+        Default::default(), 4096, 1e-9,
+    ).unwrap();
+    assert_eq!(automatic.topology().shells.len(), model.topology().shells.len());
+    let model = automatic;
+    let topology = model.topology();
+    let expected_shells = if xor { 4 + usize::from(detached) } else { 2 };
+    assert_eq!(topology.shells.len(), expected_shells);
+    assert!(topology.shells.iter().all(|shell| shell.closed));
+    assert!(topology.boundary_edges().is_empty());
+    let implicit_shells = topology.shells.iter().filter(|shell| shell.faces.iter().any(|use_| {
+        let face = &topology.faces[use_.face];
+        std::iter::once(&face.outer).chain(&face.holes).any(|&wire| {
+            topology.loops[wire].coedges.iter().any(|coedge| {
+                matches!(topology.edges[coedge.edge].curve, mixed::MixedEdge::Root(_))
+            })
+        })
+    })).count();
+    assert_eq!(implicit_shells, expected_shells / 2);
+    let closed_volume = 6. * std::f64::consts::PI * (0.3125_f64.powi(2) - 0.15625_f64.powi(2)).powi(3);
+    let mut volumes = Vec::new();
+    for shell in &topology.shells {
+        let (resewn, maps) = mixed::MixedBrep::sew_retained_faces_with_maps(
+            [(&model, shell.faces.clone())], topology.tolerance_mm,
+        ).unwrap();
+        let volume = resewn.signed_resewn_shell_volume(
+            0, &[(&model, &maps[0], None)], 1e-9,
+            mixed::RootBoundaryVolumeLimits {
+                absolute_error: 5e-3, cells: 65_536, spans: 131_072,
+                arc_subdivisions: 64, ..Default::default()
+            },
+        ).unwrap();
+        assert!(volume.accuracy_proven, "{volume:?}");
+        volumes.push(volume.signed_bounds.unwrap());
+    }
+    volumes.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let expected = if detached {
+        vec![0.125, 0.125, 1. + 1. / 36., 10. - closed_volume, 10. - closed_volume]
+    } else if xor {
+        vec![0.125, 0.125, 10. - closed_volume, 10. - closed_volume]
+    } else {
+        vec![closed_volume, 0.875]
+    };
+    let expected_total = expected.iter().sum::<f64>();
+    let admission_limits = mixed::ClosedSsBooleanLimits {
+        census: automatic_census_limits(),
+        max_pair_attempts: 32,
+        volume: mixed::RootBoundaryVolumeLimits {
+            absolute_error: 0.03, cells: 65_536, spans: 131_072,
+            arc_subdivisions: 64, ..Default::default()
+        },
+        ..Default::default()
+    };
+    let (admitted, [total_lo, total_hi]) =
+        mixed::MixedBrep::boolean_from_models(
+            solids.each_ref().map(|solid| solid.model().clone()),
+            operation, [admission_policy; 2], &directions, admission_limits,
+            Default::default(), 4096, 1e-9,
+        ).unwrap();
+    assert_eq!(admitted.topology().bodies.len(), expected_shells);
+    assert!(admitted.topology().boundary_edges().is_empty());
+    assert!((total_lo..=total_hi).contains(&expected_total));
+    assert!(total_hi - total_lo <= 0.03);
+    for ([lo, hi], expected) in volumes.into_iter().zip(expected) {
+        assert!(lo > 0. && (lo..=hi).contains(&expected), "{lo}..{hi}, expected {expected}");
+    }
+}
+
 #[test]
 fn nested_original_components_build_three_distinct_retained_pieces() {
     run(false, false);
@@ -230,6 +606,60 @@ fn automatic_census_limits() -> mixed::ClosedSsCensusLimits {
 }
 
 #[test]
+fn one_graph_solid_changes_material_across_both_the_circle_and_line() {
+    // The lower graph is 36 (x - 1/2) ((x - 1/2)^2 + (y - 1/2)^2 - (5/16)^2).
+    // Its section at z=0 has two four-valent vertices on the same finite face.
+    let mut admission = policy::policy();
+    admission.geometry.boundary.contacts.cells_per_pair = 1024;
+    admission.geometry.boundary.contacts.domain_cells_per_pair = 10000;
+    let audit = solid::qualify(graph::above_graph(true), admission).unwrap();
+    let graph = audit.solid().unwrap_or_else(|| {
+        let report = audit.geometry();
+        let boundary = &report.boundary;
+        panic!(
+            "crossing operand admission: trim={}, agreement={}, injective={}, pair contacts={:?}, nesting={:?}",
+            boundary.trim.all_valid,
+            boundary.agreement.all_equal,
+            boundary.intersections.faces.all_faces_injective,
+            boundary.intersections.pairs.pairs.iter().map(|p| (p.faces, p.reason)).collect::<Vec<_>>(),
+            report.nesting.as_ref().and_then(|n| n.roles_consistent),
+        )
+    });
+    for (x, y, expected) in [
+        (0.25, 0.125, true), (0.25, 0.5, false),
+        (0.75, 0.125, false), (0.75, 0.5, true),
+    ] {
+        let proof = graph.classify_point([x, y, 0.], &[[0., 0., 1.]], 10_000, 100_000).unwrap();
+        assert_eq!(proof.parity, Some(expected), "material at ({x}, {y})");
+    }
+}
+
+#[test]
+fn public_boolean_intersects_crossing_circle_and_line_from_two_solids() {
+    let stock = brep_core::cuboid([-1., -1., -10.], [2., 2., 0.]).unwrap();
+    let mut admission = policy::policy();
+    admission.geometry.boundary.contacts.cells_per_pair = 1024;
+    admission.geometry.boundary.contacts.domain_cells_per_pair = 10000;
+    let limits = mixed::ClosedSsBooleanLimits {
+        census: automatic_census_limits(),
+        volume: mixed::RootBoundaryVolumeLimits {
+            absolute_error: 0.01, cells: 65_536, spans: 131_072, ..Default::default()
+        },
+        ..Default::default()
+    };
+    let (result, [lo, hi]) = mixed::MixedBrep::boolean_from_models(
+        [stock, graph::above_graph(true)], solid::BooleanMaterialOp::Intersection,
+        [admission; 2], &[[0., 0., 1.], [1., 0.317, 0.173]], limits,
+        Default::default(), 4096, 1e-9,
+    ).unwrap();
+    assert!(result.topology().boundary_edges().is_empty());
+    // Reflect across x=1/2, then integrate 36 x |x²+y²-r²| on the half-square.
+    // The sign correction on the half-disk contributes 36 * 8 r^5 / 15.
+    let volume = 18195. / 32768.;
+    assert!((lo..=hi).contains(&volume) && hi - lo <= limits.volume.absolute_error);
+}
+
+#[test]
 fn automatic_closed_branches_build_annular_intersection() {
     let (a, aface, _) = operands(false, false);
     let mut widened = a.model().clone();
@@ -283,6 +713,24 @@ fn automatic_closed_branches_build_annular_intersection() {
     assert!(topology.boundary_edges().is_empty());
     let expected = 6. * std::f64::consts::PI * (0.3125_f64.powi(2) - 0.15625_f64.powi(2)).powi(3);
     assert!(lo <= expected && expected <= hi);
+
+    let (public, [public_lo, public_hi]) = mixed::MixedBrep::boolean_from_models(
+        [a.model().clone(), b.model().clone()], solid::BooleanMaterialOp::Intersection,
+        [policy::policy(), limits], &directions,
+        mixed::ClosedSsBooleanLimits {
+            census: automatic_census_limits(), max_pair_attempts: 4,
+            volume: mixed::RootBoundaryVolumeLimits {
+                absolute_error: 5e-4, cells: 16384, ..Default::default()
+            },
+            ..Default::default()
+        },
+        Default::default(), 4096, 1e-9,
+    ).unwrap();
+    assert_eq!(public.topology().bodies.len(), 1);
+    assert!(public.topology().boundary_edges().is_empty());
+    assert_eq!(public.topology().faces.len(), 2);
+    assert!(public.topology().faces.iter().all(|face| face.holes.len() == 1));
+    assert!((public_lo..=public_hi).contains(&expected));
 
     let (difference, [lo, hi]) = mixed::QualifiedInteriorSsCensus::assemble_multi_face_boolean(
         [&a, &b],
@@ -683,6 +1131,13 @@ fn multi_face_xor_retains_two_closed_bodies_at_common_ss_rims() {
     limits.geometry.boundary.contacts.domain_cells_per_pair = 10000;
     let b = solid::qualify(graph::above_body(), limits).unwrap().into_solid().unwrap();
     let census = census_with_anchors(&a, aface, &b, false, COUNT, true);
+    let mixed_shells = census.sew_boolean_with_open_networks(
+        &[], solid::BooleanMaterialOp::Xor,
+        &[[0., 0., 1.], [1., 0.317, 0.173], [0.239, 1., 0.419]],
+        Default::default(), Default::default(), 4096, 1e-9,
+    ).unwrap();
+    assert_eq!(mixed_shells.topology().shells.len(), 2);
+    assert!(mixed_shells.topology().boundary_edges().is_empty());
     let (xor, [xor_lo, xor_hi]) = mixed::QualifiedInteriorSsCensus::assemble_multi_face_boolean(
         [&a, &b],
         &[census],
@@ -763,18 +1218,62 @@ fn union_flux_preserves_a_rational_hole_inside_a_closed_ss_rim() {
     assert!(topology.faces.iter().any(|face| {
         is_root(face.outer) && face.holes.iter().any(|&hole| !is_root(hole))
     }));
-    let flux = union.shell_signed_volume(
-        0, 1e-9, 1e-9,
-        mixed::RootBoundaryVolumeLimits {
-            origin: 0.015625, absolute_error: 5e-3, cells: 65536, spans: 65536,
-            arc_subdivisions: 64, ..Default::default()
-        },
+    let limits = mixed::RootBoundaryVolumeLimits {
+        origin: 0.015625, absolute_error: 5e-3, cells: 65536, spans: 65536,
+        arc_subdivisions: 64, ..Default::default()
+    };
+    let flux = union.shell_signed_volume(0, 1e-9, 1e-9, limits).unwrap();
+    assert!(flux.band_queries > 0);
+    let band_queries = flux.band_queries - 1;
+    let limited = union.shell_signed_volume(
+        0, 1e-9, 1e-9, mixed::RootBoundaryVolumeLimits { band_queries, ..limits },
     ).unwrap();
+    assert!(!limited.accuracy_proven && limited.band_queries <= band_queries, "{limited:?}");
     let [lo, hi] = flux.signed_bounds.unwrap();
     let overlap = 6. * std::f64::consts::PI * (0.3125_f64.powi(2) - 0.15625_f64.powi(2)).powi(3);
     let expected = 20. - overlap - 10. * 0.0625_f64.powi(2);
     assert!(flux.accuracy_proven && lo > 0., "{flux:?}");
     assert!(lo <= expected && expected <= hi, "{lo}..{hi}, expected {expected}");
+
+    let directions = [[1., 0.317, 0.173], [0.239, 1., 0.419], [0.137, 0.283, 1.]];
+    let joined = census.sew_boolean_with_open_networks(
+        &[], solid::BooleanMaterialOp::Union, &directions, Default::default(),
+        Default::default(), 4096, 1e-9,
+    ).unwrap();
+    assert!(joined.topology().boundary_edges().is_empty());
+    assert_eq!(joined.topology().euler_characteristic(), topology.euler_characteristic());
+
+    let replacement = union.uncut_faces()[0][0].clone();
+    let replaced = [replacement.face];
+    let directions = [[1., 0.317, 0.173], [0.239, 1., 0.419], [0.137, 0.283, 1.]];
+    let selection_limits = mixed::ClosedSsBooleanLimits {
+        max_carrier_cells: 4096, cells_per_support: 64, ..Default::default()
+    };
+    assert!(census.select_paired_boolean_patches_deferring_faces(
+        solid::BooleanMaterialOp::Union, &directions, selection_limits, [&[aface], &[]],
+    ).is_err());
+    let deferred = census.select_paired_boolean_patches_deferring_faces(
+        solid::BooleanMaterialOp::Union, &directions, selection_limits, [&replaced, &[]],
+    ).unwrap();
+    assert!(deferred.uncut_faces()[0].iter().all(|face| face.face != replaced[0]));
+    let [first, second] = deferred.arrangements().map(|layout| layout.model());
+    let independent = mixed::MixedBrep::from_topology(first.topology().clone()).unwrap();
+    let (completed, maps) = deferred.sew_closed_shells_with_completion(
+        [&[], &[]], [(&independent, vec![replacement])], 4096, 1e-9,
+    ).unwrap();
+    assert_eq!(maps.len(), 3);
+    assert!(maps[0].face(replaced[0]).is_none());
+    assert!(maps[2].face(replaced[0]).is_some());
+    assert!(completed.topology().boundary_edges().is_empty());
+    let joint = completed.signed_resewn_shell_volume(
+        0, &[(first, &maps[0], None), (second, &maps[1], None), (&independent, &maps[2], None)],
+        1e-9, limits,
+    ).unwrap();
+    let [lo, hi] = joint.signed_bounds.unwrap();
+    assert!(joint.accuracy_proven && lo > 0. && (lo..=hi).contains(&expected));
+    assert!(deferred.sew_closed_shells_with_completion(
+        [&[], &[]], [], 4096, 1e-9,
+    ).is_err());
 }
 
 fn run(with_holes: bool, mirrored: bool) {

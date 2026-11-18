@@ -966,3 +966,50 @@ mod bezier_open_tests {
         );
     }
 }
+
+/// Prove uniform material over a complete UV rectangle with a bounded cover.
+pub fn qualify_surface_material_cover(
+    solid: &QualifiedClosedSolid,
+    surface: &crate::Surface,
+    rectangle: [[f64; 2]; 2],
+    directions: &[[f64; 3]],
+    limits: SurfaceMaterialBoxLimits,
+    max_depth: usize,
+) -> Result<(bool, Vec<QualifiedSurfaceMaterialBox>)> {
+    if max_depth > 8 {
+        return Err(unproved("Invalid material cover subdivision depth"));
+    }
+    let mut pending = vec![(rectangle, 0)];
+    let mut cover = Vec::new();
+    let mut inside = None;
+    while let Some((rectangle, depth)) = pending.pop() {
+        match qualify_surface_material_box(solid, surface, rectangle, directions, limits) {
+            Ok(proof) => {
+                if inside.is_some_and(|value| value != proof.inside()) {
+                    return Err(unproved("Surface material cover has conflicting decisions"));
+                }
+                inside = Some(proof.inside());
+                cover.push(proof);
+            }
+            Err(error) => {
+                if depth == max_depth || !matches!(error.code, "BREP_MATERIAL_BOX_UNPROVED" | "BREP_MATERIAL_ENCLOSURE_UNPROVED") {
+                    return Err(error);
+                }
+                let widths = rectangle.map(|[a, b]| b - a);
+                let axis = usize::from(widths[1] > widths[0]);
+                let [lo, hi] = rectangle[axis];
+                let mid = lo * 0.5 + hi * 0.5;
+                if !(lo < mid && mid < hi) {
+                    return Err(error);
+                }
+                let mut left = rectangle;
+                let mut right = rectangle;
+                left[axis][1] = mid;
+                right[axis][0] = mid;
+                pending.extend([(right, depth + 1), (left, depth + 1)]);
+            }
+        }
+    }
+    let inside = inside.ok_or_else(|| unproved("Surface material cover is empty"))?;
+    Ok((inside, cover))
+}

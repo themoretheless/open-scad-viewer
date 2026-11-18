@@ -535,6 +535,15 @@ fn bind_boundary_port(
     endpoint: &ss::QualifiedOriginalSsPort,
     target: &Arc<ss::OriginalSsRootCurve>,
 ) -> Result<ss::QualifiedOriginalSsPort> {
+    let owner = endpoint.point().curve().source();
+    let sources = target.source();
+    if owner.first() == sources.first() && owner.second() == sources.second()
+        && let Ok(port) = ss::bind_original_ss_port(
+            endpoint.point().clone(), target.clone(), [0; 4], Default::default(),
+        )
+    {
+        return Ok(port);
+    }
     if let Some((witness, _)) = endpoint.third_surface_binding() {
         let source = witness.source();
         let original = source.original().source();

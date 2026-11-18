@@ -32,6 +32,24 @@ pub struct PointReport {
     pub cells: usize,
     pub domain_cells: usize,
 }
+pub(crate) fn classify_authored_face(
+    model: &Model,
+    domain: &mut Option<FaceDomain>,
+    face: usize,
+    uv: [[f64; 2]; 2],
+    tolerance_uv: f64,
+    work: usize,
+) -> Result<(Location, usize)> {
+    // The ray census first excludes complete supports. Only a face that
+    // can meet the ray needs its authored trim domain.
+    let domain = match domain {
+        Some(domain) => domain,
+        None => domain.insert(FaceDomain::new(model, face, tolerance_uv)?),
+    };
+    let result = domain.classify(uv, work)?;
+    Ok((result.location, result.cells))
+}
+
 pub fn classify_point(
     model: &Model,
     point: [f64; 3],

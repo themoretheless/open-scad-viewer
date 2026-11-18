@@ -108,12 +108,10 @@ fn shape_bound(
         return Ok(None);
     }
     // An unresolved arithmetic enclosure cannot become a positive receipt.
-    let tensor_bound = spectral_bounds(tensor).ok().flatten();
-    Ok(match (tensor_bound, shape.principal_curvature_upper) {
-        (Some([lower, upper]), Some(tight)) if tight >= lower => Some([lower, upper.min(tight)]),
-        (None, Some(tight)) => Some([0., tight]),
-        (bound, _) => bound,
-    })
+    match spectral_bounds(tensor) {
+        Ok(b) => Ok(b),
+        Err(_) => Ok(None),
+    }
 }
 /// What every curvature probe of one face shares: the face and its trimmed
 /// domain, the admitted curvature maximum, work limits and the optional
@@ -191,6 +189,23 @@ pub fn inspect(
         hints,
         Coverage::Whole(None),
     )
+}
+
+/// Bound the full natural support, including the retained part of any face
+/// on that support. No material-domain or seam claim follows.
+pub fn inspect_natural_support(
+    surface: &crate::Surface,
+    maximum: f64,
+    tolerance_mm: f64,
+    tolerance_uv: f64,
+    limits: Limits,
+) -> Result<Report> {
+    let sheet = crate::feature_ops::freeform::sheet(surface, tolerance_mm)?;
+    check(
+        sheet.faces.first().is_some_and(|face| &face.surface == surface),
+        "Curvature audit must preserve the original support",
+    )?;
+    inspect(&sheet, 0, maximum, tolerance_uv, limits, &[])
 }
 /// An exact C2 certificate may replace the conservative knot-multiplicity gate.
 /// It must borrow this same original face support; a caller flag, copied report,
@@ -302,10 +317,11 @@ fn inspect_mode(
     for wire in
         std::iter::once(model.faces[face].outer).chain(model.faces[face].holes.iter().copied())
     {
-        let mut curves = Vec::new();
-        for coedge in &model.loops[wire].coedges {
-            curves.extend(crate::profile::pcurve_trim::active_pcurves(coedge)?);
-        }
+        let curves = model.loops[wire]
+            .coedges
+            .iter()
+            .map(|c| c.pcurve.clone())
+            .collect::<Vec<_>>();
         check(
             nurbs_core::trim_domain::exact_loop_joins(&curves)? == Some(true),
             "Curvature coverage needs exact closed authored UV loops",

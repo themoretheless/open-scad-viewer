@@ -104,7 +104,24 @@ impl QualifiedRootShellCharts {
                 });
                 continue;
             }
-            let bounds = winding::lifted_loop_bounds(&source, index, face.outer, &mut remaining)?;
+            let mut bounds = winding::lifted_loop_bounds(&source, index, face.outer, &mut remaining)?;
+            if !face.surface.periodic_u && !face.surface.periodic_v {
+                let outer = &topology.loops[face.outer].coedges;
+                for (axis, bounds) in bounds.iter_mut().enumerate() {
+                    let ranges = outer.iter().map(|coedge| {
+                        topology.edges[coedge.edge].curve
+                            .affine_support_range(coedge.pcurve.support, axis).ok().flatten()
+                    }).collect::<Option<Vec<_>>>();
+                    if let Some(ranges) = ranges {
+                        let exact = ranges.into_iter().fold(
+                            [f64::INFINITY, f64::NEG_INFINITY],
+                            |[lo, hi], [a, b]| [lo.min(a), hi.max(b)],
+                        );
+                        bounds[0] = bounds[0].max(exact[0]);
+                        bounds[1] = bounds[1].min(exact[1]);
+                    }
+                }
+            }
             let report =
                 nurbs_core::surface_injectivity::certify_on(&face.surface, bounds, max_spans)?;
             if !report.proven {
@@ -889,9 +906,18 @@ impl QualifiedRootShellCharts {
         let (Some(a), Some(b)) = (a, b) else {
             return Err(unproved("Missing root shell contact face"));
         };
-        if faces[0] == faces[1] || a.surface == b.surface || !coverage.covers_entire_surfaces() {
+        let face_bounds = [self.bounds[faces[0]], self.bounds[faces[1]]];
+        // A nonperiodic finite trim is contained in its certified outer
+        // enclosure. Proving all roots on the product of these enclosures
+        // suffices even when the original surfaces extend beyond it.
+        let finite_coverage = [&a.surface, &b.surface].iter().all(|s| !s.periodic_u && !s.periodic_v)
+            && coverage.domain().iter().zip(face_bounds.into_iter().flatten())
+                .all(|(domain, bounds)| domain[0] <= bounds[0] && bounds[1] <= domain[1]);
+        if faces[0] == faces[1] || a.surface == b.surface
+            || !(coverage.covers_entire_surfaces() || finite_coverage)
+        {
             return Err(unproved(
-                "Shared edge contact requires distinct carriers and complete SS coverage",
+                "Shared edge contact requires distinct carriers and complete coverage of the retained face bounds",
             ));
         }
         let sources = coverage.fibers()[0].source();
@@ -930,7 +956,6 @@ impl QualifiedRootShellCharts {
                 b.surface.periodic_u,
                 b.surface.periodic_v,
             ];
-            let face_bounds = [self.bounds[faces[0]], self.bounds[faces[1]]];
             let face_periods =
                 std::array::from_fn(|axis| periodic[axis].then_some(&periods[axis / 2][axis % 2]));
             if !clip_contact_to_face_bounds(&mut root, face_bounds, face_periods)? {

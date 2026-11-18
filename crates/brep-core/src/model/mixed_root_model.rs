@@ -206,9 +206,9 @@ impl MixedBrep {
 }
 mod closed_cut;
 pub use closed_cut::{
-    PairedRootSolidAdmission, QualifiedPairedRootSolid, QualifiedRootBoolean, SeparatedRootBoolean, QualifiedRootShellForest, RootRelationKind, RootRelationLimits, RootRelationWork, QualifiedRootRelation, RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits, RootCavityCoverageWork, QualifiedRootCavitySolid, RootSurfaceMaterialLimits, QualifiedRootSurfaceMaterialBox, RootMaterialBoxLimits, RootMaterialBoxWork, QualifiedRootMaterialBox, RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport, RootBoundaryVolumeLimits, RootBoundaryVolumeReport, PairedBooleanPatches, QualifiedPairedRootBoundary, QualifiedArrangementMaterialRectangle, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, QualifiedCensusMaterialRectangle, InteriorCensusAnchor, InteriorCensusLimits, QualifiedInteriorSsCensus, qualify_interior_ss_census, InteriorLoopLimits, QualifiedInteriorSsLoop, qualify_paired_interior_loop, qualify_loop_neighborhoods, ClosedSsBooleanLimits, ClosedSsCensusLimits,
+    PairedRootSolidAdmission, QualifiedPairedRootSolid, QualifiedRootBoolean, SeparatedRootBoolean, QualifiedRootShellForest, RootRelationKind, RootRelationLimits, RootRelationWork, QualifiedRootRelation, RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits, RootCavityCoverageWork, QualifiedRootCavitySolid, RootSurfaceMaterialLimits, QualifiedRootSurfaceMaterialBox, RootMaterialBoxLimits, RootMaterialBoxWork, QualifiedRootMaterialBox, RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport, RootBoundaryVolumeLimits, RootBoundaryVolumeReport, PairedBooleanPatches, RetainedFaceMap, QualifiedPairedRootBoundary, QualifiedArrangementMaterialRectangle, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, QualifiedCensusMaterialRectangle, InteriorCensusAnchor, InteriorCensusLimits, QualifiedInteriorSsCensus, qualify_interior_ss_census, InteriorLoopLimits, QualifiedInteriorSsLoop, qualify_paired_interior_loop, qualify_loop_neighborhoods, ClosedSsBooleanLimits, ClosedSsCensusLimits,
     CrossedHoleCut, split_contour_crossing_iso_hole, RefinedCutShell, ClosedCutCandidate, ClosedCutLimits, CutMaterialLimits, CutRectangleLimits, CutRectangleReport,
-    QualifiedCutMaterialRectangle, split_closed_contour_candidate, RimEvent, RimEventLimits, RimEdgePartition, RimEdgeFragment, RimUseFragment, IsoRimSplit, discover_iso_rim_events, split_ss_wire_at_iso_rims, partition_iso_rim_edges, split_iso_rims_and_ss_wire,
+    QualifiedCutMaterialRectangle, split_closed_contour_candidate, RimEvent, RimEventLimits, RimEdgePartition, RimEdgeFragment, RimUseFragment, IsoRimSplit, discover_iso_rim_events, discover_open_ss_rim_events, split_ss_wire_at_open_ss_rims, split_ss_wire_at_iso_rims, partition_iso_rim_edges, split_iso_rims_and_ss_wire,
 };
 
 mod transfer;
@@ -258,4 +258,9 @@ mod tests {
 }
 
 mod rim_topology;
-pub use rim_topology::{InsertedIsoRimSplit, RestrictedRimEdge, RestrictedRimPcurve, insert_iso_rim_fragments};
+pub use rim_topology::{
+    InsertedIsoRimSplit, OpenSsChildMaterial, RestrictedRimEdge, RestrictedRimPcurve,
+    insert_iso_rim_fragments, insert_open_ss_rim_fragments, qualify_open_ss_child_faces,
+    qualify_open_ss_child_material, qualify_paired_open_ss_child_faces, split_open_ss_descendant,
+    split_paired_open_ss_descendants,
+};

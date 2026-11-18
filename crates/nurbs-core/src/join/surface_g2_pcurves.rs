@@ -43,6 +43,35 @@ pub fn verify_positions(
     max_cells: usize,
     max_exact: u64,
 ) -> Result<Positions> {
+    verify_positions_impl(c, p, s, reverse, tol, max_cells, max_exact, None)
+}
+
+/// Verify the original 3D carrier and both independently authored UV clocks.
+/// The common world interval is in natural order and UV intervals follow each
+/// coedge traversal. Curves and knots stay in their original representation.
+pub fn verify_trimmed_positions(
+    c: &Curve,
+    p: [&Curve; 2],
+    s: [&Surface; 2],
+    reverse: [bool; 2],
+    intervals: ([f64; 2], [[f64; 2]; 2]),
+    tol: f64,
+    max_cells: usize,
+    max_exact: u64,
+) -> Result<Positions> {
+    verify_positions_impl(c, p, s, reverse, tol, max_cells, max_exact, Some(intervals))
+}
+
+fn verify_positions_impl(
+    c: &Curve,
+    p: [&Curve; 2],
+    s: [&Surface; 2],
+    reverse: [bool; 2],
+    tol: f64,
+    max_cells: usize,
+    max_exact: u64,
+    intervals: Option<([f64; 2], [[f64; 2]; 2])>,
+) -> Result<Positions> {
     c.validate()?;
     for k in 0..2 {
         p[k].validate()?;
@@ -58,6 +87,17 @@ pub fn verify_positions(
                 .all(|k| p[k].control_points[0].len() == 2 && s[k].control_points[0][0].len() == 3),
         "Owned seam needs a 3D curve, 2D pcurves and 3D surfaces",
     )?;
+    if let Some((world, uv)) = intervals {
+        let inside = |range: [f64; 2], domain: [f64; 2]| {
+            range[0] != range[1]
+                && range.into_iter().all(|value| domain[0] <= value && value <= domain[1])
+        };
+        check(
+            world[0] < world[1] && inside(world, c.domain())
+                && (0..2).all(|i| inside(uv[i], p[i].domain())),
+            "Owned seam intervals must lie inside their original carriers",
+        )?;
+    }
     let mut out = Positions {
         proven: false,
         upper: None,
@@ -71,14 +111,19 @@ pub fn verify_positions(
     let mut bounds = [None; 2];
     let half = (tol * 0.5).next_down().max(0.);
     for k in 0..2 {
+        let window = intervals.map(|(mut world, uv)| {
+            if reverse[k] {
+                world.reverse();
+            }
+            (world, uv[k])
+        });
         if out.exact_work < max_exact {
-            let proof = curve_surface_agreement::verify_exact(
-                c,
-                p[k],
-                s[k],
-                reverse[k],
-                max_exact - out.exact_work,
-            )?;
+            let remaining = max_exact - out.exact_work;
+            let proof = if let Some((world, uv)) = window {
+                curve_surface_agreement::verify_exact_trimmed(c, p[k], s[k], false, world, uv, remaining)?
+            } else {
+                curve_surface_agreement::verify_exact(c, p[k], s[k], reverse[k], remaining)?
+            };
             if let Some(r) = &proof {
                 out.exact_work += r.work_used;
                 if r.outcome == cad_predicates::BezierIdentity::Equal {
@@ -88,14 +133,18 @@ pub fn verify_positions(
             out.sides[k].exact = proof;
         }
         if bounds[k].is_none() && half > 0. && out.cells < max_cells {
-            let proof = curve_surface_agreement::verify(
-                c,
-                p[k],
-                s[k],
-                reverse[k],
-                half,
-                max_cells - out.cells,
-            )?;
+            let remaining = max_cells - out.cells;
+            let proof = if let Some((world, uv)) = window {
+                let nodes = [[world[0], uv[0]], [world[1], uv[1]]];
+                let report = curve_surface_agreement::verify_parameter_correspondence(
+                    c, p[k], s[k], &nodes, false, half, remaining,
+                )?;
+                curve_surface_agreement::Report {
+                    status: report.status, cells: report.cells, witness: None, witness_distance: None,
+                }
+            } else {
+                curve_surface_agreement::verify(c, p[k], s[k], reverse[k], half, remaining)?
+            };
             out.cells += proof.cells;
             if proof.status == Status::WithinTolerance {
                 bounds[k] = Some(half);
@@ -124,10 +173,18 @@ fn uv_box(
     if reverse {
         fraction = I::point(1.).sub(fraction)?.intersect(0., 1.)?;
     }
-    let d = p.domain();
+    uv_box_range(p, fraction, p.domain(), work, max)
+}
+fn uv_box_range(
+    p: &Curve,
+    fraction: I,
+    d: [f64; 2],
+    work: &mut usize,
+    max: usize,
+) -> Result<Option<[[f64; 2]; 2]>> {
     let natural = I::point(d[0])
         .add(I::point(d[1]).sub(I::point(d[0]))?.mul(fraction)?)?
-        .intersect(d[0], d[1])?;
+        .intersect(d[0].min(d[1]), d[0].max(d[1]))?;
     let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
     let mut found = false;
     for span in p.degree..p.control_points.len() {
@@ -219,11 +276,17 @@ fn pair(
     t: [f64; 2],
     work: &mut usize,
     max: usize,
+    windows: Option<[[f64; 2]; 2]>,
 ) -> Result<Option<Distances>> {
     let mut normals = [[I::point(0.); 3]; 2];
     let mut tensors = [[I::point(0.); 9]; 2];
     for k in 0..2 {
-        let Some(uv) = uv_box(p[k], t, reverse[k], work, max)? else {
+        let uv = if let Some(windows) = windows {
+            uv_box_range(p[k], I::new(t[0], t[1])?, windows[k], work, max)?
+        } else {
+            uv_box(p[k], t, reverse[k], work, max)?
+        };
+        let Some(uv) = uv else {
             return Ok(None);
         };
         let report = crate::surface_shape_operator::rectangle_bounds(s[k], uv, max - *work)?;
@@ -269,7 +332,11 @@ fn pair(
     // Whole original chart/trace identity correlates the shape fields exactly.
     // Both original regularity enclosures above remain mandatory, and position
     // agreement with the actual common 3D curve is checked separately.
-    if same_original_trace(p, s, reverse) {
+    let same_trace = match windows {
+        Some([a, b]) => a == b && same_original_trace(p, s, [false; 2]),
+        None => same_original_trace(p, s, reverse),
+    };
+    if same_trace {
         distances[0] = [[0.; 2]; 2];
     }
     Ok(Some(distances))
@@ -293,9 +360,10 @@ fn cell(
     curvature: f64,
     work: &mut usize,
     max: usize,
+    windows: Option<[[f64; 2]; 2]>,
 ) -> Result<Cell> {
     let SeamCharts { p, s, reverse } = charts;
-    if let Some(bound)=common_basis::upper(p,s,reverse,t,work,max)? {
+    if windows.is_none() && let Some(bound)=common_basis::upper(p,s,reverse,t,work,max)? {
         if bound[0]<=normal && bound[1]<=curvature {
             return Ok(Cell {t,upper:Some([bound,[2.,f64::INFINITY]]),lower:[[0.;2];2]});
         }
@@ -304,15 +372,15 @@ fn cell(
     // bounds and midpoint lower witnesses. Reuse this group on short traces
     // instead of querying an independent rectangle pair and midpoint again.
     // Missing mean-value evidence still falls back to the rectangle operator.
-    let early_mean_value=t[1]-t[0]<=1./16. && !same_original_trace(p,s,reverse) && *work<max;
+    let early_mean_value=windows.is_none() && t[1]-t[0]<=1./16. && !same_original_trace(p,s,reverse) && *work<max;
     if early_mean_value {
         if let Some((upper,lower))=trace_mean_value::bounds(p,s,reverse,t,work,max)? {
             return Ok(Cell {t,upper:Some(upper),lower});
         }
     }
-    let full = pair(p, s, reverse, t, work, max)?;
+    let full = pair(p, s, reverse, t, work, max, windows)?;
     let mut upper = full.map(|d| d.map(|b| b.map(|x| x[1])));
-    if !early_mean_value && !upper.is_some_and(|u| u.iter().any(|b| b[0] <= normal && b[1] <= curvature)) && *work < max {
+    if windows.is_none() && !early_mean_value && !upper.is_some_and(|u| u.iter().any(|b| b[0] <= normal && b[1] <= curvature)) && *work < max {
         if let Some(bound) = trace_mean_value::upper(p, s, reverse, t, work, max)? {
             upper = Some(match upper {
                 Some(old) => std::array::from_fn(|k| std::array::from_fn(|j| old[k][j].min(bound[k][j]))),
@@ -324,7 +392,7 @@ fn cell(
     if !upper.is_some_and(|u| u.iter().any(|b| b[0] <= normal && b[1] <= curvature)) && *work < max
     {
         let middle = t[0] * 0.5 + t[1] * 0.5;
-        if let Some(d) = pair(p, s, reverse, [middle, middle], work, max)? {
+        if let Some(d) = pair(p, s, reverse, [middle, middle], work, max, windows)? {
             lower = d.map(|b| b.map(|x| x[0]));
         }
     }
@@ -364,6 +432,64 @@ pub fn inspect(
     max_cells: usize,
     max_exact: u64,
 ) -> Result<Report> {
+    inspect_impl(seam, tolerance, max_cells, max_exact, None)
+}
+
+/// Check position, regularity and shape over both authored UV intervals.
+/// The shared world interval is in natural order and both UV intervals follow
+/// their respective coedge traversal.
+pub fn inspect_trimmed(
+    seam: PcurveSeam<'_>,
+    world: [f64; 2],
+    uv: [[f64; 2]; 2],
+    tolerance: G2PcurveTolerance,
+    max_cells: usize,
+    max_exact: u64,
+) -> Result<Report> {
+    inspect_impl(seam, tolerance, max_cells, max_exact, Some((world, uv)))
+}
+
+#[cfg(test)]
+#[test]
+fn trimmed_seam_checks_surface_shape_after_matching_independent_clocks() {
+    let plane = Surface {
+        degree_u: 1, degree_v: 1,
+        knots_u: vec![0., 0., 1., 1.], knots_v: vec![0., 0., 1., 1.],
+        control_points: vec![
+            vec![vec![0., 0., 0.], vec![0., 1., 0.]],
+            vec![vec![1., 0., 0.], vec![1., 1., 0.]],
+        ],
+        weights: vec![vec![1.; 2]; 2], periodic_u: false, periodic_v: false,
+    };
+    let mut tilted = plane.clone();
+    for row in &mut tilted.control_points {
+        row[1][2] = 1.;
+    }
+    let curve = Curve::from_polyline(vec![vec![0., 0., 0.], vec![1., 0., 0.]]).unwrap();
+    let p = Curve::from_polyline(vec![vec![0., 0.], vec![1., 0.]]).unwrap();
+    let reverse = Curve::from_polyline(vec![vec![1.5, 0.], vec![-0.5, 0.]]).unwrap();
+    let inspect = |support| inspect_trimmed(
+        PcurveSeam { curve: &curve, pcurves: [&p, &reverse],
+            surfaces: [&plane, support], reversed: [false, true] },
+        [0.25, 0.75], [[0.25, 0.75], [0.375, 0.625]],
+        G2PcurveTolerance { position: 0., normal: 1e-8, curvature: 1e-8 },
+        10_000, 100_000,
+    ).unwrap();
+    let smooth = inspect(&plane);
+    assert!(smooth.positions.proven);
+    assert_eq!(smooth.geometric.decision, Decision::WithinTolerance);
+    let crease = inspect(&tilted);
+    assert!(crease.positions.proven);
+    assert_eq!(crease.geometric.decision, Decision::CorrespondenceExceedsTolerance);
+}
+
+fn inspect_impl(
+    seam: PcurveSeam<'_>,
+    tolerance: G2PcurveTolerance,
+    max_cells: usize,
+    max_exact: u64,
+    intervals: Option<([f64; 2], [[f64; 2]; 2])>,
+) -> Result<Report> {
     let PcurveSeam { curve: c, pcurves: p, surfaces: s, reversed: reverse } = seam;
     let G2PcurveTolerance { position, normal, curvature } = tolerance;
     check(
@@ -373,7 +499,15 @@ pub fn inspect(
             && curvature >= 0.,
         "Owned seam shape tolerances are invalid",
     )?;
-    let positions = verify_positions(c, p, s, reverse, position, max_cells, max_exact)?;
+    let positions = verify_positions_impl(c, p, s, reverse, position, max_cells, max_exact, intervals)?;
+    let windows = intervals.map(|(_, mut uv)| {
+        for k in 0..2 {
+            if reverse[k] {
+                uv[k].reverse();
+            }
+        }
+        uv
+    });
     let pos_upper = positions.upper.unwrap_or(f64::INFINITY);
     let mut work = positions.cells;
     let make = |decision, work, upper: Option<[[f64; 2]; 2]>, lower: [[f64; 2]; 2], orientation| {
@@ -398,13 +532,14 @@ pub fn inspect(
             geometric,
         });
     }
-    if let Some(orientation)=flat_endpoint::orientation(s,p) {
+    if windows.is_none() && let Some(orientation)=flat_endpoint::orientation(s,p) {
         work+=1;
         let bounds=if orientation==Orientation::Same {[[0.,0.],[2.,0.]]}else{[[2.,0.],[0.,0.]]};
         let geometric=make(Decision::WithinTolerance,work,Some(bounds),bounds,Some(orientation));
         return Ok(Report{positions,geometric});
     }
-    let mut cells = vec![cell(SeamCharts { p, s, reverse }, [0., 1.], normal, curvature, &mut work, max_cells)?];
+    let charts = SeamCharts { p, s, reverse };
+    let mut cells = vec![cell(charts, [0., 1.], normal, curvature, &mut work, max_cells, windows)?];
     // A midpoint counterexample remains valid for the original whole seam
     // after its containing cell is refined or restored on work exhaustion.
     let mut witnesses=[[0_f64;2];2];
@@ -450,10 +585,10 @@ pub fn inspect(
         if !(old.t[0] < mid && mid < old.t[1]) {
             return Ok(Report { positions, geometric: make(Decision::Unresolved, work, upper, lower, None) });
         }
-        let left = cell(SeamCharts { p, s, reverse }, [old.t[0], mid], normal, curvature, &mut work, max_cells)?;
+        let left = cell(charts, [old.t[0], mid], normal, curvature, &mut work, max_cells, windows)?;
         for k in 0..2 {for j in 0..2 {witnesses[k][j]=witnesses[k][j].max(left.lower[k][j]);}}
         if work==max_cells && left.upper.is_none() {cells.push(old);continue;}
-        let right = cell(SeamCharts { p, s, reverse }, [mid, old.t[1]], normal, curvature, &mut work, max_cells)?;
+        let right = cell(charts, [mid, old.t[1]], normal, curvature, &mut work, max_cells, windows)?;
         for k in 0..2 {for j in 0..2 {witnesses[k][j]=witnesses[k][j].max(right.lower[k][j]);}}
         // Do not erase a valid whole-parent enclosure with an uninspected
         // child merely because the final query consumed the remaining work.
@@ -595,7 +730,8 @@ mod trace_identity_tests {
                 [false, true],
                 [0., 1.],
                 &mut work,
-                100000
+                100000,
+                None,
             )
             .unwrap()
             .is_none()
@@ -661,7 +797,7 @@ pub use collar_owned::{CollarSource,OwnedCollarInspection,inspect_owned_collar};
 
 #[path = "surface_g2_pcurves/span_fields.rs"]
 mod span_fields;
-pub use span_fields::{FieldCoverage, FieldDecision, inspect_span_fields};
+pub use span_fields::{FieldCoverage, FieldDecision, inspect_span_fields, inspect_span_fields_on_range};
 
 #[path = "surface_g2_pcurves/jet_join.rs"]
 mod jet_join;

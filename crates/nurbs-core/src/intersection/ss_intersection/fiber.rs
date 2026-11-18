@@ -676,3 +676,22 @@ impl QualifiedFiber {
         Ok((Some(bounds), budget.used))
     }
 }
+
+pub(super) fn original_pair_jacobian(
+    source: &FiberSources,
+    uv: [[f64; 2]; 4],
+    max_rectangles: usize,
+) -> Result<[[I; 4]; 3]> {
+    let mut budget = Budget { max: max_rectangles, used: 0 };
+    let Some((_, first)) = evaluate(source.first(), [uv[0], uv[1]], true, &mut budget)? else {
+        return Err(crate::resource("SS tangent rectangle budget exhausted"));
+    };
+    let Some((_, second)) = evaluate(source.second(), [uv[2], uv[3]], true, &mut budget)? else {
+        return Err(crate::resource("SS tangent rectangle budget exhausted"));
+    };
+    Ok(std::array::from_fn(|row| {
+        let [a, b] = first[row];
+        let [c, d] = second[row];
+        [a, b, I { lo: -c.hi, hi: -c.lo }, I { lo: -d.hi, hi: -d.lo }]
+    }))
+}

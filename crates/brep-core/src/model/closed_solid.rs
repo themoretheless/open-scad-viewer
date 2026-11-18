@@ -34,6 +34,10 @@ impl ClosedSolidAdmission {
     }
 }
 impl QualifiedClosedSolid {
+    pub(crate) fn admission_policy(&self) -> AdmissionPolicy {
+        self.policy
+    }
+
     pub fn model(&self) -> &Model {
         &self.model
     }
@@ -119,10 +123,10 @@ mod material_box;
 pub(crate) use material_box::open_boundary_material;
 mod separation;
 mod material_set;
-pub(crate) use material_set::{classify_enclosed_operand, enclosed_boolean_policy, separated_by_cavity};
+pub(crate) use material_set::{classify_enclosed_operand, enclosed_boolean_policy, separated_by_cavity, separated_shells};
 pub use material_set::{QualifiedMaterialSet, qualify_material_set};
 pub use material_box::{
-    QualifiedSurfaceMaterialBox, SurfaceMaterialBoxLimits, qualify_surface_material_box,
+    QualifiedSurfaceMaterialBox, SurfaceMaterialBoxLimits, qualify_surface_material_cover, qualify_surface_material_box,
 };
 mod boolean_box;
 pub use boolean_box::{BooleanFaceBoxLimits, QualifiedBooleanFaceBox, qualify_boolean_face_box};

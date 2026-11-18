@@ -19,7 +19,8 @@ impl Default for OriginalSsWindingLimits {
 #[derive(Clone, Debug)]
 pub struct QualifiedOriginalSsWinding {
     wire: OriginalSsRootWire,
-    support: usize,
+    supports: Vec<usize>,
+    mixed: bool,
     query: [[f64; 2]; 2],
     winding: i32,
     segments: usize,
@@ -34,7 +35,11 @@ impl QualifiedOriginalSsWinding {
     }
     pub fn reverify(&self) -> Result<()> {
         self.wire.reverify()?;
-        let fresh = qualify_box(&self.wire, self.support, self.query, self.limits)?;
+        let fresh = if self.mixed {
+            qualify_mixed_box(&self.wire, &self.supports, self.query, self.limits)?
+        } else {
+            qualify_box(&self.wire, self.supports[0], self.query, self.limits)?
+        };
         check(
             fresh.winding == self.winding && fresh.segments == self.segments,
             "Original UV winding witness changed",
@@ -77,11 +82,11 @@ pub(super) fn endpoint(
     cache.push((point.clone(), value.clone()));
     Ok(value)
 }
-fn sample(bounds: &OriginalSsCurveBounds, support: usize) -> [f64; 2] {
-    std::array::from_fn(|k| {
-        let d = bounds.uv[2 * support + k];
-        (d[0] * 0.5 + d[1] * 0.5).max(d[0]).min(d[1])
-    })
+fn projection(bounds: &OriginalSsCurveBounds, support: usize) -> [[f64; 2]; 2] {
+    [bounds.uv[2 * support], bounds.uv[2 * support + 1]]
+}
+fn sample(bounds: [[f64; 2]; 2]) -> [f64; 2] {
+    bounds.map(|d| (d[0] * 0.5 + d[1] * 0.5).max(d[0]).min(d[1]))
 }
 fn orientation(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> Q {
     let q = |x| Q::from_float(x).unwrap();
@@ -104,19 +109,7 @@ pub(super) fn qualify_box(
     query: [[f64; 2]; 2],
     limits: OriginalSsWindingLimits,
 ) -> Result<QualifiedOriginalSsWinding> {
-    check(
-        query
-            .iter()
-            .all(|d| d.iter().all(|x| x.is_finite()) && d[0] <= d[1]),
-        "Invalid original UV winding query box",
-    )?;
-    let point = query.map(|d| (d[0] * 0.5 + d[1] * 0.5).max(d[0]).min(d[1]));
-    check(
-        support < 2
-            && point.iter().all(|x| x.is_finite())
-            && (1..=4096).contains(&limits.max_segments),
-        "Invalid original UV winding query",
-    )?;
+    check(support < 2, "Invalid original UV winding support")?;
     let source = wire.edges()[0].curve().source();
     for edge in wire.edges() {
         let s = edge.curve().source();
@@ -136,19 +129,100 @@ pub(super) fn qualify_box(
             "Original UV winding needs a common planar source chart without quotient junctions",
         )?;
     }
+    winding_box(wire, vec![support; wire.edges().len()], false, query, limits)
+}
+
+pub(super) fn qualify_mixed_box(
+    wire: &OriginalSsRootWire,
+    supports: &[usize],
+    query: [[f64; 2]; 2],
+    limits: OriginalSsWindingLimits,
+) -> Result<QualifiedOriginalSsWinding> {
+    check(
+        supports.len() == wire.edges().len() && supports.iter().all(|&i| i < 2),
+        "Mixed UV winding needs one support per edge",
+    )?;
+    let surface = |i: usize| {
+        let source = wire.edges()[i].curve().source();
+        [source.first(), source.second()][supports[i]]
+    };
+    let common = surface(0);
+    check(
+        !common.periodic_u && !common.periodic_v
+            && (0..wire.edges().len()).all(|i| surface(i) == common),
+        "Mixed UV winding requires one nonperiodic support",
+    )?;
+    for (i, edge) in wire.edges().iter().enumerate() {
+        let j = (i + 1) % wire.edges().len();
+        let a = edge.end();
+        let b = wire.edges()[j].start();
+        let left = a.target().source();
+        let right = b.target().source();
+        let ordinary = |port: &QualifiedOriginalSsPort| {
+            matches!(port.kind(), OriginalSsPortKind::SameRootSelector | OriginalSsPortKind::OriginalParameterRoot)
+                && port.phase() == [0; 4]
+        };
+        check(
+            (ordinary(a) && ordinary(b) && supports[i] == supports[j]
+                && left.first() == right.first() && left.second() == right.second())
+                || a.same_third_surface_uv(b, supports[i], supports[j])?,
+            "Mixed winding junction has unproved original UV identity",
+        )?;
+    }
+    winding_box(wire, supports.to_vec(), true, query, limits)
+}
+
+fn winding_box(
+    wire: &OriginalSsRootWire,
+    supports: Vec<usize>,
+    mixed: bool,
+    query: [[f64; 2]; 2],
+    limits: OriginalSsWindingLimits,
+) -> Result<QualifiedOriginalSsWinding> {
+    check(
+        query
+            .iter()
+            .all(|d| d.iter().all(|x| x.is_finite()) && d[0] <= d[1]),
+        "Invalid original UV winding query box",
+    )?;
+    let point = query.map(|d| (d[0] * 0.5 + d[1] * 0.5).max(d[0]).min(d[1]));
+    check(
+        point.iter().all(|x| x.is_finite())
+            && (1..=4096).contains(&limits.max_segments),
+        "Invalid original UV winding query",
+    )?;
     let mut remaining = limits.geometry;
     let mut endpoint_cache = Vec::new();
     let mut segments_used = 0;
     let mut total = 0i32;
-    for edge in wire.edges() {
-        let start = endpoint(edge.start().point(), &mut endpoint_cache, &mut remaining)?;
-        let end = endpoint(edge.end().point(), &mut endpoint_cache, &mut remaining)?;
+    for (edge, &support) in wire.edges().iter().zip(&supports) {
+        let mut project_port = |port: &QualifiedOriginalSsPort| {
+            if let Some(local) = port.third_target_local_uv_bounds() {
+                let frame = super::super::frames::frame(port.target())?;
+                let mut uv = [[0.; 2]; 2];
+                for k in 0..2 {
+                    let axis = 2 * support + k;
+                    let [offset, scale] = &frame[axis];
+                    uv[k] = [
+                        super::super::frames::outward(offset + scale * &local[axis][0])?[0],
+                        super::super::frames::outward(offset + scale * &local[axis][1])?[1],
+                    ];
+                }
+                Ok(uv)
+            } else {
+                Ok::<_, crate::Error>(projection(
+                    &endpoint(port.point(), &mut endpoint_cache, &mut remaining)?, support,
+                ))
+            }
+        };
+        let start = project_port(edge.start())?;
+        let end = project_port(edge.end())?;
         // A complete selector enclosure contained in the query proves actual
         // boundary contact. Refinement cannot establish whole-box separation.
         for endpoint in [&start, &end] {
             check(
                 !(0..2).all(|k| {
-                    let d = endpoint.uv[2 * support + k];
+                    let d = endpoint[k];
                     query[k][0] <= d[0] && d[1] <= query[k][1]
                 }),
                 "Original UV winding query contains a boundary selector",
@@ -198,8 +272,8 @@ pub(super) fn qualify_box(
             let box2: [[f64; 2]; 2] = std::array::from_fn(|k| {
                 let j = 2 * support + k;
                 [
-                    arc.uv[j][0].min(start.uv[j][0]).min(end.uv[j][0]),
-                    arc.uv[j][1].max(start.uv[j][1]).max(end.uv[j][1]),
+                    arc.uv[j][0].min(start[k][0]).min(end[k][0]),
+                    arc.uv[j][1].max(start[k][1]).max(end[k][1]),
                 ]
             });
             if !(0..2).any(|k| query[k][1] < box2[k][0] || box2[k][1] < query[k][0]) {
@@ -222,17 +296,18 @@ pub(super) fn qualify_box(
                     }),
                     "Original UV winding query contains an interior boundary station",
                 )?;
+                let mid = projection(&mid, support);
                 let (left, right) = if edge.forward() {
                     ((lo, xq.clone()), (xq, hi))
                 } else {
                     ((xq.clone(), hi), (lo, xq))
                 };
-                pending.push((x, c1, mid.clone(), end, right.0, right.1));
+                pending.push((x, c1, mid, end, right.0, right.1));
                 pending.push((c0, x, start, mid, left.0, left.1));
                 continue;
             }
-            let a = sample(&start, support);
-            let b = sample(&end, support);
+            let a = sample(start);
+            let b = sample(end);
             let sign = orientation(a, b, point);
             if a[1] <= point[1] && point[1] < b[1] && sign > Q::zero() {
                 total += 1;
@@ -244,7 +319,8 @@ pub(super) fn qualify_box(
     }
     Ok(QualifiedOriginalSsWinding {
         wire: wire.clone(),
-        support,
+        supports,
+        mixed,
         query,
         winding: total,
         segments: segments_used,
