@@ -157,6 +157,55 @@ fn owned_planar_quadratic_rmf_full_boundary() {
     make(2);
 }
 
+fn inspect_annular_volume(model: &Model) -> crate::volume_validity::Report {
+    let policy = limits();
+    crate::volume_validity::inspect_sweep(
+        model,
+        1e-8,
+        crate::volume_validity::Limits {
+            boundary: crate::boundary_embedding::Limits {
+                exact_work: policy.exact_work,
+                trim_pairs: policy.trim_pairs,
+                trim_cells: policy.trim_cells,
+                trim_domain_cells: policy.trim_domain_cells,
+                spans: policy.spans,
+                contacts: policy.contacts,
+            },
+            nesting_pairs: 1000,
+            nesting_cells: 100000,
+            nesting_domain_cells: 1000000,
+            orientation_cells: 100000,
+            orientation_domain_cells: 1000000,
+            orientation_spans: 100,
+        },
+        policy.linear_cells,
+        &[],
+        crate::sweep_cap_contacts::Budgets {
+            max_walls: 1024,
+            max_exact_work: 1000000,
+            max_chart_cells: 1000,
+            max_trim_pairs: 10000,
+            max_trim_cells: 100000,
+            max_trim_domain_cells: 1000000,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn automatic_caps_certify_oblique_and_quadratic_hollow_bodies() {
+    for kind in [0, 1, 2] {
+        let body = make_with_policy(kind, true);
+        let boundary = body.complete_boundary().unwrap();
+        assert!(boundary.continuous_bound);
+        assert_eq!(boundary.within_budget, Some(true));
+        assert!(body.cap_selection_work() > 0);
+        let volume = inspect_annular_volume(body.model());
+        assert!(volume.proven);
+        assert!(volume.boundary.intersections.pairs.all_pairs_classified);
+    }
+}
+
 #[test]
 fn annular_station_reconstruction_preserves_all_caps_and_actual_g2() {
     let loops = vec![
@@ -364,38 +413,7 @@ fn automatic_oblique_station_reconstruction_retries_degree_and_preserves_all_cap
         smooth.station.g2_certified,
         "Actual saved station G2 must be proved"
     );
-    let policy = limits();
-    let volume = crate::volume_validity::inspect_sweep(
-        model,
-        1e-8,
-        crate::volume_validity::Limits {
-            boundary: crate::boundary_embedding::Limits {
-                exact_work: policy.exact_work,
-                trim_pairs: policy.trim_pairs,
-                trim_cells: policy.trim_cells,
-                trim_domain_cells: policy.trim_domain_cells,
-                spans: policy.spans,
-                contacts: policy.contacts,
-            },
-            nesting_pairs: 1000,
-            nesting_cells: 100000,
-            nesting_domain_cells: 1000000,
-            orientation_cells: 100000,
-            orientation_domain_cells: 1000000,
-            orientation_spans: 100,
-        },
-        policy.linear_cells,
-        &[],
-        crate::sweep_cap_contacts::Budgets {
-            max_walls: 1024,
-            max_exact_work: 1000000,
-            max_chart_cells: 1000,
-            max_trim_pairs: 10000,
-            max_trim_cells: 100000,
-            max_trim_domain_cells: 1000000,
-        },
-    )
-    .unwrap();
+    let volume = inspect_annular_volume(model);
     if !volume.proven {
         let b = &volume.boundary;
         eprintln!(

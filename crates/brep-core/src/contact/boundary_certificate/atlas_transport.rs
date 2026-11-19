@@ -111,11 +111,43 @@ fn reindex(a: &Model, b: &Model, used: &mut usize, max: usize) -> Option<Model> 
     }
     Some(view)
 }
+/// The first coedge of a closed wire is an enumeration choice. Bind a
+/// unique identical coedge and verify the entire oriented cycle before
+/// accepting a different starting index.
+fn align_wire_starts(a: &mut Model, b: &Model, used: &mut usize, max: usize) -> Option<()> {
+    for (source, retained) in a.0.loops.iter_mut().zip(&b.loops) {
+        let len = source.coedges.len();
+        if len != retained.coedges.len() || len == 0 {
+            return None;
+        }
+        let mut first = None;
+        for (index, coedge) in source.coedges.iter().enumerate() {
+            spend(used, max)?;
+            if coedge == &retained.coedges[0] && first.replace(index).is_some() {
+                return None;
+            }
+        }
+        let first = first?;
+        for (offset, coedge) in retained.coedges.iter().enumerate() {
+            spend(used, max)?;
+            if &source.coedges[(first + offset) % len] != coedge {
+                return None;
+            }
+        }
+        source.coedges.rotate_left(first);
+    }
+    Some(())
+}
+
 pub(super) fn prepare(a: &Model, b: &Model, max: usize) -> (Option<(Model, Vec<usize>)>, usize) {
     let mut used = 0;
-    let Some(indexed) = reindex(a, b, &mut used, max) else {
+    let Some(mut indexed) = reindex(a, b, &mut used, max) else {
         return (None, used);
     };
+    // A pure renumbering can already bind the same filled UV regions.
+    if super::common_regions(&indexed, b) {
+        return (Some((indexed, Vec::new())), used);
+    }
     let a = &indexed;
     // Face, shell and body order is unchanged; only exact unique incidence
     // renumbering above is admitted.
@@ -149,7 +181,9 @@ pub(super) fn prepare(a: &Model, b: &Model, max: usize) -> (Option<(Model, Vec<u
         }
     }
     if !flips.iter().any(|f| *f) {
-        return (None, used);
+        let aligned = align_wire_starts(&mut indexed, b, &mut used, max).is_some();
+        let matches = aligned && super::common_regions(&indexed, b);
+        return (matches.then_some((indexed, Vec::new())), used);
     }
     let result = (|| -> Option<(Model, Vec<usize>)> {
         spend(&mut used, max)?;
@@ -200,6 +234,9 @@ pub(super) fn prepare(a: &Model, b: &Model, max: usize) -> (Option<(Model, Vec<u
             for f in &mut shell.faces {
                 f.reversed ^= flips[f.face];
             }
+        }
+        if !super::common_regions(&view, b) {
+            align_wire_starts(&mut view, b, &mut used, max)?;
         }
         super::common_regions(&view, b).then_some((view, changed))
     })();
