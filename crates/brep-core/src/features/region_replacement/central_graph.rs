@@ -261,13 +261,46 @@ fn propose_graph_constraints(
     extra: [&[(f64, usize)]; 2],
     pins: GraphPins<'_>,
 ) -> Result<CentralGraph> {
+    let boundaries = collars.boundaries.iter().map(|c| Boundary {
+        curve: &c.curve, original_pcurve: &c.original_pcurve, original_surface: &c.original_surface,
+    }).collect::<Vec<_>>();
+    fit_boundary_graph(&boundaries, o, guides, fairness, extra, pins)
+}
+
+struct Boundary<'a> {
+    curve: &'a Curve,
+    original_pcurve: &'a Curve,
+    original_surface: &'a Surface,
+}
+
+/// Fit a candidate using only the surviving incident supports and their rim.
+/// The saved candidate still needs full geometric and sewing checks.
+pub fn propose_shell_face_graph(
+    model: &crate::Model, shell: usize, face: usize, options: GraphOptions,
+) -> Result<CentralGraph> {
+    let rim = super::transition_rim_from_shell(model, shell, face)?;
+    fit_transition_rim(&rim, options)
+}
+
+pub(super) fn fit_transition_rim(
+    rim: &[(Curve,Surface,Curve)], options: GraphOptions,
+) -> Result<CentralGraph> {
+    let boundaries = rim.iter().map(|(curve, original_surface, original_pcurve)|
+        Boundary { curve, original_surface, original_pcurve }).collect::<Vec<_>>();
+    fit_boundary_graph(&boundaries, options, &[], 0., [&[], &[]], GraphPins::Points(&[]))
+}
+
+fn fit_boundary_graph(
+    boundaries: &[Boundary<'_>], o: GraphOptions, guides: &[GraphGuide],
+    fairness: f64, extra: [&[(f64, usize)]; 2], pins: GraphPins<'_>,
+) -> Result<CentralGraph> {
     let (anchors, junctions, hessians): (&[[f64; 3]], bool, &[GraphHessianAnchor]) = match pins {
         GraphPins::Points(anchors) => (anchors, false, &[]),
         GraphPins::Junctions(hessians) => (&[], true, hessians),
     };
     if hessians.len() > 8
         || hessians.iter().any(|a| {
-            a.boundary >= collars.boundaries.len()
+            a.boundary >= boundaries.len()
                 || !a.parameter_fraction.is_finite()
                 || !(0. ..=1.).contains(&a.parameter_fraction)
         })
@@ -277,7 +310,7 @@ fn propose_graph_constraints(
     if anchors.len() > 32 || anchors.iter().flatten().any(|x| !x.is_finite()) {
         return Err(refuse("Invalid or excessive hard graph anchors"));
     }
-    if !(3..=16).contains(&collars.boundaries.len())
+    if !(3..=16).contains(&boundaries.len())
         || extra.iter().any(|axis| {
             axis.len() > 6
                 || axis.iter().any(|&(t, m)| {
@@ -310,9 +343,9 @@ fn propose_graph_constraints(
             }
         }
     }
-    for i in 0..collars.boundaries.len() {
-        let a = &collars.boundaries[i].curve;
-        let b = &collars.boundaries[(i + 1) % collars.boundaries.len()].curve;
+    for i in 0..boundaries.len() {
+        let a = &boundaries[i].curve;
+        let b = &boundaries[(i + 1) % boundaries.len()].curve;
         a.validate()?;
         if a.control_points[0].len() != 3 || a.control_points.last() != b.control_points.first() {
             return Err(refuse(
@@ -320,7 +353,7 @@ fn propose_graph_constraints(
             ));
         }
     }
-    let origin = point(&collars.boundaries[0].curve.control_points[0]);
+    let origin = point(&boundaries[0].curve.control_points[0]);
     let mut chart = Chart {
         frame: o.frame,
         origin,
@@ -328,7 +361,7 @@ fn propose_graph_constraints(
         span: [0.; 2],
     };
     let mut high = [f64::NEG_INFINITY; 2];
-    for c in &collars.boundaries {
+    for c in boundaries {
         for p in &c.curve.control_points {
             for k in 0..2 {
                 let x = dot(sub(point(p), origin), o.frame[k]);
@@ -349,7 +382,7 @@ fn propose_graph_constraints(
         let mut nodes: Vec<(f64, usize)> = Vec::new();
         nodes.extend(extra[axis].iter().copied());
         if o.align_junctions {
-            for c in &collars.boundaries {
+            for c in boundaries {
                 nodes.push((
                     chart.uv(point(&c.curve.control_points[0]))[axis],
                     o.degree - 2,
@@ -435,7 +468,7 @@ fn propose_graph_constraints(
         1. / (o.degree * (o.degree - 1)) as f64,
         1. / (o.degree * (o.degree - 1)) as f64,
     ];
-    for c in &collars.boundaries {
+    for c in boundaries {
         c.original_surface.validate()?;
         c.original_pcurve.validate()?;
         if c.original_pcurve.control_points[0].len() != 2 {
@@ -517,7 +550,7 @@ fn propose_graph_constraints(
             .map(|a| (a.boundary, a.parameter_fraction, 3usize)),
     );
     for (boundary, fraction, first) in jet_targets {
-        let c = &collars.boundaries[boundary];
+        let c = &boundaries[boundary];
         let d = c.original_pcurve.domain();
         let p = c
             .original_pcurve
@@ -683,11 +716,10 @@ fn propose_graph_constraints(
             .collect(),
     };
     surface.validate()?;
-    let pcurves = collars
-        .boundaries
+    let pcurves = boundaries
         .iter()
         .map(|c| {
-            let mut pc = c.curve.clone();
+            let mut pc = (*c.curve).clone();
             pc.control_points = pc
                 .control_points
                 .iter()
@@ -698,7 +730,7 @@ fn propose_graph_constraints(
         .collect();
     let mut sampled_jet_residual = [0_f64; 6];
     // Independent, staggered sites, not the rows used for fitting.
-    for c in &collars.boundaries {
+    for c in boundaries {
         let d = c.original_pcurve.domain();
         let mut validation = (0..2 * o.stations_per_side)
             .map(|i| (i as f64 + 0.5) / (2 * o.stations_per_side) as f64)

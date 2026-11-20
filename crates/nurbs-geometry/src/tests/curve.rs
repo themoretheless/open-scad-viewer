@@ -420,3 +420,15 @@ fn curve_sampler_is_bit_exact_with_curve_evaluate_and_full_width_cox_de_boor() {
         assert_eq!(pf2[1].to_bits(), ev.point[1].to_bits());
     }
 }
+
+#[test]
+fn full_clamped_trim_preserves_rational_boundary_poles() {
+    let curve = Curve {
+        degree: 1,
+        knots: vec![0., 0., 1., 1.],
+        control_points: vec![vec![0.1, 0.], vec![1., 1.]],
+        weights: vec![0.7, 1.],
+        periodic: false,
+    };
+    assert_eq!(curve.trim(0., 1.).unwrap(), curve);
+}

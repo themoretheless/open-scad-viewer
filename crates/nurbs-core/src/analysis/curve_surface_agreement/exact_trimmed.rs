@@ -28,6 +28,11 @@ pub fn verify_exact_trimmed(
             "Exact trimmed lift interval is outside its original domain",
         )?;
     }
+    if let Some(proof) = super::structured_boundary::verify_trim_clock(
+        c, p, s, reversed, curve_range, pcurve_range, max_work,
+    )? {
+        return Ok(Some(proof));
+    }
     if let Some(proof) =
         super::trimmed_boundary::verify(c, p, s, reversed, curve_range, pcurve_range, max_work)?
     {

@@ -17,11 +17,21 @@ pub(super) fn anchor(
         for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
             for c in &model.loops[wire].coedges {
                 let e = &model.edges[c.edge];
+                let uv = |end: usize| -> Result<Vec<f64>> {
+                    if c.edge_interval().is_some() {
+                        let t = c.trim().unwrap().pcurve_parameter[end];
+                        Ok(c.pcurve.evaluate(t)?.point)
+                    } else if end == 0 {
+                        Ok(c.pcurve.control_points[0].clone())
+                    } else {
+                        Ok(c.pcurve.control_points.last().unwrap().clone())
+                    }
+                };
                 if e.vertices[usize::from(c.reversed)] == v.vertex {
-                    outgoing.push(c.pcurve.control_points[0].clone());
+                    outgoing.push(uv(0)?);
                 }
                 if e.vertices[usize::from(!c.reversed)] == v.vertex {
-                    incoming.push(c.pcurve.control_points.last().unwrap().clone());
+                    incoming.push(uv(1)?);
                 }
             }
         }

@@ -1,10 +1,10 @@
 //! Topology-owned support discovery and cyclic corner neighborhoods.
 //! Surface-pair proposals are not admitted trimmed contacts or sewn solids.
 use crate::{
+    region_replacement::{plan_radius_network, EdgeRadius, RadiusNetwork},
     Model,
-    region_replacement::{EdgeRadius, RadiusNetwork, plan_radius_network},
 };
-use nurbs_core::{Error, Result, offset::fillet_surfaces::FilletOptions};
+use nurbs_core::{offset::fillet_surfaces::FilletOptions, Error, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, PartialEq)]
@@ -16,6 +16,8 @@ pub struct CornerFan {
     pub faces: Vec<usize>,
     /// Prescribed radius for each original edge, None for unselected edges.
     pub radii_mm: Vec<Option<f64>>,
+    /// True when each listed sector follows its oriented shell face at this vertex.
+    pub follows_shell_orientation: bool,
 }
 pub struct Discovery {
     pub network: RadiusNetwork,
@@ -48,42 +50,40 @@ pub fn discover(
         .iter()
         .map(|e| (e.edge, e.radius_mm))
         .collect();
+    let mut neighborhoods: BTreeMap<_, BTreeMap<usize, Vec<(usize, usize, bool)>>> = network
+        .corners
+        .iter()
+        .map(|c| (c.vertex, BTreeMap::new()))
+        .collect();
+    // Each oriented wire junction belongs to one vertex. Index selected
+    // junctions once even when many selected edges share the same shell.
+    for owned in &source.shells[shell].faces {
+        tick()?;
+        let face = &source.faces[owned.face];
+        for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
+            let coedges = &source.loops[wire].coedges;
+            for i in 0..coedges.len() {
+                tick()?;
+                let a = &coedges[i];
+                let b = &coedges[(i + 1) % coedges.len()];
+                let vertex = source.edges[a.edge].vertices[usize::from(!a.reversed)];
+                let Some(adj) = neighborhoods.get_mut(&vertex) else {
+                    continue;
+                };
+                if a.edge == b.edge
+                    || source.edges[b.edge].vertices[usize::from(b.reversed)] != vertex
+                {
+                    return Err(refuse("Ambiguous corner incidence"));
+                }
+                adj.entry(a.edge).or_default().push((b.edge, owned.face, !owned.reversed));
+                adj.entry(b.edge).or_default().push((a.edge, owned.face, owned.reversed));
+            }
+        }
+    }
     let mut fans = Vec::new();
     for corner in &network.corners {
         let incident: BTreeSet<_> = corner.incident.iter().copied().collect();
-        let mut adjacency = BTreeMap::<usize, Vec<(usize, usize)>>::new();
-        for owned in &source.shells[shell].faces {
-            tick()?;
-            let face = &source.faces[owned.face];
-            for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
-                let coedges = &source.loops[wire].coedges;
-                for i in 0..coedges.len() {
-                    tick()?;
-                    let a = &coedges[i];
-                    let b = &coedges[(i + 1) % coedges.len()];
-                    let ea = &source.edges[a.edge];
-                    let eb = &source.edges[b.edge];
-                    if ea.vertices[usize::from(!a.reversed)] == corner.vertex
-                        && eb.vertices[usize::from(b.reversed)] == corner.vertex
-                    {
-                        if a.edge == b.edge
-                            || !incident.contains(&a.edge)
-                            || !incident.contains(&b.edge)
-                        {
-                            return Err(refuse("Ambiguous corner incidence"));
-                        }
-                        adjacency
-                            .entry(a.edge)
-                            .or_default()
-                            .push((b.edge, owned.face));
-                        adjacency
-                            .entry(b.edge)
-                            .or_default()
-                            .push((a.edge, owned.face));
-                    }
-                }
-            }
-        }
+        let adjacency = &neighborhoods[&corner.vertex];
         if incident.len() < 3
             || adjacency.len() != incident.len()
             || adjacency.values().any(|a| a.len() != 2 || a[0].0 == a[1].0)
@@ -93,21 +93,26 @@ pub fn discover(
         let first = *incident.first().unwrap();
         let mut edges = vec![first];
         let mut faces = Vec::new();
+        let mut visited = BTreeSet::from([first]);
+        let mut orientation = None;
         let mut previous = None;
         let mut current = first;
         loop {
             tick()?;
             let next = adjacency[&current]
                 .iter()
-                .filter(|(edge, _)| Some(*edge) != previous)
+                .filter(|(edge, _, _)| Some(*edge) != previous)
                 .min()
                 .copied()
                 .ok_or_else(|| refuse("Broken fan"))?;
+            if orientation.replace(next.2).is_some_and(|forward| forward != next.2) {
+                return Err(refuse("Inconsistent oriented corner sectors"));
+            }
             faces.push(next.1);
             if next.0 == first {
                 break;
             }
-            if edges.contains(&next.0) {
+            if !visited.insert(next.0) {
                 return Err(refuse("Disconnected or repeated fan"));
             }
             edges.push(next.0);
@@ -119,6 +124,7 @@ pub fn discover(
         }
         fans.push(CornerFan {
             vertex: corner.vertex,
+            follows_shell_orientation: orientation.ok_or_else(|| refuse("Empty fan"))?,
             radii_mm: edges.iter().map(|e| radii.get(e).copied()).collect(),
             edges,
             faces,
@@ -153,11 +159,31 @@ pub fn inspect_source_edge(
             .find(|c| c.edge == edge.edge)
             .unwrap()
     });
+    let curve = &source.edges[edge.edge].curve;
+    let pcurves = coedges.map(|c| &c.pcurve);
+    let supports = edge.supports.map(|f| &source.faces[f].surface);
+    let reversed = coedges.map(|c| c.reversed);
+    if let Some(world) = coedges[0].edge_interval() {
+        let trims = coedges.map(|c| c.trim().unwrap());
+        if trims.iter().any(|trim| trim.periodic_lift != [[0; 2]; 2]) {
+            return Err(refuse("Active fillet support needs an unwrapped UV chart"));
+        }
+        return nurbs_core::surface_g2_pcurves::verify_trimmed_positions(
+            curve,
+            pcurves,
+            supports,
+            reversed,
+            (world, trims.map(|trim| trim.pcurve_parameter)),
+            source.tolerance_mm,
+            max_cells,
+            max_exact,
+        );
+    }
     nurbs_core::surface_g2_pcurves::verify_positions(
-        &source.edges[edge.edge].curve,
-        coedges.map(|c| &c.pcurve),
-        edge.supports.map(|f| &source.faces[f].surface),
-        coedges.map(|c| c.reversed),
+        curve,
+        pcurves,
+        supports,
+        reversed,
         source.tolerance_mm,
         max_cells,
         max_exact,
@@ -253,11 +279,23 @@ pub fn propose_bound_edge(
         (&candidate.fillet.surface, &candidate.contacts, &branch)
     {
         if first.decision == super::branch::Decision::Unresolved {
-            Some(super::convex_branch::inspect(source, shell, request, skin, [&contacts[0], &contacts[1]], super::convex_branch::BranchBudget { max_visits: max_visits, max_cells: max_cells
-                    .saturating_sub(candidate.cells)
-                    .saturating_sub(first.cells), max_exact: max_exact
-                    .saturating_sub(candidate.exact_work)
-                    .saturating_sub(first.exact_work), max_uv_work: max_visits.min(1000000) })?)
+            Some(super::convex_branch::inspect(
+                source,
+                shell,
+                request,
+                skin,
+                [&contacts[0], &contacts[1]],
+                super::convex_branch::BranchBudget {
+                    max_visits: max_visits,
+                    max_cells: max_cells
+                        .saturating_sub(candidate.cells)
+                        .saturating_sub(first.cells),
+                    max_exact: max_exact
+                        .saturating_sub(candidate.exact_work)
+                        .saturating_sub(first.exact_work),
+                    max_uv_work: max_visits.min(1000000),
+                },
+            )?)
         } else {
             None
         }
@@ -269,4 +307,104 @@ pub fn propose_bound_edge(
         branch,
         convex_branch,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn extend(c: &crate::Curve, a: f64, b: f64) -> crate::Curve {
+        assert!((1..=2).contains(&c.degree));
+        assert_eq!(c.control_points.len(), c.degree + 1);
+        assert!(c.weights.iter().all(|w| *w == 1.));
+        let mut out = c.clone();
+        for axis in 0..c.control_points[0].len() {
+            let p = c.control_points[0][axis];
+            let d = c.control_points[1][axis] - p;
+            let q = if c.degree == 2 {
+                c.control_points[2][axis] - p - 2. * d
+            } else {
+                0.
+            };
+            let value = |t| p + c.degree as f64 * d * t + q * t * t;
+            out.control_points[0][axis] = value(a);
+            out.control_points[c.degree][axis] = value(b);
+            if c.degree == 2 {
+                out.control_points[1][axis] = value(a) + (b - a) * (d + a * q);
+            }
+        }
+        out.knots = [0., 1.]
+            .into_iter()
+            .flat_map(|k| std::iter::repeat_n(k, c.degree + 1))
+            .collect();
+        out
+    }
+
+    fn assert_active_lifts(mut model: Model, edge: usize) {
+        model.edges[edge].curve = extend(&model.edges[edge].curve, -0.25, 1.75);
+        for c in model
+            .loops
+            .iter_mut()
+            .flat_map(|wire| &mut wire.coedges)
+            .filter(|c| c.edge == edge)
+        {
+            let pcurve = extend(&c.pcurve.reverse().unwrap(), -0.5, 1.5);
+            *c = crate::Coedge::new(edge, c.reversed, pcurve)
+                .with_edge_interval(brep_topology::CoedgeTrim {
+                    curve_parameter: [0.125, 0.625],
+                    pcurve_parameter: [0.75, 0.25],
+                    periodic_lift: [[0; 2]; 2],
+                })
+                .unwrap();
+        }
+        model.rebuild_topology_ids();
+        let request = EdgeRadius {
+            edge,
+            radius_mm: 1.,
+        };
+        let proof = inspect_source_edge(&model, 0, request, 100_000, 0, 100_000).unwrap();
+        assert!(proof.proven);
+        assert_eq!(proof.upper, Some(0.));
+        assert_eq!(proof.cells, 0);
+        assert!(proof.sides.iter().all(|side| {
+            side.exact
+                .as_ref()
+                .is_some_and(|proof| proof.outcome == cad_predicates::BezierIdentity::Equal)
+        }));
+        assert!(
+            !inspect_source_edge(&model, 0, request, 100_000, 0, 0)
+                .unwrap()
+                .proven
+        );
+    }
+
+    #[test]
+    fn source_edge_proof_uses_active_world_and_independent_uv_domains() {
+        assert_active_lifts(crate::cuboid([0.; 3], [8.; 3]).unwrap(), 0);
+    }
+
+    #[test]
+    fn curved_active_source_binds_an_extruded_wall_and_planar_cap() {
+        let arc = crate::Curve {
+            degree: 2,
+            knots: vec![0., 0., 0., 1., 1., 1.],
+            control_points: vec![vec![-1., 0.], vec![0., -2.], vec![1., 0.]],
+            weights: vec![1.; 3],
+            periodic: false,
+        };
+        let rest = crate::Curve::from_polyline(vec![
+            vec![1., 0.],
+            vec![1., 2.],
+            vec![-1., 2.],
+            vec![-1., 0.],
+        ])
+        .unwrap();
+        let model = crate::prism::extrude_exact_profile(&[vec![arc, rest]], 0., 2.).unwrap();
+        let edge = model
+            .edges
+            .iter()
+            .position(|e| e.curve.degree == 2)
+            .unwrap();
+        assert_active_lifts(model, edge);
+    }
 }

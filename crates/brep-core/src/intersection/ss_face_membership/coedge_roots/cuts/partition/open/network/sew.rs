@@ -228,6 +228,8 @@ fn discover_rim_component(
     max_pairs: usize,
 ) -> Result<Vec<usize>> {
     let models: Vec<_> = std::iter::once(seed).chain(candidates).collect();
+    let windows = models.iter().map(|model| model.0.edge_intervals())
+        .collect::<std::result::Result<Vec<_>, _>>()?;
     let rims: Vec<_> = models
         .iter()
         .map(|model| brep_topology::explorer::boundary_edges(&model.0))
@@ -259,7 +261,11 @@ fn discover_rim_component(
                     continue;
                 }
                 spend(&mut work, max_pairs, 1)?;
-                if rim_reversal(models[slot], edge, models[other], e, &mut exact_work)?.is_some()
+                if rim_reversal(
+                    (models[slot], edge, windows[slot][edge]),
+                    (models[other], e, windows[other][e]),
+                    &mut exact_work,
+                )?.is_some()
                     && mate.replace((other, e)).is_some()
                 {
                     return Err(unproven("Exact patch rim mate is ambiguous"));
@@ -287,21 +293,34 @@ fn edge_ports(model: &Model, edge: usize) -> [[f64; 3]; 2] {
 }
 
 fn rim_reversal(
-    a: &Model,
-    edge: usize,
-    b: &Model,
-    other: usize,
+    (a, edge, target_range): (&Model, usize, Option<[f64; 2]>),
+    (b, other, source_range): (&Model, usize, Option<[f64; 2]>),
     work: &mut u64,
 ) -> Result<Option<bool>> {
     let endpoints = edge_ports(a, edge);
     let ports = edge_ports(b, other);
     let source = &b.edges[other].curve;
     let target = &a.edges[edge].curve;
-    if endpoints == ports && same_curve(source, target, false, work)? {
-        return Ok(Some(false));
+    if endpoints != ports && endpoints != [ports[1], ports[0]] {
+        return Ok(None);
     }
-    if endpoints == [ports[1], ports[0]] && same_curve(source, target, true, work)? {
-        return Ok(Some(true));
+    for (reversed, candidate) in [(false, ports), (true, [ports[1], ports[0]])] {
+        if endpoints != candidate {
+            continue;
+        }
+        let same_window = match (source_range, target_range) {
+            (None, None) => true,
+            (Some(mut source_range), Some(target_range)) => {
+                if reversed { source_range.reverse(); }
+                source_range.into_iter().zip(target_range).all(|(t, expected)| {
+                    map_clock(t, source.domain(), target.domain(), reversed) == Some(expected)
+                })
+            }
+            _ => false,
+        };
+        if same_window && same_curve(source, target, reversed, work)? {
+            return Ok(Some(reversed));
+        }
     }
     Ok(None)
 }
@@ -364,6 +383,19 @@ pub fn assemble_exact_patch_solid(
     max_pairs: usize,
     policy: ShellRepairPolicy,
 ) -> Result<QualifiedClosedSolid> {
+    let candidate = assemble_exact_patch_shells(patches, max_pairs)?;
+    let admitted = rebuild_even_odd_shells(&candidate, policy);
+    admitted.solid().cloned().ok_or_else(|| {
+        admitted
+            .refusal()
+            .cloned()
+            .unwrap_or_else(|| unproven("Exact patch shell failed material admission"))
+    })
+}
+
+/// Assemble oriented closed shell candidates, retaining the canonical 3D
+/// carriers and the face-local UV windows. Material admission is separate.
+pub fn assemble_exact_patch_shells(patches: &[Model], max_pairs: usize) -> Result<Model> {
     if patches.is_empty() || !(1..=1_000_000).contains(&max_pairs) {
         return Err(invalid(
             "Need patch geometry and bounded exact rim matching",
@@ -371,8 +403,14 @@ pub fn assemble_exact_patch_solid(
     }
     let mut faces = BTreeMap::new();
     let mut rims = Vec::new();
+    let mut windows = Vec::with_capacity(patches.len());
     for (slot, patch) in patches.iter().enumerate() {
-        patch.validate()?;
+        if patch.has_active_edge_intervals() {
+            patch.validate_active_edge_geometry()?;
+        } else {
+            patch.validate()?;
+        }
+        windows.push(patch.0.edge_intervals()?);
         let start = faces.len();
         for use_ in patch.shells.iter().flat_map(|shell| &shell.faces) {
             if faces.insert((slot, use_.face), use_.reversed).is_some() {
@@ -418,8 +456,11 @@ pub fn assemble_exact_patch_solid(
                 continue;
             }
             spend(&mut work, max_pairs, 1)?;
-            if let Some(reversed) =
-                rim_reversal(&patches[slot], edge, &patches[other], e, &mut exact_work)?
+            if let Some(reversed) = rim_reversal(
+                (&patches[slot], edge, windows[slot][edge]),
+                (&patches[other], e, windows[other][e]),
+                &mut exact_work,
+            )?
                 && mate.replace((j, reversed)).is_some()
             {
                 return Err(unproven("Exact patch rim mate is ambiguous"));
@@ -445,13 +486,7 @@ pub fn assemble_exact_patch_solid(
     if candidate.shells.is_empty() || candidate.shells.iter().any(|shell| !shell.closed) {
         return Err(unproven("Exact patch sewing leaves an open shell"));
     }
-    let admitted = rebuild_even_odd_shells(&candidate, policy);
-    admitted.solid().cloned().ok_or_else(|| {
-        admitted
-            .refusal()
-            .cloned()
-            .unwrap_or_else(|| unproven("Exact patch shell failed material admission"))
-    })
+    Ok(candidate)
 }
 
 fn rim_key(endpoints: [[f64; 3]; 2]) -> [[u64; 3]; 2] {
@@ -582,11 +617,17 @@ fn assemble_faces(
                 if (reversed || domain != target_domain)
                     && let Some(mut trim) = coedge.trim()
                 {
+                    let active = coedge.edge_interval().is_some();
                     for parameter in &mut trim.curve_parameter {
                         *parameter = map_clock(*parameter, domain, target_domain, reversed)
                             .ok_or_else(|| unproven("Rim trim leaves exact parameter precision"))?;
                     }
-                    *coedge = coedge.clone().with_trim(trim)?;
+                    *coedge = if active {
+                        if reversed { trim.curve_parameter.reverse(); }
+                        coedge.clone().with_edge_interval(trim)?
+                    } else {
+                        coedge.clone().with_trim(trim)?
+                    };
                 }
             }
             *wire = topology.loops.len();
@@ -644,6 +685,10 @@ fn assemble_faces(
     }
     let mut model = Model(topology, crate::TopologyIds::default());
     model.rebuild_topology_ids();
-    model.validate()?;
+    if model.has_active_edge_intervals() {
+        model.validate_active_edge_geometry()?;
+    } else {
+        model.validate()?;
+    }
     Ok(model)
 }

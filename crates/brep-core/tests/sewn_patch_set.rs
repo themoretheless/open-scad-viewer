@@ -341,7 +341,29 @@ fn six_patch_node_introduces_one_shared_vertex_and_six_new_g2_interfaces() {
         out.closure().closure.status,
         brep_core::watertight::Closure::WithinTolerance
     );
+    assert_eq!(out.fields().len(), out.model().faces.len());
+    for field in out.fields() {
+        assert_eq!(field.decision, brep_core::face_curvature::Decision::Within);
+        assert!(field.absolute_curvature_upper.is_some_and(|upper| upper.is_finite() && upper <= 10.));
+    }
     assert!(out.source_edges()[old].is_none());
+    let embedded = brep_core::boundary_embedding::inspect_with_linear(
+        out.model(), 1e-8, brep_core::boundary_embedding::Limits {
+            exact_work: 1000000, trim_pairs: 100000, trim_cells: 100000,
+            trim_domain_cells: 1000000, spans: 1024,
+            contacts: brep_core::face_contacts::Limits { pairs: 10000, cells: 100000,
+                domain_cells: 1000000, cells_per_pair: 1000, domain_cells_per_pair: 10000 },
+        }, 100000,
+    ).unwrap();
+    eprintln!("six_node_embedding proven={} lifts={} joins={} counterexample={} valid_trims={} injective={} pending={:?}",
+        embedded.proven, embedded.agreement.all_equal, embedded.agreement.all_joins_exact,
+        embedded.agreement.has_exact_counterexample(), embedded.trim.all_valid,
+        embedded.intersections.faces.all_faces_injective, embedded.intersections.pairs.next_pair);
+    assert!(embedded.proven && embedded.intersections.absence_proven);
+    let pairs = &embedded.intersections.pairs;
+    assert!(pairs.all_pairs_classified && pairs.next_pair.is_none());
+    assert_eq!(pairs.total_pairs, 595);
+    assert_eq!(pairs.pairs.len() + pairs.grouped_pairs, pairs.total_pairs);
     eprintln!(
         "six_patch_node faces={} edges={} vertices={} seams={} curvature_upper={} work={:?}",
         out.model().faces.len(),

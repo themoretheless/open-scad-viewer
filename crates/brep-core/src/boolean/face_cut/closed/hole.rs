@@ -30,7 +30,12 @@ pub fn partition_same_hole(
     tolerance_uv: f64,
     limits: ClosedCutLimits,
 ) -> Result<HolePartition> {
-    source.validate()?;
+    let active_edges = source.has_active_edge_intervals();
+    if active_edges {
+        source.validate_active_edge_geometry()?;
+    } else {
+        source.validate()?;
+    }
     if !source.persistent_naming_complete()
         || !(1..=256).contains(&path.len())
         || !(1..=1000000).contains(&limits.cells)
@@ -103,6 +108,7 @@ pub fn partition_same_hole(
             return Err(invalid("Hole path needs exact saved 3D/UV joins"));
         }
     }
+    let curves = |ring: &[Coedge]| contour_curves(ring, active_edges);
     for (side, curve, pcurve) in [
         (
             0,
@@ -115,51 +121,24 @@ pub fn partition_same_hole(
             path.last().unwrap().pcurve.control_points.last().unwrap(),
         ),
     ] {
+        let owner = curves(&old[indices[side]..=indices[side]])?;
         if curve.as_slice() != source.vertices[endpoints[side]].point
-            || *pcurve != old[indices[side]].pcurve.control_points[0]
+            || *pcurve != owner[0].control_points[0]
         {
             return Err(invalid(
                 "Hole path ends must literally match owned world and UV vertices",
             ));
         }
     }
-    let curves = |ring: &[Coedge]| ring.iter().map(|c| c.pcurve.clone()).collect::<Vec<_>>();
     let mut work = Work::default();
-    let original: Vec<_> = std::iter::once(face.outer)
+    let original = std::iter::once(face.outer)
         .chain(face.holes.iter().copied())
         .map(|w| curves(&source.loops[w].coedges))
-        .collect();
+        .collect::<Result<Vec<_>>>()?;
     if audit(&original, tolerance_uv, &mut work, limits)? != Some(true) {
         return Err(unproven("Original hole-cut region is not proven valid"));
     }
-    for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
-        for c in &source.loops[wire].coedges {
-            let e = &source.edges[c.edge];
-            if c.trim().is_some_and(|t| {
-                t.curve_parameter != e.curve.domain()
-                    || t.pcurve_parameter != c.pcurve.domain()
-                    || t.periodic_lift != [[0; 2]; 2]
-            }) {
-                return Err(unproven("Hole cut needs complete original coedge windows"));
-            }
-            let tol = source.tolerance_mm.min(
-                *source
-                    .1
-                    .local_tolerances_mm
-                    .get(&source.1.edges[c.edge])
-                    .unwrap_or(&source.tolerance_mm),
-            );
-            lift(
-                &e.curve,
-                &c.pcurve,
-                &face.surface,
-                c.reversed,
-                tol,
-                &mut work,
-                limits,
-            )?;
-        }
-    }
+    proof::lift_owned_face(source, face_id, &mut work, limits)?;
     let edge_start = source.edges.len();
     let forward: Vec<_> = path
         .iter()
@@ -185,8 +164,8 @@ pub fn partition_same_hole(
     rings[0].extend(arc(indices[1], indices[0]));
     rings[1].extend(arc(indices[0], indices[1]));
     let signs = [
-        audit(&[curves(&rings[0])], tolerance_uv, &mut work, limits)?,
-        audit(&[curves(&rings[1])], tolerance_uv, &mut work, limits)?,
+        audit(&[curves(&rings[0])?], tolerance_uv, &mut work, limits)?,
+        audit(&[curves(&rings[1])?], tolerance_uv, &mut work, limits)?,
     ];
     let (positive, negative) = match signs {
         [Some(true), Some(false)] => (0, 1),
@@ -199,10 +178,10 @@ pub fn partition_same_hole(
     };
     let mut regions = [
         vec![
-            curves(&source.loops[face.outer].coedges),
-            curves(&rings[negative]),
+            curves(&source.loops[face.outer].coedges)?,
+            curves(&rings[negative])?,
         ],
-        vec![curves(&rings[positive])],
+        vec![curves(&rings[positive])?],
     ];
     for r in &regions {
         if audit(r, tolerance_uv, &mut work, limits)? != Some(true) {
@@ -213,7 +192,7 @@ pub fn partition_same_hole(
     }
     let mut holes = [Vec::new(), Vec::new()];
     for &w in face.holes.iter().filter(|&&w| w != hole) {
-        let h = curves(&source.loops[w].coedges);
+        let h = curves(&source.loops[w].coedges)?;
         let mut valid = [None; 2];
         for side in 0..2 {
             let mut trial = regions[side].clone();
@@ -299,7 +278,11 @@ pub fn partition_same_hole(
         children: face_identities.to_vec(),
     });
     model.refresh_change_set(&[source]);
-    model.validate()?;
+    if active_edges {
+        model.validate_active_edge_geometry()?;
+    } else {
+        model.validate()?;
+    }
     if !model.persistent_naming_complete() {
         return Err(unproven("Hole cut lost complete topology naming"));
     }

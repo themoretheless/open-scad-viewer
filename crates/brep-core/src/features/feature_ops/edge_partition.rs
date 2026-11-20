@@ -6,6 +6,7 @@ pub use super::region_pattern::{Limits, Verification};
 use crate::{Model, Result, TopoId, TopoKind};
 use nurbs_core::{curve_partition_agreement as partition, curve_surface_agreement as lift};
 mod checks;
+mod active;
 #[cfg(feature = "codec")]
 pub mod history;
 mod naming;
@@ -56,12 +57,55 @@ impl Split {
     /// root clock. This is stronger than the tolerance evidence used for
     /// numerical partition proposals; None does not grant an exact identity.
     /// The functional certificate is separate from document/solid admission.
-    pub fn exact_world_root_partition(&self,max_work:u64)
-        -> Result<Option<nurbs_core::curve_partition_agreement::ExactBsplineRootPartition>> {
-        let source=&self.source.edges[self.edge].curve;
-        let pieces=self.edges.iter().map(|&i|self.model.edges[i].curve.clone()).collect::<Vec<_>>();
+    pub fn exact_world_root_partition(
+        &self,
+        max_work: u64,
+    ) -> Result<Option<nurbs_core::curve_partition_agreement::ExactBsplineRootPartition>> {
+        self.exact_world_root_range(0..self.edges.len(), max_work)
+    }
+
+    /// Certify consecutive stored children over their retained original interval.
+    /// This permits a face graft to use a proper subrange of the original edge.
+    pub fn exact_world_root_range(
+        &self,
+        children: std::ops::Range<usize>,
+        max_work: u64,
+    ) -> Result<Option<nurbs_core::curve_partition_agreement::ExactBsplineRootPartition>> {
+        let indices = self
+            .edges
+            .get(children.clone())
+            .filter(|range| !range.is_empty())
+            .ok_or_else(|| error("Need a nonempty consecutive range of stored edge children"))?;
+        let source = &self.source.edges[self.edge].curve;
+        let original_window = self.source.0.edge_intervals()?[self.edge];
+        let domain = original_window.unwrap_or_else(|| source.domain());
+        let range = [
+            if children.start == 0 {
+                domain[0]
+            } else {
+                self.cuts[children.start - 1]
+            },
+            if children.end == self.edges.len() {
+                domain[1]
+            } else {
+                self.cuts[children.end - 1]
+            },
+        ];
+        let mut remaining = max_work;
+        let view;
+        let model = if original_window.is_some() {
+            view = crate::closed_solid::exact_active_edge_restrictions(&self.model, &mut remaining)?;
+            &view
+        } else {
+            &self.model
+        };
+        if remaining == 0 && original_window.is_some() {
+            return Ok(None);
+        }
+        let pieces = indices.iter().map(|&edge| model.edges[edge].curve.clone()).collect::<Vec<_>>();
         nurbs_core::curve_partition_agreement::verify_exact_bspline_root_partition(
-            source,&pieces,source.domain(),max_work)
+            source, &pieces, range, remaining,
+        )
     }
     pub fn relations(&self) -> &[AuthoredRelation] {
         &self.relations
@@ -130,7 +174,6 @@ pub fn split_with_uv_tolerance(
     if !uv_tolerance.is_finite() || uv_tolerance <= 0. {
         return Err(error("UV partition tolerance must be finite and positive"));
     }
-    source.validate()?;
     if edge >= source.edges.len()
         || source.edges[edge].degenerate
         || cuts.is_empty()
@@ -149,6 +192,13 @@ pub fn split_with_uv_tolerance(
     {
         return Err(error("Choose bounded original edge refinement work"));
     }
+    if source.has_active_edge_intervals() {
+        source.validate_active_edge_geometry()?;
+        if let Some(window) = source.0.edge_intervals()?[edge] {
+            return active::split(source, edge, cuts, key, uv_tolerance, window, limits);
+        }
+    }
+    source.validate()?;
     let original = &source.edges[edge].curve;
     let domain = original.domain();
     if cuts

@@ -260,6 +260,66 @@ it('aborts noncooperative work, cleans listeners and starts a fresh realm', asyn
   await next
 })
 
+it('accepts a prepared G2 body only with proof for the requested selection', async () => {
+  const { client, ports } = setup()
+  const source = { topologyIds: { bodies: ['source'], edges: ['edge-0', 'edge-1'] } }
+  const body = { id: 'flange', brep: source } as DirectDocument['bodies'][number]
+  const job = {
+    kind: 'circularRimApplication' as const, body, edges: [0], setback: 1,
+    options: { orientationRay: [[0, 0, 0], [0, 0, 1]], chordRay: [[1, 0, 0], [0, 0, 1]],
+      maxSineSquared: 1e-6, refineToMm: null },
+  } satisfies Extract<MainSolidJob, { kind: 'circularRimApplication' }>
+  const result = {
+    id: 'flange', sourceBodyIdentity: 'source',
+    body: {
+      id: 'flange', mesh: { positions: new Float64Array(9), indices: new Uint32Array(3) },
+      exactCircularRim: { format: 'exact-circular-rim/1', source, sourceBodyId: 'source', edgeIds: ['edge-0'], setback: 1 },
+    },
+    evidence: {
+      wallIntervalMm: [1.9, 2], curvatureUpperPerMm: 9.9, rootJoins: 4,
+      seams: { seamCount: 20, withinTolerance: 20, flatSeams: 8, unresolvedEdges: [] },
+    },
+  }
+  const valid = client.run(job)
+  ports[0].reply({ ok: true, result })
+  await expect(valid).resolves.toEqual(result)
+
+  const missingProof = expect(client.run(job)).rejects.toMatchObject({ code: 'CAD_PROTOCOL' })
+  ports[0].reply({ ok: true, result: { ...result, evidence: { ...result.evidence, seams: null } } })
+  await missingProof
+
+  const wrongSelection = expect(client.run(job)).rejects.toMatchObject({ code: 'CAD_PROTOCOL' })
+  const exactCircularRim = { ...result.body.exactCircularRim, edgeIds: ['edge-1'] }
+  ports[1].reply({ ok: true, result: { ...result, body: { ...result.body, exactCircularRim } } })
+  await wrongSelection
+})
+
+it('gives a cooperative G2 seam audit a fresh idle window at each checkpoint', async () => {
+  vi.useFakeTimers()
+  const { client, ports } = setup()
+  const body = { id: 'flange', brep: { topologyIds: { bodies: ['source'] } } } as DirectDocument['bodies'][number]
+  const job = { kind: 'circularRimSeamAudit', body, edges: [0], setback: 1 } as const
+  const request = { ...job, edges: [...job.edges] }
+  const result = {
+    id: 'flange', sourceBodyIdentity: 'source',
+    audit: { seamCount: 2, withinTolerance: 1, flatSeams: 0, unresolvedEdges: [4] },
+    unresolvedPaths: [{ index: 4, points: [[0, 0, 0], [1, 0, 0]] }],
+  }
+  const task = client.run(request, { timeoutMs: 25 })
+  await vi.advanceTimersByTimeAsync(20)
+  ports[0].reply({ progress: { phase: 'seams', completed: 0, total: 2 } })
+  await vi.advanceTimersByTimeAsync(20)
+  ports[0].reply({ progress: { phase: 'seams', completed: 0, total: 2 } })
+  await vi.advanceTimersByTimeAsync(20)
+  ports[0].reply({ ok: true, result })
+  await expect(task).resolves.toEqual(result)
+
+  const idle = expect(client.run(request, { timeoutMs: 25 })).rejects.toMatchObject({ code: 'CAD_TIMEOUT' })
+  await vi.advanceTimersByTimeAsync(26)
+  await idle
+  expect(ports[0].terminate).toHaveBeenCalledOnce()
+})
+
 it('publishes validated progress without letting observers change settlement', async () => {
   const { client, ports } = setup(),
     onProgress = vi.fn(() => {
@@ -851,6 +911,11 @@ it('keeps a drag base resident: first request sends it once, later requests send
   const result = await first
   expect(result.bodies[0]).toEqual(moved)
   expect(result.bodies[1]).toBe(doc.bodies[1])
+  const restored = structuredClone(doc)
+  const repeated = client.run({ kind: 'sceneEdit', document: restored, options }, { residentDocument: { text: () => 'TEXT' } })
+  expect((ports[0].postMessage.mock.lastCall![0].job as unknown as Wire).document).toEqual({ resident: sent.retainAs })
+  ports[0].reply({ ok: true, result: { delta: 1, keys: ['version', 'sketches', 'bodies'], fields: {}, collections: { sketches: [], bodies: [moved, 'b'] } } })
+  expect((await repeated).bodies[1]).toBe(restored.bodies[1])
   const second = client.run({ kind: 'sceneEdit', document: doc, options }, { residentDocument: {} })
   expect((ports[0].postMessage.mock.lastCall![0].job as unknown as Wire).document).toEqual({ resident: sent.retainAs })
   ports[0].reply({ ok: false, error: { name: 'Error', code: 'CAD_RESIDENT_MISSING', message: 'gone' } })

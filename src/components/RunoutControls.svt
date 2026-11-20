@@ -13,10 +13,11 @@ const flip=defineModel<boolean>('flip',{required:true})
 const reverse=defineModel<boolean>('reverse',{required:true})
 const emit=defineEmits<{'length-validity':[boolean]}>()
 function setInput(i:number,value:string){const next=[...inputs.value];next[i]=value;inputs.value=next}
+const exceedingFields=computed(()=>props.report?.fields.filter(field=>field.curvatureDecision==='exceeds')??[])
 const status=computed(()=>{
  const r=props.report;if(!r)return ''
  if(r.withinTolerance)return props.label('G2 и кривизна ≤10 мм⁻¹ подтверждены','G2 and curvature ≤10/mm confirmed')
- if(r.fields.some(f=>f.curvatureDecision==='exceeds'))return props.label('Кривизна превышает 10 мм⁻¹. Измените размер или форму перехода.','Curvature exceeds 10/mm. Change the transition size or shape.')
+ if(exceedingFields.value.length)return props.label('Кривизна превышает 10 мм⁻¹. Измените размер или форму перехода.','Curvature exceeds 10/mm. Change the transition size or shape.')
  if(r.seamWithinTolerance)return props.label('Кривизна или невырожденность не подтверждены. Измените параметры или повторите проверку.','Curvature or regularity unproven. Adjust parameters or retry.')
  return props.label('G2 не подтверждена. Измените параметры перехода.','G2 unproven. Adjust the transition parameters.')
 })
@@ -31,6 +32,13 @@ const status=computed(()=>{
   <label><input v-model="flip" type="checkbox">{{ label('Обратить сторону перехода','Reverse transition side') }}</label>
   <label><input v-model="reverse" type="checkbox">{{ label('Обратить направление границы','Reverse boundary direction') }}</label>
   <output v-if="report" data-testid="runout-report" aria-live="polite">{{ status }}</output>
+  <ul v-if="exceedingFields.length" :aria-label="label('Участки с превышением кривизны','Patches above the curvature limit')">
+   <li v-for="field in exceedingFields" :key="field.patch" data-testid="runout-curvature-location">
+    {{ label('Участок перехода','Transition patch') }} {{ field.patch+1 }}
+    <span v-if="field.witnessUv"> · u = {{ field.witnessUv[0] }}, v = {{ field.witnessUv[1] }}</span>
+    <span v-if="field.witnessCurvature"> · |κ| ≥ {{ field.witnessCurvature[0] }} {{ label('мм⁻¹','mm⁻¹') }}</span>
+   </li>
+  </ul>
  </section>
 </template>
 <style scoped>

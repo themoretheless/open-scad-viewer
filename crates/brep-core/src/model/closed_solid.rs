@@ -2,6 +2,8 @@
 //! orientation proofs. A topology/sampled solid audit cannot construct this type.
 use crate::{Error, Model, Result, ray_parity, volume_validity};
 use std::sync::Arc;
+mod active_intervals;
+pub use active_intervals::exact_active_edge_restrictions;
 #[derive(Clone, Copy)]
 pub struct AdmissionPolicy {
     pub tolerance_uv: f64,
@@ -11,6 +13,7 @@ pub struct AdmissionPolicy {
 #[derive(Clone)]
 pub struct QualifiedClosedSolid {
     model: Arc<Model>,
+    proof_model: Arc<Model>,
     geometry: Arc<volume_validity::Report>,
     policy: AdmissionPolicy,
 }
@@ -60,7 +63,7 @@ impl QualifiedClosedSolid {
         max_domain_cells: usize,
     ) -> Result<ray_parity::PointReport> {
         ray_parity::classify_point(
-            &self.model,
+            &self.proof_model,
             point,
             directions,
             self.policy.tolerance_uv,
@@ -78,14 +81,33 @@ pub fn qualify(model: Model, policy: AdmissionPolicy) -> Result<ClosedSolidAdmis
         ));
     }
     let model = Arc::new(model);
-    let geometry = Arc::new(volume_validity::inspect_with_linear(
-        &model,
+    let mut limits = policy.geometry;
+    let (proof_model, original_agreement) = if model.has_active_edge_intervals() {
+        let proof = exact_active_edge_restrictions(&model, &mut limits.boundary.exact_work)?;
+        let agreement = crate::boundary_agreement::verify_exact_active_edges(
+            &model, limits.boundary.exact_work,
+        )?;
+        limits.boundary.exact_work -= agreement.work;
+        (Arc::new(proof), Some(agreement))
+    } else {
+        (model.clone(), None)
+    };
+    let mut geometry = volume_validity::inspect_with_linear(
+        &proof_model,
         policy.tolerance_uv,
-        policy.geometry,
+        limits,
         policy.max_linear_cells,
-    )?);
+    )?;
+    if let Some(agreement) = original_agreement {
+        let proven = agreement.all_equal && agreement.all_joins_exact;
+        geometry.proven &= proven;
+        geometry.boundary.proven &= proven;
+        geometry.boundary.agreement = agreement;
+    }
+    let geometry = Arc::new(geometry);
     let solid = geometry.proven.then(|| QualifiedClosedSolid {
         model: model.clone(),
+        proof_model,
         geometry: geometry.clone(),
         policy,
     });

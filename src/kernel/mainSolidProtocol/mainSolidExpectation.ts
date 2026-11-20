@@ -1,3 +1,4 @@
+import { contactExpectation } from '../selectedEdgeContactPreview'
 import { periodicBandSourceKey, periodicStockIntersectionSourceKey } from '../periodicBand'
 import { closedSsNetworkBooleanExpectation } from '../closedSsBoolean'
 import { frozenGraphExpectation } from '../frozenGraphBody'
@@ -70,6 +71,9 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
     return { kind: job.kind, expected: frozenGraphExpectation(job.artifact, job.options), segments: job.segments }
   if (job.kind === 'frozenGraphBodyRestore')
     return { kind: job.kind, expected: frozenGraphExpectation(job.artifact, job.options) }
+  if (job.kind === 'sixArmCheck') return { kind: job.kind, edgeIds: [...job.edgeIds] }
+  if (job.kind === 'sixArmBody' || job.kind === 'sixArmPreview') return { kind: job.kind, arms: job.request.arms.map(a => ({ ...a })) }
+  if (job.kind === 'selectedContactPreview') return { kind: job.kind, expected: contactExpectation(job.request) }
   if (job.kind === 'sourceGraphG2Preview')
     return { kind: job.kind, options: { ...job.options, maxWork: job.options.maxWork ?? 1000000 } }
   if (job.kind === 'g2RunoutSurface')
@@ -85,7 +89,14 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
   if (job.kind === 'profileBridgeChords') return { kind: job.kind, ...profileBridgeChordExpectation(job.options) }
   if (job.kind === 'expressionShellInspect') return { kind: job.kind, ...expressionInspectionExpectation(job.options) }
   if (job.kind === 'expressionShellRestore') return { kind: job.kind, ...expressionShellExpectation(job.options) }
-  if (job.kind === 'partialAnnularPreview')
+  if (job.kind === 'circularRimApplication')
+    return {
+      kind: job.kind, id: job.body.id, bodyIdentity: job.body.brep?.topologyIds?.bodies[0],
+      edgeIds: job.edges.map(edge => job.body.brep?.topologyIds?.edges[edge]), setback: job.setback,
+    }
+  if (job.kind === 'circularRimWallAudit')
+    return { kind: job.kind, id: job.body.id, bodyIdentity: job.body.brep?.topologyIds?.bodies[0], maxSineSquared: job.options.maxSineSquared }
+  if (job.kind === 'partialAnnularPreview' || job.kind === 'circularRimG2Preview' || job.kind === 'circularRimAudit' || job.kind === 'circularRimSeamAudit')
     return { kind: job.kind, id: job.body.id, bodyIdentity: job.body.brep?.topologyIds?.bodies[0] }
   if (job.kind === 'profileIntersections')
     return { kind: job.kind, loops: structuredClone(job.loops), options: { ...job.options } }
@@ -271,6 +282,8 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
   if (job.kind === 'surfaceMesh') return { kind: job.kind, u: job.item.segmentsU, v: job.item.segmentsV }
   if (job.kind === 'surfaceBoundary') return { kind: job.kind, samples: job.options.samples }
   if (job.kind === 'displayMesh') return { kind: job.kind, triangles: job.mesh.indices.length / 3 }
+  if (job.kind === 'displayMeshBatch')
+    return { kind: job.kind, triangles: job.items.map(item => item.mesh.indices.length / 3) }
   if (job.kind === 'brepTool') return { kind: job.kind, id: job.options.id, operation: job.options.kind }
   if (job.kind === 'meshContacts')
     return {

@@ -219,6 +219,61 @@ fn full_metadata_windows_are_admitted_and_partial_windows_are_not_silently_ignor
         .is_err()
     );
 }
+
+#[test]
+fn active_hole_root_keeps_independent_original_world_and_reversed_uv_clocks() {
+    let c = curves(0.0625);
+    let mut m = fixtures(&c, Some(HOLE));
+    let (wire, slot, edge, unit) = {
+        let owner = inspect(&c, &m);
+        let record = owner.coedges().iter().find(|r| r.address.side == 0 && !r.events.is_empty()).unwrap();
+        let address = &record.address;
+        let pc = &m[0].loops[address.wire].coedges[address.coedge].pcurve.control_points;
+        let x = 0.5 + (0.0625f64 - 0.0625 * 0.0625).sqrt();
+        (address.wire, address.coedge, address.edge, (x - pc[0][0]) / (pc[1][0] - pc[0][0]))
+    };
+    let extend = |curve: &crate::Curve, a, b| {
+        let point = |t: f64| curve.control_points[0].iter().zip(&curve.control_points[1])
+            .map(|(a, b)| a + t * (b - a)).collect();
+        crate::Curve::from_polyline(vec![point(a), point(b)]).unwrap()
+    };
+    let world = &mut m[0].edges[edge].curve;
+    assert_eq!(world.degree, 2);
+    assert_eq!(world.weights, vec![1.; 3]);
+    let [a, b] = [-0.25, 1.75];
+    for axis in 0..3 {
+        let p = world.control_points[0][axis];
+        let d = world.control_points[1][axis] - p;
+        let q = world.control_points[2][axis] - 2. * world.control_points[1][axis] + p;
+        let value = |t: f64| p + 2. * d * t + q * t * t;
+        world.control_points[0][axis] = value(a);
+        world.control_points[1][axis] = value(a) + (b - a) * (d + a * q);
+        world.control_points[2][axis] = value(b);
+    }
+    world.knots = vec![0., 0., 0., 1., 1., 1.];
+    for coedge in m[0].loops.iter_mut().flat_map(|wire| &mut wire.coedges) {
+        if coedge.edge == edge {
+            let pcurve = extend(&coedge.pcurve.reverse().unwrap(), -0.5, 1.5);
+            *coedge = crate::Coedge::new(edge, coedge.reversed, pcurve)
+                .with_edge_interval(brep_topology::CoedgeTrim {
+                    curve_parameter: [0.125, 0.625],
+                    pcurve_parameter: [0.75, 0.25],
+                    periodic_lift: [[0; 2]; 2],
+                }).unwrap();
+        }
+    }
+    let owner = inspect(&c, &m);
+    let record = owner.coedges().iter().find(|r| r.address.side == 0
+        && r.address.wire == wire && r.address.coedge == slot).unwrap();
+    assert_eq!(record.events.len(), 1);
+    let event = &record.events[0];
+    assert_eq!(record.address.edge_identity, m[0].1.edges[edge]);
+    contains(event.pcurve_parameter, 0.75 - 0.5 * unit);
+    let world_clock = if record.address.edge_reversed { 1. - unit } else { unit };
+    contains(event.edge_parameter, 0.125 + 0.5 * world_clock);
+    assert_eq!(event.other_face_location, Location::Inside);
+    owner.reverify().unwrap();
+}
 #[test]
 fn all_query_replays_and_event_transports_share_one_exact_operation_allowance() {
     let c = curves(0.0625);

@@ -118,8 +118,22 @@ pub fn inspect_model_skins(
     skin_faces: [usize; 2],
     edges: [usize; 2],
     law_domain: [f64; 2],
-    check: RadiusCheck<'_>,
+    mut check: RadiusCheck<'_>,
 ) -> Result<Report> {
+    let exact_limit = check.max_exact;
+    if exact_limit > 1_000_000 {
+        return Err(Error::new(
+            "BREP_FILLET_RADIUS_INPUT",
+            "Need finite positive tolerance and bounded center-law work",
+        ));
+    }
+    let view;
+    let model = if model.has_active_edge_intervals() {
+        view = crate::closed_solid::exact_active_edge_restrictions(model, &mut check.max_exact)?;
+        &view
+    } else {
+        model
+    };
     model.validate()?;
     if skin_faces.iter().any(|&f| f >= model.faces.len())
         || edges[0] == edges[1]
@@ -166,7 +180,7 @@ pub fn inspect_model_skins(
             reversed: [support.reversed, skin.reversed],
         });
     }
-    inspect_uses(
+    let mut report = inspect_uses(
         [
             &model.faces[faces[0]].surface,
             &model.faces[faces[1]].surface,
@@ -175,7 +189,9 @@ pub fn inspect_model_skins(
         [uses[0], uses[1]],
         law_domain,
         check,
-    )
+    )?;
+    report.exact_work += exact_limit - check.max_exact;
+    Ok(report)
 }
 fn inspect_uses(
     supports: [&Surface; 2],
@@ -727,7 +743,11 @@ pub fn inspect_saved_skin(
     tolerance_mm:f64,
     max_coefficients:usize,
 )->Result<nurbs_core::skin_radius::Report>{
-    model.validate()?;
+    if model.has_active_edge_intervals() {
+        model.validate_active_edge_geometry()?;
+    } else {
+        model.validate()?;
+    }
     if skin_face>=model.faces.len() || tolerance_mm>model.tolerance_mm
         || model.shells.iter().flat_map(|s|&s.faces).filter(|f|f.face==skin_face).count()!=1 {
         return Err(Error::new("BREP_SAVED_SKIN_RADIUS_INPUT","Need one saved skin owner and unchanged model tolerance"));

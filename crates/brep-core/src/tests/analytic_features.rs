@@ -1425,3 +1425,69 @@ fn constant_radius_fillet_all_cuboid_edges_under_rigid_placement() {
     }
     assert_eq!(value_codec::to_value(&placed).unwrap(),before);
 }
+
+#[test]
+fn simple_prism_fillet_preserves_a_drilled_bracket() {
+    let source = extrude_polygon(
+        &[
+            [6., 0.],
+            [52., 0.],
+            [52., 5.],
+            [11., 5.],
+            [11., 30.],
+            [6., 30.],
+        ],
+        0.,
+        26.,
+    )
+    .unwrap();
+    let drill = crate::transform::affine(
+        &cylinder(1.5, 28.).unwrap(),
+        [
+            [1., 0., 0., 30.],
+            [0., 1., 0., 2.5],
+            [0., 0., 1., -1.],
+            [0., 0., 0., 1.],
+        ],
+    )
+    .unwrap();
+    let drilled = boolean(&source, &drill, "difference").unwrap();
+    let edge = drilled
+        .edges
+        .iter()
+        .position(|e| {
+            e.vertices.iter().all(|&v| {
+                let p = drilled.vertices[v].point;
+                p[0] == 6. && p[1] == 0.
+            })
+        })
+        .unwrap();
+    let result = exact_simple_prism_fillet(&drilled, &[edge], 1.).unwrap();
+    assert!(result.audit.ok && result.naming_complete);
+    assert_eq!(
+        result
+            .model
+            .faces
+            .iter()
+            .filter(|f| f.holes.len() == 1)
+            .count(),
+        2
+    );
+    let properties = crate::analysis::mass_properties(&result.model, 1e-9, 300_000).unwrap();
+    let pi = std::f64::consts::PI;
+    let expected = (46. * 5. + 25. * 5. - pi * 1.5 * 1.5 - (1. - pi / 4.)) * 26.;
+    assert!((properties.signed_volume_mm3 - expected).abs() < 1e-4);
+    // At this position an R4 arc crosses the bore although both features
+    // independently fit the original outline.
+    let close_tool = crate::transform::affine(
+        &cylinder(0.5, 28.).unwrap(),
+        [[1.,0.,0.,7.25],[0.,1.,0.,1.25],[0.,0.,1.,-1.],[0.,0.,0.,1.]],
+    ).unwrap();
+    let close_bore = boolean(&source, &close_tool, "difference").unwrap();
+    let close_edge = close_bore.edges.iter().position(|e| e.vertices.iter().all(|&v| {
+        let p = close_bore.vertices[v].point;
+        p[0] == 6. && p[1] == 0.
+    })).unwrap();
+    assert!(exact_simple_prism_fillet(&close_bore, &[close_edge], 4.).is_err());
+
+}

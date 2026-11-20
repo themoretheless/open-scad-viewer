@@ -132,6 +132,19 @@ fn sheets_never_become_implicit_solid_operands() {
 }
 
 #[test]
+fn intersecting_cuboid_xor_preserves_two_solids_at_shared_edges() {
+    let a = brep_core::cuboid([0., 0., 0.], [40., 30., 20.]).unwrap();
+    let b = brep_core::cuboid([5., 5., -1.], [41., 31., 21.]).unwrap();
+    for (left, right) in [(&a, &b), (&b, &a)] {
+        let result = boolean(left, right, "xor").unwrap();
+        result.validate().unwrap();
+        assert_eq!(result.bodies.len(), 2);
+        assert_eq!(result.shells.len(), 2);
+        assert!((volume(&result) - 9592.).abs() < 1e-6);
+    }
+}
+
+#[test]
 fn deterministic_cuboid_corpus_obeys_boolean_volume_and_symmetry_invariants() {
     // A tiny deterministic xorshift corpus: no random-state or test dependency.
     let mut state = 0x4d595df4d0f33173_u64;

@@ -67,7 +67,11 @@ pub fn replace_g2_candidate(
         max_cells,
         max_exact,
     } = qualification;
-    source.validate()?;
+    if source.has_active_edge_intervals() {
+        source.validate_active_edge_geometry()?;
+    } else {
+        source.validate()?;
+    }
     surface.validate()?;
     if !(4..=100000).contains(&max_cells)
         || max_exact > 1000000
@@ -159,12 +163,30 @@ pub fn replace_g2_candidate(
             return Err(refused("Original support control budget exceeded"));
         }
         let budget = ((max_cells - cells) / (count - seams.len() + 1)).max(1);
-        let proof = nurbs_core::surface_g2_pcurves::inspect(
-            nurbs_core::surface_g2_pcurves::PcurveSeam { curve: &source.edges[pc.edge].curve, pcurves: [&old.pcurve, &pc.pcurve], surfaces: [&source.faces[f].surface, surface], reversed: [old.reversed, pc.reversed] },
-            nurbs_core::surface_g2_pcurves::G2PcurveTolerance { position: tolerances[0], normal: tolerances[1], curvature: tolerances[2] },
-            budget,
-            max_exact - exact_work,
-        )?;
+        use nurbs_core::surface_g2_pcurves::{self, G2PcurveTolerance, PcurveSeam};
+        let seam = PcurveSeam {
+            curve: &source.edges[pc.edge].curve,
+            pcurves: [&old.pcurve, &pc.pcurve],
+            surfaces: [s, surface],
+            reversed: [old.reversed, pc.reversed],
+        };
+        let tolerance = G2PcurveTolerance {
+            position: tolerances[0], normal: tolerances[1], curvature: tolerances[2],
+        };
+        let proof = match (old.edge_interval(), pc.edge_interval()) {
+            (Some(a), Some(b)) if a == b => {
+                let trims = [old.trim().unwrap(), pc.trim().unwrap()];
+                if trims.iter().any(|trim| trim.periodic_lift != [[0; 2]; 2]) {
+                    return Err(refused("Transition seam needs an unwrapped active UV interval"));
+                }
+                surface_g2_pcurves::inspect_trimmed(
+                    seam, a, trims.map(|trim| trim.pcurve_parameter), tolerance,
+                    budget, max_exact - exact_work,
+                )?
+            }
+            (None, None) => surface_g2_pcurves::inspect(seam, tolerance, budget, max_exact - exact_work)?,
+            _ => return Err(refused("Transition and support disagree on the active seam interval")),
+        };
         cells += proof.geometric.cells;
         exact_work += proof.positions.exact_work;
         if !proof.positions.proven
@@ -303,7 +325,12 @@ pub fn replace(
     max_cells: usize,
     max_exact: u64,
 ) -> Result<Replacement> {
-    source.validate()?;
+    let active_edges = source.has_active_edge_intervals();
+    if active_edges {
+        source.validate_active_boundary_diagnostic_inputs()?;
+    } else {
+        source.validate()?;
+    }
     surface.validate()?;
     let chosen: BTreeSet<_> = selected.iter().copied().collect();
     if !source.persistent_naming_complete()
@@ -516,7 +543,9 @@ pub fn replace(
         }
     }
     model.refresh_change_set(&[source]);
-    model.validate()?;
+    if !active_edges {
+        model.validate()?;
+    }
     let stage = ((max_cells - 1) / 2).min(100000);
     let trims = crate::face_domain::audit_trim_regions(&model, tolerance_uv, 10000, stage, stage)?;
     let mut cells = trims.cells + trims.domain_cells;
@@ -540,7 +569,11 @@ pub fn replace(
             "Replacement trim regions remain unproven ({detail})"
         )));
     }
-    let closure = crate::watertight::inspect_with_exact(&model, max_cells - cells, max_exact)?;
+    let closure = if active_edges {
+        crate::watertight::inspect_active_edges_with_exact(&model, max_cells - cells, max_exact)?
+    } else {
+        crate::watertight::inspect_with_exact(&model, max_cells - cells, max_exact)?
+    };
     cells += closure.closure.agreement.cells;
     if closure.closure.status != crate::watertight::Closure::WithinTolerance
         || !model.persistent_naming_complete()
@@ -561,6 +594,137 @@ pub fn replace(
     })
 }
 
+#[cfg(test)]
+mod active_edge_replacement_tests {
+    use super::*;
+
+    fn interval_cuboid(extend_pcurves: bool) -> (Model, usize) {
+        let mut model = crate::cuboid([0.; 3], [8.; 3]).unwrap();
+        let edge = 0;
+        let old = &model.edges[edge].curve;
+        let extend = |t: f64| old.control_points[0].iter().zip(&old.control_points[1])
+            .map(|(a, b)| a + t * (b - a)).collect();
+        model.edges[edge].curve =
+            crate::Curve::from_polyline(vec![extend(-0.25), extend(1.75)]).unwrap();
+        let range = [0.125, 0.625];
+        for coedge in model.loops.iter_mut().flat_map(|wire| &mut wire.coedges) {
+            if coedge.edge != edge {
+                continue;
+            }
+            let mut pcurve = coedge.pcurve.reverse().unwrap();
+            let mut uv_range = [1., 0.];
+            if extend_pcurves {
+                let extrapolate = |t: f64| pcurve.control_points[0].iter().zip(&pcurve.control_points[1])
+                    .map(|(a, b)| a + t * (b - a)).collect();
+                pcurve = crate::Curve::from_polyline(vec![extrapolate(-0.5), extrapolate(1.5)]).unwrap();
+                uv_range = [0.75, 0.25];
+            }
+            *coedge = Coedge::new(edge, coedge.reversed, pcurve)
+                .with_edge_interval(brep_topology::CoedgeTrim {
+                    curve_parameter: range,
+                    pcurve_parameter: uv_range,
+                    periodic_lift: [[0; 2]; 2],
+                })
+                .unwrap();
+        }
+        let face = model.faces.iter().position(|face| {
+            model.loops[face.outer].coedges.iter().any(|coedge| coedge.edge == edge)
+        }).unwrap();
+        (model, face)
+    }
+
+    #[test]
+    fn transition_rim_preserves_active_world_and_descending_uv_ranges() {
+        let (mut model, face) = interval_cuboid(true);
+        for _ in 0..2 {
+            let rim = transition_rim_from_shell(&model, 0, face).unwrap();
+            assert_eq!(rim.len(), 4);
+            for (i, (world, surface, uv)) in rim.iter().enumerate() {
+                let next = &rim[(i+1)%rim.len()].0;
+                assert_eq!(world.control_points.last(), next.control_points.first());
+                let lift = nurbs_core::curve_surface_agreement::verify(
+                    world, uv, surface, false, model.tolerance_mm, 1000,
+                ).unwrap();
+                assert_eq!(lift.status, nurbs_core::curve_surface_agreement::Status::WithinTolerance);
+            }
+            for entry in &mut model.shells[0].faces { entry.reversed = !entry.reversed; }
+        }
+    }
+
+    #[test]
+    fn cuts_owned_sectors_with_trimmed_uv_and_resews_original_support() {
+        let (model, face) = interval_cuboid(true);
+        let support = &model.faces[face];
+        let rim = &model.loops[support.outer].coedges;
+        let start = |coedge: &Coedge| {
+            let vertex = model.edges[coedge.edge].vertices[usize::from(coedge.reversed)];
+            let t = coedge.trim().map_or_else(|| coedge.pcurve.domain()[0], |trim| trim.pcurve_parameter[0]);
+            (vertex, coedge.pcurve.evaluate(t).unwrap().point)
+        };
+        let [(a, uv_a), (b, uv_b)] = [start(&rim[0]), start(&rim[2])];
+        let cut = crate::face_cut::Segment {
+            curve: crate::Curve::from_polyline(vec![model.vertices[a].point.to_vec(), model.vertices[b].point.to_vec()]).unwrap(),
+            pcurve: crate::Curve::from_polyline(vec![uv_a, uv_b]).unwrap(),
+        };
+        let partition = crate::face_cut::partition(&model, face, [a, b], &[cut], 1e-8, 10_000).unwrap();
+        assert_eq!(partition.model.faces.len(), model.faces.len() + 1);
+        assert!(partition.faces.iter().all(|&id| partition.model.faces[id].surface == support.surface));
+        assert_eq!(partition.model.edges[0].curve, model.edges[0].curve);
+        let orientation = model.shells[0].faces.iter().find(|entry| entry.face == face).unwrap().reversed;
+        let sewn = replace(
+            &partition.model, &partition.faces, &support.surface, &[rim.clone()],
+            orientation, 1e-8, 10_000, 100_000,
+        ).unwrap();
+        assert_eq!(sewn.model.faces.len(), model.faces.len());
+        assert!(sewn.closure.exact.all_equal && sewn.trims.all_valid);
+        let mapped = sewn.source_edges[0].unwrap();
+        assert_eq!(sewn.model.1.edges[mapped], model.1.edges[0]);
+        assert_eq!(sewn.model.edges[mapped].curve, model.edges[0].curve);
+        assert!(sewn.model.loops.iter().flat_map(|wire| &wire.coedges)
+            .filter(|coedge| coedge.edge == mapped)
+            .all(|coedge| coedge.trim().unwrap().pcurve_parameter == [0.75, 0.25]));
+    }
+
+    #[test]
+    fn sews_asymmetric_active_carrier_without_changing_retained_supports() {
+        let (model, face) = interval_cuboid(false);
+        let edge = 0;
+        let range = [0.125, 0.625];
+        let rim = model.loops[model.faces[face].outer].coedges.clone();
+        let orientation = model.shells[0].faces.iter().find(|entry| entry.face == face).unwrap().reversed;
+        let result = replace(
+            &model, &[face], &model.faces[face].surface, &[rim.clone()],
+            orientation, 1e-8, 10_000, 100_000,
+        ).unwrap();
+        assert_eq!(result.closure.closure.status, crate::watertight::Closure::WithinTolerance);
+        assert!(result.closure.exact.all_equal && result.trims.all_valid);
+        let mapped_edge = result.source_edges[edge].unwrap();
+        assert_eq!(result.model.edges[mapped_edge].curve, model.edges[edge].curve);
+        assert_eq!(result.model.1.edges[mapped_edge], model.1.edges[edge]);
+        for (source_face, mapped) in result.source_faces.iter().enumerate() {
+            if let Some(mapped) = mapped {
+                assert_eq!(result.model.faces[*mapped].surface, model.faces[source_face].surface);
+            }
+        }
+        let uses = result.model.loops.iter().flat_map(|wire| &wire.coedges)
+            .filter(|coedge| coedge.edge == mapped_edge).collect::<Vec<_>>();
+        assert_eq!(uses.len(), 2);
+        assert!(uses.iter().all(|coedge| coedge.edge_interval() == Some(range)));
+        let closure = crate::watertight::inspect_active_edges_with_exact(&result.model, 10_000, 1).unwrap();
+        assert!(closure.closure.agreement.cells > 0);
+        assert_eq!(closure.closure.status, crate::watertight::Closure::WithinTolerance);
+        let mut cracked = rim;
+        let bad = cracked.iter_mut().find(|coedge| coedge.edge == edge).unwrap();
+        let mut trim = bad.trim().unwrap();
+        trim.curve_parameter[1] += 0.001;
+        *bad = bad.clone().with_edge_interval(trim).unwrap();
+        assert!(
+            replace(&model, &[face], &model.faces[face].surface, &[cracked],
+                orientation, 1e-8, 10_000, 100_000).is_err()
+        );
+    }
+}
+
 #[path = "region_replacement/radius_network.rs"]
 mod radius_network;
 pub use radius_network::{
@@ -568,7 +732,7 @@ pub use radius_network::{
 };
 #[path = "region_replacement/trihedral_setbacks.rs"]
 mod trihedral_setbacks;
-pub use trihedral_setbacks::{EdgeSetback, FacePort, TrihedralSetbacks, plan_trihedral_setbacks};
+pub use trihedral_setbacks::{EdgeSetback, FacePort, TrihedralSetbacks, plan_convex_corner_setbacks, plan_trihedral_setbacks};
 
 #[path = "region_replacement/trihedral_skins.rs"]
 mod trihedral_skins;
@@ -576,10 +740,16 @@ pub use trihedral_skins::{
     StripLimits, StripPatch, StripSeparation, TrihedralCorner, TrihedralStrips, build_trihedral_strips, build_trihedral_strips_with_profile, build_trihedral_strips_with_bounded_profile, build_trihedral_strips_with_matched_profile, build_trihedral_strips_with_quartic_profile,
 };
 
+#[path = "region_replacement/panel_relaxation.rs"]
+mod panel_relaxation;
 #[path = "region_replacement/trihedral_rim.rs"]
 mod trihedral_rim;
+mod convex_retained_shell;
+mod shared_stop;
+pub use shared_stop::{SharedStop, exact_shared_stop};
+pub use convex_retained_shell::ConvexRetainedShell;
 pub use trihedral_rim::{
-    RimConnector, RimSupports, TrihedralRim, build_trihedral_rim, inspect_rim_supports,
+    RimConnector, RimSupports, TrihedralRim, build_trihedral_rim, propose_convex_corner_rim, propose_convex_corner_strips, propose_convex_corner_center, propose_convex_center_panels, inspect_convex_center_rim_g2, inspect_convex_strip_supports, inspect_convex_strip_g2, ConvexEdgeStrip, partition_convex_corner_stops, PartitionedConvexStops, ConvexStopBinding, ConvexFaceCutPath, ConvexRetainedBoundary, inspect_rim_supports,
 };
 
 #[path = "region_replacement/spatial_rim.rs"]
@@ -588,7 +758,7 @@ pub use spatial_rim::{SpatialRimReport, inspect_spatial_rim};
 
 #[path = "region_replacement/trihedral_collars.rs"]
 mod trihedral_collars;
-pub use trihedral_collars::{CollarWork, CornerCollar, CornerCollars, prepare_trihedral_collars};
+pub use trihedral_collars::{CollarWork, CornerCollar, CornerCollars, transition_rim_from_shell, prepare_transition_collars, prepare_trihedral_collars};
 
 #[path = "region_replacement/central_loft.rs"]
 mod central_loft;
@@ -605,7 +775,7 @@ mod central_graph;
 mod trihedral_graft;
 pub use trihedral_graft::{TrihedralGraftCandidate,propose_trihedral_graft};
 pub use central_graph::{
-    CentralGraph, CentralGraphInspection, GraphOptions, GraphGuide, inspect_central_graph, propose_central_graph,
+    CentralGraph, CentralGraphInspection, GraphOptions, GraphGuide, inspect_central_graph, propose_central_graph, propose_shell_face_graph,
     propose_central_graph_guided,
     propose_central_graph_fair,
     propose_central_graph_refined,
@@ -627,7 +797,19 @@ mod corner_patch_body;
 pub use corner_patch_body::{CornerPatchBody,propose_corner_patch_body};
 
 mod nurbs_edge_transition;
-pub use nurbs_edge_transition::{NurbsEdgeTransition, propose_nurbs_edge_transition};
+mod circular_rim_body;
+pub use circular_rim_body::{
+    CircularRimApplicationAudit, CircularRimChordAudit, CircularRimCurvatureAudit,
+    CircularRimEmbeddingAudit, CircularRimSeamAudit, CircularRimSeamCheck,
+    CircularRimVolumeAudit, CircularRimWallAudit, RootedCircularRim, inspect_circular_rim_g2_active_edges,
+    inspect_circular_rim_g2_rooted_closure, sew_circular_rim_g2,
+    sew_circular_rim_g2_with_active_candidate, sew_circular_rim_g2_with_roots,
+};
+pub use nurbs_edge_transition::{
+    CircularRimPatch, NurbsEdgeTransition, RimLineContact, circular_rim_g2_patch, closed_rim_vertex_cycle,
+    prepare_circular_rim_g2, propose_nurbs_edge_transition, rim_contact_line_root,
+    rim_contact_on_affine_plane, rim_line_contact,
+};
 
 mod trim_contacts;
 pub use trim_contacts::{ContactCut, ContactReplacement, RemovalAnchor, trim_and_replace_contacts};
@@ -650,10 +832,10 @@ pub use six_edge_corner::{QualifiedSixEdgeBody,build_six_edge_corner_radii};
 mod qualified_contacts;
 pub use qualified_contacts::{ContactQualificationLimits, QualifiedContactBody, trim_and_replace_contacts_g2};
 mod end_runout;
-pub use end_runout::{QualifiedEndRunout, build_g2_end_runout};
+pub use end_runout::{QualifiedEndRunout, build_g2_end_runout, correct_runout_midpoints, fit_runout_midpoints, locate_affine_runout_target, locate_runout_support, runout_rim_reversed};
 mod patch_set;
 pub use patch_set::{
-    PatchReplacement, SewPatch, SewnPatchSet, sew_g2_patch_set, sew_g2_patch_set_with_graph_work,
+    PatchReplacement, SewPatch, SewnPatchSet, bind_trim_interfaces, oriented_trim_interface, trim_chain_vertex, sew_g2_patch_set, sew_g2_patch_set_with_graph_work,
 };
 pub use end_runout::{RunoutPanelField, RunoutPanelFields, inspect_runout_panels};
 
@@ -665,8 +847,51 @@ pub use embedded_patch_set::{EmbeddedPatchLimits, EmbeddedPatchBody, EmbeddedPat
 
 #[path = "region_replacement/contact_patch_body.rs"]
 mod contact_patch_body;
-pub use contact_patch_body::{ContactPatchBody, ContactPatchFailure, sew_contact_g2_patch_set};
+pub use contact_patch_body::{
+    ContactPatchBody, ContactPatchFailure, ContactRadiusLimits, ContactSkinCenter, sew_contact_g2_patch_set,
+    sew_radius_qualified_contact_g2_patch_set,
+};
 
 #[path = "region_replacement/contact_end_normals.rs"]
 mod contact_end_normals;
 pub use contact_end_normals::{ContactEndNormals, EndNormalDiagnostic, EndNormalDecision, inspect_contact_end_normals};
+
+pub use six_edge_corner::{IndependentCornerPanel, IndependentRadiusPanels, six_edge_longitudinal_body_candidate, six_edge_independent_body_candidate, six_edge_profile_panels, six_edge_radius_panels, six_edge_selected_body, six_edge_selected_radius_panels};
+
+mod six_arm_seams;
+pub use six_arm_seams::{SixArmSeamLayout, six_arm_seam_layout};
+
+pub mod six_arm_chart;
+
+mod planar_offset_rail;
+pub use planar_offset_rail::{OffsetRailSpan, cubic_offset_rail};
+mod planar_rim_sections;
+pub use planar_rim_sections::{join_planar_rim_sections, planar_rim_sections};
+mod planar_rim_trim;
+pub use planar_rim_trim::{prepare_planar_rim_trim, RimContourTrim, RimWallTrim};
+mod planar_rim_sew;
+pub use planar_rim_sew::sew_planar_rim_candidate;
+mod planar_rim_boundary;
+mod planar_rim_injectivity;
+mod planar_rim_pairs;
+mod planar_rim_side;
+pub use planar_rim_pairs::{screen_planar_rim_pairs, RimPairScreen};
+pub use planar_rim_boundary::{audit_planar_rim_boundary, RimBoundaryAudit};
+
+/// Verify each entire support of a bounded sewn candidate, including its interiors.
+pub fn planar_rim_unverified_faces(model: &crate::Model) -> Result<Vec<usize>> {
+    model.validate()?;
+    let mut remaining=Vec::new();
+    let mut spans=0usize;
+    for (i,face) in model.faces.iter().enumerate() {
+        let s=&face.surface;
+        spans+=s.control_points.len();
+        if spans>100_000 {return Err(refused("Rim face proof exceeds its control row budget"));}
+        if planar_rim_injectivity::strip_injective(s) {continue;}
+        if !nurbs_core::surface_injectivity::certify(s,64)?.proven {remaining.push(i);}
+    }
+    Ok(remaining)
+}
+
+mod open_rim_frame;
+pub use open_rim_frame::{OpenRimFrame, RimSupport, open_rim_frame, open_rim_g2_strip};

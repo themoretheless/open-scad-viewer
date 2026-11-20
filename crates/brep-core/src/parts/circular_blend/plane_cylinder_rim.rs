@@ -72,7 +72,7 @@ pub fn plane_cylinder_rim(
             plane_contact,
             cylinder_contact,
             surface,
-            radius_law: [radius; 4],
+            radius_law: vec![radius; 4],
             cylinder_height: height,
             cylinder_radius: outer_radius,
         });
@@ -89,23 +89,27 @@ struct TransitionProductControls {
 
 fn transition_product_controls(
     unit: &Curve,
-    law: [f64; 4],
+    law: &[f64],
     outer_radius: f64,
     height: f64,
 ) -> TransitionProductControls {
     let angular_binomial = [1., 2., 1.];
-    let law_binomial = [1., 3., 3., 1.];
-    let product_binomial = [1., 5., 10., 10., 5., 1.];
+    let (law_binomial, product_binomial): (&[f64], &[f64]) = match law.len() {
+        4 => (&[1., 3., 3., 1.], &[1., 5., 10., 10., 5., 1.]),
+        6 => (&[1., 5., 10., 10., 5., 1.], &[1., 7., 21., 35., 35., 21., 7., 1.]),
+        _ => unreachable!("unsupported internal radius law"),
+    };
+    let rows = product_binomial.len();
     let meridian = [(0., 1.), (1., 1.), (1., 0.)];
     let meridian_weights = [1., std::f64::consts::FRAC_1_SQRT_2, 1.];
     // Multiply homogeneous angular degree-2 Bernstein polynomials by the
-    // degree-3 radius law. All resulting denominator controls are positive.
-    let mut controls = vec![vec![vec![0.; 3]; 3]; 6];
-    let mut weights = vec![vec![0.; 3]; 6];
-    let mut center_controls = vec![vec![0.; 3]; 6];
-    let mut center_weights = vec![0.; 6];
+    // polynomial radius law. All resulting denominator controls are positive.
+    let mut controls = vec![vec![vec![0.; 3]; 3]; rows];
+    let mut weights = vec![vec![0.; 3]; rows];
+    let mut center_controls = vec![vec![0.; 3]; rows];
+    let mut center_weights = vec![0.; rows];
     for i in 0..3 {
-        for l in 0..4 {
+        for l in 0..law.len() {
             let k = i + l;
             let coefficient = angular_binomial[i] * law_binomial[l] / product_binomial[k];
             let angular_weight = unit.weights[i] * coefficient;
@@ -125,7 +129,7 @@ fn transition_product_controls(
             }
         }
     }
-    for k in 0..6 {
+    for k in 0..rows {
         for d in 0..3 {
             center_controls[k][d] /= center_weights[k];
         }
@@ -154,7 +158,8 @@ fn snap_transition_endpoints_and_rails(
     let meridian_weights = [1., std::f64::consts::FRAC_1_SQRT_2, 1.];
     // Author shared endpoint definitions directly, avoiding multiply/divide
     // roundoff in equivalent homogeneous endpoint coefficients.
-    for (k, r, angular_index) in [(0, start_radius, 0), (5, end_radius, 2)] {
+    let last = grid.controls.len() - 1;
+    for (k, r, angular_index) in [(0, start_radius, 0), (last, end_radius, 2)] {
         let point = &unit.control_points[angular_index];
         grid.center_controls[k] = vec![
             (outer_radius - r) * point[0],
@@ -175,7 +180,7 @@ fn snap_transition_endpoints_and_rails(
             // point is independent of meridian v, just like the pole row.
             // Repeated multiply/divide through different meridian weights
             // otherwise introduces one-ulp transverse changes in this row.
-            let adjacent = if k == 0 { 1 } else { 4 };
+            let adjacent = if k == 0 { 1 } else { last - 1 };
             grid.center_controls[adjacent][2] = height;
             for d in 0..2 {
                 if point[d] == unit.control_points[1][d] {
@@ -196,7 +201,7 @@ fn snap_transition_endpoints_and_rails(
     // contact rail. Endpoint/seam and collapsed rows stay definition-exact.
     // This is a bounded authoring perturbation, not exact analytic tangency;
     // radius/normal qualification must still inspect the resulting surface.
-    for k in 1..5 {
+    for k in 1..last {
         if grid.controls[k].iter().all(|p| p == &grid.controls[k][0]) {
             continue;
         }
@@ -236,6 +241,13 @@ pub fn plane_cylinder_transition(
     start: f64,
     sweep: f64,
 ) -> Result<CircularBlendSpan> {
+    transition_with_law(outer_radius, height, start_radius, end_radius, start, sweep, false)
+}
+
+fn transition_with_law(
+    outer_radius: f64, height: f64, start_radius: f64, end_radius: f64,
+    start: f64, sweep: f64, match_second_derivatives: bool,
+) -> Result<CircularBlendSpan> {
     if [outer_radius, height, start_radius, end_radius, start, sweep]
         .iter()
         .any(|v| !v.is_finite())
@@ -252,8 +264,13 @@ pub fn plane_cylinder_transition(
         ));
     }
     let unit = arc(1., 0., start, sweep);
-    let law = [start_radius, start_radius, end_radius, end_radius];
-    let mut grid = transition_product_controls(&unit, law, outer_radius, height);
+    let law = if match_second_derivatives {
+        vec![start_radius, start_radius, start_radius, end_radius, end_radius, end_radius]
+    } else {
+        vec![start_radius, start_radius, end_radius, end_radius]
+    };
+    let degree = law.len() + 1;
+    let mut grid = transition_product_controls(&unit, &law, outer_radius, height);
     snap_transition_endpoints_and_rails(
         &mut grid,
         &unit,
@@ -268,18 +285,18 @@ pub fn plane_cylinder_transition(
         center_controls,
         center_weights,
     } = grid;
-    let knots: Vec<_> = std::iter::repeat_n(0., 6)
-        .chain(std::iter::repeat_n(1., 6))
+    let knots: Vec<_> = std::iter::repeat_n(0., degree + 1)
+        .chain(std::iter::repeat_n(1., degree + 1))
         .collect();
     let centers = Curve {
-        degree: 5,
+        degree,
         knots: knots.clone(),
         control_points: center_controls,
         weights: center_weights,
         periodic: false,
     };
     let boundary = |j: usize| Curve {
-        degree: 5,
+        degree,
         knots: knots.clone(),
         control_points: controls
             .iter()
@@ -291,7 +308,7 @@ pub fn plane_cylinder_transition(
     let plane_contact = boundary(0);
     let cylinder_contact = boundary(2);
     let surface = Surface {
-        degree_u: 5,
+        degree_u: degree,
         degree_v: 2,
         knots_u: knots,
         knots_v: unit.knots,
@@ -436,6 +453,31 @@ pub fn partial_annular_variable_arc(
     sweeps: [f64; 3],
     tolerance_mm: f64,
 ) -> Result<crate::Model> {
+    build_variable_arc(outer_radius, inner_radius, height, radii, sweeps, tolerance_mm, false)
+}
+
+/// Sew a candidate with zero first and second radius derivatives at both
+/// internal stations. Collapsed ends still require separate curvature audits.
+pub fn partial_annular_quintic_arc(
+    outer_radius: f64,
+    inner_radius: f64,
+    height: f64,
+    radii: [f64; 2],
+    sweeps: [f64; 3],
+    tolerance_mm: f64,
+) -> Result<crate::Model> {
+    build_variable_arc(outer_radius, inner_radius, height, radii, sweeps, tolerance_mm, true)
+}
+
+fn build_variable_arc(
+    outer_radius: f64,
+    inner_radius: f64,
+    height: f64,
+    radii: [f64; 2],
+    sweeps: [f64; 3],
+    tolerance_mm: f64,
+    quintic: bool,
+) -> Result<crate::Model> {
     if radii.iter().any(|r| !r.is_finite() || *r <= 0.)
         || sweeps.iter().any(|s| {
             !s.is_finite()
@@ -449,13 +491,13 @@ pub fn partial_annular_variable_arc(
     let middle_start = sweeps[0];
     let exit_start = middle_start + sweeps[1];
     let sweep = exit_start + sweeps[2];
-    let entry = plane_cylinder_transition(outer_radius, height, 0., radii[0], 0., sweeps[0])?;
+    let entry = transition_with_law(outer_radius, height, 0., radii[0], 0., sweeps[0], quintic)?;
     let middle = if radii[0] == radii[1] {
         plane_cylinder_rim(outer_radius, height, radii[0], middle_start, sweeps[1])?.remove(0)
     } else {
-        plane_cylinder_transition(outer_radius, height, radii[0], radii[1], middle_start, sweeps[1])?
+        transition_with_law(outer_radius, height, radii[0], radii[1], middle_start, sweeps[1], quintic)?
     };
-    let exit = plane_cylinder_transition(outer_radius, height, radii[1], 0., exit_start, sweeps[2])?;
+    let exit = transition_with_law(outer_radius, height, radii[1], 0., exit_start, sweeps[2], quintic)?;
     close_annular_spans(outer_radius, inner_radius, height, sweep, [entry, middle, exit], tolerance_mm)
 }
 

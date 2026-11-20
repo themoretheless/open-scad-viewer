@@ -134,7 +134,8 @@ pub(super) fn inspect(
         return Ok(None);
     }
     let mut matched = None;
-    for (x, y) in [(0, 1), (1, 2), (2, 0)] {
+    // Absolute curvature is invariant under a reflection of the coordinate frame.
+    for (x, y) in [(0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2)] {
         let mut same = true;
         for i in 0..5 {
             for axis in 0..3 {

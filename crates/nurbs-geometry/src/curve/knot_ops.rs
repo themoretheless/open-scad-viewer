@@ -68,6 +68,14 @@ impl Curve {
             a.is_finite() && b.is_finite() && domain[0] <= a && a < b && b <= domain[1],
             "Trim must be a nonempty ordered subdomain of the active knot domain",
         )?;
+        // A full clamped restriction already has the requested representation.
+        // Rehomogenizing it can round a pole shared with a neighboring face.
+        if !self.periodic && [a, b] == domain
+            && self.knots[..=self.degree].iter().all(|&t| t == a)
+            && self.knots[self.control_points.len()..].iter().all(|&t| t == b)
+        {
+            return Ok(self.clone());
+        }
         self.clamp(a, b)
     }
     pub fn split(&self, u: f64) -> Result<[Self; 2]> {

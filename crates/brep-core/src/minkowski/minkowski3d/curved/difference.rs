@@ -172,3 +172,60 @@ pub fn verify_quadratic_difference(
 mod tests;
 
 pub(crate) use boolean::try_common_quadratic_boolean;
+
+/// Each pair of reference triangles bounds vertical material columns where
+/// the first plane is above the second. Crossed caps are allowed.
+pub(super) fn subtract_reference_columns(
+    stock: [[P; 3]; 2],
+    tool: [[P; 3]; 2],
+    k: &Q,
+    tolerance: f64,
+) -> Result<Model> {
+    fn supports(rings: &[[P; 3]; 2]) -> Vec<Plane> {
+        let mut planes = Vec::with_capacity(5);
+        for (i, ring) in rings.iter().enumerate() {
+            let h = plane(ring);
+            planes.push(if h[2].is_positive() == (i == 0) {
+                h
+            } else {
+                neg(&h)
+            });
+        }
+        let rim = &rings[0];
+        for i in 0..3 {
+            let mut lifted = rim[i].clone();
+            lifted[2] += Q::one();
+            let h = plane(&[rim[i].clone(), rim[(i + 1) % 3].clone(), lifted]);
+            planes.push(if eval(&h, &rim[(i + 2) % 3]).is_positive() {
+                neg(&h)
+            } else {
+                h
+            });
+        }
+        planes
+    }
+    let a = supports(&stock);
+    let b = supports(&tool);
+    let planes = a
+        .iter()
+        .chain(&b)
+        .map(|h| normalized(h, false))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let bounds = stock.into_iter().flatten().collect::<Vec<_>>();
+    let mut work = Work::default();
+    let mut kept = Vec::new();
+    for cell in partition(vec![bounding_box(&bounds)?], &planes, &mut work)? {
+        let p = centroid(&cell.vertices());
+        if a.iter().all(|h| eval(h, &p) <= Q::zero()) && b.iter().any(|h| eval(h, &p) > Q::zero()) {
+            kept.push(cell);
+        }
+    }
+    let (points, triangles) = boundary_dyadic(&kept, &mut work)?;
+    super::super::difference::manifold(&triangles)?;
+    let mut m = model::build(&points, &triangles, k, &mut work)?;
+    m.tolerance_mm = tolerance;
+    m.validate()?;
+    Ok(m)
+}

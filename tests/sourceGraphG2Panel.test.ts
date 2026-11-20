@@ -10,7 +10,7 @@ type HostHandler = (event?: unknown) => unknown
 type HostNode = {
   type: string
   children: HostNode[]
-  props: Record<string, unknown> & { onClick: HostHandler; onToggle: HostHandler }
+  props: Record<string, unknown> & { onClick: HostHandler; onToggle: HostHandler; onSubmit: HostHandler }
   parent: HostNode | null
   text: string
 }
@@ -88,6 +88,7 @@ it('opens preview, cancels stale work, retries and clears diagnostics on source 
   const all = (n: HostNode): HostNode[] => [n, ...n.children.flatMap(all)]
   const button = (text: string) => all(root).find(n => n.type === 'button' && n.text === text)!
   const details = () => all(root).find(n => n.type === 'details')!
+  const submit = () => all(root).find(n => n.type === 'form')!.props.onSubmit({ preventDefault() {} })
   const flush = async () => {
     await nextTick()
     await nextTick()
@@ -95,19 +96,20 @@ it('opens preview, cancels stale work, retries and clears diagnostics on source 
   try {
     details().props.onToggle({ target: { open: true } })
     await flush()
-    void button('Preview').props.onClick()
+    void submit()
     await flush()
     expect(state.tasks).toHaveLength(1)
     button('Cancel · Esc').props.onClick()
     state.tasks[0].resolve(structuredClone(actual))
     await flush()
     expect(displays.at(-1)).toBe(null)
-    void button('Preview').props.onClick()
+    void submit()
     await flush()
     state.tasks[1].reject(Error('unsupported source'))
     await flush()
     expect(all(root).some(n => n.type === 'output' && n.text.includes('Check the surface order and width'))).toBe(true)
-    void button('Retry').props.onClick()
+    expect(button('Retry').props.type).toBe('submit')
+    void submit()
     await flush()
     state.tasks[2].resolve(structuredClone(actual))
     await flush()
@@ -119,7 +121,7 @@ it('opens preview, cancels stale work, retries and clears diagnostics on source 
     surfaces.value[0].controlPoints[0][0][0] += 1
     await flush()
     expect(displays.at(-1)).toBe(null)
-    void button('Preview').props.onClick()
+    void submit()
     await flush()
     active.value = false
     await flush()

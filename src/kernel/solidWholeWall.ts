@@ -17,6 +17,7 @@ export interface WholeWallPair {
   faces: [number, number]
   lowerBoundMm: number | null
   reason:
+    | 'graph-slope-chord-excluded'
     | 'planar-self-excluded'
     | 'coplanar-chord-excluded'
     | 'endpoint-normal-excluded'
@@ -116,7 +117,9 @@ export function validWholeWall(e: ReturnType<typeof wholeWallExpectation>, value
     lower = Infinity
   for (const p of d.pairs) {
     if (!p || !Array.isArray(p.faces) || p.faces.length !== 2 || p.faces[0] !== a || p.faces[1] !== b) return false
-    if (p.reason === 'planar-self-excluded') {
+    if (p.reason === 'graph-slope-chord-excluded') {
+      if (p.lowerBoundMm !== null) return false
+    } else if (p.reason === 'planar-self-excluded') {
       if (a !== b || p.lowerBoundMm !== null) return false
     } else if (p.reason === 'coplanar-chord-excluded' || p.reason === 'endpoint-normal-excluded') {
       if (a === b || p.lowerBoundMm !== null) return false

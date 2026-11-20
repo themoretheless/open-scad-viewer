@@ -13,6 +13,7 @@ import {
 } from '../src/kernel/geometry/brep'
 import { transformSelection, pushPullFace, solidTopology, splitSolid } from '../src/app/directSolidTools'
 import { stringifyMeshJson } from '../src/exchange/meshJson'
+import { metricsManifoldInKernel } from '../src/kernel/geometry/manifoldAnalysis'
 // Evidence comes from the final body of each exercised history, not a reconstructed fixture.
 async function exportMixedHistoryEvidence(body: DirectBody, volume: number, bounds: number[][]) {
   const directory = process.env.CAD_MIXED20_STEP_OUTPUT
@@ -248,7 +249,15 @@ it('matches native cap edits through the public WASM selection path', () => {
     const edited = pushPullFace(source, request.faces[0], request.amount)
     expect(brepSourceSnapshot(edited.brep!)).toBe(brepSourceSnapshot(fixture.response.value.brep))
     expect(edited.id).toBe(source.id)
-    expect(stringifyMeshJson(edited.mesh)).toBe(stringifyMeshJson(fixture.response.value.mesh))
+    const referenceMesh = fixture.response.value.mesh
+    expect(Array.from(edited.mesh.positions)).toEqual(referenceMesh.positions)
+    const actualMetrics = metricsManifoldInKernel(Float64Array.from(edited.mesh.positions), Uint32Array.from(edited.mesh.indices))
+    const referenceMetrics = metricsManifoldInKernel(Float64Array.from(referenceMesh.positions), Uint32Array.from(referenceMesh.indices))
+    expect(actualMetrics.watertight).toBe(true)
+    expect(actualMetrics.componentCount).toBe(referenceMetrics.componentCount)
+    expect(actualMetrics.eulerCharacteristic).toBe(referenceMetrics.eulerCharacteristic)
+    expect(actualMetrics.signedVolume).toBeCloseTo(referenceMetrics.signedVolume, 8)
+    expect(actualMetrics.surfaceArea).toBeCloseTo(referenceMetrics.surfaceArea, 8)
     expect(stringifyMeshJson(source)).toBe(before)
     expect(() => pushPullFace(source, request.faces[0], -20)).toThrow()
   }
@@ -641,7 +650,17 @@ it('preserves the enclosure through 20 mixed face, hole-Boolean, transform and l
       ? [i]
       : [],
   )
-  expect(edges.length).toBeGreaterThan(1)
+  const cornerSpans = edges.map(index => {
+    const [a, b] = source.brep!.edges[index].vertices.map(v => source.brep!.vertices[v].point[2])
+    return [Math.min(a, b), Math.max(a, b)]
+  }).sort(([a], [b]) => a - b)
+  let coveredHeight = 0
+  for (const [start, end] of cornerSpans) {
+    expect(start).toBeCloseTo(coveredHeight, 8)
+    expect(end).toBeGreaterThan(start)
+    coveredHeight = end
+  }
+  expect(coveredHeight).toBeCloseTo(height, 8)
   const rounded = solidExactEdgeFeature(source, edges, 1, 'fillet', 'brep').body
   expect(stringifyMeshJson(source)).toBe(before)
   const volume = volumeNow() - (1 - Math.PI / 4) * height

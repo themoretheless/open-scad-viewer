@@ -161,6 +161,8 @@ fn construct_with_proposals(
         max: limits.max_operations,
     };
     b.tick(1)?;
+    let flat = expressions::constant_height(original);
+    let level = flat.or_else(|| expressions::section_level(original));
     let mut vertices = Vec::new();
     for i in 0..original.vertices().len() {
         let available = (b.max - b.used).min(4096);
@@ -205,7 +207,7 @@ fn construct_with_proposals(
                     [usize::from(p[1] == 1.) * source.degree_v][2];
             }
         }
-        if let Some(height) = expressions::constant_height(original) {
+        if let Some(height) = level {
             world[2] = height;
         }
         let world_error_upper = proof::vertex_error(&v.world, &world, &mut b)?;
@@ -238,8 +240,16 @@ fn construct_with_proposals(
             expressions::preferred_height(original),
             &mut b,
         )?;
-        let mut world = proposal(&world_expression, &mut b, dyadic)?;
-        if let Some(height) = expressions::constant_height(original) {
+        let mut world = if let (None, Some(height)) = (flat, level) {
+            proposal(
+                &expressions::level_section(original, &uv, height, &mut b)?,
+                &mut b,
+                dyadic,
+            )?
+        } else {
+            proposal(&world_expression, &mut b, dyadic)?
+        };
+        if let Some(height) = level {
             for p in &mut world.control_points {
                 p[2] = height;
             }

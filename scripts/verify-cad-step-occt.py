@@ -145,7 +145,9 @@ def main(directory, make_preview=True):
         fig.savefig(directory / 'occt-preview.png', dpi=150)
         plt.close(fig)
     report = dict(schema='cad-roadmap-occt/1', oracle='OpenCascade via cadquery-ocp',
-                  version=importlib.metadata.version('cadquery-ocp'),
+                  version=importlib.metadata.version(
+                      (importlib.metadata.packages_distributions().get('OCP') or ['cadquery-ocp'])[0]
+                  ),
                   scope='Independent STEP read, solid validity, optional unique topology counts, exact bounding box, volume and OCCT tessellation. Does not certify all STEP inputs.',
                   previewProduced=make_preview,
                   passed=all(row['passed'] for row in rows), parts=rows)

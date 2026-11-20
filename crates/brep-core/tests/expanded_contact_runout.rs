@@ -61,11 +61,13 @@ fn expanded_runout_keeps_central_radius_and_removes_endpoint_obstruction() {
     .unwrap();
     assert_eq!(retention.roots().root_parameters(), [[0., 0.], [2., 2.]]);
     assert_eq!(retention.plan().regions.len(), 2);
-    assert!(
-        !r::inspect_contact_end_normals(&retention)
-            .unwrap()
-            .needs_expansion()
-    );
+    let ends = r::inspect_contact_end_normals(&retention).unwrap();
+    assert!(!ends.needs_expansion());
+    for i in 0..2 {
+        let minimum = ends.minimum_seams_at(i).unwrap();
+        eprintln!("expanded runout end {i}: minimum seam count {minimum}");
+        assert!(minimum <= 2);
+    }
     retention.reverify().unwrap();
     let mut field_skin = proposal.skin.clone();
     for k in &mut field_skin.knots_u {

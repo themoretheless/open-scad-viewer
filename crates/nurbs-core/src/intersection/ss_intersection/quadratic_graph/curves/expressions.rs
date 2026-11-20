@@ -160,6 +160,44 @@ pub(super) fn constant_height(owner: &QualifiedQuadraticGraphSS) -> Option<f64> 
     ((0..3).all(|i| (0..3).all(|j| i + j == 0 || owner.data.heights[side][i][j] == 0.)))
         .then_some(owner.data.heights[side][0][0])
 }
+/// On p=q a constant linear combination of the two heights gives the
+/// section level. Check the polynomial identity over the stored rationals.
+pub(super) fn section_level(owner: &QualifiedQuadraticGraphSS) -> Option<f64> {
+    use num_rational::BigRational;
+    use num_traits::ToPrimitive;
+    let [a, b] = &owner.data.heights;
+    let terms = a.iter().flatten().zip(b.iter().flatten()).skip(1);
+    let (&x, &y) = terms.clone().find(|(x, y)| x != y)?;
+    let rational = BigRational::from_float;
+    let (x, y) = (rational(x)?, rational(y)?);
+    for (&p, &q) in terms {
+        if (p != 0. || q != 0.) && rational(p)? * &y != rational(q)? * &x {
+            return None;
+        }
+    }
+    let h = (rational(b[0][0])? * &x - rational(a[0][0])? * &y) / (x - y);
+    let saved = h.to_f64()?;
+    (rational(saved)? == h).then_some(saved)
+}
+
+pub(super) fn level_section(
+    owner: &QualifiedQuadraticGraphSS,
+    uv: &Rational,
+    height: f64,
+    b: &mut B,
+) -> Result<Rational> {
+    let mut numerator = Vec::with_capacity(3);
+    for k in 0..2 {
+        let origin = b.scale(&uv.denominator, I::point(owner.data.xy[2 * k]))?;
+        let delta = b.scale(&uv.numerator[k], I::point(owner.data.xy[2 * k + 1]))?;
+        numerator.push(b.sum(&origin, &delta)?);
+    }
+    numerator.push(b.scale(&uv.denominator, I::point(height))?);
+    Ok(Rational {
+        numerator,
+        denominator: uv.denominator.clone(),
+    })
+}
 pub(super) fn world(
     owner: &QualifiedQuadraticGraphSS,
     uv: &Rational,

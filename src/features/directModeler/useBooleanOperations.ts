@@ -51,7 +51,7 @@ export function useBooleanOperations<T>(state: BooleanOptions<T>) {
     FALLBACK_NOTICE,
     TOLERANT_NOTICE,
   } = state
-  const booleanWorker = createSolidPreviewWorker(),
+  const booleanWorker = createSolidPreviewWorker(true),
     booleanPending = ref(false)
   const booleanKind = ref<'boolean' | 'minkowski3d'>('boolean')
   const minkowskiDeviation = ref(1)
@@ -96,8 +96,10 @@ export function useBooleanOperations<T>(state: BooleanOptions<T>) {
       if (result.resultId === null) state.setNotice(EMPTY_NOTICE())
       else if (!result.exact) state.setNotice(FALLBACK_NOTICE())
       else if (result.toleranceMm > 0) state.setNotice(TOLERANT_NOTICE(result.toleranceMm))
+      return true
     } catch (e) {
       if (generation === booleanGeneration) error.value = state.calculationFailure(e, false)
+      return
     } finally {
       if (generation === booleanGeneration) booleanPending.value = false
     }
@@ -198,7 +200,7 @@ export function useBooleanOperations<T>(state: BooleanOptions<T>) {
   function applySubtract() {
     const s = subtract.value
     if (!s) return
-    void runBoolean(
+    return runBoolean(
       { operation: 'difference', a: [...s.a], b: [...s.b], segments: brepSegments.value, ru: ru.value },
       true,
     )

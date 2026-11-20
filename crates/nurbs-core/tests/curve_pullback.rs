@@ -46,6 +46,31 @@ fn affine_pullback_preserves_rational_definition_and_known_uv() {
     assert_eq!(p.control_points[0], vec![2.25, -0.5]);
     assert_eq!((c, s), before);
 }
+
+#[test]
+fn coordinate_plane_pullback_retains_directly_rounded_controls() {
+    let mut surface = plane();
+    surface.knots_u = vec![0., 0., 1., 1.];
+    surface.knots_v = surface.knots_u.clone();
+    for point in surface.control_points.iter_mut().flatten() {
+        point[0] *= 5.;
+        point[1] *= 3.;
+    }
+    let curve = Curve {
+        degree: 2,
+        knots: vec![0., 0., 0., 1., 1., 1.],
+        control_points: vec![vec![0.25, 0.5, 0.], vec![0.7, 2., 0.], vec![1.75, 3.5, 0.]],
+        weights: vec![1., 2., 1.],
+        periodic: false,
+    };
+    let report = curve_pullback::project(&curve, &surface, limits()).unwrap();
+    assert!(report.within_tolerance);
+    assert_eq!(report.evaluations, 0);
+    let pulled = report.pcurve.unwrap();
+    assert_eq!(pulled.control_points[1], vec![0.7 / 10., 2. / 6.]);
+    assert_eq!(pulled.knots, curve.knots);
+    assert_eq!(pulled.weights, curve.weights);
+}
 #[test]
 fn bounded_affine_proposal_needs_fresh_whole_original_curve_agreement() {
     let s=plane();

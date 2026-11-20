@@ -1,3 +1,5 @@
+import type { ContactPreview, SelectedContactRequest, contactExpectation } from './selectedEdgeContactPreview'
+import type { ArmRadius, SixArmRequest, SixArmPreview, SixArmBody, SixArmCheck } from './sixArmPreview'
 import type {
   ClosedSsBooleanRequest,
   ClosedSsNetworkBooleanReport,
@@ -66,7 +68,9 @@ import {
   type MaterialSegment,
   type MaterialChord,
 } from './solidMaterialVolume'
-import type { solidPartialAnnularPreview } from './solidPartialAnnularPreview'
+import type { prepareSolidCircularRim } from './solidExactCircularRim'
+import type { CircularRimWallOptions } from './geometry/brep'
+import type { solidAuditCircularRim, solidAuditCircularRimSeams, solidAuditCircularRimWall, solidCircularRimG2Preview, solidPartialAnnularPreview } from './solidPartialAnnularPreview'
 import { type ProfileIntersectionReport, type ProfileIntersectionOptions } from './geometry/profileIntersections'
 import type { TrimmedOffsetOptions, offsetTrimmedSolidCurve } from './solidTrimmedCurveOffset'
 import { solidDistanceExpectation, type SolidDistanceOptions, type SolidDistanceResult } from './solidDistance'
@@ -222,6 +226,7 @@ export type MainSolidJob =
     }
   | { kind: 'measureEdge'; body: DirectBody; edge: number; parameter: number }
   | { kind: 'displayMesh'; mesh: PolygonMesh; brep?: NurbsBrep; segments: number }
+  | { kind: 'displayMeshBatch'; items: { mesh: PolygonMesh; brep?: NurbsBrep; segments: number }[] }
   | {
       kind: 'restoreDocument'
       text: string
@@ -257,6 +262,11 @@ export type MainSolidJob =
   | { kind: 'profilePrepare'; document: DirectDocument; ids: string[]; tolerance: number }
   | { kind: 'profileEdit'; document: DirectDocument; options: SolidProfileEditOptions }
   | { kind: 'partialAnnularPreview'; body: DirectBody; edge: number; radius: number }
+  | { kind: 'circularRimG2Preview'; body: DirectBody; edges: number[]; setback: number }
+  | { kind: 'circularRimAudit'; body: DirectBody; edges: number[]; setback: number }
+  | { kind: 'circularRimSeamAudit'; body: DirectBody; edges: number[]; setback: number }
+  | { kind: 'circularRimApplication'; body: DirectBody; edges: number[]; setback: number; options: CircularRimWallOptions }
+  | { kind: 'circularRimWallAudit'; body: DirectBody; edges: number[]; setback: number; options: CircularRimWallOptions }
   | { kind: 'bodyEdit'; document: DirectDocument; options: SolidBodyEditOptions }
   | { kind: 'fullRound'; document: DirectDocument; options: SolidFullRoundOptions }
   | { kind: 'revolve'; document: DirectDocument; options: SolidRevolveOptions }
@@ -290,9 +300,14 @@ export type MainSolidJob =
   | { kind: 'periodicBand'; request: PeriodicBandRequest }
   | { kind: 'periodicStockIntersection'; request: PeriodicStockIntersectionRequest }
   | { kind: 'closedSsNetworkBoolean'; request: ClosedSsBooleanRequest }
+  | { kind: 'sixArmPreview'; request: SixArmRequest }
+  | { kind: 'sixArmCheck'; model: SixArmBody['model']; edgeIds: string[] }
+  | { kind: 'sixArmBody'; request: SixArmRequest }
   | { kind: 'isolatedSsContact'; request: IsolatedSsContactRequest }
   | { kind: 'frozenGraphBodyDisplay'; artifact: unknown; segments: number; options: FrozenGraphRestoreOptions }
+  | { kind: 'selectedContactPreview'; request: SelectedContactRequest }
   | { kind: 'frozenGraphBodyRestore'; artifact: unknown; options: FrozenGraphRestoreOptions }
+  | { kind: 'frozenGraphBodyExportStep'; artifact: unknown; options: FrozenGraphRestoreOptions }
   | {
       kind: 'sourceGraphG2Preview'
       sources: [NurbsSurface, NurbsSurface]
@@ -359,6 +374,7 @@ export const MAIN_SOLID_JOB_KINDS: Readonly<Record<MainSolidJob['kind'], true>> 
   primitive: true,
   rushGraphImport: true,
   displayMesh: true,
+  displayMeshBatch: true,
   restoreDocument: true,
   brepTool: true,
   curveChainInspection: true,
@@ -380,6 +396,11 @@ export const MAIN_SOLID_JOB_KINDS: Readonly<Record<MainSolidJob['kind'], true>> 
   bodyEdit: true,
   fullRound: true,
   partialAnnularPreview: true,
+  circularRimG2Preview: true,
+  circularRimAudit: true,
+  circularRimSeamAudit: true,
+  circularRimApplication: true,
+  circularRimWallAudit: true,
   revolve: true,
   extrusion: true,
   main: true,
@@ -402,6 +423,11 @@ export const MAIN_SOLID_JOB_KINDS: Readonly<Record<MainSolidJob['kind'], true>> 
   isolatedSsContact: true,
   frozenGraphBodyDisplay: true,
   frozenGraphBodyRestore: true,
+  frozenGraphBodyExportStep: true,
+  sixArmPreview: true,
+  sixArmCheck: true,
+  sixArmBody: true,
+  selectedContactPreview: true,
   sourceGraphG2Preview: true,
   g2RunoutSurface: true,
   transaction: true,
@@ -418,6 +444,11 @@ export interface MainSolidResults {
   periodicStockIntersection: PeriodicStockIntersectionReport
   frozenGraphBodyDisplay: FrozenGraphDisplay
   frozenGraphBodyRestore: FrozenGraphBody
+  frozenGraphBodyExportStep: string
+  sixArmPreview: SixArmPreview
+  sixArmCheck: SixArmCheck
+  sixArmBody: SixArmBody
+  selectedContactPreview: ContactPreview
   sourceGraphG2Preview: SourceGraphPreview
   offsetDeviation: OffsetDeviationReport
   profileBridgeChords: ProfileBridgeChordReport
@@ -436,6 +467,11 @@ export interface MainSolidResults {
   materialSegment: MaterialSegment
   materialChord: MaterialChord
   partialAnnularPreview: ReturnType<typeof solidPartialAnnularPreview>
+  circularRimG2Preview: ReturnType<typeof solidCircularRimG2Preview>
+  circularRimAudit: ReturnType<typeof solidAuditCircularRim>
+  circularRimSeamAudit: Awaited<ReturnType<typeof solidAuditCircularRimSeams>>
+  circularRimApplication: Awaited<ReturnType<typeof prepareSolidCircularRim>>
+  circularRimWallAudit: ReturnType<typeof solidAuditCircularRimWall>
   profileIntersections: ProfileIntersectionReport
   trimmedCurveOffset: ReturnType<typeof offsetTrimmedSolidCurve>
   curveChainInspection: import('./curveOffsetDiagnostics').CurveOffsetDiagnostics
@@ -468,6 +504,7 @@ export interface MainSolidResults {
   primitive: DirectDocument
   rushGraphImport: DirectDocument
   displayMesh: DisplayMesh
+  displayMeshBatch: (DisplayMesh | null)[]
   restoreDocument: DirectDocument
   brepTool: SolidBrepToolResult
   nurbsEdit: DirectDocument
@@ -529,7 +566,7 @@ export type MainSolidResponse = {
   version: 1
   id: number
   kind: MainSolidJob['kind']
-  timing?: { warmupMs: number; executeMs: number; prepareMs: number }
+  timing?: { warmupMs: number; executeMs: number; prepareMs: number; scenePhases?: Record<string, number> }
 } & (
   | { ok: true; result: MainSolidResults[keyof MainSolidResults] }
   | { ok: false; error: { name: string; message: string; code?: string; field?: string; target?: string[] } }
@@ -602,6 +639,11 @@ export type MainSolidExpectation =
       maxAgreementCells: number
     }
   | { kind: 'partialAnnularPreview'; id: string; bodyIdentity: string | undefined }
+  | { kind: 'circularRimG2Preview'; id: string; bodyIdentity: string | undefined }
+  | { kind: 'circularRimAudit'; id: string; bodyIdentity: string | undefined }
+  | { kind: 'circularRimSeamAudit'; id: string; bodyIdentity: string | undefined }
+  | { kind: 'circularRimApplication'; id: string; bodyIdentity: string | undefined; edgeIds: (string | undefined)[]; setback: number }
+  | { kind: 'circularRimWallAudit'; id: string; bodyIdentity: string | undefined; maxSineSquared: number }
   | {
       kind: 'trimmedCurveOffset'
       createdId: string
@@ -610,6 +652,7 @@ export type MainSolidExpectation =
       intersectionToleranceMm: number
     }
   | { kind: 'displayMesh'; triangles: number }
+  | { kind: 'displayMeshBatch'; triangles: number[] }
   | ({ kind: 'wholeWall' } & ReturnType<typeof wholeWallExpectation>)
   | ({ kind: 'materialWall' } & ReturnType<typeof materialWallExpectation>)
   | ({ kind: 'materialSegment' | 'materialChord' } & ReturnType<typeof materialExpectation>)
@@ -688,6 +731,10 @@ export type MainSolidExpectation =
         | 'closedSsNetworkBoolean'
         | 'frozenGraphBodyDisplay'
         | 'frozenGraphBodyRestore'
+        | 'sixArmPreview'
+        | 'sixArmCheck'
+        | 'sixArmBody'
+        | 'selectedContactPreview'
         | 'sourceGraphG2Preview'
         | 'profileBridgeChords'
         | 'expressionShellInspect'
@@ -726,6 +773,7 @@ export type MainSolidExpectation =
         | 'surfaceMesh'
         | 'surfaceBoundary'
         | 'displayMesh'
+        | 'displayMeshBatch'
         | 'brepTool'
         | 'truss'
         | 'trussField'
@@ -744,6 +792,11 @@ export type MainSolidExpectation =
         | 'profilePrepare'
         | 'profileIntersections'
         | 'partialAnnularPreview'
+        | 'circularRimG2Preview'
+        | 'circularRimAudit'
+        | 'circularRimSeamAudit'
+        | 'circularRimWallAudit'
+        | 'circularRimApplication'
       >
     }
   | {
@@ -758,6 +811,10 @@ export type MainSolidExpectation =
   | ({ kind: 'closedSsNetworkBoolean' } & ReturnType<typeof closedSsNetworkBooleanExpectation>)
   | { kind: 'frozenGraphBodyDisplay'; expected: FrozenGraphExpectation; segments: number }
   | { kind: 'frozenGraphBodyRestore'; expected: FrozenGraphExpectation }
+  | { kind: 'sixArmPreview'; arms: ArmRadius[] }
+  | { kind: 'sixArmCheck'; edgeIds: string[] }
+  | { kind: 'sixArmBody'; arms: ArmRadius[] }
+  | { kind: 'selectedContactPreview'; expected: ReturnType<typeof contactExpectation> }
   | { kind: 'sourceGraphG2Preview'; options: SourceGraphPreviewOptions & { maxWork: number } }
   | {
       kind: 'g2RunoutSurface'

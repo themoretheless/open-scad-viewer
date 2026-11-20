@@ -146,6 +146,19 @@ pub fn plan_trihedral_setbacks(
     runout_mm: f64,
     max_work: usize,
 ) -> Result<TrihedralSetbacks> {
+    if requested.len() != 3 {
+        return Err(refuse("Need three selected edges"));
+    }
+    plan_convex_corner_setbacks(source, shell, vertex, requested, runout_mm, max_work)
+}
+
+/// Locate the intersections of neighboring contact offsets on the reference
+/// planes of a convex, fully selected 3..16-edge corner. Every other incident
+/// plane must strictly contain the forward ray in its material half-space.
+pub fn plan_convex_corner_setbacks(
+    source: &Model, shell: usize, vertex: usize, requested: &[EdgeRadius],
+    runout_mm: f64, max_work: usize,
+) -> Result<TrihedralSetbacks> {
     if !(1..=1000000).contains(&max_work) || !runout_mm.is_finite() || runout_mm <= 0. {
         return Err(refuse("Need bounded work and positive explicit runout"));
     }
@@ -170,8 +183,9 @@ pub fn plan_trihedral_setbacks(
         .iter()
         .find(|c| c.vertex == vertex)
         .ok_or_else(|| refuse("Missing selected corner"))?;
-    if corner.incident.len() != 3 || corner.selected.len() != 3 || network.edges.len() != 3 {
-        return Err(refuse("Need all three edges of a trihedral corner"));
+    let count = requested.len();
+    if !(3..=16).contains(&count) || corner.incident.len() != count || corner.selected.len() != count {
+        return Err(refuse("Need all incident edges of one bounded corner"));
     }
     let mut budget = Budget {
         used: network.topology_visits,
@@ -200,17 +214,21 @@ pub fn plan_trihedral_setbacks(
             faces.entry(f).or_default().push(e.edge);
         }
     }
-    if faces.len() != 3 || faces.values().any(|v| v.len() != 2) {
-        return Err(refuse("Support incidence is not trihedral"));
+    if faces.len() != count || faces.values().any(|v| v.len() != 2) {
+        return Err(refuse("Expected two selected rays per corner face"));
     }
     let mut planes = BTreeMap::new();
     for f in faces.keys() {
         planes.insert(*f, plane(source, shell, *f, origin, &mut budget)?);
     }
     for e in &network.edges {
-        let third = *faces.keys().find(|f| !e.supports.contains(f)).unwrap();
-        if dot(planes[&third].normal, rays[&e.edge])?.hi >= 0. {
-            return Err(refuse("Corner is not proved locally convex"));
+        for (face, plane) in &planes {
+            if !e.supports.contains(face) {
+                budget.visit()?;
+                if dot(plane.normal, rays[&e.edge])?.hi >= 0. {
+                    return Err(refuse("Corner is not proved locally convex"));
+                }
+            }
         }
     }
     let mut offsets = BTreeMap::new();

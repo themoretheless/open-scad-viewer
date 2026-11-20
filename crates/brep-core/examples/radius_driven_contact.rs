@@ -6,6 +6,14 @@ use brep_core::{fillet_contact, fillet_radius, region_replacement};
 use nurbs_core::offset::fillet_surfaces::{FilletOptions, RadiusLaw};
 fn main() {
     let (source, request, _, _) = fixture::fixture();
+    if std::env::args().nth(1).as_deref() == Some("--preview-request") {
+        let input = value_codec::json!({"op":"brep_selected_edge_contact_preview",
+            "edgeId":source.1.edges[request.edge].to_string(), "shellId":source.1.shells[0].to_string(),
+            "radiusMm":request.radius_mm, "domains":[[0.45,1.55,0.,1.],[0.45,1.55,0.,1.]],
+            "sides":[1.,-1.], "model":source});
+        println!("{}", value_codec::to_string(&input).unwrap());
+        return;
+    }
     let plan = region_replacement::plan_radius_network(&source, 0, &[request], 10000).unwrap();
     let supports = plan.edges[0].supports.map(|f| &source.faces[f].surface);
     let sections = std::env::var("CONTACT_SECTIONS").ok()

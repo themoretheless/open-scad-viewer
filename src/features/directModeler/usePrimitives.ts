@@ -149,6 +149,7 @@ export function usePrimitives(options: PrimitivesOptions) {
   }
   const primitiveWorker = createSolidPreviewWorker(),
     primitivePending = ref(false)
+  watch(error, () => { failedPrimitive.value = null }, { flush: 'sync' })
   let primitiveGeneration = 0
   function cancelPrimitive() {
     primitiveGeneration++
@@ -244,7 +245,6 @@ export function usePrimitives(options: PrimitivesOptions) {
       if (current()) {
         const message = e instanceof Error ? e.message : String(e),
           code = e && typeof e === 'object' && 'code' in e && typeof e.code === 'string' ? e.code : ''
-        failedPrimitive.value = kind
         primitiveG2Invalid.value =
           kind === 'tube' &&
           primitiveG2Enabled.value &&
@@ -258,6 +258,7 @@ export function usePrimitives(options: PrimitivesOptions) {
           code,
           presentKernelError(e, label('ru', 'en') === 'ru' ? 'ru' : 'en').message,
         )
+        failedPrimitive.value = kind
       }
     } finally {
       if (generation === primitiveGeneration) primitivePending.value = false

@@ -1,6 +1,8 @@
 #[path = "../examples/support/nurbs_contact_stock.rs"]
 mod rational;
-use brep_core::{Model, edge_partition::root_interval as roots, feature_ops::edge_partition::Limits};
+use brep_core::{
+    Model, edge_partition::root_interval as roots, feature_ops::edge_partition::Limits,
+};
 fn cutter(z: f64) -> (Model, usize) {
     let m = brep_core::cuboid([-20., -20., z], [20., 20., z + 0.5]).unwrap();
     let f = m
@@ -92,6 +94,30 @@ fn both_original_roots_own_the_middle_edge_and_both_neighboring_faces() {
         "nested-root-middle",
     );
     assert_eq!(second.model().faces, source.faces);
+}
+
+#[test]
+fn retained_curve_identity_and_cutter_root_bounds_share_the_same_middle_edge() {
+    let source = brep_core::cuboid([0.; 3], [4., 8., 16.]).unwrap();
+    let edge = source
+        .edges
+        .iter()
+        .position(|edge| {
+            let [start, end] = edge.vertices.map(|vertex| source.vertices[vertex].point[2]);
+            start == 0. && end == 16.
+        })
+        .unwrap();
+    let retained = check(&source, edge, 4., 12., "exact-cutter-roots");
+    let proof = retained
+        .exact_middle_world_restriction(1_000_000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(proof.range(), [0.25, 0.75]);
+    for (parameter, band) in proof.range().into_iter().zip(retained.root_parameters()) {
+        assert!(band[0] <= parameter && parameter <= band[1]);
+    }
+    assert_eq!(proof.source(), &source.edges[edge].curve);
+    proof.reverify(1_000_000).unwrap();
 }
 #[test]
 fn rational_shared_edge_with_independent_nonunit_clocks_keeps_root_end_ownership() {

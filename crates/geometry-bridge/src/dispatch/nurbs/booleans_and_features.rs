@@ -242,6 +242,18 @@ fn handle_boolean(op: &str, v: &Value) -> Result<Value> {
             )?;
             general_nurbs_boolean_value(model, certificate)
         }
+        "brep_nurbs_boolean" if v["representation"].as_str() == Some("exact") => {
+            let a: brep_core::ExactModel = field(v, "a")?;
+            let b: brep_core::ExactModel = field(v, "b")?;
+            let operation = operation_str(v)?;
+            let result = match (&a, &b) {
+                (brep_core::ExactModel::Nurbs(a), brep_core::ExactModel::Nurbs(b)) => {
+                    brep_core::ExactModel::Nurbs(crate::curved_boolean(a, b, operation)?)
+                }
+                _ => brep_core::boolean(&a, &b, operation)?,
+            };
+            encode(result)
+        }
         "brep_nurbs_boolean" => encode(crate::curved_boolean(
             &field(v, "a")?,
             &field(v, "b")?,

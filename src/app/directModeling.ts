@@ -1,3 +1,5 @@
+import { restoreFrozenGraphBody, type FrozenGraphBody } from '../kernel/frozenGraphBody'
+import { isDirectExactCircularRim, type DirectExactCircularRim } from './directExactCircularRim'
 import { isDirectExactFullRound } from './directExactFullRound'
 import { countOperation } from '../dev/operationCounters'
 import { packHistoryText, unpackHistoryText, sweepHistoryTextPool, type HistoryText } from './historyText'
@@ -74,6 +76,7 @@ export interface DirectBody {
   livePattern?: import('./liveBodyPattern').LiveBodyPattern
   /** Native Full Round history; `mesh` is its display cache and `brep` is absent. */
   exactFullRound?: import('./directExactFullRound').DirectExactFullRound
+  exactCircularRim?: DirectExactCircularRim
 }
 /** A group owns the source its bodies were built from, so it stays editable and rebuildable. */
 export interface DirectGroup {
@@ -98,7 +101,13 @@ export interface DirectInterchangeMetadata {
     lod0ShellCacheKeys?: string[]
   }
 }
+export interface DirectFrozenGraphBody {
+  id: string
+  name: string
+  artifact: FrozenGraphBody["artifact"]
+}
 export interface DirectDocument {
+  frozenGraphBodies?: DirectFrozenGraphBody[]
   sourceBodies?: SourceBodyRecord[]
   version: 1
   blenderProjectId?: string
@@ -207,7 +216,9 @@ function* directDocumentValidation(
   if (d.units !== undefined) parseDocumentLengthUnit(d.units)
   if (d.sourceBodies !== undefined && (!Array.isArray(d.sourceBodies) || d.sourceBodies.length > 200))
     throw Error('Invalid source Body collection.')
-  const sourceCount = d.sourceBodies?.length ?? 0
+  if (d.frozenGraphBodies !== undefined && (!Array.isArray(d.frozenGraphBodies) || d.frozenGraphBodies.length > 200))
+    throw Error('Invalid exact graph body collection.')
+  const sourceCount = (d.sourceBodies?.length ?? 0) + (d.frozenGraphBodies?.length ?? 0)
   let instanceCount = 0
   for (const body of d.bodies) if (body?.instance) instanceCount++
   if (instanceCount > MAX_DIRECT_INSTANCES || d.sketches.length + d.bodies.length - instanceCount + sourceCount > 200)
@@ -324,6 +335,15 @@ function* directDocumentValidation(
     qualifySourceBodyRecord(source)
     yield
   }
+  for (const body of d.frozenGraphBodies ?? []) {
+    checkObjectIdentity(body)
+    try {
+      body.artifact = restoreFrozenGraphBody(body.artifact).artifact
+    } catch (cause) {
+      throw new Error(`Exact graph body ${body.id}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+    }
+    yield
+  }
   for (const s of d.sketches) {
     if (s.supportBodyId !== undefined && (typeof s.supportBodyId !== 'string' || s.supportBodyId.length > 200))
       throw new Error('Invalid sketch support body.')
@@ -396,6 +416,8 @@ function* directDocumentValidation(
     }
     if (b.exactFullRound !== undefined && (!isDirectExactFullRound(b.exactFullRound) || b.brep || b.instance))
       throw new Error('Invalid Full Round body history.')
+    if (b.exactCircularRim !== undefined && (!isDirectExactCircularRim(b.exactCircularRim) || b.brep || b.instance || b.exactFullRound))
+      throw new Error('Invalid exact circular rim body.')
     // A compact instance omits both caches. Partially supplied caches still fail validation.
     if (b.instance && b.mesh === undefined && b.brep === undefined) {
       yield
@@ -527,7 +549,7 @@ function* directDocumentValidation(
   const pivots = validatePivots(
     d.pivots,
     new Set(
-      [...d.sketches, ...d.bodies, ...(d.curves ?? []), ...(d.surfaces ?? []), ...(d.sourceBodies ?? [])].map(
+      [...d.sketches, ...d.bodies, ...(d.curves ?? []), ...(d.surfaces ?? []), ...(d.sourceBodies ?? []), ...(d.frozenGraphBodies ?? [])].map(
         o => (o as { id: string }).id,
       ),
     ),
@@ -636,7 +658,7 @@ const aabbFromBrep = (brep: NurbsBrep): { inner: Aabb; outer: Aabb } => {
 
 /** Inactive snapshots retain compact text only; at most one current state owns geometry. */
 type DirectSnapshot = HistoryText
-const HISTORY_COLLECTIONS: ReadonlySet<string> = new Set(['sketches', 'bodies', 'curves', 'surfaces', 'sourceBodies'])
+const HISTORY_COLLECTIONS: ReadonlySet<string> = new Set(['sketches', 'bodies', 'curves', 'surfaces', 'sourceBodies', 'frozenGraphBodies'])
 /** One collection item exactly as `serializeDirectDocument` writes it. */
 const serializeDocumentItem = (key: string, item: unknown): string => {
   if (key === 'bodies' && item && typeof item === 'object' && (item as DirectBody).instance) {
@@ -859,7 +881,7 @@ export class DirectHistory {
     // Reading identities must not resolve every linked instance on the UI thread.
     const d =
       this.current.document ?? this.current.restored ?? (JSON.parse(unpackHistoryText(this.current)) as DirectDocument)
-    return [...d.bodies, ...d.sketches, ...(d.curves ?? []), ...(d.surfaces ?? []), ...(d.sourceBodies ?? [])].map(
+    return [...d.bodies, ...d.sketches, ...(d.curves ?? []), ...(d.surfaces ?? []), ...(d.sourceBodies ?? []), ...(d.frozenGraphBodies ?? [])].map(
       object => object.id,
     )
   }

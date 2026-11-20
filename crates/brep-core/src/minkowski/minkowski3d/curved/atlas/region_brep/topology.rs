@@ -10,7 +10,7 @@ pub(super) fn assemble(
     Vec<AlgebraicRegionSeam>,
     Vec<Vec<u32>>,
 )> {
-    assemble_recipe(p, selected, orientation, lower_orientation, false)
+    assemble_recipe(p, selected, orientation, lower_orientation, false, false)
 }
 pub(super) fn with_side_boundaries(
     p: &domains::DomainPartition,
@@ -22,14 +22,15 @@ pub(super) fn with_side_boundaries(
     Vec<AlgebraicRegionSeam>,
     Vec<Vec<u32>>,
 )> {
-    assemble_recipe(p, selected, orientation, lower_orientation, true)
+    assemble_recipe(p, selected, orientation, lower_orientation, true, false)
 }
-fn assemble_recipe(
+pub(super) fn assemble_recipe(
     p: &domains::DomainPartition,
     selected: &[u32],
     orientation: bool,
     lower_orientation: bool,
     side_boundaries: bool,
+    triangle_walls: bool,
 ) -> Result<(
     Vec<AlgebraicRegionFace>,
     Vec<AlgebraicRegionSeam>,
@@ -72,14 +73,16 @@ fn assemble_recipe(
             // Opposite source signs on the two open cells force exact F=0
             // on their complete common arc by continuity. No point sample
             // or root-interval midpoint is used to assert surface equality.
-            if uses.len() != 2
+            if (uses.len() != 2 && !(triangle_walls && uses.len() == 1))
                 || (!side_boundaries
                     && uses
                         .iter()
                         .filter(|(f, _)| !chosen.contains(f))
                         .any(|(f, _)| p.faces[*f as usize].signs[0] != -1))
             {
-                return Err(fail("selected region exposes a nonintersection or triangle boundary; independent side caps are required"));
+                return Err(fail(
+                    "selected region exposes a nonintersection or triangle boundary; independent side caps are required",
+                ));
             }
             boundary.insert(id as u32, (kept[0].0, kept[0].1));
         } else if kept.len() > 2 {

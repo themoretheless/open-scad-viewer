@@ -74,6 +74,9 @@ pub struct OriginalGraphPiece {
 pub struct OriginalFacePairGraph {
     pub faces: [usize; 2],
     pub separating_axis: Option<usize>,
+    /// U-major, V-minor active cells on each carrier, first carrier outermost.
+    /// Each axis witnesses strict separation of that pair of closed cell hulls.
+    pub knot_cell_separating_axes: Vec<u8>,
     pub source_order_swapped: bool,
     pub branches: Vec<ss::OriginalPhysicalFiberBranch>,
     pub events: Vec<OriginalGraphEvent>,

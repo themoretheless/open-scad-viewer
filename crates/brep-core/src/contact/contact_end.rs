@@ -181,9 +181,28 @@ pub fn connect(
         max_cells - cells,
     )?;
     cells += lift.cells;
-    let curve = lift
+    let mut curve = lift
         .curve
         .ok_or_else(|| unproven("End-curve construction/lift remains unresolved"))?;
+    // A shared skin station on a coordinate end plane can acquire a small
+    // plane-normal error when the rational isocurve is divided by its weights.
+    // Restore the end plane before projecting, then qualify both actual lifts.
+    let station = &skin_pcurve.control_points;
+    if (0..2).any(|axis| station[0][axis] == station[1][axis]) {
+        for axis in 0..3 {
+            let coordinate = endpoints[0][axis];
+            if endpoints[1][axis] == coordinate
+                && face.surface.control_points.iter().flatten().all(|p| p[axis] == coordinate)
+                && curve.control_points.iter().all(|p| {
+                    (p[axis] - coordinate).abs() <= tolerance_mm * 1e-3
+                })
+            {
+                for point in &mut curve.control_points {
+                    point[axis] = coordinate;
+                }
+            }
+        }
+    }
     if cells == max_cells {
         return Err(unproven("No end-face pullback work remains"));
     }

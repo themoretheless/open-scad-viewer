@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { loadQualificationPlaywrightPackage } from './qualificationPlaywrightPackage.mjs'
-const root = path.resolve('dist'),
+const root = path.resolve(process.env.SOLID_QUALIFICATION_DIST ?? 'dist'),
   directory = path.resolve(process.argv[2] ?? '/tmp/solid-draft-lease')
 await mkdir(directory, { recursive: true })
 const server = createServer(async (req, res) => {
@@ -167,10 +167,14 @@ try {
   const item = await download
   await item.saveAs(path.join(directory, 'conflict-copy.json'))
   const copyDoc = normalize(JSON.parse(await readFile(path.join(directory, 'conflict-copy.json'), 'utf8')))
-  assert.equal(copyDoc.bodies.length, local.bodies.length)
+  assert.deepEqual(copyDoc, local)
   await loser.screenshot({ path: path.join(directory, 'conflict-copies.png') })
   await dialog.getByRole('button', { name: 'Закрыть', exact: true }).last().click()
   await dialog.waitFor({ state: 'hidden' })
+  // Load the published version before restoring, so a no-op cannot pass.
+  await loser.reload()
+  await saved(loser)
+  assert.deepEqual(await exportDoc(loser, 'published-before-restore.json'), afterExpiry)
   // Restore makes the copy the open document through local history; Undo returns to the previous model.
   await openMenu(loser)
   await region(loser).getByRole('button', { name: 'Конфликтные копии черновика…', exact: true }).click()
@@ -180,11 +184,13 @@ try {
   await loser.waitForFunction(() => !document.querySelector('[aria-label="history-restore"]'))
   if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Закрыть', exact: true }).last().click()
   const restored = await exportDoc(loser, 'restored.json')
-  assert.equal(restored.bodies.length, copyDoc.bodies.length)
-  assert.deepEqual(
-    restored.bodies.map(b => b.kind ?? b.type),
-    copyDoc.bodies.map(b => b.kind ?? b.type),
-  )
+  assert.deepEqual(restored, copyDoc)
+  await region(loser).getByRole('button',{name:'↶',exact:true}).click()
+  await saved(loser)
+  assert.deepEqual(await exportDoc(loser,'restore-undone.json'), afterExpiry)
+  await region(loser).getByRole('button',{name:'↷',exact:true}).click()
+  await saved(loser)
+  assert.deepEqual(await exportDoc(loser,'restore-redone.json'), copyDoc)
   // Delete removes the copy from the list.
   await openMenu(loser)
   await region(loser).getByRole('button', { name: 'Конфликтные копии черновика…', exact: true }).click()
@@ -205,6 +211,7 @@ try {
     conflictCopyListed: true,
     conflictCopyDownloaded: true,
     conflictCopyRestored: true,
+    wholeDocumentUndoRedo: true,
     conflictCopyDeleted: true,
   }
   await writeFile(path.join(directory, 'draft-lease-browser.json'), JSON.stringify(report, null, 2) + '\n')

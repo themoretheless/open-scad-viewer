@@ -187,6 +187,9 @@ it('validates rejected worker receipts before the interface reads diagnostic fie
     (v: typeof result) => Reflect.deleteProperty(v.runoutReport, 'fields'),
     (v: typeof result) => Object.assign(v.runoutReport, { method: 'native-original-support-G2-runout/1' }),
     (v: typeof result) => (v.runoutReport.fields[0]!.patch = 2),
+    (v: typeof result) => Object.assign(v.runoutReport.fields[0]!, { witnessUv: [NaN, 0] }),
+    (v: typeof result) => Object.assign(v.runoutReport.fields[0]!, { witnessCurvature: [12, 11] }),
+    (v: typeof result) => Object.assign(v.runoutReport.fields[0]!, { witnessCurvature: [9, 12] }),
   ]) {
     const bad = structuredClone(result)
     mutate(bad)

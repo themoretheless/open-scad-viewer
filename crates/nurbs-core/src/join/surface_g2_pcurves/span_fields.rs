@@ -4,6 +4,9 @@ use super::*;
 mod field;
 #[path = "span_fields/mean_value.rs"]
 mod mean_value;
+#[path = "span_fields/frontier.rs"]
+mod frontier;
+use frontier::Frontier;
 /// Every original one-sided field is enclosed. No C2 chart join or pole
 /// quotient follows; callers must prove those independently.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,6 +17,8 @@ pub enum FieldDecision {
 }
 pub struct FieldCoverage {
     pub positions: Positions,
+    /// Closed normalized interval covered by the shape-field bounds.
+    pub range: [f64; 2],
     pub decision: FieldDecision,
     pub branches: [BranchBounds; 2],
     pub orientation: Option<Orientation>,
@@ -78,46 +83,52 @@ pub fn inspect_span_fields(
     max_cells: usize,
     max_exact: u64,
 ) -> Result<FieldCoverage> {
+    inspect_span_fields_on_range(seam, tolerance, [0., 1.], max_cells, max_exact)
+}
+
+/// Prove shape-field coverage only on the given normalized edge interval.
+/// Edge positions are still verified over the entire authored correspondence.
+pub fn inspect_span_fields_on_range(
+    seam: super::PcurveSeam<'_>,
+    tolerance: super::G2PcurveTolerance,
+    range: [f64; 2],
+    max_cells: usize,
+    max_exact: u64,
+) -> Result<FieldCoverage> {
     let super::PcurveSeam { curve: c, pcurves: p, surfaces: s, reversed: reverse } = seam;
     let super::G2PcurveTolerance { position, normal, curvature } = tolerance;
     check(
         normal.is_finite()
             && (0. ..=2.).contains(&normal)
             && curvature.is_finite()
-            && curvature >= 0.,
+            && curvature >= 0.
+            && 0. <= range[0]
+            && range[0] < range[1]
+            && range[1] <= 1.,
         "Invalid span field shape tolerances",
     )?;
     let positions = verify_positions(c, p, s, reverse, position, max_cells, max_exact)?;
     let mut work = positions.cells;
     let mut witnesses = [[0_f64; 2]; 2];
-    let mut cells = vec![Cell {
-        t: [0., 1.],
-        upper: None,
-    }];
+    let mut initial = Cell { t: range, upper: None };
     if positions.proven
         && work < max_cells
         && !s.iter().any(|s| s.periodic_u || s.periodic_v)
         && !p.iter().any(|p| p.periodic)
     {
-        cells[0] = cell(
+        initial = cell(
             super::SeamCharts { p, s, reverse },
-            [0., 1.],
+            range,
             [normal, curvature],
             &mut witnesses,
             &mut work,
             max_cells,
         )?;
     }
+    let mut frontier = Frontier::default();
+    frontier.push(initial);
     loop {
-        let upper = cells.iter().try_fold([[0_f64; 2]; 2], |mut u, c| {
-            let b = c.upper?;
-            for k in 0..2 {
-                for j in 0..2 {
-                    u[k][j] = u[k][j].max(b[k][j]);
-                }
-            }
-            Some(u)
-        });
+        let upper = frontier.maxima();
         let orientation = upper
             .and_then(|u| (0..2).find(|&k| u[k][0] <= normal && u[k][1] <= curvature))
             .map(|k| {
@@ -141,8 +152,9 @@ pub fn inspect_span_fields(
         } else {
             None
         };
-        let result = |decision| FieldCoverage {
+        let result = |decision, frontier: &Frontier| FieldCoverage {
             positions: positions.clone(),
+            range,
             decision,
             branches: std::array::from_fn(|k| BranchBounds {
                 normal_lower: witnesses[k][0],
@@ -157,7 +169,7 @@ pub fn inspect_span_fields(
             },
             one_sided_regular: upper.is_some(),
             cells: work,
-            pending: cells
+            pending: frontier
                 .iter()
                 .filter(|c| {
                     c.upper.is_none_or(|u| {
@@ -167,13 +179,13 @@ pub fn inspect_span_fields(
                 .count(),
         };
         if let Some(decision) = decision {
-            return Ok(result(decision));
+            return Ok(result(decision, &frontier));
         }
-        let index = select_split_cell(&cells, failed, normal, curvature);
-        let old = &cells[index];
+        let index = frontier.next(upper, failed, [normal, curvature]);
+        let old = frontier.get(index);
         let mid = old.t[0] * 0.5 + old.t[1] * 0.5;
         if !(old.t[0] < mid && mid < old.t[1]) {
-            return Ok(result(FieldDecision::Unresolved));
+            return Ok(result(FieldDecision::Unresolved, &frontier));
         }
         let range = old.t;
         let left = cell(super::SeamCharts { p, s, reverse }, [range[0], mid], [normal, curvature], &mut witnesses, &mut work, max_cells)?;
@@ -184,34 +196,10 @@ pub fn inspect_span_fields(
         if work == max_cells && right.upper.is_none() {
             continue;
         }
-        cells.swap_remove(index);
-        cells.push(left);
-        cells.push(right);
+        frontier.replace(index, left, right);
     }
 }
 
-fn select_split_cell(cells: &[Cell], failed: [bool; 2], normal: f64, curvature: f64) -> usize {
-    let unresolved = cells
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| {
-            c.upper.is_none_or(|u| {
-                !(0..2).any(|k| !failed[k] && u[k][0] <= normal && u[k][1] <= curvature)
-            })
-        })
-        .max_by(|(_, a), (_, b)| (a.t[1] - a.t[0]).total_cmp(&(b.t[1] - b.t[0])))
-        .map(|(i, _)| i);
-    // Cells may each admit a different orientation. Then refine the
-    // longest cell until one coherent whole-trace sign is bounded.
-    unresolved.unwrap_or_else(|| {
-        cells
-            .iter()
-            .enumerate()
-            .max_by(|(_, a), (_, b)| (a.t[1] - a.t[0]).total_cmp(&(b.t[1] - b.t[0])))
-            .unwrap()
-            .0
-    })
-}
 #[cfg(test)]
 #[path = "span_fields/tests.rs"]
 mod tests;

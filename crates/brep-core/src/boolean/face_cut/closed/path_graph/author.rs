@@ -119,7 +119,11 @@ pub(super) fn author(
         children: face_identities.clone(),
     });
     model.refresh_change_set(&[source]);
-    model.validate()?;
+    if source.has_active_edge_intervals() {
+        model.validate_active_edge_geometry()?;
+    } else {
+        model.validate()?;
+    }
     if !model.persistent_naming_complete() {
         return Err(unproven("Path graph lost persistent naming"));
     }

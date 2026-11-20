@@ -127,6 +127,15 @@ impl Patch {
         let d0 = add(&add(&[Q::one()], &h2, 1, b)?, &a2, 1, b)?;
         let numerator = product(&w2, &d0, b)?;
         let denominator = elevate(&h2, numerator.len() - 1, b)?;
+        let urange = [b.authored(domain[0][0])?, b.authored(domain[0][1])?];
+        let (numerator, denominator) = if domain[0] == [0., 1.] {
+            (numerator, denominator)
+        } else {
+            (
+                restrict(&numerator, &urange[0], &urange[1], b)?,
+                restrict(&denominator, &urange[0], &urange[1], b)?,
+            )
+        };
         if numerator.iter().any(|x| !x.is_positive()) {
             return Ok(None);
         }
@@ -152,10 +161,6 @@ impl Patch {
         } else {
             None
         };
-        let urange = [b.authored(domain[0][0])?, b.authored(domain[0][1])?];
-        // Positive denominator Bernstein coefficients make the rational curve
-        // a convex combination of these coefficient ratios. Use its full
-        // patch-U range; this remains conservative for any requested subset.
         let u_hull = |a: &[Q], b: &mut Budget| hull(&restrict(a, &urange[0], &urange[1], b)?, b);
         let h = u_hull(&h, b)?;
         let hpw = u_hull(&hpw, b)?;
@@ -172,6 +177,14 @@ impl Patch {
             .collect::<Result<Vec<_>>>()?;
         let transverse_residual = add(&[-Q::one(), Q::one()], &half_pv, -1, b)?;
         let transverse_residual = hull(&restrict(&transverse_residual, &pr[0], &pr[1], b)?, b)?;
+        // (2v-1)^2 + 1 - 2 phi(v): cancel shared transverse dependence
+        // before enclosing the requested interval.
+        let twice_phi = self.profile.iter()
+            .map(|x| b.keep(x * Q::from_integer(2.into())))
+            .collect::<Result<Vec<_>>>()?;
+        let two = Q::from_integer(2.into());
+        let radial_residual = add(&[two.clone(), Q::zero(), two], &twice_phi, -1, b)?;
+        let radial_residual = hull(&restrict(&radial_residual, &pr[0], &pr[1], b)?, b)?;
         let phi = hull(&restrict(&self.profile, &pr[0], &pr[1], b)?, b)?;
         let pv = hull(&restrict(&pv, &pr[0], &pr[1], b)?, b)?;
         let pvv = hull(&restrict(&pvv, &pr[0], &pr[1], b)?, b)?;
@@ -193,10 +206,7 @@ impl Patch {
         // Source-normal intersection center has homogeneous numerator
         // (u*h+a0*w, 0, q*h-h*h*w-w), denominator h. The following bound
         // eliminates h from the radial residual, so the flat limit stays finite.
-        let residual = square(x)?
-            .add(I::point(1.))?
-            .sub(phi.mul(I::point(2.))?)?
-            .add(h2.mul(square(I::point(1.).sub(phi)?)?)?)?;
+        let residual = radial_residual.add(h2.mul(square(I::point(1.).sub(phi)?)?)?)?;
         let radial = w.mul(h)?.mul(residual)?;
         let radial_distance_error_upper = radial.lo.abs().max(radial.hi.abs());
         check(

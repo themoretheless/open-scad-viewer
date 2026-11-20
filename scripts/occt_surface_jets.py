@@ -1,9 +1,16 @@
 """Independent OpenCascade conversion and world-curvature helpers."""
 import math
-from OCP.Geom import Geom_BSplineSurface,Geom_BSplineCurve
-from OCP.TColgp import TColgp_Array2OfPnt,TColgp_Array1OfPnt
-from OCP.TColStd import TColStd_Array2OfReal,TColStd_Array1OfReal,TColStd_Array1OfInteger
 from OCP.gp import gp_Pnt,gp_Vec
+
+try:
+    from OCP.collections import (
+        Array1_double as TColStd_Array1OfReal, Array1_int as TColStd_Array1OfInteger,
+        Array1_gp_Pnt as TColgp_Array1OfPnt, Array2_gp_Pnt as TColgp_Array2OfPnt,
+        Array2_double as TColStd_Array2OfReal,
+    )
+except ImportError:
+    from OCP.TColStd import TColStd_Array1OfReal, TColStd_Array1OfInteger, TColStd_Array2OfReal
+    from OCP.TColgp import TColgp_Array1OfPnt, TColgp_Array2OfPnt
 
 def knots(values):
     unique=[];counts=[]
@@ -15,6 +22,7 @@ def knots(values):
     return k,n
 
 def surface(s):
+    from OCP.Geom import Geom_BSplineSurface
     pts=s['controlPoints'];a=TColgp_Array2OfPnt(1,len(pts),1,len(pts[0]));w=TColStd_Array2OfReal(1,len(pts),1,len(pts[0]))
     for i,row in enumerate(pts,1):
         for j,p in enumerate(row,1):a.SetValue(i,j,gp_Pnt(*p));w.SetValue(i,j,s['weights'][i-1][j-1])
@@ -22,6 +30,7 @@ def surface(s):
     return Geom_BSplineSurface(a,w,ku,kv,mu,mv,s['degreeU'],s['degreeV'],False,False)
 
 def curve(c):
+    from OCP.Geom import Geom_BSplineCurve
     a=TColgp_Array1OfPnt(1,len(c['controlPoints']));w=TColStd_Array1OfReal(1,len(c['weights']))
     for i,(p,v) in enumerate(zip(c['controlPoints'],c['weights']),1):a.SetValue(i,gp_Pnt(*(p if len(p)==3 else p+[0.])));w.SetValue(i,v)
     k,m=knots(c['knots']);return Geom_BSplineCurve(a,w,k,m,c['degree'],False)

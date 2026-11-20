@@ -68,6 +68,51 @@ fn watertight(m: &Model) {
         crate::watertight::Closure::WithinTolerance
     );
 }
+
+#[test]
+fn distinct_loop_bridges_keep_active_world_and_uv_intervals() {
+    for two_holes in [false, true] {
+        let (mut model, paths) = fixture(two_holes);
+        let face = &model.faces[0];
+        let edge = std::iter::once(face.outer).chain(face.holes.iter().copied())
+            .flat_map(|wire| &model.loops[wire].coedges)
+            .find(|coedge| model.edges[coedge.edge].vertices[usize::from(coedge.reversed)] == paths[0].endpoints[0])
+            .unwrap().edge;
+        let extend = |curve: &Curve, start, end| {
+            let point = |t: f64| curve.control_points[0].iter().zip(&curve.control_points[1])
+                .map(|(a, b)| a + t * (b - a)).collect();
+            Curve::from_polyline(vec![point(start), point(end)]).unwrap()
+        };
+        model.edges[edge].curve = extend(&model.edges[edge].curve, -0.25, 1.75);
+        let world_range = [0.125, 0.625];
+        let uv_range = [0.75, 0.25];
+        for use_ in model.loops.iter_mut().flat_map(|wire| &mut wire.coedges) {
+            if use_.edge == edge {
+                let uv = extend(&use_.pcurve.reverse().unwrap(), -0.5, 1.5);
+                *use_ = Coedge::new(edge, use_.reversed, uv)
+                    .with_edge_interval(brep_topology::CoedgeTrim {
+                        curve_parameter: world_range,
+                        pcurve_parameter: uv_range,
+                        periodic_lift: [[0; 2]; 2],
+                    }).unwrap();
+            }
+        }
+        let original = model.clone();
+        let cut = partition_bridges(&model, 0, &paths, 1e-8, Default::default()).unwrap();
+        assert_eq!(cut.model.faces.len(), model.faces.len() + 1);
+        assert_eq!(cut.model.1.edges[edge], model.1.edges[edge]);
+        assert_eq!(cut.model.edges[edge].curve, model.edges[edge].curve);
+        let uses = cut.model.loops.iter().flat_map(|wire| &wire.coedges)
+            .filter(|coedge| coedge.edge == edge).collect::<Vec<_>>();
+        assert_eq!(uses.len(), 2);
+        assert!(uses.iter().all(|coedge| coedge.edge_interval() == Some(world_range)
+            && coedge.trim().unwrap().pcurve_parameter == uv_range));
+        let closure = crate::watertight::inspect_active_edges_with_exact(&cut.model, 100_000, 100_000).unwrap();
+        assert_eq!(closure.closure.status, crate::watertight::Closure::WithinTolerance);
+        assert_eq!(model, original);
+    }
+}
+
 fn check(m: &Model, paths: &[BridgePath; 2], r: &BridgePartition) {
     r.model.validate().unwrap();
     assert_eq!(r.model.faces.len(), m.faces.len() + 1);

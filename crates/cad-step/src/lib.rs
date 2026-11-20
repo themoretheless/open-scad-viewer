@@ -13,6 +13,7 @@ pub mod nurbs_step_trimmed;
 pub mod periodic_trim_step;
 pub mod source_exchange_step;
 mod step_v3_export;
+pub use step_v3_export::export_planar_stop_step;
 pub mod step_pmi;
 mod step_part21;
 pub mod step_interchange;

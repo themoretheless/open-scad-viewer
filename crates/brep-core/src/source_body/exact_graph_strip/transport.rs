@@ -5,13 +5,48 @@ use nurbs_core::{curve::Curve,surface::Surface};
 use value_codec::{Value,json};
 pub const FORMAT:&str="native-convex-graph-volume/1";
 pub const FORMAT_WITH_NATURAL_CUTS:&str="native-convex-graph-volume/2";
-const PROFILE:&str="convex-core-six/1";
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum GraphProfile {
+    ConvexSix,
+    FlatCoreEighteen,
+    LegacyFlatCoreEighteen,
+    FlatCoreTwentyTwo,
+}
+impl GraphProfile {
+    fn id(self) -> &'static str {
+        match self {
+            Self::ConvexSix => "convex-core-six/1",
+            Self::FlatCoreEighteen => "convex-flat-core-eighteen/1",
+            Self::LegacyFlatCoreEighteen => "flat-core-eighteen/1",
+            Self::FlatCoreTwentyTwo => "convex-flat-core-twenty-two/1",
+        }
+    }
+
+    fn expected(self) -> Vec<Q> {
+        // These coefficients pin the transport profile independently of the builder.
+        let half: &[(i32, i32)] = match self {
+            Self::ConvexSix => &[(1, 1), (2, 3), (1, 3), (7, 15)],
+            Self::FlatCoreEighteen | Self::LegacyFlatCoreEighteen => &[
+                (1, 1), (8, 9), (7, 9), (439, 612), (11, 18),
+                (91, 153), (1, 2), (319, 612), (4, 9), (76, 153),
+            ],
+            Self::FlatCoreTwentyTwo => &[
+                (1, 1), (10, 11), (9, 11), (293, 385), (37, 55), (746, 1155),
+                (31, 55), (31, 55), (27, 55), (18, 35), (5, 11), (115, 231),
+            ],
+        };
+        half.iter()
+            .chain(half[..half.len() - 1].iter().rev())
+            .map(|&(n, d)| Q::new(n.into(), d.into()))
+            .collect()
+    }
+}
 pub struct RootCut {pub root:usize,pub parameter:Q}
 pub struct VolumeRecipe {
  pub source:Model,pub supports:[usize;2],pub widths:Vec<Curve>,pub cuts:Vec<RootCut>,
  pub tolerance_mm:f64,pub bounds:VolumeBounds,
 }
-pub struct FrozenGraphVolume {recipe:VolumeRecipe,natural_cuts:Vec<RootCut>,body:NativeVolume}
+pub struct FrozenGraphVolume {recipe:VolumeRecipe,profile:GraphProfile,natural_cuts:Vec<RootCut>,body:NativeVolume}
 fn fail(s:impl Into<String>)->Error{Error::new("BREP_GRAPH_TRANSPORT",s)}
 fn fields(v:&Value,keys:&[&str])->Result<()>{
  let o=v.as_object().ok_or_else(||fail("Expected graph transport object"))?;
@@ -65,12 +100,21 @@ impl FrozenGraphVolume {
   Self::construct_with_natural_cuts(recipe,Vec::new(),max_pairs,b)
  }
  pub fn construct_with_natural_cuts(recipe:VolumeRecipe,natural_cuts:Vec<RootCut>,max_pairs:usize,b:&mut Budget)->Result<Self>{
+  Self::construct_profile(recipe, GraphProfile::ConvexSix, natural_cuts, max_pairs, b)
+ }
+ pub fn construct_profile(recipe:VolumeRecipe,profile:GraphProfile,natural_cuts:Vec<RootCut>,max_pairs:usize,b:&mut Budget)->Result<Self>{
   require(natural_cuts.len()<=4096 && recipe.cuts.len().saturating_add(natural_cuts.len())<=4096,"Too many combined root cuts")?;
   require(recipe.tolerance_mm.is_finite()&&recipe.tolerance_mm>0.&&recipe.tolerance_mm<=1e-7&&!recipe.widths.is_empty()&&recipe.widths.len()<=128&&recipe.cuts.len()<=4096&&recipe.supports[0]!=recipe.supports[1]&&recipe.supports.iter().all(|&i|i<recipe.source.faces.len()),"Invalid frozen graph recipe dimensions")?;
   let supports=recipe.supports.map(|i|&recipe.source.faces[i].surface);
-  let patches=recipe.widths.iter().map(|w|nurbs_core::original_graph_transition::build_convex_g2(supports,w,b)).collect::<Result<Vec<_>>>()?;
-  // Fixed recipe version must not silently follow future profile edits.
-  let expected=[Q::one(),Q::new(2.into(),3.into()),Q::new(1.into(),3.into()),Q::new(7.into(),15.into()),Q::new(1.into(),3.into()),Q::new(2.into(),3.into()),Q::one()];
+  let builder: fn([&Surface;2], &Curve, &mut Budget) -> Result<nurbs_core::original_graph_transition::Patch> = match profile {
+   GraphProfile::ConvexSix => nurbs_core::original_graph_transition::build_convex_g2,
+   GraphProfile::FlatCoreEighteen | GraphProfile::LegacyFlatCoreEighteen =>
+    nurbs_core::original_graph_transition::build_flat_core_g2,
+   GraphProfile::FlatCoreTwentyTwo =>
+    |supports, width, budget| nurbs_core::original_graph_transition::build_curvature_ramp_g2(supports, width, 9, budget),
+  };
+  let patches=recipe.widths.iter().map(|w|builder(supports,w,b)).collect::<Result<Vec<_>>>()?;
+  let expected=profile.expected();
   require(patches.iter().all(|p|p.profile_coefficients()==expected),"Frozen graph profile version mismatch")?;
   let mut strip=assemble(patches,recipe.tolerance_mm,b)?;
   for cut in &recipe.cuts{
@@ -89,11 +133,11 @@ impl FrozenGraphVolume {
   }
   let shell=roof.close_original_shell(&recipe.source,recipe.supports,b)?;
   let body=shell.admit_volume(VolumeBounds::new(recipe.bounds.minimum().clone(),recipe.bounds.maximum().clone())?,max_pairs,b)?;
-  Ok(Self{recipe,natural_cuts,body})
+  Ok(Self{recipe,profile,natural_cuts,body})
  }
  pub fn export(&self,max_bytes:usize)->Result<Value>{
   let r=&self.recipe;
-  let mut v=json!({"format":FORMAT,"recipe":{"profile":PROFILE,"source":r.source,"supports":r.supports,"widths":r.widths,"cuts":r.cuts.iter().map(|c|json!({"root":c.root,"at":q(&c.parameter)})).collect::<Vec<_>>(),"toleranceMm":r.tolerance_mm,"volumeBounds":[q(r.bounds.minimum()),q(r.bounds.maximum())]},"geometry":geometry(&self.body)});
+  let mut v=json!({"format":FORMAT,"recipe":{"profile":self.profile.id(),"source":r.source,"supports":r.supports,"widths":r.widths,"cuts":r.cuts.iter().map(|c|json!({"root":c.root,"at":q(&c.parameter)})).collect::<Vec<_>>(),"toleranceMm":r.tolerance_mm,"volumeBounds":[q(r.bounds.minimum()),q(r.bounds.maximum())]},"geometry":geometry(&self.body)});
   if !self.natural_cuts.is_empty(){
    v["format"]=json!(FORMAT_WITH_NATURAL_CUTS);
    v["recipe"]["naturalCuts"]=json!(self.natural_cuts.iter().map(|c|json!({"root":c.root,"at":q(&c.parameter)})).collect::<Vec<_>>());
@@ -113,12 +157,14 @@ impl FrozenGraphVolume {
    require(!cuts.is_empty()&&cuts.len()<=4096,"Invalid natural root cut count")?;
    for c in cuts {fields(c,&["root","at"])?;natural.push(RootCut{root:field(c,"root")?,parameter:rational(&c["at"])?});}
   }
-  require(r["profile"].as_str()==Some(PROFILE),"Unknown frozen graph profile")?;
+  let profile = [GraphProfile::ConvexSix, GraphProfile::FlatCoreEighteen, GraphProfile::LegacyFlatCoreEighteen, GraphProfile::FlatCoreTwentyTwo]
+   .into_iter().find(|profile| r["profile"].as_str() == Some(profile.id()))
+   .ok_or_else(||fail("Unknown frozen graph profile"))?;
   let cuts=r["cuts"].as_array().ok_or_else(||fail("Invalid root cuts"))?;
   require(cuts.len()<=4096,"Too many root cuts")?;
   let mut decoded=Vec::new();for c in cuts{fields(c,&["root","at"])?;decoded.push(RootCut{root:field(c,"root")?,parameter:rational(&c["at"])?});}
   let bounds=r["volumeBounds"].as_array().ok_or_else(||fail("Invalid volume bounds"))?;require(bounds.len()==2,"Invalid volume bounds")?;
-  let result=Self::construct_with_natural_cuts(VolumeRecipe{source:field(r,"source")?,supports:field(r,"supports")?,widths:field(r,"widths")?,cuts:decoded,tolerance_mm:field(r,"toleranceMm")?,bounds:VolumeBounds::new(rational(&bounds[0])?,rational(&bounds[1])?)?},natural,max_pairs,b)?;
+  let result=Self::construct_profile(VolumeRecipe{source:field(r,"source")?,supports:field(r,"supports")?,widths:field(r,"widths")?,cuts:decoded,tolerance_mm:field(r,"toleranceMm")?,bounds:VolumeBounds::new(rational(&bounds[0])?,rational(&bounds[1])?)?},profile,natural,max_pairs,b)?;
   require(geometry(result.body())==v["geometry"],"Frozen graph geometry differs from its freshly proven source recipe")?;Ok(result)
  }
 }

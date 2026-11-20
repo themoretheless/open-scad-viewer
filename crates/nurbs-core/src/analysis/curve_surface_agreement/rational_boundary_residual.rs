@@ -526,3 +526,15 @@ mod tests {
         );
     }
 }
+
+mod saturated;
+pub(super) use saturated::ruled_iso;
+
+/// Prove whole-interval agreement of two positive-weight piecewise Bezier
+/// curves under their original normalized parameter clocks.
+pub fn saturated_curves_within(a: &Curve, b: &Curve, reverse: bool, tolerance: f64) -> Result<bool> {
+    a.validate()?;
+    b.validate()?;
+    check(tolerance.is_finite() && tolerance > 0., "Expected positive tolerance")?;
+    Ok(saturated::within(a, b, reverse, tolerance, &mut Work::new(128)) == Some(true))
+}

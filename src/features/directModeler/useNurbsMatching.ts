@@ -48,7 +48,7 @@ export interface NurbsMatchingOptions {
       distance: number
       radius: number
       endRadius: number
-      filletMode: 'constant' | 'variable' | 'corner' | 'partial-preview'
+      filletMode: 'constant' | 'variable' | 'corner' | 'partial-preview' | 'g2-rim-preview' | 'planar-rim-preview' | 'open-rim-g2-preview' | 'planar-rim' | 'selected-contact-preview'
       axis: 'x' | 'y' | 'z'
       x: number
       y: number
@@ -89,7 +89,7 @@ export interface NurbsMatchingOptions {
         distance: number
         radius: number
         endRadius: number
-        filletMode: 'constant' | 'variable' | 'corner' | 'partial-preview'
+        filletMode: 'constant' | 'variable' | 'corner' | 'partial-preview' | 'g2-rim-preview' | 'planar-rim-preview' | 'open-rim-g2-preview' | 'planar-rim' | 'selected-contact-preview'
         axis: 'x' | 'y' | 'z'
         x: number
         y: number
@@ -130,7 +130,7 @@ export interface NurbsMatchingOptions {
         distance: number
         radius: number
         endRadius: number
-        filletMode: 'constant' | 'variable' | 'corner' | 'partial-preview'
+        filletMode: 'constant' | 'variable' | 'corner' | 'partial-preview' | 'g2-rim-preview' | 'planar-rim-preview' | 'open-rim-g2-preview' | 'planar-rim' | 'selected-contact-preview'
         axis: 'x' | 'y' | 'z'
         x: number
         y: number
@@ -507,6 +507,15 @@ export function useNurbsMatching(options: NurbsMatchingOptions) {
   }
   function bodyCalculationFailure(error: unknown, hasRetryButton = true): string {
     const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+    if (advancedOp.value === 'edge-fillet' && advanced.value.filletMode === 'open-rim-g2-preview') {
+      const message = error instanceof Error ? error.message : String(error)
+      if (message.includes('Setback reaches adjacent vertex'))
+        return label('Отступ достигает соседней вершины. Уменьшите отступ.', 'The setback reaches an adjacent vertex. Reduce the setback.')
+      if (message.includes('Select one open') || message.includes('Expected an open edge'))
+        return label('Выберите одно открытое ребро тела.', 'Select one open body edge.')
+      if (message.includes('end edges') || message.includes('End setbacks disagree'))
+        return label('Для этого перехода выберите ребро с параллельными прямыми участками на концах.', 'Select an edge with parallel straight sections at its ends.')
+    }
     if (
       code === 'BREP_LAYERED_FILLET_REFUSED' ||
       code === 'BREP_ANNULAR_FILLET_REFUSED' ||
@@ -537,6 +546,11 @@ export function useNurbsMatching(options: NurbsMatchingOptions) {
             'Select a complete rim: add the remaining arcs with Shift.',
           )
         )
+      const rimFaces = message.match(/Rim (face injectivity unverified: |contact unverified between faces )([0-9, ]+)/)
+      if (rimFaces) return context + label(
+        `Не удалось проверить пересечения на гранях ${rimFaces[2]}. Измените радиус и повторите расчёт.`,
+        `Could not verify intersections on faces ${rimFaces[2]}. Change the radius and retry.`,
+      )
       if (message.includes('separation is unresolved'))
         return (
           context +

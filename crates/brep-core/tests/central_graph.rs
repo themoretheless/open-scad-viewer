@@ -484,7 +484,18 @@ fn inconsistent_hard_anchors_and_excessive_anchor_count_refuse() {
 }
 
 fn inspect_polygon_graph<const N:usize>(vertices:[[f64;2];N]) {
-    let collars=fixture_at(true,vertices);
+    // Independent support charts share world-space edges but have distinct U domains.
+    let sources=fixture_at(true,vertices).boundaries.into_iter().enumerate()
+        .map(|(i,c)| {
+            let offset = i as f64 * 2.;
+            let mut support = c.original_surface;
+            let mut pcurve = c.original_pcurve;
+            for knot in &mut support.knots_u { *knot += offset; }
+            for point in &mut pcurve.control_points { point[0] += offset; }
+            (c.curve,support,pcurve)
+        }).collect();
+    let collars=r::prepare_transition_collars(sources,[1e-7,1e-5,1e-4],0.001,
+        r::CollarWork{max_cells:100000,max_coefficients:20_000_000,max_exact:1_000_000}).unwrap();
     let graph=r::propose_central_graph(&collars,options()).unwrap();
     assert_eq!(graph.pcurves.len(),N);
     let proof=r::inspect_central_graph_correlated(&collars,&graph,[[1,0,0],[0,1,0]],
@@ -542,4 +553,70 @@ fn polygon_graph_side_counts_and_mismatched_trim_data_refuse() {
     graph.pcurves.pop();
     assert!(r::inspect_central_graph(&collars,&graph,[[1,0,0],[0,1,0]],
         [1e-7,1e-5,1e-4],100000,1000000).is_err());
+}
+
+#[test]
+fn sewn_six_arm_rim_uses_surviving_surface_charts_in_both_shell_orientations() {
+    let radii = [[2.56,2.63],[2.73,2.85],[0.88,0.94]];
+    let profiles = r::six_edge_radius_panels(radii).unwrap();
+    let mut body = r::six_edge_longitudinal_body_candidate(profiles.handles).unwrap();
+    // Reclock each face independently while preserving the same physical shell.
+    let data = &mut body.0;
+    for (index, face) in data.faces.iter_mut().enumerate() {
+        let offset = 2. * index as f64;
+        for u in &mut face.surface.knots_u { *u = 2. * *u + offset; }
+        for loop_id in std::iter::once(&face.outer).chain(&face.holes) {
+            for coedge in &mut data.loops[*loop_id].coedges {
+                for p in &mut coedge.pcurve.control_points { p[0] = 2. * p[0] + offset; }
+            }
+        }
+    }
+    for _ in 0..2 {
+        let rim = r::transition_rim_from_shell(&body,0,9).unwrap();
+        assert_eq!(rim.len(),6);
+        for (i,(world,support,uv)) in rim.iter().enumerate() {
+            let next = &rim[(i+1)%rim.len()].0;
+            assert_eq!(world.control_points.last(),next.control_points.first());
+            for t in [0.,0.25,0.5,0.75,1.] {
+                let parameter = |c: &Curve| { let [a,b] = c.domain(); a+(b-a)*t };
+                let p = uv.evaluate(parameter(uv)).unwrap().point;
+                let lift = support.evaluate(p[0],p[1]).unwrap().point;
+                let actual = world.evaluate(parameter(world)).unwrap().point;
+                assert!(lift.iter().zip(actual).all(|(a,b)| (a-b).abs()<1e-8));
+            }
+        }
+        let graph = r::propose_shell_face_graph(&body, 0, 9, GraphOptions {
+            degree: 6, regularization: 1e-14, ..options()
+        }).unwrap();
+        assert_eq!(graph.pcurves.len(), rim.len());
+        assert!(graph.sampled_jet_residual.iter().all(|&x| x < 1e-7),
+                "world graph jet residuals {:?}", graph.sampled_jet_residual);
+        let mut rebuilt = body.clone();
+        let wire = rebuilt.faces[9].outer;
+        let reversed = rebuilt.shells[0].faces.iter().find(|f| f.face == 9).unwrap().reversed;
+        rebuilt.faces[9].surface = graph.surface.clone();
+        let count = graph.pcurves.len();
+        for (i, co) in rebuilt.loops[wire].coedges.iter_mut().enumerate() {
+            let pc = &graph.pcurves[if reversed {count-1-i} else {i}];
+            let mut ends = vec![pc.control_points[0].clone(), pc.control_points.last().unwrap().clone()];
+            if reversed { ends.reverse(); }
+            co.pcurve = Curve::from_polyline(ends).unwrap();
+        }
+        rebuilt.validate().unwrap();
+        let seams = r::six_arm_chart::inspect_six_arm_seams(&rebuilt).unwrap();
+        assert_eq!(seams.len(),45);
+        assert!(seams.iter().all(|s| s.position_passed && s.normal_passed && s.curvature_passed));
+        if !reversed {
+            if let Some(path) = std::env::var_os("CAD_REBUILT_CENTER_JSON") {
+                std::fs::write(path,value_codec::to_string(&rebuilt).unwrap()).unwrap();
+            }
+        }
+        for (world, support, uv) in &rim {
+            let agreement = nurbs_core::curve_surface_agreement::verify(
+                world, uv, support, false, body.tolerance_mm, 10000,
+            ).unwrap();
+            assert_eq!(agreement.status, nurbs_core::curve_surface_agreement::Status::WithinTolerance);
+        }
+        for f in &mut body.shells[0].faces { f.reversed = !f.reversed; }
+    }
 }

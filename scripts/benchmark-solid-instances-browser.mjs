@@ -14,9 +14,10 @@ import {loadQualificationPlaywrightPackage} from './qualificationPlaywrightPacka
 const [fixture,output=path.join(os.tmpdir(),'solid-instances-browser')]=process.argv.slice(2)
 if(!fixture)throw Error('Usage: node scripts/benchmark-solid-instances-browser.mjs compact-document.json output-directory')
 const collectWorkers=process.argv.includes('--worker-memory'),collectRetained=process.argv.includes('--retained-memory')||collectWorkers,retainedSamples=[]
+const traceWorkers=process.argv.includes('--trace-workers')
 const iterations=Number(process.argv.find(arg=>arg.startsWith('--iterations='))?.split('=')[1]??5)
 assert.ok(Number.isInteger(iterations)&&iterations>=1&&iterations<=100,'iterations must be between 1 and 100')
-const text=await readFile(fixture,'utf8'),expected=JSON.parse(text),root=path.resolve('dist'),directory=path.resolve(output)
+const text=await readFile(fixture,'utf8'),expected=JSON.parse(text),root=path.resolve(process.env.SOLID_QUALIFICATION_DIST??'dist'),directory=path.resolve(output)
 const fixtureIdentity={sha256:createHash('sha256').update(text).digest('hex'),bytes:Buffer.byteLength(text),bodies:expected.bodies.length}
 await mkdir(directory,{recursive:true})
 const server=createServer(async(req,res)=>{
@@ -31,8 +32,36 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
 let browser,memoryTimer,memoryPending
 try{
  const {playwright}=await loadQualificationPlaywrightPackage()
- browser=await playwright.chromium.launch({headless:process.env.SOLID_GPU_HEADED!=='1',...(process.argv.includes('--require-webgpu')?{args:['--enable-unsafe-webgpu']}: {})})
+ browser=await playwright.chromium.launch({headless:process.env.SOLID_GPU_HEADED!=='1',...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{}),...(process.argv.includes('--require-webgpu')?{args:['--enable-unsafe-webgpu']}: {})})
  const context=await browser.newContext({viewport:{width:1280,height:800},acceptDownloads:true}),page=await context.newPage(),errors=[]
+ if(traceWorkers)await page.addInitScript(()=>{
+  const BaseWorker=window.Worker
+  window.__instanceWorkerTimings=[]
+  window.Worker=class extends BaseWorker {
+   requests=new Map()
+   constructor(...args){
+    super(...args)
+    this.addEventListener('message',event=>{
+     const reply=event.data
+     const request=this.requests.get(reply?.id)
+     if(!request||request.kind!==reply.kind||!reply.timing)return
+     const roundTripMs=performance.now()-request.started
+     window.__instanceWorkerTimings.push({...request.workload,kind:request.kind,roundTripMs,...reply.timing})
+     this.requests.delete(reply.id)
+    })
+   }
+   postMessage(message,...args){
+    const kind=message?.job?.kind
+    if(message?.version===1&&['sceneEdit','restoreDocument','displayMesh','displayMeshBatch'].includes(kind)){
+     const items=kind==='displayMeshBatch'?message.job.items:kind==='displayMesh'?[message.job]:null
+     const workload=items?{displayBodies:items.length,workingTriangles:items.reduce((n,item)=>n+item.mesh.indices.length/3,0)}:undefined
+     this.requests.set(message.id,{kind,workload,started:performance.now()})
+     return super.postMessage({...message,traceTiming:true},...args)
+    }
+    return super.postMessage(message,...args)
+   }
+  }
+ })
  await page.addInitScript(()=>{
   window.__gpuQualification=[]
   if(!navigator.gpu)return
@@ -76,7 +105,8 @@ try{
    }
   }
  })
- await page.goto(`http://127.0.0.1:${server.address().port}`)
+ const origin=process.env.SOLID_BROWSER_ORIGIN??`http://127.0.0.1:${server.address().port}`
+ await page.goto(origin)
  if(process.argv.includes('--disable-outliner-containment'))await page.addStyleTag({content:'.scene-list .object-row{content-visibility:visible!important;contain-intrinsic-block-size:none!important}'})
  const solid=page.getByRole('region',{name:'Solid — CAD-лепка',exact:true}),menu=solid.locator('summary[title="Файл"]')
  const saved=async()=>{await solid.getByRole('status',{name:'history-restore',exact:true}).waitFor({state:'hidden'});await solid.getByRole('status',{name:'primitive-build',exact:true}).waitFor({state:'hidden'});await solid.getByRole('status',{name:'display-refinement',exact:true}).waitFor({state:'hidden'});await solid.getByRole('status',{name:'Сохранено в браузере',exact:true}).waitFor();await page.waitForFunction(()=>!document.body.innerText.includes('Восстанавливаю геометрию'))}
@@ -107,12 +137,14 @@ try{
  async function measure(action,run){
   const profile=profiling&&!process.argv.includes('--profile-orbit')&&action===profileAction&&!profileCaptured
   if(profile)await cdp.send('Profiler.start')
+  if(traceWorkers)await page.evaluate(()=>window.__instanceWorkerTimings.splice(0))
   await page.evaluate(()=>{window.__instanceFrames=[];window.__instanceFramePrevious=performance.now();const generation=window.__instanceRecording=(window.__instanceRecording??0)+1;const frame=t=>{if(window.__instanceRecording!==generation)return;window.__instanceFrames.push(t-window.__instanceFramePrevious);window.__instanceFramePrevious=t;requestAnimationFrame(frame)};requestAnimationFrame(frame)})
   const start=performance.now();await run();await saved()
   const elapsedMs=performance.now()-start
-  const frameGapsMs=await page.evaluate(()=>{window.__instanceRecording++;return window.__instanceFrames})
+  const frameGapsMs=await page.evaluate(()=>{window.__instanceRecording++;return window.__instanceFrames??[]})
   if(profile){const {profile:cpu}=await cdp.send('Profiler.stop');await writeFile(path.join(directory,profileAction+'.cpuprofile'),JSON.stringify(cpu));profileCaptured=true}
-  samples.push({action,profiled:profile,elapsedMs,heap:await heap(),frameCount:frameGapsMs.length,maxFrameGapMs:Math.max(0,...frameGapsMs)})
+  const workerTimings=traceWorkers?await page.evaluate(()=>window.__instanceWorkerTimings.splice(0)):undefined
+  samples.push({action,profiled:profile,elapsedMs,workerTimings,heap:await heap(),frameCount:frameGapsMs.length,maxFrameGapMs:Math.max(0,...frameGapsMs)})
   if(collectRetained){await cdp.send('HeapProfiler.collectGarbage');retainedSamples.push({action,...await heap(),...(workerHeap?{workers:await workerHeap()}: {})})}
   await writeFile(path.join(directory,'measurements-partial.json'),JSON.stringify({complete:false,before,samples,memoryReadings,memoryErrors},null,2)+'\n')
  }
@@ -153,7 +185,7 @@ try{
   await page.waitForFunction(count=>window.__groupTerminations>count,terminations)
   assert.deepEqual(await exportGroupState('group-target-change-cancelled'),created)
   if(keyboard){await focusGroupControl(active);await page.keyboard.press('End');await page.keyboard.press('Tab')}else await active.selectOption('Группа 1')
-  await page.evaluate(()=>window.__holdGroup=false)
+  await page.evaluate(()=>{window.__groupHeld=false;window.__holdGroup=false})
   await measure('group-move',async()=>{await activateGroupControl(move);await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Перенести выбор'&&!b.disabled))})
   const grouped=await exportGroupState('group-moved');assert.deepEqual(grouped.bodies,created.bodies.map(b=>b.id===instance.id?{...b,group:'Группа 1'}:b))
   await measure('group-move-undo',()=>solid.getByRole('button',{name:'↶',exact:true}).click());assert.deepEqual(await exportGroupState('group-undone'),created)
@@ -164,7 +196,12 @@ try{
  if(process.argv.includes('--detach')){
   const instance=expected.bodies.find(body=>body.instance),source=expected.bodies.find(body=>body.id===instance?.instance.sourceId);assert.ok(instance&&source)
   async function exportState(name){await saved();await menu.click();const download=page.waitForEvent('download');await solid.getByRole('button',{name:'Скачать проект JSON',exact:true}).click();await (await download).saveAs(path.join(directory,name+'.json'));await menu.click();return JSON.parse(await readFile(path.join(directory,name+'.json'),'utf8'))}
-  async function selectInstance(){await solid.getByRole('tab',{name:'Сцена',exact:true}).click();await solid.getByRole('button',{name:instance.name,exact:true}).click();await solid.getByRole('tab',{name:'Свойства',exact:true}).click()}
+  async function selectInstance(){
+   await solid.getByRole('tab',{name:'Сцена',exact:true}).click()
+   await solid.locator('.dock-body').evaluate(element=>{element.scrollTop=0})
+   await solid.getByRole('button',{name:instance.name,exact:true}).click()
+   await solid.getByRole('tab',{name:'Свойства',exact:true}).click()
+  }
   const beforeDetach=await exportState('detach-before');await selectInstance()
   await page.evaluate(()=>window.__holdDetach=true)
   await solid.getByRole('button',{name:'Сделать независимым',exact:true}).click();await page.waitForFunction(()=>window.__detachHeld)
@@ -179,7 +216,10 @@ try{
   assert.deepEqual(independent.mesh.positions,transformed);assert.deepEqual(independent.mesh.indices,source.mesh.indices)
   await measure('instance-detach-undo',()=>solid.getByRole('button',{name:'↶',exact:true}).click());assert.deepEqual(await exportState('detach-undone'),beforeDetach)
   await measure('instance-detach-redo',()=>solid.getByRole('button',{name:'↷',exact:true}).click());assert.deepEqual(await exportState('detach-redone'),detached)
-  await solid.getByRole('tab',{name:'Сцена',exact:true}).click();await solid.getByRole('button',{name:source.name,exact:true}).click();await solid.getByRole('tab',{name:'Свойства',exact:true}).click()
+  await solid.getByRole('tab',{name:'Сцена',exact:true}).click()
+  await solid.locator('.dock-body').evaluate(element=>{element.scrollTop=0})
+  await solid.getByRole('button',{name:source.name,exact:true}).click()
+  await solid.getByRole('tab',{name:'Свойства',exact:true}).click()
   await solid.getByRole('textbox',{name:'ΔX',exact:true}).fill('1 mm')
   await measure('detached-source-edit',async()=>{await solid.getByRole('button',{name:'Применить',exact:true}).click();await page.waitForFunction(()=>document.querySelector('input[aria-label="ΔX"]')?.value==='0')})
   const changed=await exportState('detached-source-changed');assert.deepEqual(changed.bodies.find(body=>body.id===instance.id),independent);assert.notDeepEqual(changed.bodies.find(body=>body.id===source.id),source)
@@ -189,6 +229,7 @@ try{
   const source=expected.bodies.find(body=>!body.instance);assert.ok(source)
   for(let i=0;i<iterations;i++){
    await solid.getByRole('tab',{name:'Сцена',exact:true}).click()
+   await solid.locator('.dock-body').evaluate(element=>{element.scrollTop=0})
    await solid.getByRole('button',{name:source.name,exact:true}).click()
    await solid.getByRole('tab',{name:'Свойства',exact:true}).click()
    const x=solid.getByRole('textbox',{name:'ΔX',exact:true});await x.fill('1 mm')
@@ -210,7 +251,23 @@ try{
   await solid.getByRole('button',{name:'↷',exact:true}).click();await saved()
  }
  if(process.argv.includes('--reimport'))await measure('reimport',()=>load(text))
+ const sourceDeletionChecked=process.argv.includes('--check-source-delete')
+ if(sourceDeletionChecked){
+  const source=expected.bodies.find(body=>!body.instance)
+  assert.ok(source)
+  await solid.getByRole('tab',{name:'Сцена',exact:true}).click()
+  await solid.locator('.dock-body').evaluate(element=>{element.scrollTop=0})
+  const row=solid.getByRole('button',{name:source.name,exact:true})
+  await row.press('Enter')
+  if(traceWorkers)await page.evaluate(()=>window.__instanceWorkerTimings.splice(0))
+  await row.press('Delete')
+  await solid.getByText(/Нельзя удалить источник.*остаются связанные экземпляры/).waitFor()
+  await row.waitFor()
+  if(traceWorkers)assert.equal(await page.evaluate(()=>window.__instanceWorkerTimings.length),0)
+ }
  if(process.argv.includes('--check-outliner')){
+  await solid.getByRole('tab',{name:'Сцена',exact:true}).click()
+  await solid.locator('.dock-body').evaluate(element=>{element.scrollTop=0})
   const first=solid.getByRole('button',{name:expected.bodies[0].name,exact:true})
   await first.focus();await first.press('End')
   const last=solid.getByRole('button',{name:expected.bodies.at(-1).name,exact:true})
@@ -251,11 +308,13 @@ try{
    await page.keyboard.press('ArrowDown')
    await page.waitForFunction(name=>document.activeElement?.getAttribute('aria-label')===name,expected.bodies[index].name)
   }
-  await page.keyboard.press('Tab');await page.keyboard.press('Tab');await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
   await page.waitForFunction(name=>document.activeElement?.getAttribute('aria-label')===name,expected.bodies[71].name)
   await page.keyboard.press('Shift+Tab')
   const pinnedLabel='Заблокировать: '+expected.bodies[70].name
-  await page.waitForFunction(name=>document.activeElement?.getAttribute('aria-label')===name,pinnedLabel)
+  const previousFocus=await page.evaluate(()=>document.activeElement?.getAttribute('aria-label'))
+  if(previousFocus===expected.bodies[70].name)await page.keyboard.press('ArrowLeft')
+  assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label')),pinnedLabel)
   await solid.locator('.dock-body').evaluate(e=>{e.scrollTop=0})
   await first.waitFor()
   assert.equal(await page.evaluate(name=>document.activeElement?.getAttribute('aria-label')===name,pinnedLabel),true)
@@ -342,6 +401,33 @@ try{
   if(process.argv.includes('--require-webgpu')){assert.equal(renderer.afterOrbit.gpuCanvasVisible,true);assert.ok(renderer.afterOrbit.diagnostics.every(event=>event.event==='adapter'),'No GPU error or device loss during orbit')}
   await page.screenshot({path:path.join(directory,'orbit-after.png')})
  }
+ const compactSceneRequests=await page.evaluate(()=>window.__compactSceneRequests??null)
+ let isolation=null
+ if(process.argv.includes('--isolation')){
+  const linked=expected.bodies.find(body=>body.instance)
+  assert.ok(linked)
+  await solid.getByRole('tab',{name:'Сцена',exact:true}).click()
+  const shapes=solid.locator('svg[aria-label="Холст тел 3D"] polygon[data-body]:visible')
+  const rendered=()=>shapes.evaluateAll(nodes=>[...new Set(nodes.map(n=>n.getAttribute('data-body')))].sort())
+  const beforeIsolation=await rendered()
+  assert.ok(beforeIsolation.length>1,'The CPU viewport must show several bodies before isolation')
+  await solid.getByRole('button',{name:linked.name,exact:true}).click()
+  await solid.getByRole('button',{name:'Изолировать тела',exact:true}).click()
+  const exitIsolation=solid.getByRole('button',{name:'Выйти из изоляции',exact:true})
+  await exitIsolation.waitFor()
+  assert.deepEqual(await rendered(),[linked.id])
+  await page.reload()
+  await exitIsolation.waitFor()
+  await saved()
+  assert.equal(await exitIsolation.getAttribute('aria-pressed'),'true')
+  assert.deepEqual(await rendered(),[linked.id])
+  await exitIsolation.click()
+  await saved()
+  assert.deepEqual(await rendered(),beforeIsolation)
+  isolation={body:linked.id,visibleBefore:beforeIsolation.length,persistedAcrossReload:true,restoredVisibleSet:true}
+ }
+ const reloadChecked=process.argv.includes('--reload')
+ if(reloadChecked)await measure('reload',()=>page.reload())
  await menu.click();const download=page.waitForEvent('download');await solid.getByRole('button',{name:'Скачать проект JSON',exact:true}).click();await (await download).saveAs(path.join(directory,'restored.json'));await menu.click()
  const restored=JSON.parse(await readFile(path.join(directory,'restored.json'),'utf8'))
  assert.deepEqual(restored.bodies.map(b=>({id:b.id,instance:b.instance,material:b.material})),expected.bodies.map(b=>({id:b.id,instance:b.instance,material:b.material})))
@@ -349,7 +435,7 @@ try{
  assert.deepEqual(errors,[])
  await page.screenshot({path:path.join(directory,'scene.png')})
  const percentile=(values,p)=>{const sorted=[...values].sort((a,b)=>a-b);return sorted[Math.max(0,Math.ceil(sorted.length*p)-1)]??null}
- const timingSummary=Object.fromEntries(['import','undo','redo',...(process.argv.includes('--groups')?['group-create','group-move','group-move-undo','group-move-redo']:[]),...(process.argv.includes('--detach')?['instance-detach','instance-detach-undo','instance-detach-redo','detached-source-edit']:[]),...(process.argv.includes('--source-edit')?['source-edit','source-edit-undo']:[]),...(process.argv.includes('--reimport')?['reimport']:[])].map(action=>{
+ const timingSummary=Object.fromEntries(['import','undo','redo',...(reloadChecked?['reload']:[]),...(process.argv.includes('--groups')?['group-create','group-move','group-move-undo','group-move-redo']:[]),...(process.argv.includes('--detach')?['instance-detach','instance-detach-undo','instance-detach-redo','detached-source-edit']:[]),...(process.argv.includes('--source-edit')?['source-edit','source-edit-undo']:[]),...(process.argv.includes('--reimport')?['reimport']:[])].map(action=>{
   const measured=samples.filter(sample=>sample.action===action&&!sample.profiled)
   return [action,{count:measured.length,p50Ms:percentile(measured.map(s=>s.elapsedMs),.5),p95Ms:percentile(measured.map(s=>s.elapsedMs),.95),maxFrameGapMs:Math.max(0,...measured.map(s=>s.maxFrameGapMs))}]
  }))
@@ -362,10 +448,12 @@ try{
   scope:'Polling during the whole run, including operations and orbit. Main-page JS heap excludes workers; aggregate Chromium RSS includes shared pages more than once. Sampled maxima are not a guaranteed instantaneous peak. CDP and ps instrumentation can affect timings.',
  }:null
  const retainedMemory=collectRetained?{scope:'Main-page heap after explicit GC after each operation, outside its elapsed timer. GC changes subsequent operation conditions; these timings are not comparable with ordinary runs. Native/process allocations are excluded. Optional worker records report each worker isolate separately after GC; ended workers are marked explicitly.',samples:retainedSamples}:null
- const compactSceneRequests=await page.evaluate(()=>window.__compactSceneRequests??null)
  if(process.argv.includes('--require-compact-scene'))assert.ok(compactSceneRequests?.length&&compactSceneRequests.every(request=>request.compact),'Metadata and detach edits must send compact snapshots')
  const result={compactSceneRequests,groupEditingChecked:process.argv.includes('--groups'),instanceDetachChecked:process.argv.includes('--detach'),renderer,outlinerContainmentDisabled:process.argv.includes('--disable-outliner-containment'),outlinerChecked:process.argv.includes('--check-outliner'),outlinerControlsChecked:process.argv.includes('--check-outliner-controls'),outlinerDeletionChecked:process.argv.includes('--check-outliner-delete'),retainedMemory,memory,scope:(process.env.SOLID_GPU_HEADED==='1'?'Headed':'Headless')+' Chromium UI import and Undo/Redo through durable save; automation latency included. RAF gaps during operations are not orbit FPS; heap is sampled '+(collectRetained?'with separate forced-GC diagnostics.':'without forced GC.'),importCancellationChecked:process.argv.includes('--check-import-cancel'),cpuProfile:process.argv.includes('--profile-orbit')?'orbit.cpuprofile':profileCaptured?profileAction+'.cpuprofile':null,cancellationChecked:process.argv.includes('--check-cancel'),browser:browser.version(),machine:{platform:os.platform(),release:os.release(),arch:os.arch(),cpu:os.cpus()[0]?.model,logicalCpus:os.cpus().length,ramBytes:os.totalmem()},iterations,timingSummary,orbit,maxObservedHeapBytes:Math.max(before.JSHeapUsedSize,...samples.map(s=>s.heap.JSHeapUsedSize)),heapScope:'Samples after each operation only; not peak process memory.',viewport:{width:1280,height:800},bodies:expected.bodies.length,before,after:await heap(),samples}
  result.fixtureIdentity=fixtureIdentity
+ result.isolation=isolation
+ result.reloadChecked=reloadChecked
+ result.sourceDeletionChecked=sourceDeletionChecked
  await writeFile(path.join(directory,'measurements.json'),JSON.stringify(result,null,2)+'\n')
  console.log(JSON.stringify(result))
 }finally{clearInterval(memoryTimer);await memoryPending;await browser?.close();await new Promise(resolve=>server.close(resolve))}

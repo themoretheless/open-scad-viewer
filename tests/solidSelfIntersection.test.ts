@@ -4,6 +4,7 @@ import { expect, it } from 'vitest'
 import { MainSolidWorkerClient, type MainSolidPort } from '../src/kernel/mainSolidWorkerClient'
 import {
   selfIntersectionExpectation,
+  inspectSelfIntersection,
   validSelfIntersection,
   type SelfIntersection,
 } from '../src/kernel/solidSelfIntersection'
@@ -181,6 +182,26 @@ it('binds native polar proof coefficients to the source and leaves collapsed tip
     contractionUpper: 0.01,
   })
   expect(validSelfIntersection(e, forged)).toBe(false)
+})
+it('accounts for spent cells in an unsuccessful polar quotient attempt', () => {
+  const fixture = JSON.parse(readFileSync(new URL(
+    '../docs/qualification/cad-roadmap-2026-09-28/p1-development-2026-10-02/polar-injectivity/native.json',
+    import.meta.url,
+  ), 'utf8'))
+  const { model, toleranceUv, maxSpans, op: _op, ...limits } = fixture.request
+  const expected = selfIntersectionExpectation(model, toleranceUv, limits, maxSpans)
+  const result = inspectSelfIntersection(model, toleranceUv, limits, maxSpans)
+  const face = result.faces.find(face => face.quotientProof?.polar && !face.quotientProof.polar.proven)
+  const polar = face?.quotientProof?.polar
+  expect(polar?.cells).toBeGreaterThan(0)
+  expect(validSelfIntersection(expected, result)).toBe(true)
+  expect(result.absenceProven).toBe(false)
+
+  const forged = structuredClone(result)
+  const forgedPolar = forged.faces[face!.face]!.quotientProof!.polar!
+  forged.spans += 65 - forgedPolar.cells
+  forgedPolar.cells = 65
+  expect(validSelfIntersection(expected, forged)).toBe(false)
 })
 it('validates aggregate proof only when every face and pair is covered', () => {
   expect(validSelfIntersection(expectation, report)).toBe(true)

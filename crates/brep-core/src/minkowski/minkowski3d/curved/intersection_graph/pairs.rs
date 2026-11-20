@@ -10,10 +10,19 @@ pub(super) fn construct(
     b: &[[f64; 2]; 3],
 ) -> Result<OriginalFacePairGraph> {
     let separated = (0..3).find(|&k| a[k][1] < b[k][0] || b[k][1] < a[k][0]);
-    if separated.is_some() {
+    let mut knot_cell_separating_axes = Vec::new();
+    if separated.is_none() {
+        let first = &build.models[0].faces[faces[0]].surface;
+        let second = &build.models[1].faces[faces[1]].surface;
+        let remaining = build.limits.max_cells.saturating_sub(build.work.cells);
+        knot_cell_separating_axes =
+            bounds::separated_cells(first, second, remaining, &mut build.work.cells);
+    }
+    if separated.is_some() || !knot_cell_separating_axes.is_empty() {
         return Ok(OriginalFacePairGraph {
             faces,
             separating_axis: separated,
+            knot_cell_separating_axes,
             source_order_swapped: false,
             branches: vec![],
             events: vec![],
@@ -58,6 +67,7 @@ pub(super) fn construct(
     Ok(OriginalFacePairGraph {
         faces,
         separating_axis: None,
+        knot_cell_separating_axes,
         branches: physical.branches(),
         source_order_swapped: physical.swapped,
         events,

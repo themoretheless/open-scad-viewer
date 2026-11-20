@@ -59,13 +59,27 @@ fn affine_candidate(c: &Curve, s: &Surface) -> Option<Curve> {
     let o = &s.control_points[0][0];
     let a = sub(&s.control_points[1][0], o);
     let b = sub(&s.control_points[0][1], o);
+    let coordinate_axis = |direction: [f64; 3]| {
+        let axis = direction.iter().position(|&value| value != 0.)?;
+        direction.iter().skip(axis + 1).all(|&value| value == 0.).then_some(axis)
+    };
+    let axes = coordinate_axis(a).zip(coordinate_axis(b)).filter(|(u, v)| u != v);
     let domain = domains(s);
     let mut p = c.clone();
     p.control_points = c
         .control_points
         .iter()
         .map(|x| {
-            let uv = invert(a, b, sub(x, o))?;
+            let delta = sub(x, o);
+            // Coordinate planes have a diagonal inverse. Avoid the normal
+            // equations and their extra rounding in the saved face curve.
+            let uv = match axes {
+                Some((u, v)) => [delta[u] / a[u], delta[v] / b[v]],
+                None => invert(a, b, delta)?,
+            };
+            if !uv.iter().all(|value| value.is_finite()) {
+                return None;
+            }
             Some(
                 (0..2)
                     .map(|k| domain[k][0] + uv[k] * (domain[k][1] - domain[k][0]))

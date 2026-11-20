@@ -581,6 +581,107 @@ pub(crate) fn cap_plane_is_proven(
     }
     Ok(true)
 }
+/// Remove axial knot subdivisions only after an identity on the complete
+/// tensor control net. The Greville coefficients reproduce the affine axial
+/// coordinate on every span, including spans with repeated interior knots.
+fn affine_axial_carrier(surface: &Surface, z_min: f64, z_max: f64) -> Option<Surface> {
+    use num_rational::BigRational as Q;
+    for axis in 0..2 {
+        let (degree, knots, count, rows, periodic) = if axis == 0 {
+            (
+                surface.degree_u,
+                &surface.knots_u,
+                surface.control_points.len(),
+                surface.control_points[0].len(),
+                surface.periodic_u,
+            )
+        } else {
+            (
+                surface.degree_v,
+                &surface.knots_v,
+                surface.control_points[0].len(),
+                surface.control_points.len(),
+                surface.periodic_v,
+            )
+        };
+        if periodic || count <= 2 || degree == 0 {
+            continue;
+        }
+        let (lo, hi) = (knots[degree], knots[count]);
+        if knots[..=degree].iter().any(|k| *k != lo) || knots[count..].iter().any(|k| *k != hi) {
+            continue;
+        }
+        let point = |r: usize, j: usize| {
+            if axis == 0 {
+                &surface.control_points[j][r]
+            } else {
+                &surface.control_points[r][j]
+            }
+        };
+        let weight = |r: usize, j: usize| {
+            if axis == 0 {
+                surface.weights[j][r]
+            } else {
+                surface.weights[r][j]
+            }
+        };
+        let (start, end) = (point(0, 0)[2], point(0, count - 1)[2]);
+        if !((start == z_min && end == z_max) || (start == z_max && end == z_min)) {
+            continue;
+        }
+        let lo = Q::from_float(lo)?;
+        let length = Q::from_float(hi)? - &lo;
+        let start = Q::from_float(start)?;
+        let dz = Q::from_float(end)? - &start;
+        let knots = knots
+            .iter()
+            .copied()
+            .map(Q::from_float)
+            .collect::<Option<Vec<_>>>()?;
+        let heights = (0..count)
+            .map(|j| {
+                let greville =
+                    knots[j + 1..=j + degree].iter().sum::<Q>() / Q::from_integer(degree.into());
+                &start + &dz * (greville - &lo) / &length
+            })
+            .collect::<Vec<_>>();
+        if !(0..rows).all(|r| {
+            (0..count).all(|j| {
+                let p = point(r, j);
+                p[..2] == point(r, 0)[..2]
+                    && weight(r, j) == weight(r, 0)
+                    && Q::from_float(p[2]).as_ref() == Some(&heights[j])
+            })
+        }) {
+            continue;
+        }
+        let mut reduced = surface.clone();
+        if axis == 0 {
+            reduced.control_points = vec![
+                surface.control_points[0].clone(),
+                surface.control_points[count - 1].clone(),
+            ];
+            reduced.weights = vec![
+                surface.weights[0].clone(),
+                surface.weights[count - 1].clone(),
+            ];
+            reduced.degree_u = 1;
+            reduced.knots_u = vec![surface.knots_u[degree], surface.knots_u[degree], hi, hi];
+        } else {
+            for row in &mut reduced.control_points {
+                *row = vec![row[0].clone(), row[count - 1].clone()];
+            }
+            for row in &mut reduced.weights {
+                *row = vec![row[0], row[count - 1]];
+            }
+            reduced.degree_v = 1;
+            reduced.knots_v = vec![surface.knots_v[degree], surface.knots_v[degree], hi, hi];
+        }
+        return Some(reduced);
+    }
+    None
+}
+
 pub(crate) fn side_is_proven(
     model: &Model,
     usage: &FaceUse,
@@ -589,7 +690,8 @@ pub(crate) fn side_is_proven(
 ) -> Result<bool> {
     use nurbs_core::surface::Axis;
     let face = &model.faces[usage.face];
-    let surface = &face.surface;
+    let reduced = affine_axial_carrier(&face.surface, z_min, z_max);
+    let surface = reduced.as_ref().unwrap_or(&face.surface);
     if !face.holes.is_empty() || !(4..=256).contains(&model.loops[face.outer].coedges.len()) {
         return Ok(false);
     }

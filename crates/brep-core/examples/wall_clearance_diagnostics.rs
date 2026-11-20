@@ -25,8 +25,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     let selection=r.selection.faces.iter().map(|f|value_codec::json!({"face":f.face,"decision":format!("{:?}",f.decision),"dotBounds":f.dot_bounds})).collect::<Vec<_>>();
-    let distance=r.candidate_clearance.as_ref().map(|c|value_codec::json!({"lowerMm":c.lower_bound_mm,"upperMm":c.upper_bound_mm,"decision":format!("{:?}",c.decision),"converged":c.converged,"coverageComplete":c.coverage_complete,"pendingFaces":c.pending_faces}));
-    let report = value_codec::json!({"sourceFace":face,"selectionCells":r.selection.cells,"selectionComplete":r.selection.selection_complete,"candidates":r.selection.candidate_faces,"excluded":r.selection.excluded_faces,"selection":selection,"candidateClearance":distance,"cells":r.cells,"domainCells":r.domain_cells,"materialChordClaim":false,"wholeSolidThicknessClaim":false});
+    let adjacent = r.adjacent_candidates.iter().map(|c|
+        value_codec::json!({"targetFace": c.target_face, "sharedEdges": c.shared_edges})
+    ).collect::<Vec<_>>();
+    let distance=r.candidate_clearance.as_ref().map(|c|value_codec::json!({"witnessTargetFace":c.witness_pair.map(|i|c.pairs[i].target_face),"lowerMm":c.lower_bound_mm,"upperMm":c.upper_bound_mm,"decision":format!("{:?}",c.decision),"converged":c.converged,"coverageComplete":c.coverage_complete,"pendingFaces":c.pending_faces}));
+    let pairs = r.candidate_clearance.iter().flat_map(|clearance| &clearance.pairs).map(|pair| {
+        value_codec::json!({"targetFace":pair.target_face,"lowerMm":pair.lower_bound_mm,"upperMm":pair.distance.upper_bound_mm})
+    }).collect::<Vec<_>>();
+    let report = value_codec::json!({"sourceFace":face,"selectionCells":r.selection.cells,"selectionComplete":r.selection.selection_complete,"candidates":r.selection.candidate_faces,"excluded":r.selection.excluded_faces,"adjacentCandidates":adjacent,"selection":selection,"candidateClearance":distance,"pairBounds":pairs,"cells":r.cells,"domainCells":r.domain_cells,"materialChordClaim":false,"wholeSolidThicknessClaim":false});
     std::fs::write(
         root.join(
             std::env::args()

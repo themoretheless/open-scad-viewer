@@ -1,4 +1,55 @@
 use super::*;
+
+#[test]
+fn active_split_keeps_world_and_reversed_uv_carriers_on_both_faces() {
+    let mut model = crate::cuboid([0.; 3], [8.; 3]).unwrap();
+    let extend = |curve: &Curve, a, b| {
+        let point = |t: f64| curve.control_points[0].iter().zip(&curve.control_points[1])
+            .map(|(a, b)| a + t * (b - a)).collect();
+        Curve::from_polyline(vec![point(a), point(b)]).unwrap()
+    };
+    model.edges[0].curve = extend(&model.edges[0].curve, -0.25, 1.75);
+    let mut cuts = Vec::new();
+    for (wire, loop_) in model.loops.iter_mut().enumerate() {
+        for (slot, c) in loop_.coedges.iter_mut().enumerate() {
+            if c.edge == 0 {
+                let pcurve = extend(&c.pcurve.reverse().unwrap(), -0.5, 1.5);
+                *c = Coedge::new(0, c.reversed, pcurve)
+                    .with_edge_interval(brep_topology::CoedgeTrim {
+                        curve_parameter: [0.125, 0.625],
+                        pcurve_parameter: [0.75, 0.25],
+                        periodic_lift: [[0; 2]; 2],
+                    }).unwrap();
+                cuts.push(PcurveCut {
+                    wire, coedge: slot, parameter: if c.reversed { 0.375 } else { 0.625 },
+                });
+            }
+        }
+    }
+    let before = model.clone();
+    let part = partition(&model, 0, 0.25, &cuts, 100_000).unwrap();
+    assert_ne!(part.child_identities[0], part.child_identities[1]);
+    assert!(!part.child_identities.contains(&part.source_identity));
+    assert_eq!(&part.model.1.edges[1..model.edges.len()], &model.1.edges[1..]);
+    assert!(part.model.1.lineage.iter().any(|record| {
+        record.operation == "split"
+            && record.parents == [part.source_identity]
+            && record.children == part.child_identities
+    }));
+    for (child, interval) in part.child_edges.into_iter().zip([[0.125, 0.25], [0.25, 0.625]]) {
+        assert_eq!(part.model.edges[child].curve, model.edges[0].curve);
+        assert!(part.model.edges[child].vertices.contains(&part.vertex));
+        for cut in &cuts {
+            let c = part.model.loops[cut.wire].coedges.iter().find(|c| c.edge == child).unwrap();
+            assert_eq!(c.edge_interval(), Some(interval));
+            assert_eq!(c.pcurve, model.loops[cut.wire].coedges[cut.coedge].pcurve);
+            assert!(c.trim().unwrap().pcurve_parameter.contains(&cut.parameter));
+        }
+    }
+    assert_eq!(model, before);
+    assert!(partition(&model, 0, 0.0625, &cuts, 100_000).is_err());
+}
+
 fn fixture() -> (Model, f64, Vec<PcurveCut>, [f64; 3]) {
     let model = crate::cuboid([0.; 3], [10., 8., 12.]).unwrap();
     let [a, b] = model.edges[0].curve.domain();

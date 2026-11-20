@@ -215,6 +215,73 @@ fn actual_shared_edge_updates_secondary_surface_and_independent_pcurve_clock() {
     out.reverify().unwrap();
     assert_eq!(before[0].edges, m[0].edges);
 }
+
+#[test]
+fn active_shared_edge_partitions_both_original_carriers_at_the_root() {
+    let c = curves(0.0625);
+    let mut m = fixtures(&c, Some(HOLE));
+    let edge = add_shared_wall(&mut m[0]);
+    let world = &mut m[0].edges[edge].curve;
+    assert_eq!(world.weights, vec![1.; 3]);
+    // Extrapolate the original quadratic over [-0.25, 1.75].
+    for axis in 0..3 {
+        let p = world.control_points[0][axis];
+        let d = world.control_points[1][axis] - p;
+        let q = world.control_points[2][axis] - 2. * world.control_points[1][axis] + p;
+        let at = |t: f64| p + 2. * d * t + q * t * t;
+        world.control_points[0][axis] = at(-0.25);
+        world.control_points[1][axis] = at(-0.25) + 2. * (d - 0.25 * q);
+        world.control_points[2][axis] = at(1.75);
+    }
+    world.knots = vec![0., 0., 0., 1., 1., 1.];
+    for (wire, loop_) in m[0].loops.iter_mut().enumerate() {
+        for coedge in loop_.coedges.iter_mut().filter(|c| c.edge == edge) {
+            let curve = &coedge.pcurve;
+            let [a, b] = curve.domain();
+            let at = |t: f64| curve.control_points[0].iter().zip(&curve.control_points[1])
+                .map(|(p, q)| p + t * (q - p)).collect::<Vec<_>>();
+            let reversed = wire != 2;
+            let (poles, uv) = if reversed {
+                (vec![at(1.5), at(-0.5)], [a + 0.75 * (b - a), a + 0.25 * (b - a)])
+            } else {
+                (vec![at(-0.5), at(1.5)], [a + 0.25 * (b - a), a + 0.75 * (b - a)])
+            };
+            let mut extended = crate::Curve::from_polyline(poles).unwrap();
+            extended.knots = vec![a, a, b, b];
+            *coedge = crate::Coedge::new(edge, coedge.reversed, extended)
+                .with_edge_interval(brep_topology::CoedgeTrim {
+                    curve_parameter: [0.125, 0.625],
+                    pcurve_parameter: uv,
+                    periodic_lift: [[0; 2]; 2],
+                }).unwrap();
+        }
+    }
+    m[0].rebuild_topology_ids();
+    let before = m.clone();
+    let r = roots(&c, &m);
+    let cuts = qualify_cut_representatives(&r, Default::default()).unwrap();
+    let out = partition_cut_representatives(&cuts, Default::default()).unwrap();
+    let vertex = out.vertices().iter().find(|v| v.source_edge == edge).unwrap();
+    let model = &out.models()[0];
+    let children: Vec<_> = model.edges.iter().enumerate()
+        .filter(|(_, e)| e.vertices.contains(&vertex.vertex)).collect();
+    assert_eq!(children.len(), 2);
+    for (i, child) in children {
+        assert_eq!(child.curve, before[0].edges[edge].curve);
+        assert_eq!(model.loops.iter().flat_map(|l| &l.coedges).filter(|c| c.edge == i).count(), 2);
+    }
+    assert_eq!(m, before);
+    out.reverify().unwrap();
+
+    let paths = discover_open_ss_paths(&out, 0, Default::default()).unwrap();
+    assert_eq!(paths.len(), 1);
+    let sectors = partition_open_ss_path(&paths[0], Default::default()).unwrap();
+    let result = &sectors.models()[0];
+    result.validate_active_edge_geometry().unwrap();
+    assert_eq!(result.faces.len(), 3);
+    assert_eq!(result.faces[1], before[0].faces[1]);
+    sectors.reverify().unwrap();
+}
 #[test]
 fn shared_partition_budget_exhaustion_and_mutation_do_not_publish_authority() {
     let c = curves(0.0625);

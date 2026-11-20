@@ -138,21 +138,40 @@ pub fn inspect(
         };
         return Ok(out);
     }
-    if !out.boundary.unresolved.is_empty() {
-        out.reason = "boundary-unresolved";
-        return Ok(out);
+    match certify_crossings(model, &mut out.boundary)? {
+        Ok(crossings) => {
+            out.point_enclosures = Some(crossings.points);
+            out.length_interval_mm = Some(crossings.length_mm);
+            out.proven = true;
+            out.reason = "material-chord";
+        }
+        Err(reason) => out.reason = reason,
     }
-    if out.boundary.contacts.len() != 2 {
-        out.reason = "requires-two-crossings";
-        return Ok(out);
+    Ok(out)
+}
+
+pub(crate) struct CertifiedCrossings {
+    pub points: [Vec<[f64; 2]>; 2],
+    pub length_mm: [f64; 2],
+}
+
+/// For a qualified closed boundary and known outside origin, enclose the
+/// material interval between its two transverse crossings.
+pub(crate) fn certify_crossings(
+    model: &Model,
+    boundary: &mut material_segment::SegmentReport,
+) -> Result<std::result::Result<CertifiedCrossings, &'static str>> {
+    if !boundary.unresolved.is_empty() {
+        return Ok(Err("boundary-unresolved"));
     }
-    out.boundary
-        .contacts
+    if boundary.contacts.len() != 2 {
+        return Ok(Err("requires-two-crossings"));
+    }
+    boundary.contacts
         .sort_by(|a, b| a.parameter[0].total_cmp(&b.parameter[0]));
-    let [a, b] = [&out.boundary.contacts[0], &out.boundary.contacts[1]];
+    let [a, b] = [&boundary.contacts[0], &boundary.contacts[1]];
     if a.parameter[1] >= b.parameter[0] {
-        out.reason = "overlapping-root-intervals";
-        return Ok(out);
+        return Ok(Err("overlapping-root-intervals"));
     }
     let points = [
         rectangle_bounds(&model.faces[a.face].surface, a.uv)?,
@@ -163,11 +182,7 @@ pub fn inspect(
     // they are transverse crossings. Starting outside an embedded closed
     // material boundary, the first crossing enters material and the second
     // exits. Complete coverage excludes any hidden cavity in between.
-    out.point_enclosures = Some(points);
-    out.length_interval_mm = Some([lo, hi]);
-    out.proven = true;
-    out.reason = "material-chord";
-    Ok(out)
+    Ok(Ok(CertifiedCrossings { points, length_mm: [lo, hi] }))
 }
 
 #[cfg(test)]

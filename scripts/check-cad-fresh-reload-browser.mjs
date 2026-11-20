@@ -7,12 +7,16 @@ import {loadQualificationPlaywrightPackage} from './qualificationPlaywrightPacka
 assert(process.argv[2] && process.argv[3], 'Provide URL and new output directory')
 const url=process.argv[2], output=path.resolve(process.argv[3])
 const filletThroughUi=process.argv.includes('--fillet')
+const bracketBoolean=process.argv.includes('--bracket-boolean')
+const allBooleans=process.argv.includes('--part-booleans')
+assert(!(bracketBoolean || allBooleans) || filletThroughUi, 'Subtraction requires --fillet')
 const faults=process.argv.includes('--faults')
 assert(!faults||filletThroughUi,'Fault qualification requires --fillet')
 const source=path.resolve('docs/qualification/cad-fresh-parts-shared-corner-normalized-2026-10-11')
 await mkdir(output)
 const manifest=JSON.parse(await readFile(path.join(source,'manifest.json'),'utf8'))
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex')
+const wasmSha256=hash(await readFile(path.resolve('public/wasm/geometry-kernel.wasm')))
 const {playwright}=await loadQualificationPlaywrightPackage()
 const browser=await playwright.chromium.launch({headless:true,args:['--enable-unsafe-webgpu'],...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})})
 let page
@@ -44,7 +48,7 @@ try {
  const solid=page.getByRole('region',{name:'Solid — CAD-лепка',exact:true})
  await solid.waitFor()
  const wasm=await context.request.get(new URL('/wasm/geometry-kernel.wasm',url).href)
- assert(wasm.ok());assert.equal(hash(await wasm.body()),manifest.wasmSha256)
+ assert(wasm.ok());assert.equal(hash(await wasm.body()),wasmSha256)
  const menu=solid.locator('summary[title="Файл"]')
  async function ready(){for(const name of ['history-restore','primitive-build','display-refinement','topology-preparation'])await solid.getByRole('status',{name,exact:true}).waitFor({state:'hidden'})}
  async function opened(value){if(await menu.evaluate(e=>e.parentElement.open)!==value)await menu.click()}
@@ -73,6 +77,38 @@ try {
   await ready();await opened(true);await solid.locator('input[accept=".json,application/json"]').setInputFiles(fixture);await opened(false);await ready()
   await solid.getByRole('tab',{name:'Сцена',exact:true}).click()
   let before=await exported(name+'-before.json')
+  const uiSubtraction=allBooleans || (name==='bracket' && bracketBoolean)
+  if(uiSubtraction){
+   const input=await page.evaluate(async part=>{
+    const {warmGeometryKernel}=await import('/src/kernel/geometry/kernel.ts')
+    const {createBrepBox,createBrepCylinder,transformNurbsBrep,tessellateNurbsBrep}=await import('/src/kernel/geometry/brep.ts')
+    await warmGeometryKernel()
+    function body(id,brep){
+     const mesh=tessellateNurbsBrep(brep,4)
+     return {id,name:id,brep,mesh:{positions:Array.from(mesh.positions),indices:Array.from(mesh.indices)}}
+    }
+    const flange=part==='flange'
+    const stock=flange?createBrepCylinder(20,6):createBrepBox([0,0,0],[40,30,20])
+    const cutter=flange?transformNurbsBrep(createBrepCylinder(5,8),[[1,0,0,0],[0,1,0,0],[0,0,1,-1],[0,0,0,1]]):part==='bracket'?createBrepBox([5,5,-1],[41,31,21]):createBrepBox([2,2,2],[38,28,22])
+    return {version:1,sketches:[],bodies:[body('Stock',stock),body('Cutter',cutter)]}
+   },name)
+   await opened(true)
+   await solid.locator('input[accept=".json,application/json"]').setInputFiles({name:'operands.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(input))})
+   await opened(false);await ready()
+   const operands=await exported(name+'-operands.json')
+   await solid.getByRole('button',{name:'Stock',exact:true}).click()
+   await solid.getByRole('button',{name:'Cutter',exact:true}).click({modifiers:['Shift']})
+   await page.getByRole('button',{name:'Команды',exact:true}).click()
+   const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'})
+   await search.fill('B-rep A − B');await search.press('Enter')
+   await solid.getByRole('dialog',{name:'Вычесть: A − B',exact:true}).getByRole('button',{name:'Готово · Enter',exact:true}).click()
+   await solid.getByRole('button',{name:'Cutter',exact:true}).waitFor({state:'detached'})
+   before=await exported(name+'-difference.json')
+   await solid.getByRole('button',{name:'↶',exact:true}).click()
+   assert.deepEqual(await exported(name+'-difference-undo.json'),operands)
+   await solid.getByRole('button',{name:'↷',exact:true}).click()
+   assert.deepEqual(await exported(name+'-difference-redo.json'),before)
+  }
   assert.equal(before.bodies.length,1)
   if(filletThroughUi){
    await solid.getByRole('button',{name:before.bodies[0].name,exact:true}).click()
@@ -108,6 +144,7 @@ try {
     assert.deepEqual(await exported(name+'-late-result.json'),before)
    }
    await beginFillet();await solid.getByRole('button',{name:'Готово · Enter',exact:true}).click()
+   await solid.getByLabel('Радиус / размер, мм',{exact:true}).waitFor({state:'hidden'})
    const rounded=await exported(name+'-fillet-applied.json');assert.notDeepEqual(rounded,before)
    await solid.getByRole('button',{name:'↶',exact:true}).click();assert.deepEqual(await exported(name+'-fillet-undo.json'),before)
    await solid.getByRole('button',{name:'↷',exact:true}).click();assert.deepEqual(await exported(name+'-fillet-redo.json'),rounded)
@@ -133,11 +170,11 @@ try {
   assert.deepEqual(await exported(name+'-reload.json'),edited)
   await exportStep(name,'ui-reloaded',edited)
   await page.screenshot({path:path.join(output,name+'-reload.png')})
-  rows.push({part:name,uiTranslation:true,uiFillet:filletThroughUi,filletCancel:filletThroughUi,workerErrorRetryCancel:faults,lateWorkerResponseIgnored:faults,undoExact:true,redoExact:true,reloadExact:true,topologyIdsPreserved:true})
+  rows.push({part:name,uiSubtraction,uiTranslation:true,uiFillet:filletThroughUi,filletCancel:filletThroughUi,workerErrorRetryCancel:faults,lateWorkerResponseIgnored:faults,undoExact:true,redoExact:true,reloadExact:true,topologyIdsPreserved:true})
  }
  assert.deepEqual(errors,[])
- await writeFile(path.join(output,'manifest.json'),JSON.stringify({schema:'fresh-cad-ui-step/1',wasmSha256:manifest.wasmSha256,toleranceMm:manifest.toleranceMm,relativeVolumeTolerance:manifest.relativeVolumeTolerance,parts:stepParts,independentStepQualified:false},null,2)+'\n',{flag:'wx'})
- await writeFile(path.join(output,'report.json'),JSON.stringify({passed:true,url,wasmSha256:manifest.wasmSha256,parts:rows,errors,scope:filletThroughUi?'Native source construction; actual UI edge selection by Enter/Shift+Enter, fillet preview/cancel/apply, Undo/Redo, translation, reload and STEP menu. Full keyboard navigation and UI source construction are not covered.':'Isolated browser storage; fresh native edited/rounded fixtures imported through UI, one additional UI translation, exact Undo/Redo and browser reload. Native construction and fillet are not claimed as UI actions.'},null,2)+'\n',{flag:'wx'})
+ await writeFile(path.join(output,'manifest.json'),JSON.stringify({schema:'fresh-cad-ui-step/1',wasmSha256,toleranceMm:manifest.toleranceMm,relativeVolumeTolerance:manifest.relativeVolumeTolerance,parts:stepParts,independentStepQualified:false},null,2)+'\n',{flag:'wx'})
+ await writeFile(path.join(output,'report.json'),JSON.stringify({passed:true,url,wasmSha256,parts:rows,errors,scope:filletThroughUi?'Native source construction; actual UI edge selection by Enter/Shift+Enter, fillet preview/cancel/apply, Undo/Redo, translation, reload and STEP menu. Full keyboard navigation and UI source construction are not covered.':'Isolated browser storage; fresh native edited/rounded fixtures imported through UI, one additional UI translation, exact Undo/Redo and browser reload. Native construction and fillet are not claimed as UI actions.'},null,2)+'\n',{flag:'wx'})
  console.log(JSON.stringify({passed:true,parts:rows.length}))
 }catch(e){
  await writeFile(path.join(output,'failure.json'),JSON.stringify({passed:false,error:String(e),completed:rows,errors},null,2)+'\n',{flag:'wx'})

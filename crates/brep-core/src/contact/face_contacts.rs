@@ -614,6 +614,43 @@ impl PairWork {
     }
 }
 
+/// For a single bilinear span with equal weights, a Cartesian component
+/// constant across each row (or column) varies affinely in the other UV axis.
+/// Strictly separated outer trim hulls on that axis have disjoint images.
+fn disjoint_bilinear_trim_hulls(model: &Model, faces: [usize; 2], surface: &crate::Surface) -> bool {
+    let rows = &surface.control_points;
+    if surface.degree_u != 1 || surface.degree_v != 1 || rows.len() != 2
+        || rows.iter().any(|row| row.len() != 2 || row.iter().any(|p| p.len() != 3))
+        || surface.weights.iter().flatten().any(|w| *w != surface.weights[0][0])
+    {
+        return false;
+    }
+    for axis in 0..2 {
+        let monotone = (0..3).any(|k| {
+            let a = rows[0][0][k];
+            let b = rows[1][1][k];
+            a != b && rows[axis][1-axis][k] == a && rows[1-axis][axis][k] == b
+        });
+        if !monotone { continue; }
+        let bounds = faces.map(|f| {
+            let mut bounds = [f64::INFINITY, f64::NEG_INFINITY];
+            for coedge in &model.loops[model.faces[f].outer].coedges {
+                for point in &coedge.pcurve.control_points {
+                    bounds[0] = bounds[0].min(point[axis]);
+                    bounds[1] = bounds[1].max(point[axis]);
+                }
+            }
+            bounds
+        });
+        if bounds.iter().all(|b| b[0] <= b[1])
+            && (bounds[0][1] < bounds[1][0] || bounds[1][1] < bounds[0][0])
+        {
+            return true;
+        }
+    }
+    false
+}
+
 impl PairContext<'_> {
     fn classify(&self, faces: [usize; 2], out: &mut Report) -> Result<Pair> {
         let [a, b] = faces;
@@ -642,6 +679,13 @@ impl PairContext<'_> {
             self.source_volume_chart(&mut work, out)?;
         }
         self.control_hull_separation(&mut work, sa, sb, out);
+        if self.chart_open(&work, out) && work.spent() < self.limits.cells_per_pair && !work.periodic && sa == sb
+            && disjoint_bilinear_trim_hulls(self.model, faces, sa)
+        {
+            work.hull_disjoint = true;
+            work.hull_cells += 1;
+            out.cells += 1;
+        }
         if work.periodic && self.chart_open(&work, out) {
             work.hull_disjoint = crate::boundary_hull_contact::periodic_cap_disjoint(self.model, faces);
             work.hull_cells = 1;
@@ -649,6 +693,7 @@ impl PairContext<'_> {
             out.cells += 1;
         }
         self.chart_partitions(&mut work, out)?;
+        self.jordan_partition(&mut work, out)?;
         if !volume_first && !work.periodic && self.chart_open(&work, out) {
             self.source_volume_chart(&mut work, out)?;
         }
@@ -858,6 +903,15 @@ impl PairContext<'_> {
                     joined.cells,
                     joined.certificate.map(SharedBoundary::JoinedSourceCharts),
                 ))
+            })?;
+        }
+        Ok(())
+    }
+    fn jordan_partition(&self, work: &mut PairWork, out: &mut Report) -> Result<()> {
+        if self.chart_open(work, out) {
+            self.chart_attempt(work, out, usize::MAX, |model, faces, budget| {
+                let (certificate, cells) = crate::shared_boundary::jordan_partition::certify(model, faces, budget);
+                Ok((cells, certificate.map(SharedBoundary::ExactHull)))
             })?;
         }
         Ok(())

@@ -6,6 +6,7 @@ import path from 'node:path'
 import {loadQualificationPlaywrightPackage} from './qualificationPlaywrightPackage.mjs'
 
 const root=path.resolve(process.env.SOLID_QUALIFICATION_DIST??'dist')
+const externalOrigin=process.env.SOLID_BROWSER_ORIGIN
 const out=path.resolve(process.env.G2_QUALIFICATION_OUTPUT??'output/qualification/annular-g2-2026-10-15/browser')
 const size=process.env.G2_TRANSITION_SIZE??'0.1'
 const individual=process.env.G2_TRANSITION_SIZES?.split(',').map(Number)
@@ -24,13 +25,16 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
 let browser
 try{
  const {playwright}=await loadQualificationPlaywrightPackage()
- browser=await playwright.chromium.launch({headless:true,args:['--enable-unsafe-webgpu','--use-angle=metal','--enable-features=WebGPU']})
+ browser=await playwright.chromium.launch({headless:true,args:['--enable-unsafe-webgpu','--use-angle=metal','--enable-features=WebGPU'],...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})})
  const page=await browser.newPage({viewport:{width:1440,height:1000},acceptDownloads:true})
  const errors=[];page.on('pageerror',e=>errors.push(String(e)))
- await page.goto(`http://127.0.0.1:${server.address().port}`)
- await page.getByRole('button',{name:'Solid',exact:true}).click()
+ const origin=externalOrigin??`http://127.0.0.1:${server.address().port}`
+ await page.goto(origin)
  const solid=page.getByRole('region',{name:'Solid — CAD-лепка',exact:true})
- await solid.getByRole('button',{name:'Инструменты',exact:true}).click()
+ if(!await solid.isVisible())await page.getByRole('button',{name:'Solid',exact:true}).click()
+ await solid.waitFor()
+ const tools=solid.getByRole('button',{name:'Инструменты',exact:true})
+ if(await tools.isVisible())await tools.click()
  const create=solid.getByRole('button',{name:'Создать',exact:true})
  if(await create.getAttribute('aria-expanded')!=='true')await create.click()
  await solid.getByText('Параметры круглых тел',{exact:true}).click()
@@ -75,13 +79,18 @@ try{
  }
  if(await menu.evaluate(e=>e.parentElement.open))await menu.click()
  await solid.getByRole('button',{name:'↶',exact:true}).click()
+ await solid.getByText('Труба · 3D · точный B-rep · G2',{exact:true}).first().waitFor({state:'hidden'})
  await solid.getByRole('button',{name:'↷',exact:true}).click()
- await page.waitForTimeout(1500)
- await page.reload();await page.getByRole('button',{name:'Solid',exact:true}).click()
+ await solid.getByText('Труба · 3D · точный B-rep · G2',{exact:true}).first().waitFor()
+ await solid.getByRole('status',{name:'Сохранено в браузере',exact:true}).waitFor()
+ await page.reload()
+ if(!await solid.isVisible())await page.getByRole('button',{name:'Solid',exact:true}).click()
  await solid.getByRole('status',{name:'history-restore',exact:true}).waitFor({state:'hidden'})
  const restored=await downloadProject('restored.json')
  assert.deepEqual(restored.bodies,doc.bodies)
  assert.deepEqual(errors,[])
- const kernelSha256=createHash('sha256').update(await readFile(path.join(root,'wasm/geometry-kernel.wasm'))).digest('hex')
+ const kernelResponse=await page.request.get(new URL('/wasm/geometry-kernel.wasm',origin).href)
+ assert.ok(kernelResponse.ok())
+ const kernelSha256=createHash('sha256').update(await kernelResponse.body()).digest('hex')
  await writeFile(path.join(out,'receipt.json'),JSON.stringify({faces:32,errors,createdThroughUi:true,undoRedoReload:true,nativeLimitRetry:process.env.G2_TEST_RETRY==='1',transitionSize:Number(size),transitionSizes:individual??Array(4).fill(Number(size)),kernelSha256},null,2))
 }finally{await browser?.close();server.close()}

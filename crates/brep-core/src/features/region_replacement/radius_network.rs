@@ -43,7 +43,11 @@ pub fn plan_radius_network(
     requested: &[EdgeRadius],
     max_visits: usize,
 ) -> Result<RadiusNetwork> {
-    source.validate()?;
+    if source.has_active_edge_intervals() {
+        source.validate_active_edge_geometry()?;
+    } else {
+        source.validate()?;
+    }
     if !source.persistent_naming_complete()
         || requested.is_empty()
         || requested.len() > 10000

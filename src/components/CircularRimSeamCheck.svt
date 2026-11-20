@@ -1,0 +1,71 @@
+<script setup lang="ts">
+import { onUnmounted, ref, shallowRef, watch } from 'svet'
+import type { DirectBody } from '../app/directModeling'
+import type { MainSolidProgress, MainSolidResults } from '../kernel/mainSolidProtocol'
+import { createSolidPreviewWorker } from '../kernel/solidPreviewWorker'
+
+const props = defineProps<{ body?: DirectBody; edges: number[]; setback: number; ready: boolean; ru: boolean }>()
+type Paths = MainSolidResults['circularRimSeamAudit']['unresolvedPaths']
+const emit = defineEmits<{ unresolved: [Paths] }>()
+const label = (ru: string, en: string) => props.ru ? ru : en
+const worker = createSolidPreviewWorker()
+const pending = ref(false)
+const error = ref(false)
+const progress = shallowRef<MainSolidProgress | null>(null)
+const audit = shallowRef<MainSolidResults['circularRimSeamAudit']['audit'] | null>(null)
+let generation = 0
+
+function reset() {
+  generation++
+  worker.cancel()
+  pending.value = false
+  error.value = false
+  progress.value = null
+  audit.value = null
+  emit('unresolved', [])
+}
+
+watch(() => [props.body, props.edges.join(','), props.setback, props.ready], reset, { flush: 'sync' })
+onUnmounted(() => { reset(); worker.dispose() })
+
+async function run() {
+  if (!props.ready || !props.body || pending.value) return
+  reset()
+  const current = generation
+  pending.value = true
+  try {
+    const reply = await worker.run(
+      { kind: 'circularRimSeamAudit', body: props.body, edges: [...props.edges], setback: props.setback },
+      { onProgress: update => {
+        if (current === generation) progress.value = update
+      } },
+    )
+    if (current === generation) {
+      audit.value = reply.audit
+      emit('unresolved', reply.unresolvedPaths)
+    }
+  } catch {
+    if (current === generation) error.value = true
+  } finally {
+    if (current === generation) pending.value = false
+  }
+}
+</script>
+
+<template>
+  <button type="button" :disabled="!ready || pending" @click="run">
+    {{ error ? label('Повторить проверку G2','Retry G2 check') : label('Проверить швы G2','Check G2 seams') }}
+  </button>
+  <button v-if="pending" type="button" @click="reset">{{ label('Отменить проверку G2','Cancel G2 check') }}</button>
+  <small v-if="pending" role="status" data-diagnostic="circular-rim-seam-progress">
+    {{ label('Проверяю швы G2…','Checking G2 seams…') }}
+    <template v-if="progress">{{ progress.completed }}/{{ progress.total }}</template>
+  </small>
+  <small v-if="error" role="alert">{{ label('Проверка G2 прервалась. Повторите расчёт.','G2 check interrupted. Retry the calculation.') }}</small>
+  <output v-if="audit" data-diagnostic="circular-rim-seam-audit">
+    {{ label('Швов G2 подтверждено','G2 seams verified') }} {{ audit.withinTolerance }}/{{ audit.seamCount }}
+    <template v-if="audit.unresolvedEdges.length">
+      · {{ label('Неподтверждённые рёбра','Unresolved edges') }} {{ audit.unresolvedEdges.map(edge => edge + 1).join(', ') }}
+    </template>
+  </output>
+</template>

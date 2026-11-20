@@ -20,6 +20,19 @@ pub(super) fn bind(
     constant: bool,
     max_work: u64,
 ) -> Result<Option<cad_predicates::BezierIdentityDecision>> {
+    bind_with_clocks(c, p, s, target, target_knots, constant, max_work, &[])
+}
+
+fn bind_with_clocks(
+    c: &Curve,
+    p: &Curve,
+    s: &Surface,
+    target: Vec<[f64; 4]>,
+    target_knots: Vec<f64>,
+    constant: bool,
+    max_work: u64,
+    clocks: &[f64],
+) -> Result<Option<cad_predicates::BezierIdentityDecision>> {
     use cad_predicates::{AuthoredScalar, Limits, PredicateContext, SourceArena, ToleranceContext};
     let actual = c
         .control_points
@@ -49,6 +62,7 @@ pub(super) fn bind(
             s.degree_u as f64,
             s.degree_v as f64,
         ])
+        .chain(clocks.iter().copied())
         .collect::<Vec<_>>();
     let source = SourceArena::authored(
         "literal-structured-boundary",
@@ -90,6 +104,94 @@ pub(super) fn bind(
     }
     .map(Some)
     .map_err(|_| crate::input("Invalid structured boundary identity"))
+}
+
+/// A linear UV traversal can have the same exact affine clock as a proper
+/// interval of a clamped iso curve. Identical whole-carrier definitions
+/// then prove the active interval without expanding restricted polynomials.
+pub(super) fn verify_trim_clock(
+    c: &Curve,
+    p: &Curve,
+    s: &Surface,
+    reversed: bool,
+    curve_range: [f64; 2],
+    pcurve_range: [f64; 2],
+    max_work: u64,
+) -> Result<Option<cad_predicates::BezierIdentityDecision>> {
+    if reversed
+        || c.periodic
+        || p.periodic
+        || p.control_points[0].len() != 2
+        || c.control_points[0].len() != 3
+        || s.control_points[0][0].len() != 3
+    {
+        return Ok(None);
+    }
+    if curve_range == pcurve_range && c.domain() == p.domain() {
+        if let Some(proof) = verify(c, p, s, false, max_work)? {
+            return Ok(Some(proof));
+        }
+    }
+    if p.degree != 1 || p.control_points.len() != 2 || p.weights[0] != p.weights[1] || !clamped(p) {
+        return Ok(None);
+    }
+    let q = |x| num_rational::BigRational::from_float(x).unwrap();
+    let [start, end] = p.domain().map(q);
+    let width = &end - &start;
+    for fixed in 0..2 {
+        let free = 1 - fixed;
+        let a = &p.control_points[0];
+        let b = &p.control_points[1];
+        if a[fixed] != b[fixed]
+            || !(0..2).all(|i| {
+                (q(curve_range[i]) - q(a[free])) * &width
+                    == (q(pcurve_range[i]) - &start) * (q(b[free]) - q(a[free]))
+            })
+        {
+            continue;
+        }
+        let (axis, degree, knots, count, periodic) = if fixed == 0 {
+            (
+                crate::surface::Axis::U,
+                s.degree_u,
+                &s.knots_u,
+                s.control_points.len(),
+                s.periodic_u,
+            )
+        } else {
+            (
+                crate::surface::Axis::V,
+                s.degree_v,
+                &s.knots_v,
+                s.control_points[0].len(),
+                s.periodic_v,
+            )
+        };
+        let at = a[fixed];
+        let clamped_end = (at == knots[degree] && knots[..=degree].iter().all(|&k| k == at))
+            || (at == knots[count] && knots[count..].iter().all(|&k| k == at));
+        if periodic || !clamped_end {
+            continue;
+        }
+        let row = s.iso(axis, at)?;
+        if row != *c {
+            continue;
+        }
+        let poles = row
+            .control_points
+            .iter()
+            .zip(&row.weights)
+            .map(|(p, &w)| [p[0], p[1], p[2], w])
+            .collect();
+        let clocks = [
+            curve_range[0],
+            curve_range[1],
+            pcurve_range[0],
+            pcurve_range[1],
+        ];
+        return bind_with_clocks(c, p, s, poles, row.knots, false, max_work, &clocks);
+    }
+    Ok(None)
 }
 pub(super) fn verify(
     c: &Curve,

@@ -126,7 +126,31 @@ pub struct Report {
     pub cells: usize,
     pub work: u64,
     pub uncertain_uv: Option<[[f64; 2]; 2]>,
+    /// Parameter location and outward lower bound on absolute radius error.
+    pub violation: Option<RadiusViolation>,
     pub reason: &'static str,
+}
+
+pub struct RadiusViolation {
+    pub uv: [f64; 2],
+    pub error_lower: f64,
+}
+
+fn point_violation(
+    surface: &Surface, center: &Curve, radius: &Curve, uv: [f64; 2], tolerance: f64,
+) -> Result<Option<RadiusViolation>> {
+    use crate::interval_eval::{evaluate_interval, evaluate_surface_interval};
+    let point = evaluate_surface_interval(surface, I::point(uv[0]), I::point(uv[1]))?;
+    let center = evaluate_interval(center, I::point(uv[0]))?;
+    let radii = evaluate_interval(radius, I::point(uv[0]))?;
+    let as_box = |values: &[I]| std::array::from_fn(|i| [values[i].lo, values[i].hi]);
+    // Positivity is already known from the valid input radius law.
+    let bound = bound_expression(
+        as_box(&point), as_box(&center), [radii[0].lo.max(0.), radii[0].hi.max(0.)],
+    )?;
+    Ok((bound.error_lower > tolerance).then_some(RadiusViolation {
+        uv, error_lower: bound.error_lower,
+    }))
 }
 // Product degree is at most 48. These binomial integers and their u64
 // recurrence intermediates are exact; ratios are formed outward below.
@@ -350,7 +374,13 @@ pub(crate) fn bound_coefficient_nets(
     let max_residual = bounds[0].abs().max(bounds[1].abs());
     let mut error = max_residual.sqrt().next_up();
     if rlo > 0. {
-        error = error.min(I::point(max_residual).div(I::point(rlo))?.hi);
+        // |d-r| = |d²-r²|/(d+r). The signed residual gives a lower
+        // bound on d² even when the center and skin move together.
+        let r = I::point(rlo);
+        let d2 = r.mul(r)?.add(I::point(bounds[0]))?.lo;
+        let d = d2.max(0.).sqrt().next_down().max(0.);
+        let denominator = r.add(I::point(d))?.lo.max(rlo);
+        error = error.min(I::point(max_residual).div(I::point(denominator))?.hi);
     }
     Ok(Some((bounds, error)))
 }
@@ -394,6 +424,7 @@ pub fn qualify(
         cells: 0,
         work: 0,
         uncertain_uv: None,
+        violation: None,
         reason: "moving-radius-degree-unproven",
     };
     if [s.degree_u, s.degree_v, c.degree, r.degree]
@@ -415,6 +446,7 @@ pub fn qualify(
     let mut bounds = [f64::INFINITY, f64::NEG_INFINITY];
     let mut error = 0_f64;
     let mut worst_uv = None;
+    let mut pending = Vec::new();
     for u in cuts.windows(2) {
         for v in s.degree_v..s.control_points[0].len() {
             if s.knots_v[v] >= s.knots_v[v + 1] {
@@ -430,13 +462,63 @@ pub fn qualify(
             let Some((b, e)) = cell(s, c, r, uv, &mut out.work, max_work, &mut out.reason)? else {
                 return Ok(out);
             };
-            bounds[0] = bounds[0].min(b[0]);
-            bounds[1] = bounds[1].max(b[1]);
-            if e > error {
-                worst_uv = Some(uv);
-            }
-            error = error.max(e);
+            pending.push((uv, b, e, 0_u8));
         }
+    }
+    if let Some(&(uv, _, e, _)) = pending.iter().max_by(|a, b| a.2.total_cmp(&b.2)).filter(|cell| cell.2 > tolerance) {
+        // Test a few interior points of the widest original enclosure.
+        // Point checks can reject only, and share the same work ledger.
+        let point_work = 32 * (
+            (s.control_points.len() as u64) * (s.control_points[0].len() as u64)
+                + c.control_points.len() as u64 + r.control_points.len() as u64
+        );
+        let u = uv[0][0] * 0.5 + uv[0][1] * 0.5;
+        let reserve = if e <= 4. * tolerance { 2 } else { 0 };
+        for fraction in [0.5, 0.25, 0.75] {
+            if point_work > max_work - out.work || out.cells + reserve >= max_cells {
+                break;
+            }
+            out.work += point_work;
+            out.cells += 1;
+            let v = uv[1][0] * (1. - fraction) + uv[1][1] * fraction;
+            if let Ok(Some(violation)) = point_violation(s, c, r, [u, v], tolerance) {
+                out.violation = Some(violation);
+                break;
+            }
+        }
+    }
+    while let Some((uv, b, e, depth)) = pending.pop() {
+        // Preserve the already valid parent bound if either child
+        // cannot be inspected under the remaining shared budget.
+        if out.violation.is_none() && e > tolerance && e <= 4. * tolerance && depth < 4
+            && out.cells.saturating_add(2) <= max_cells
+        {
+            let axis = if depth % 2 == 0 { 1 } else { 0 };
+            let [low, high] = uv[axis];
+            let mid = low * 0.5 + high * 0.5;
+            if low < mid && mid < high {
+                let (mut left, mut right) = (uv, uv);
+                left[axis][1] = mid;
+                right[axis][0] = mid;
+                let mut reason = "moving-radius-work-limit";
+                out.cells += 1;
+                if let Some((lb, le)) = cell(s, c, r, left, &mut out.work, max_work, &mut reason)? {
+                    out.cells += 1;
+                    if let Some((rb, re)) = cell(s, c, r, right, &mut out.work, max_work, &mut reason)? {
+                        let inherit = |child: [f64; 2]| [b[0].max(child[0]), b[1].min(child[1])];
+                        pending.push((right, inherit(rb), re.min(e), depth + 1));
+                        pending.push((left, inherit(lb), le.min(e), depth + 1));
+                        continue;
+                    }
+                }
+            }
+        }
+        bounds[0] = bounds[0].min(b[0]);
+        bounds[1] = bounds[1].max(b[1]);
+        if e > error {
+            worst_uv = Some(uv);
+        }
+        error = error.max(e);
     }
     out.squared_residual = Some(bounds);
     out.error_upper = Some(error);
@@ -451,7 +533,11 @@ pub fn qualify(
         out.uncertain_uv = None;
         out.reason = "moving-radius-qualified";
     } else {
-        out.reason = "moving-radius-error-unqualified";
+        out.reason = if out.violation.is_some() {
+            "moving-radius-tolerance-violation"
+        } else {
+            "moving-radius-error-unqualified"
+        };
         out.uncertain_uv = worst_uv;
     }
     Ok(out)
@@ -645,6 +731,35 @@ mod tests {
         assert!(fail.certificate.is_none());
         assert_eq!(fail.reason, "moving-radius-error-unqualified");
     }
+    #[test]
+    fn refinement_qualifies_complete_radius_when_parent_bound_is_loose() {
+        let surface = Surface {
+            degree_u: 1,
+            degree_v: 2,
+            knots_u: vec![0., 0., 1., 1.],
+            knots_v: vec![0., 0., 0., 1., 1., 1.],
+            control_points: [0., 1.]
+                .map(|z| vec![vec![1., 0., z], vec![1.0002, 0., z], vec![1., 0., z]])
+                .to_vec(),
+            weights: vec![vec![1.; 3]; 2],
+            periodic_u: false,
+            periodic_v: false,
+        };
+        let center = Curve::from_polyline(vec![vec![0., 0., 0.], vec![0., 0., 1.]]).unwrap();
+        let radius = Curve::from_polyline(vec![vec![1., 0.]; 2]).unwrap();
+        let tolerance = 0.000115;
+        let coarse = qualify(&surface, &center, &radius, tolerance, 1, 100_000).unwrap();
+        assert!(coarse.certificate.is_none());
+        let exhausted = qualify(&surface, &center, &radius, tolerance, 3, coarse.work).unwrap();
+        assert!(exhausted.certificate.is_none());
+        assert_eq!(exhausted.error_upper, coarse.error_upper);
+        let refined = qualify(&surface, &center, &radius, tolerance, 3, 100_000).unwrap();
+        let certificate = refined.certificate.unwrap();
+        assert!(certificate.error_upper() >= 0.0001);
+        assert!(certificate.error_upper() <= tolerance);
+        assert_eq!(refined.cells, 3);
+    }
+
     #[test]
     fn invalid_radius_and_mismatched_parameter_domains_cannot_be_certified() {
         let (s, c, mut r) = tube();

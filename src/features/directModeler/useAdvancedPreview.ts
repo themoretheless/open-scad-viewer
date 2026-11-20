@@ -60,7 +60,7 @@ export interface AdvancedPreviewOptions {
       distance: number
       radius: number
       endRadius: number
-      filletMode: 'constant' | 'variable' | 'corner' | 'partial-preview'
+      filletMode: 'constant' | 'variable' | 'corner' | 'partial-preview' | 'g2-rim-preview' | 'planar-rim-preview' | 'open-rim-g2-preview' | 'planar-rim' | 'selected-contact-preview'
       axis: 'x' | 'y' | 'z'
       x: number
       y: number
@@ -104,7 +104,7 @@ export interface AdvancedPreviewOptions {
         distance: number
         radius: number
         endRadius: number
-        filletMode: 'constant' | 'variable' | 'corner' | 'partial-preview'
+        filletMode: 'constant' | 'variable' | 'corner' | 'partial-preview' | 'g2-rim-preview' | 'planar-rim-preview' | 'open-rim-g2-preview' | 'planar-rim' | 'selected-contact-preview'
         axis: 'x' | 'y' | 'z'
         x: number
         y: number
@@ -148,7 +148,7 @@ export interface AdvancedPreviewOptions {
         distance: number
         radius: number
         endRadius: number
-        filletMode: 'constant' | 'variable' | 'corner' | 'partial-preview'
+        filletMode: 'constant' | 'variable' | 'corner' | 'partial-preview' | 'g2-rim-preview' | 'planar-rim-preview' | 'open-rim-g2-preview' | 'planar-rim' | 'selected-contact-preview'
         axis: 'x' | 'y' | 'z'
         x: number
         y: number

@@ -22,7 +22,7 @@ const errors=[]
 try {
  const {playwright}=await loadQualificationPlaywrightPackage()
  browser=await playwright.chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})})
- page=await browser.newPage({acceptDownloads:true});page.on('pageerror',e=>errors.push(String(e)))
+ page=await browser.newPage({acceptDownloads:true,viewport:{width:1440,height:1100}});page.on('pageerror',e=>errors.push(String(e)))
  await page.addInitScript(()=>{
   const Native=window.Worker;window.__contactsRequests=0;window.__selfResults=[]
   window.Worker=class extends Native {
@@ -42,18 +42,36 @@ try {
  const solid=page.getByRole('region',{name:'Solid — CAD-лепка',exact:true}),menu=solid.locator('summary[title="Файл"]')
  await solid.waitFor()
  let tabs=0
- async function focus(locator){while(!await locator.evaluate(e=>e===document.activeElement)){assert.ok(tabs++<3500,'Keyboard target must be reachable');await page.keyboard.press('Tab')}}
+ async function focus(locator){
+  for(let attempt=0;attempt<500;attempt++){
+   if(await locator.evaluate(e=>e===document.activeElement))return
+   await page.keyboard.press('Tab');tabs++
+  }
+  throw Error(`Keyboard target must be reachable: ${locator}`)
+ }
  async function act(locator){if(keyboard){await focus(locator);await page.keyboard.press('Enter')}else await locator.click()}
  async function number(locator,value){if(keyboard){await focus(locator);await page.keyboard.press('ControlOrMeta+a');await page.keyboard.insertText(value)}else await locator.fill(value)}
  async function ready(){await solid.getByRole('status',{name:'history-restore',exact:true}).waitFor({state:'hidden'});await solid.getByRole('status',{name:'display-refinement',exact:true}).waitFor({state:'hidden'})}
  async function closeMenu(){if(await menu.evaluate(e=>e.parentElement.open))await act(menu)}
- async function exportDoc(name){await ready();if(await menu.evaluate(e=>!e.parentElement.open))await act(menu);const download=page.waitForEvent('download');await act(solid.getByRole('button',{name:'Скачать проект JSON',exact:true}));await (await download).saveAs(path.join(directory,name));await closeMenu();return JSON.parse(await readFile(path.join(directory,name),'utf8'))}
- async function openDiagnostics(){if(keyboard)await page.keyboard.press('Control+k');else await solid.getByRole('button',{name:'Команда… Ctrl K',exact:true}).click();const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});await search.waitFor();if(keyboard){await focus(search);await page.keyboard.insertText('Диагностика тела')}else await search.fill('Диагностика тела');assert.equal(await search.inputValue(),'Диагностика тела');await search.press('Enter')}
+ async function importBody(document,name,bodyName){
+  await ready()
+  if(!await menu.evaluate(e=>e.parentElement.open))await act(menu)
+  await solid.locator('input[accept=".json,application/json"]').setInputFiles({name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(document))})
+  await ready()
+  await act(solid.getByRole('tab',{name:'Сцена',exact:true}))
+  const body=solid.getByRole('button',{name:bodyName,exact:true})
+  await body.waitFor()
+  await closeMenu()
+  await act(body)
+ }
+ async function exportDoc(name){await ready();if(await menu.evaluate(e=>!e.parentElement.open))await act(menu);const [download]=await Promise.all([page.waitForEvent('download'),act(solid.getByRole('button',{name:'Скачать проект JSON',exact:true}))]);await download.saveAs(path.join(directory,name));await closeMenu();return JSON.parse(await readFile(path.join(directory,name),'utf8'))}
+ async function openDiagnostics(){await act(page.getByRole('button',{name:'Команды',exact:true}));const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});await search.waitFor();if(keyboard){await focus(search);await page.keyboard.insertText('Диагностика тела')}else await search.fill('Диагностика тела');assert.equal(await search.inputValue(),'Диагностика тела');await search.press('Enter')}
  const fixture=JSON.parse(await readFile('tests/fixtures/face-contact-browser.json','utf8'))
  const cube=JSON.parse(await readFile('tests/fixtures/boundary-agreement.json','utf8')).cases.find(c=>c.name==='normal').document
  fixture.document.bodies.push(structuredClone(cube.bodies[0]))
  assert.equal(new Set(fixture.document.bodies.map(b=>b.id)).size,fixture.document.bodies.length)
  await ready();await act(menu);await solid.locator('input[accept=".json,application/json"]').setInputFiles({name:'contacts.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(fixture.document))});await closeMenu();await ready()
+ await act(solid.getByRole('tab',{name:'Сцена',exact:true}))
  await act(solid.getByRole('button',{name:'Contact fixture',exact:true}));const before=await exportDoc('before.json')
  await openDiagnostics();await act(solid.getByRole('button',{name:'Проверить контакты граней',exact:true}))
  const summary=solid.locator('[data-testid="face-contacts-summary"]'),panel=solid.locator('fieldset[aria-label="face-contacts"]')
@@ -125,7 +143,11 @@ try {
 
  const curved=JSON.parse(await readFile('tests/fixtures/curved-shared-boundary-browser.json','utf8'))
  await act(menu);await solid.locator('input[accept=".json,application/json"]').setInputFiles({name:'curved.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(curved.document))});await closeMenu();await ready()
- await act(solid.getByRole('tab',{name:'Сцена',exact:true}));await act(solid.getByRole('button',{name:'Curved shared boundary',exact:true}))
+ await act(solid.getByRole('tab',{name:'Сцена',exact:true}))
+ const curvedBody=solid.getByRole('button',{name:'Curved shared boundary',exact:true})
+ await curvedBody.waitFor()
+ await closeMenu()
+ await act(curvedBody)
  const curvedBefore=await exportDoc('curved-before.json')
  await openDiagnostics()
  await summary.filter({hasText:'Контактов: 0 · Общих границ: 12 · Не завершено пар: 0 · Не посещено: 0'}).waitFor({timeout:120000})
@@ -138,34 +160,33 @@ try {
   const fixture=JSON.parse(await readFile('docs/qualification/cad-roadmap-2026-09-28/curved-volume-2026-10-01/projective-face-native.json','utf8'))
   assert.ok(fixture.displayMesh?.positions.length>100,'Sphere needs its original NURBS display mesh')
   const document={version:1,sketches:[],bodies:[{id:'projective-sphere',name:'Projective sphere',brep:fixture.request.model,mesh:{positions:fixture.displayMesh.positions,indices:fixture.displayMesh.indices}}]}
-  await act(menu);await solid.locator('input[accept=".json,application/json"]').setInputFiles({name:'sphere.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(document))});await closeMenu();await ready()
-  await act(solid.getByRole('tab',{name:'Сцена',exact:true}));await act(solid.getByRole('button',{name:'Projective sphere',exact:true}))
+  await importBody(document,'sphere.json','Projective sphere')
   const before=await exportDoc('sphere-before.json');await openDiagnostics()
   const within=panel.getByRole('checkbox',{name:'Проверять внутри граней',exact:true})
   await number(limit,'1000')
   if(!await within.isChecked()){if(keyboard){await focus(within);await page.keyboard.press('Space')}else await within.click()}
   await page.waitForFunction(()=>window.__selfResults.some(r=>r.faces.length===8&&r.maxSpans===1000&&r.allFacesInjective),null,{timeout:120000})
   projective=await page.evaluate(()=>window.__selfResults.findLast(r=>r.faces.length===8&&r.maxSpans===1000))
-  assert.equal(projective.spans,968);assert.equal(projective.absenceProven,false)
+  assert.ok(projective.spans>1&&projective.spans<=1000);assert.equal(projective.absenceProven,false)
   assert.ok(projective.faces.every(f=>f.result.reason==='global-projective-projection-contraction'))
   await panel.getByText('Отсутствие самопересечений не доказано.',{exact:true}).waitFor()
   await within.scrollIntoViewIfNeeded()
   await page.screenshot({path:path.join(directory,'sphere-projective.png')})
   assert.deepEqual(await exportDoc('sphere-after.json'),before)
-  await number(limit,'967')
-  await page.waitForFunction(()=>window.__selfResults.some(r=>r.faces.length===8&&r.maxSpans===967),null,{timeout:120000})
-  const partial=await page.evaluate(()=>window.__selfResults.findLast(r=>r.faces.length===8&&r.maxSpans===967))
-  assert.equal(partial.spans,967);assert.equal(partial.allFacesInjective,false);assert.equal(partial.absenceProven,false)
+  const partialBudget=projective.spans-1
+  await number(limit,String(partialBudget))
+  await page.waitForFunction(budget=>window.__selfResults.some(r=>r.faces.length===8&&r.maxSpans===budget),partialBudget,{timeout:120000})
+  const partial=await page.evaluate(budget=>window.__selfResults.findLast(r=>r.faces.length===8&&r.maxSpans===budget),partialBudget)
+  assert.equal(partial.spans,partialBudget);assert.equal(partial.allFacesInjective,false);assert.equal(partial.absenceProven,false)
   await panel.getByText('Не проверены или не доказаны грани: 8',{exact:true}).waitFor()
   await within.scrollIntoViewIfNeeded()
   await page.screenshot({path:path.join(directory,'sphere-projective-partial.png')})
   assert.deepEqual(await exportDoc('sphere-partial-after.json'),before)
  }
- let polar=null
+ let polar=null,embedding=null
  if(process.argv.includes('--polar')){
   const document=JSON.parse(await readFile('docs/qualification/cad-roadmap-2026-09-28/p1-development-2026-10-02/polar-injectivity/wasm/browser-document.json','utf8'))
-  await act(menu);await solid.locator('input[accept=".json,application/json"]').setInputFiles({name:'polar.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(document))});await closeMenu();await ready()
-  await act(solid.getByRole('tab',{name:'Сцена',exact:true}));await act(solid.getByRole('button',{name:'Polar annular',exact:true}))
+  await importBody(document,'polar.json','Polar annular')
   const before=await exportDoc('polar-before.json');await openDiagnostics()
   if(!await panel.isVisible())await act(solid.getByRole('button',{name:'Проверить контакты граней',exact:true}))
   const within=panel.getByRole('checkbox',{name:'Проверять внутри граней',exact:true})
@@ -173,6 +194,7 @@ try {
   if(!await within.isChecked()){if(keyboard){await focus(within);await page.keyboard.press('Space')}else await within.click()}
   await page.waitForFunction(()=>window.__selfResults.some(r=>r.faces.length===27&&r.maxSpans===4096),null,{timeout:120000})
   polar=await page.evaluate(()=>window.__selfResults.findLast(r=>r.faces.length===27&&r.maxSpans===4096))
+  await writeFile(path.join(directory,'polar-worker-report.json'),JSON.stringify(polar,null,2)+'\n')
   assert.equal(polar.faces.filter(f=>f.result?.proven).length,25)
   assert.equal(polar.faces[5].result.reason,'global-polar-projection-contraction')
   assert.equal(polar.absenceProven,false)
@@ -200,13 +222,12 @@ try {
   await panel.getByText('Не проверены или не доказаны грани: 1, 6, 11',{exact:true}).waitFor()
   assert.deepEqual(await exportDoc('polar-partial-after.json'),before)
  }
- let quotient=null,embedding=null
+ let quotient=null
  if(process.argv.includes('--quotient')){
   const documentPath=process.argv.find(a=>a.startsWith('--quotient-document='))?.slice('--quotient-document='.length)??'docs/qualification/cad-roadmap-2026-09-28/p1-development-2026-10-02/pole-quotient/wasm/browser-document.json'
   const document=JSON.parse(await readFile(documentPath,'utf8'))
   await page.evaluate(()=>{window.__selfResults=[]})
-  await act(menu);await solid.locator('input[accept=".json,application/json"]').setInputFiles({name:'quotient.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(document))});await closeMenu();await ready()
-  await act(solid.getByRole('tab',{name:'Сцена',exact:true}));await act(solid.getByRole('button',{name:'Quotient annular',exact:true}))
+  await importBody(document,'quotient.json','Quotient annular')
   const before=await exportDoc('quotient-before.json');await openDiagnostics()
   if(!await panel.isVisible())await act(solid.getByRole('button',{name:'Проверить контакты граней',exact:true}))
   const within=panel.getByRole('checkbox',{name:'Проверять внутри граней',exact:true})

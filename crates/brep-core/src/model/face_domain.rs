@@ -6,6 +6,9 @@ use nurbs_core::curve::Curve;
 use nurbs_core::trim_domain::{Classification, TrimDomain};
 
 mod rectangle_closure;
+mod exact_span_separation;
+pub use exact_span_separation::{SpanSeparation, exact_pcurve_span_projection_order, exact_pcurve_spans_share_only_join, separate_exact_pcurve_spans};
+
 mod closed_carrier;
 mod box_containment;
 mod affine_trim_hull;
@@ -26,7 +29,7 @@ fn wire_pcurves(surface: &Surface, wire: &Loop) -> Result<Vec<Curve>> {
     Ok(curves)
 }
 
-fn face_pcurves(
+pub(crate) fn face_pcurves(
     model: &Model,
     face: &crate::Face,
     complete_contours: bool,
@@ -489,9 +492,23 @@ mod tests {
     }
 }
 
+pub use crate::profile::pcurve_trim::ExactPcurveSpan;
+
+/// Restrict the authored pcurve without materializing new floating-point poles.
+/// Coordinates retain their literal sheet in the surface parameter plane.
+pub fn active_pcurve_spans(coedge: &crate::Coedge) -> Result<Vec<ExactPcurveSpan>> {
+    let curve = &coedge.pcurve;
+    let interval = coedge.trim().map_or_else(|| curve.domain(), |trim| trim.pcurve_parameter);
+    let [Some(a), Some(b)] = interval.map(num_rational::BigRational::from_float) else {
+        return Err(Error::new("BREP_INVALID_INPUT", "Invalid pcurve interval"));
+    };
+    crate::profile::pcurve_trim::exact_pcurve_spans(curve, [a, b])
+}
+
 pub struct TrimAudit {
     /// Missing entries remain explicit for unsupported or unvisited faces.
     pub faces: Vec<Option<nurbs_core::trim_region_audit::Report>>,
+    pub unsupported_active_faces: Vec<(usize, Error)>,
     pub all_valid: bool,
     pub pairs: usize,
     pub cells: usize,
@@ -528,7 +545,11 @@ fn audit_trim_regions_impl(
     max_domain_cells: usize,
     edge_refinement: bool,
 ) -> Result<TrimAudit> {
-    model.validate_boundary_diagnostic_inputs()?;
+    if edge_refinement {
+        model.validate_boundary_diagnostic_inputs()?;
+    } else {
+        model.validate_active_boundary_diagnostic_inputs()?;
+    }
     if !(1..=100000).contains(&max_pairs)
         || !(1..=100000).contains(&max_cells)
         || !(1..=1000000).contains(&max_domain_cells)
@@ -542,13 +563,28 @@ fn audit_trim_regions_impl(
     }
     let mut out = TrimAudit {
         faces: Vec::new(),
+        unsupported_active_faces: Vec::new(),
         all_valid: !model.faces.is_empty(),
         pairs: 0,
         cells: 0,
         domain_cells: 0,
     };
-    for face in &model.faces {
-        let (mut loops, periodic) = face_pcurves(model, face, edge_refinement)?;
+    for (index, face) in model.faces.iter().enumerate() {
+        let (mut loops, periodic) = match face_pcurves(model, face, edge_refinement) {
+            Ok(loops) => loops,
+            Err(error)
+                if !edge_refinement
+                    && error.code == "BREP_UNSUPPORTED_OPERATION"
+                    && std::iter::once(face.outer).chain(face.holes.iter().copied())
+                        .any(|wire| model.loops[wire].coedges.iter().any(|c| c.edge_interval().is_some())) =>
+            {
+                out.unsupported_active_faces.push((index, error));
+                out.faces.push(None);
+                out.all_valid = false;
+                continue;
+            }
+            Err(error) => return Err(Error::new(error.code, format!("Face {index}: {}", error.message))),
+        };
         if periodic {
             // Prove one-copy coverage before auditing the original outer/hole
             // orientation. Clipping can produce several positive outer loops.

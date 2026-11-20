@@ -10,7 +10,7 @@ assert.ok(['system','dark','light','nord','solarized'].includes(theme))
 await mkdir(directory,{recursive:true})
 const server=createServer(async(req,res)=>{
  try {
-  const url=new URL(req.url,'http://localhost');if(url.pathname==='/favicon.ico'){res.writeHead(204).end();return}
+  const url=new URL(req.url,'http://localhost');if(url.pathname==='/favicon.ico'||url.pathname==='/__openscada/mcp-editor'){res.writeHead(204).end();return}
   const file=path.resolve(root,'.'+(url.pathname==='/'?'/index.html':decodeURIComponent(url.pathname)))
   if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return}
   res.setHeader('Content-Type',file.endsWith('.html')?'text/html':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.wasm')?'application/wasm':'application/octet-stream')
@@ -63,7 +63,10 @@ try {
   await ready();await activate(menu)
   await solid.locator('input[accept=".json,application/json"]').setInputFiles({name:'whole-wall.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(specimen.document))})
   await closeMenu();await ready();await activate(solid.getByRole('tab',{name:'Сцена',exact:true}))
-  await activate(solid.getByRole('button',{name:'Whole wall specimen',exact:true}))
+  const body=solid.getByRole('button',{name:'Whole wall specimen',exact:true})
+  await body.waitFor()
+  await closeMenu()
+  await activate(body)
   const before=await exportDoc(specimen.name+'-before.json');await command('Measure vertices / edge')
   const toggle=solid.getByRole('button',{name:'Проверка материала вдоль линии',exact:true});await activate(toggle)
   const field=solid.getByRole('group',{name:'Материал вдоль линии',exact:true})

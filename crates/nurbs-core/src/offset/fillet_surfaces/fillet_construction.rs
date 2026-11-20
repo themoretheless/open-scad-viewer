@@ -81,6 +81,7 @@ pub fn hold_line_fillet(
     match natural_loft::interpolate(&sections, &params) {
         Ok(surface) => Ok(FilletReport {
             surface: Some(surface),
+            station_center_curve: None,
             contact_pcurves: None,
             failure: None,
             spine,
@@ -240,6 +241,7 @@ pub(super) fn variable_radius_sections(
         if let Some(failure) = polish_with_law(&m, &mut raw, &law, &mut warnings)? {
             return Ok(FilletReport {
                 surface: None,
+                station_center_curve: None,
                 contact_pcurves: None,
                 failure: Some(failure),
                 spine: Vec::new(),
@@ -351,13 +353,15 @@ pub(super) fn build_report(
         }
         sections.push(curve);
     }
+    let mut station_center_curve = None;
     let mut contact_pcurves = None;
     let mut spine = spine;
     // Constant radius does not imply straight contact fields on curved supports.
     // Interpolate the actual station derivatives and matching UV fields for both
     // constant and variable laws. All whole-interval admission remains separate.
     let assembled = if hermite {
-        station_hermite::build(m, raw, law, n).and_then(|(surface, pcurves, refined)| {
+        station_hermite::build(m, raw, law, n).and_then(|(surface, pcurves, refined, center)| {
+            station_center_curve = Some(center);
             contact_pcurves = Some(pcurves);
             spine = refined;
             let deviation = estimate_skin_deviation(&surface, &spine, &stations_s)?;
@@ -369,6 +373,7 @@ pub(super) fn build_report(
     match assembled {
         Ok((surface, deviation)) => Ok(FilletReport {
             surface: Some(surface),
+            station_center_curve,
             contact_pcurves,
             failure: None,
             spine,

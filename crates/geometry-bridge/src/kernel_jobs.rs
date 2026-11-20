@@ -11,6 +11,9 @@
 //! regains control between steps, which is what makes cancellation prompt.
 
 use crate::Result;
+use brep_core::region_replacement::{
+    CircularRimSeamAudit, RootedCircularRim, sew_circular_rim_g2_with_active_candidate,
+};
 use nurbs_numerics::progress::CancellationToken;
 use std::cell::{Cell, RefCell};
 use std::future::Future;
@@ -37,6 +40,8 @@ impl JobProgress {
 pub(crate) enum JobKind {
     MeshBoolean,
     RenderPrepare,
+    CircularRimSeams,
+    CircularRimApplication,
 }
 
 impl JobKind {
@@ -44,6 +49,8 @@ impl JobKind {
         match self {
             Self::MeshBoolean => "mesh-boolean",
             Self::RenderPrepare => "render-prepare",
+            Self::CircularRimSeams => "circular-rim-seams",
+            Self::CircularRimApplication => "circular-rim-application",
         }
     }
 }
@@ -128,6 +135,95 @@ pub(crate) fn start_render(id: u32, crease_cosine: f64) -> Result<u32> {
                 crate::mesh_analysis::AnalysisBuffers::Render(mesh)
             )))
         }) as JobFuture)
+    })
+}
+
+pub(crate) fn start_circular_rim_seams(
+    model: brep_core::Model,
+    edges: Vec<usize>,
+    setback: f64,
+    ranges: usize,
+    cells_per_range: usize,
+) -> Result<u32> {
+    admit(JobKind::CircularRimSeams, |_token, progress| {
+        Ok(Box::pin(async move {
+            let (_, rooted) = sew_circular_rim_g2_with_active_candidate(&model, &edges, setback)?;
+            let rooted =
+                rooted.ok_or_else(|| crate::input("The selected rim did not produce a rooted body"))?;
+            let report = check_circular_rim_seams(&rooted, ranges, cells_per_range, &progress).await?;
+            Ok(circular_rim_seam_result(&report))
+        }))
+    })
+}
+
+async fn check_circular_rim_seams(
+    rooted: &RootedCircularRim,
+    ranges: usize,
+    cells_per_range: usize,
+    progress: &JobProgress,
+) -> Result<CircularRimSeamAudit> {
+    let mut check = rooted.begin_seam_check(ranges, cells_per_range)?;
+    let total = check.total_seams() as u64;
+    progress.set(0, total);
+    crate::mesh_render::yield_once().await;
+    while !check.done() {
+        check.advance()?;
+        progress.set(check.completed_seams() as u64, total);
+        crate::mesh_render::yield_once().await;
+    }
+    Ok(check.finish()?)
+}
+
+fn circular_rim_seam_result(report: &CircularRimSeamAudit) -> Value {
+    json!({
+        "seamCount": report.seam_count,
+        "withinTolerance": report.within_tolerance,
+        "flatSeams": report.flat_seams,
+        "unresolvedEdges": report.unresolved_edges,
+    })
+}
+
+pub(crate) fn start_circular_rim_application(
+    model: brep_core::Model,
+    edges: Vec<usize>,
+    setback: f64,
+    orientation_ray: [[f64; 3]; 2],
+    chord_ray: [[f64; 3]; 2],
+    refine_to_mm: Option<f64>,
+) -> Result<u32> {
+    admit(JobKind::CircularRimApplication, |_token, progress| {
+        Ok(Box::pin(async move {
+            let (display, rooted) = sew_circular_rim_g2_with_active_candidate(&model, &edges, setback)?;
+            let rooted =
+                rooted.ok_or_else(|| crate::input("The selected rim did not produce a rooted body"))?;
+            let closure = rooted.audit_closure(1_000_000)?;
+            if !closure.numeric.all_equal || !closure.all_rooted_contours_closed {
+                return Err(crate::input("Circular rim edge or contour agreement was not proven"));
+            }
+            let mut audit =
+                rooted.audit_application_geometry(orientation_ray, chord_ray, refine_to_mm)?;
+            let curvature_upper = audit.curvature.as_ref().and_then(|audit| audit.upper_per_mm);
+            if curvature_upper.is_some() {
+                audit.seams = Some(check_circular_rim_seams(&rooted, 16, 60_000, &progress).await?);
+            }
+            let evidence = json!({
+                "wallIntervalMm": audit.wall.interval_mm,
+                "curvatureUpperPerMm": curvature_upper,
+                "seams": audit.seams.as_ref().map(circular_rim_seam_result),
+                "rootJoins": closure.root_joins.len(),
+            });
+            if !audit.proven() {
+                return Ok(json!({ "status": "unproven", "evidence": evidence }));
+            }
+            Ok(json!({
+                "status": "proven",
+                "sourceBodyId": model.1.bodies[0],
+                "edgeIds": edges.iter().map(|&edge| model.1.edges[edge]).collect::<Vec<_>>(),
+                "evidence": evidence,
+                "model": rooted.model,
+                "display": display,
+            }))
+        }))
     })
 }
 

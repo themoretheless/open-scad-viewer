@@ -40,6 +40,20 @@ fn inputs(end: bool) -> ([Surface; 2], Curve) {
     (s, w)
 }
 #[test]
+fn curvature_ramp_family_keeps_original_seams_and_reproduces_flat_core() {
+    let (s, width) = inputs(false);
+    let supports = [&s[0], &s[1]];
+    let mut budget = Budget::new(1_000_000).unwrap();
+    let previous = graph::build_flat_core_g2(supports, &width, &mut budget).unwrap();
+    let regenerated = graph::build_curvature_ramp_g2(supports, &width, 7, &mut budget).unwrap();
+    assert_eq!(regenerated.coefficients(), previous.coefficients());
+    let sharper = graph::build_curvature_ramp_g2(supports, &width, 9, &mut budget).unwrap();
+    assert_eq!(sharper.contact_jets(), [true; 2]);
+    assert_eq!(sharper.profile_coefficients().len(), 23);
+    assert!(graph::build_curvature_ramp_g2(supports, &width, 0, &mut budget).is_err());
+}
+
+#[test]
 fn one_source_owned_law_accepts_rebuilt_profile_and_rejects_old_quartic() {
     let (s, w) = inputs(false);
     let mut b = Budget::new(1_000_000).unwrap();
@@ -87,7 +101,14 @@ fn infinite_radius_flat_end_is_qualified_without_division_by_zero() {
         r.radial_distance_error_upper_mm
     );
     assert_eq!(r.decision, CurvatureLawDecision::Within);
-    assert_eq!(r.source_inverse_radius_range.unwrap()[0], 0.);
+    let full_range = r.source_inverse_radius_range.unwrap();
+    assert_eq!(full_range[0], 0.);
+    let near_end = new.inspect_source_curvature_law(
+        &law, 0.001, 0.001, 0.001, [[0., 0.25], [0.25, 0.75]], &mut b,
+    ).unwrap();
+    let near_range = near_end.source_inverse_radius_range.unwrap();
+    assert_eq!(near_range[0], 0.);
+    assert!(near_range[1] < full_range[1] * 0.01);
 }
 #[test]
 fn stale_reference_and_incomplete_work_never_acquire_law_admission() {

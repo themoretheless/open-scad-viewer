@@ -110,7 +110,9 @@ export function validSourceGraphG2Preview(
         r.radiusWitnessUv.some(x => !interval(x) || x[0] < 0 || x[1] > 1))
     )
       return false
-    if (r.radiusDecision === 'exceeds' && (r.radiusWitnessMm === null || r.radiusWitnessUv === null)) return false
+    // Rust can prove a radius violation even when the normal curvature interval includes zero.
+    // The witness location is required, but its radius need not have a finite upper bound.
+    if (r.radiusDecision === 'exceeds' && r.radiusWitnessUv === null) return false
     const n = p.controlPoints?.length,
       m = p.controlPoints?.[0]?.length
     if (

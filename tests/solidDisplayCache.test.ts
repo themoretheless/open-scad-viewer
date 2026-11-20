@@ -5,10 +5,10 @@ const value = (): DisplayMesh => ({
   map: [0],
   normals: [[0, 0, 1]],
 })
-it('retains a complete 1000-instance scan and keys retained surfaces independently of display mesh', () => {
+it('retains two complete small 1000-instance scenes and keys retained surfaces independently of display mesh', () => {
   const cache = new SolidDisplayCache(),
     keys = []
-  for (let i = 0; i < 1001; i++) {
+  for (let i = 0; i < 2 * 1001; i++) {
     const mesh = value()
     mesh.mesh.positions[0] = i
     const key = solidDisplayKey({ mesh: mesh.mesh, brep: { controlPoint: i } })

@@ -375,8 +375,19 @@ impl CentralLoftCandidate<'_, '_, '_> {
     ) -> Result<Vec<Surface>> {
         require(face > 0 && face < patches.len().saturating_sub(1),
             "Curvature window needs a neighbor on both sides")?;
+        self.refine_curvature_patch_range(patches, face - 1..face + 2, sweeps)
+    }
+
+    /// Rebuild the interior of a contiguous window while retaining its exterior jets.
+    pub fn refine_curvature_patch_range(
+        &self,
+        patches: &[Surface],
+        range: std::ops::Range<usize>,
+        sweeps: usize,
+    ) -> Result<Vec<Surface>> {
         let mut candidate = patches.to_vec();
-        let window = &mut candidate[face - 1..=face + 1];
+        require(range.start <= range.end && range.end <= patches.len(), "Invalid curvature patch range")?;
+        let window = &mut candidate[range];
         let refined = joint_seam_search::refine_local(
             window,
             sweeps,

@@ -26,7 +26,7 @@ try{
    constructor(...args){super(...args);this.addEventListener('message',e=>{if(e.data?.kind==='selfIntersection'&&e.data.ok){window.__lastSelf=e.data;if(this.timing?.id===e.data.id)window.__selfDurations.push(performance.now()-this.timing.at)}})}
    postMessage(message,...args){
     if(message?.job?.kind==='selfIntersection'){
-     window.__selfRequests++;this.timing={id:message.id,at:performance.now()}
+     window.__selfRequests++;window.__selfJob=message.job;window.__selfJobId=message.id;this.timing={id:message.id,at:performance.now()}
      if(window.__failSelf){window.__failSelf=false;queueMicrotask(()=>this.onerror?.({message:'Injected private diagnostic failure'}));return}
      if(window.__holdSelf){this.held=true;window.__heldSelf={message,callback:this.onmessage};return}
     }
@@ -35,7 +35,7 @@ try{
    terminate(){if(this.held)window.__cancelledSelf++;return super.terminate()}
   }
  })
- await page.goto(`http://127.0.0.1:${server.address().port}`)
+ await page.goto(process.env.SOLID_BROWSER_ORIGIN??`http://127.0.0.1:${server.address().port}`)
  const solid=page.getByRole('region',{name:'Solid — CAD-лепка',exact:true}),menu=solid.locator('summary[title="Файл"]')
  await solid.waitFor();console.log("workspace ready")
  const pending=solid.getByRole('status',{name:'face-contacts-pending',exact:true})
@@ -44,7 +44,11 @@ try{
  async function closeMenu(){if(await menu.evaluate(e=>e.parentElement.open))await menu.click()}
  async function importCase(name){
   await ready();if(await menu.evaluate(e=>!e.parentElement.open))await menu.click()
-  await solid.locator('input[accept=".json,application/json"]').setInputFiles(path.join(fixtures,name+'.json'));await closeMenu();await ready()
+  await solid.locator('input[accept=".json,application/json"]').setInputFiles(path.join(fixtures,name+'.json'))
+  // Import closes the menu after committing. Clicking its summary during that
+  // transition can reopen it over the scene list.
+  await page.waitForFunction(summary=>!summary.parentElement.open,await menu.elementHandle())
+  await ready()
   await solid.getByRole('tab',{name:'Сцена',exact:true}).click()
   await solid.getByRole('button',{name,exact:true}).click({timeout:20000});console.log('imported',name)
  }
@@ -55,11 +59,17 @@ try{
  }
  async function exportDoc(name){await ready();if(await menu.evaluate(e=>!e.parentElement.open))await menu.click();const d=page.waitForEvent('download');await solid.getByRole('button',{name:'Скачать проект JSON',exact:true}).click();const download=await d;await download.saveAs(path.join(directory,name));await closeMenu();return JSON.parse(await readFile(path.join(directory,name),'utf8'))}
  const retry=solid.getByRole('button',{name:'Повторить проверку контактов',exact:true})
+ if(!process.argv.includes('--crossing-only')){
  for(let i=0;i<4;i++){
   await importCase('annular-'+i);const before=await exportDoc(`before-${i}.json`);await diagnostics()
   await solid.getByRole('spinbutton',{name:'Лимит проверки контактов',exact:true}).fill('100000')
   await panel.getByRole('checkbox',{name:'Проверять внутри граней',exact:true}).check()
   await panel.getByRole('checkbox',{name:'Проверять точное совпадение и замыкание границ',exact:true}).check()
+  await page.waitForFunction(()=>window.__selfJob?.boundaryAudit && window.__lastSelf?.id===window.__selfJobId)
+  await pending.waitFor({state:'hidden'})
+  const diagnostic=await page.evaluate(()=>({limits:window.__selfJob.limits,boundaryAudit:window.__selfJob.boundaryAudit,report:window.__lastSelf.result}))
+  await writeFile(path.join(directory,`annular-${i}-diagnostic.json`),JSON.stringify(diagnostic,null,2)+'\n')
+  assert.equal(diagnostic.report.absenceProven,true,`Incomplete annular-${i} self-intersection proof; see diagnostic report`)
   await panel.getByText('Отсутствие самопересечений подтверждено.',{exact:true}).waitFor()
   await pending.waitFor({state:'hidden'})
   assert.match(await panel.locator('[data-testid="face-contacts-summary"]').innerText(),/Не завершено пар: 0 · Не посещено: 0/)
@@ -83,12 +93,31 @@ try{
  assert.equal(await panel.locator('[data-testid="face-contacts-summary"]').count(),0);assert.equal(await pending.isVisible(),true)
  await page.evaluate(()=>window.__holdSelf=false);await pending.getByRole('button',{name:'Esc',exact:true}).click();await diagnostics()
  await panel.getByText('Отсутствие самопересечений подтверждено.',{exact:true}).waitFor();checks.push({cancelEsc:true,lateReplyIgnored:true,freshRetry:true})
+ }
  await importCase('crossing');await diagnostics()
  await panel.getByRole('checkbox',{name:'Проверять внутри граней',exact:true}).uncheck()
  await solid.locator('[data-diagnostic="face-contact"]').waitFor()
- assert.match(await panel.getByRole('combobox',{name:'Найденный контакт',exact:true}).innerText(),/Грани/)
- assert.match(await solid.locator('[data-diagnostic="face-contact"]').first().getAttribute('data-faces'),/^\d+,\d+$/)
- await page.screenshot({path:path.join(directory,'contact-highlight.png')});checks.push({realContactHighlighted:true})
+ // Two axis-aligned unit cubes shifted by (0.5,0.5,0.5) share six
+ // transverse face segments. Indices correspond to the fixture's face order.
+ const expectedPairs=['1,8','1,11','3,6','3,8','4,6','4,11'].sort()
+ const chooseContact=panel.getByRole('combobox',{name:'Найденный контакт',exact:true})
+ const options=await chooseContact.locator('option').evaluateAll(items=>items.map(e=>({value:e.value,text:e.textContent})))
+ const selectedPairs=[]
+ const marker=solid.locator('[data-diagnostic="face-contact"]')
+ for(const option of options){
+  const pair=option.text.match(/Грани (\d+) \/ (\d+)/)
+  assert.ok(pair,option.text)
+  const indices=pair.slice(1).map(n=>Number(n)-1).sort((a,b)=>a-b)
+  await chooseContact.selectOption(option.value)
+  await page.waitForFunction(pair=>{
+   const faces=document.querySelector('[data-diagnostic="face-contact"]')?.getAttribute('data-faces')
+   return faces?.split(',').map(Number).sort((a,b)=>a-b).join(',')===pair
+  },indices.join(','))
+  assert(await marker.locator('circle').isVisible())
+  selectedPairs.push(indices.join(','))
+ }
+ assert.deepEqual(selectedPairs.sort(),expectedPairs)
+ await page.screenshot({path:path.join(directory,'contact-highlight.png')});checks.push({realContactHighlighted:true,selectedPairs})
  assert.deepEqual(errors,[])
  await writeFile(path.join(directory,'result.json'),JSON.stringify({checks,errors,requests:await page.evaluate(()=>window.__selfRequests),requestToReplyMs:await page.evaluate(()=>window.__selfDurations)},null,2)+'\n')
  console.log(JSON.stringify({checks,errors}))

@@ -8,9 +8,10 @@ import {createServer} from 'node:http'
 import {readFile,mkdir,writeFile,mkdtemp,unlink} from 'node:fs/promises'
 import path from 'node:path'
 import {loadQualificationPlaywrightPackage} from './qualificationPlaywrightPackage.mjs'
-const root=path.resolve('dist'),directory=path.resolve(process.argv[2]??'/tmp/solid-profile-offset')
+const root=path.resolve(process.env.SOLID_QUALIFICATION_DIST??'dist'),directory=path.resolve(process.argv[2]??'/tmp/solid-profile-offset')
 const keyboard=process.argv.includes('--keyboard'),theme=process.argv.find(a=>a.startsWith('--theme='))?.slice(8)??'system'
 assert.ok(['system','dark','light','nord','solarized'].includes(theme))
+const viewport=process.argv.includes('--compact')?{width:1280,height:800}:{width:1440,height:1000}
 await mkdir(directory,{recursive:true})
 const server=createServer(async(req,res)=>{
  try {
@@ -38,7 +39,7 @@ try{
   }
   assert.ok(port,'Chromium must publish its debugging port')
   browser=await playwright.chromium.connectOverCDP('http://127.0.0.1:'+port)
-  const context=browser.contexts()[0];page=await context.newPage();await page.setViewportSize({width:1280,height:800});await page.goto(origin)
+  const context=browser.contexts()[0];page=await context.newPage();await page.setViewportSize(viewport);await page.goto(origin)
   return context
  }
  async function kill(){const pid=child.pid;assert.ok(pid);assert.equal(child.kill('SIGKILL'),true);const [code,signal]=await exit;assert.equal(signal,'SIGKILL');browser=null;return {pid,code,signal}}
@@ -53,7 +54,10 @@ try{
  const fixture=JSON.parse(fixtureBytes.toString('utf8'))
  await page.evaluate(text=>localStorage.setItem('scad-solid-modeler-v1',text),JSON.stringify(fixture));await page.reload();await saved()
  const before=await exportDoc('before.json')
- const large={...before,groups:Array.from({length:60},(_,i)=>({name:`Group ${i}`,source:' '.repeat(70000)}))}
+ assert.deepEqual(before.bodies,fixture.bodies,'Legacy migration must restore the complete fixture geometry')
+ // Import assigns a project identity if absent. Supply one so the expected
+ // committed document includes its exact identity before forcing the crash.
+ const large={...before,blenderProjectId:before.blenderProjectId??'203eb196-c35c-414e-bae7-5f0ed5c79332',groups:Array.from({length:60},(_,i)=>({name:`Group ${i}`,source:' '.repeat(70000)}))}
  const key=await page.evaluate(()=>['scad-main-modeler-v1','scad-solid-modeler-v1'].find(k=>localStorage.getItem(k)))
  const phases=[]
  for(const phase of ['before','after']){
@@ -73,10 +77,41 @@ try{
   await writeFile(path.join(directory,'process-crash-browser.json'),JSON.stringify({browser:browser.version(),profile,phases,persistentProfileReopened:true,legacyDraftMigrated:true},null,2)+'\n')
   assert.ok(matches,'Process crash recovery differs from the published document; see process-crash-browser.json')
  }
+ // Simulate the next startup after the abandoned-snapshot retention window.
+ const abandoned=phases[0].snapshots.map(row=>row.id)
+ assert.ok(abandoned.length>0)
+ await page.addInitScript(()=>{const now=Date.now.bind(Date);Date.now=()=>now()+25*60*60*1000})
+ await page.reload();await saved()
+ await page.waitForFunction(async ids=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('scad-solid-draft-snapshots-v1');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})
+  try {
+   const keys=await new Promise((resolve,reject)=>{const r=db.transaction('snapshots').objectStore('snapshots').getAllKeys();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})
+   return ids.every(id=>!keys.includes(id))
+  } finally { db.close() }
+ },abandoned)
+ assert.deepEqual(await exportDoc('recovered-after-cleanup.json'),large)
  if(await menu().evaluate(e=>e.parentElement.open))await menu().click()
  await page.screenshot({path:path.join(directory,'recovered-after-process-crash.png')})
+ // Edit through the ordinary command palette after recovering the large document.
+ await page.getByRole('button',{name:'Команды',exact:true}).click()
+ const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'})
+ await search.fill('Cylinder');await search.press('Enter')
+ await page.waitForFunction(key=>{
+   try{return typeof JSON.parse(localStorage.getItem(key))?.solidDraftId==='string'}catch{return false}
+ },key)
+ await saved()
+ const edited=await exportDoc('edited-after-cleanup.json')
+ assert.equal(edited.bodies.length,large.bodies.length+1)
+ assert.deepEqual(edited.bodies.slice(0,-1),large.bodies)
+ assert.deepEqual(edited.groups,large.groups)
+ assert.equal(edited.blenderProjectId,large.blenderProjectId)
+ const marker=await page.evaluate(key=>localStorage.getItem(key),key)
+ const added=edited.bodies.at(-1)
+ assert.ok(added.brep?.shells.some(shell=>shell.closed))
+ await kill();context=await launch();await saved()
+ assert.deepEqual(await exportDoc('edited-after-restart.json'),edited)
  const wasm=await context.request.get(new URL('/wasm/geometry-kernel.wasm',origin).href)
  assert.ok(wasm.ok())
- const report={passed:true,browser:browser.version(),profile,origin,fixturePath,fixtureSha256:createHash('sha256').update(fixtureBytes).digest('hex'),wasmSha256:createHash('sha256').update(await wasm.body()).digest('hex'),phases,persistentProfileReopened:true,legacyDraftMigrated:true,scope:'Owned Chromium process SIGKILL before/after IndexedDB head publication, reopened persistent test profile and exact document recovery. No user browser process is killed.'}
+ const report={passed:true,viewport,postRecoveryEdit:{bodyId:added.id,snapshotId:JSON.parse(marker).solidDraftId,exactAfterRestart:true},expiredAbandonedSnapshotsRemoved:abandoned.length,cleanupPreservesCommittedDocument:true,simulatedAgeHours:25,browser:browser.version(),profile,origin,fixturePath,fixtureSha256:createHash('sha256').update(fixtureBytes).digest('hex'),wasmSha256:createHash('sha256').update(await wasm.body()).digest('hex'),phases,persistentProfileReopened:true,legacyDraftMigrated:true,scope:'Owned Chromium process SIGKILL before/after IndexedDB head publication, reopened persistent test profile and exact document recovery. No user browser process is killed.'}
  await writeFile(path.join(directory,'process-crash-browser.json'),JSON.stringify(report,null,2)+'\n');console.log(report)
 }catch(error){if(page&&!page.isClosed()){await page.screenshot({path:path.join(directory,'failure.png'),timeout:3000}).catch(()=>{})}throw error}finally{if(child&&child.exitCode===null&&!child.signalCode){child.kill('SIGKILL');await exit}await new Promise(resolve=>server.close(resolve))}

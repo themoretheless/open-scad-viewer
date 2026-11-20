@@ -51,11 +51,11 @@ pub(crate) fn partition_path_graph_with_tolerances(
         at += path.segments.len();
     }
     let cycles = cycles::build(source, face, paths, &p.ports, &offsets)?;
-    let curves = |ring: &[Coedge]| ring.iter().map(|c| c.pcurve.clone()).collect::<Vec<_>>();
+    let curves = |ring: &[Coedge]| contour_curves(ring, p.active_edges);
     let mut positive = Vec::new();
     let mut negative = Vec::new();
     for (i, ring) in cycles.rings.iter().enumerate() {
-        match audit(&[curves(ring)], uv, &mut work, limits)? {
+        match audit(&[curves(ring)?], uv, &mut work, limits)? {
             Some(true) => positive.push(i),
             Some(false) => negative.push(i),
             None => return Err(unproven("Path graph has an unresolved material cycle")),
@@ -68,8 +68,8 @@ pub(crate) fn partition_path_graph_with_tolerances(
     }
     let mut regions: Vec<_> = positive
         .iter()
-        .map(|&i| vec![curves(&cycles.rings[i])])
-        .collect();
+        .map(|&i| curves(&cycles.rings[i]).map(|ring| vec![ring]))
+        .collect::<Result<Vec<_>>>()?;
     let mut owners = vec![usize::MAX; cycles.rings.len()];
     for (p, &c) in positive.iter().enumerate() {
         owners[c] = p;
@@ -79,7 +79,7 @@ pub(crate) fn partition_path_graph_with_tolerances(
         let mut deferred = Vec::new();
         let mut progress = false;
         for c in pending {
-            let hole = curves(&cycles.rings[c]);
+            let hole = curves(&cycles.rings[c])?;
             let mut candidates = Vec::new();
             for (p, region) in regions.iter().enumerate() {
                 // A new edge has exactly reversed saved UV definitions on its

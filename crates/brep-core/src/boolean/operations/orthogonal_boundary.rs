@@ -2,6 +2,33 @@
 //! cells on the same oriented plane; no geometric fitting or hole filling.
 use super::*;
 
+/// Cells that only meet at edges or vertices do not share a solid interior.
+pub(super) fn face_connected_components(
+    mut remaining: BTreeSet<[usize; 3]>,
+) -> impl Iterator<Item = BTreeSet<[usize; 3]>> {
+    std::iter::from_fn(move || {
+        let seed = remaining.pop_first()?;
+        let mut component = BTreeSet::from([seed]);
+        let mut pending = vec![seed];
+        while let Some(cell) = pending.pop() {
+            for axis in 0..3 {
+                for next in [cell[axis].checked_sub(1), cell[axis].checked_add(1)]
+                    .into_iter()
+                    .flatten()
+                {
+                    let mut neighbor = cell;
+                    neighbor[axis] = next;
+                    if remaining.remove(&neighbor) {
+                        component.insert(neighbor);
+                        pending.push(neighbor);
+                    }
+                }
+            }
+        }
+        Some(component)
+    })
+}
+
 pub(super) fn polygons(
     coordinates: &[Vec<f64>; 3],
     occupied: &BTreeSet<[usize; 3]>,

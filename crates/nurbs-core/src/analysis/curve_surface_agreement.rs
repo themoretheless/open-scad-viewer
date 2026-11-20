@@ -8,6 +8,7 @@ mod product_iso;
 mod boundary_coefficients;
 mod vertical_boundary;
 mod rational_boundary_residual;
+pub use rational_boundary_residual::saturated_curves_within;
 mod affine_bspline_lift;
 mod oriented_bezier;
 pub use point_lift::verify_exact_point;
@@ -167,6 +168,9 @@ fn verify_on_direct(
             }
         }
         let mut rational_work=rational_boundary_residual::Work::new(max_cells);
+        if rational_boundary_residual::ruled_iso(c,p,s,reversed,tolerance,&mut rational_work)==Some(true) {
+            report.status=Status::WithinTolerance;report.cells=1;return Ok(report);
+        }
         if rational_boundary_residual::rational_plane_within(c,p,s,reversed,tolerance,
             &mut rational_work)==Some(true) {
             report.status=Status::WithinTolerance;report.cells=1;return Ok(report);

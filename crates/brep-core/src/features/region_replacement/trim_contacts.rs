@@ -59,7 +59,11 @@ pub fn trim_and_replace_contacts(
     max_cells: usize,
     max_exact: u64,
 ) -> Result<ContactReplacement> {
-    source.validate()?;
+    if source.has_active_edge_intervals() {
+        source.validate_active_edge_geometry()?;
+    } else {
+        source.validate()?;
+    }
     surface.validate()?;
     if cuts.len() < 3
         || cuts.len() > 16

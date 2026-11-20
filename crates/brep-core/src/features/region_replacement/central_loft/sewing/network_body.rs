@@ -410,6 +410,16 @@ impl CentralLoftCandidate<'_, '_, '_> {
         topology::orient(&mut m, seed)?;
         m.inherit_topology_ids(&[source, cap]);
         m.validate()?;
+        // The final patch owns the carrier. Re-evaluate the binding after all
+        // strip and stock uses have been installed, before closure and jet checks.
+        for binding in network.support_binding_proposals() {
+            let edge = edge_offset + binding.edge;
+            let remaining = limits.cells.checked_sub(cells)
+                .ok_or_else(|| refuse("Final source edge proof budget exhausted"))?;
+            cells += crate::rounded_patch_network::refresh_source_edge(
+                &mut m, central_faces[binding.patch], edge, remaining,
+            )?;
+        }
         require(
             cells < limits.cells,
             "No actual network closure work remains",

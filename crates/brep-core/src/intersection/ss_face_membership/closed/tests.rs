@@ -131,7 +131,7 @@ fn original_closed_membership_replay_and_shared_budgets_are_mandatory() {
         pairs: out.pairs(),
         operations: out.operations(),
     };
-    assert!(partition_closed_branches(&member, exact).is_ok());
+    partition_closed_branches(&member, exact).unwrap_or_else(|e| panic!("Measured partition budget refused: {e:?}"));
     assert!(
         partition_closed_branches(
             &member,

@@ -6,10 +6,21 @@ import type { NurbsSurface } from '../../nurbsSurface'
 import { normalizePolygonMesh } from '../polygon'
 import type { PolygonMesh, PolygonBuild } from '../polygon'
 import type { RustChangeSet, TopoId } from '../../../core/topologyLineage'
+export interface BrepCoedge<P> {
+  edge: number
+  reversed: boolean
+  pcurve: P
+  trim?: {
+    curveParameter: [number, number]
+    pcurveParameter: [number, number]
+    periodicLift: [[number, number], [number, number]]
+  }
+  definesEdgeInterval?: boolean
+}
 export interface BrepModel<C, S, P> {
   vertices: { point: [number, number, number] }[]
   edges: { vertices: [number, number]; curve: C; degenerate?: boolean }[]
-  loops: { coedges: { edge: number; reversed: boolean; pcurve: P }[] }[]
+  loops: { coedges: BrepCoedge<P>[] }[]
   faces: { surface: S; outer: number; holes: number[] }[]
   shells: { faces: { face: number; reversed: boolean }[]; closed: boolean }[]
   bodies: { outerShell: number; innerShells: number[] }[]
@@ -529,6 +540,42 @@ export interface PartialAnnularPreview {
 }
 export const partialAnnularPreview = (model: NurbsBrep, edge: number, radius: number): PartialAnnularPreview =>
   callGeometryRust('brep_nurbs_partial_annular_preview', { model, edge, radius })
+export const circularRimG2Preview = (model: NurbsBrep, edges: number[], setback: number): PartialAnnularPreview =>
+  callGeometryRust('brep_nurbs_circular_rim_g2_preview', { model, edges, setback })
+export interface CircularRimAudit {
+  faceCount: number
+  injectiveFaces: number
+  disjointPairs: number
+  confinedContacts: number
+  unresolvedPairs: [number, number][]
+  curvature: {
+    limitPerMm: number
+    upperPerMm: number | null
+    unresolvedFaces: number[]
+    exceedingFaces: number[]
+  }
+}
+export const auditCircularRim = (model: NurbsBrep, edges: number[], setback: number): CircularRimAudit =>
+  callGeometryRust('brep_nurbs_circular_rim_embedding_audit', { model, edges, setback })
+export interface CircularRimWallOptions {
+  orientationRay: [[number, number, number], [number, number, number]]
+  chordRay: [[number, number, number], [number, number, number]]
+  maxSineSquared: number
+  refineToMm: number | null
+}
+export interface CircularRimWallAudit {
+  intervalMm: [number, number] | null
+  maxSineSquared: number
+  totalPairs: number
+  inspectedPairs: number
+  limitingPairs: [number, number][]
+  zeroLowerBoundPairs: [number, number][]
+  chord: { lengthMm: [number, number]; aligned: [boolean | null, boolean | null] } | null
+}
+export const auditCircularRimWall = (
+  model: NurbsBrep, edges: number[], setback: number, options: CircularRimWallOptions,
+): CircularRimWallAudit =>
+  callGeometryRust('brep_nurbs_circular_rim_wall_audit', { model, edges, setback, ...options })
 export const auditedMultiEdgeFillet = (model: NurbsBrep, edges: number[], radius: number): AuditedBrepFeature =>
   callGeometryRust('brep_nurbs_audited_multi_edge_fillet', { model, edges, radius })
 /** Exact equal-distance chamfer on a connected open/closed convex edge selection. */
@@ -675,6 +722,21 @@ export const placeNurbsBrep = (
   v: number[],
   offset: number[],
 ): NurbsBrep => callGeometryRust('brep_nurbs_workplane', { model, origin, u, v, offset })
+
+export const openRimG2Strip = (model: NurbsBrep, edge: number, setback: number): NurbsSurface =>
+  callGeometryRust('brep_nurbs_open_rim_g2_strip', { model, edge, setback })
+
+export const planarRimCandidate = (model: NurbsBrep, edges: number[], radius: number): NurbsBrep =>
+  callGeometryRust('brep_nurbs_planar_rim_candidate', { model, edges, radius, toleranceMm: 0.001 })
+
+export function checkedPlanarRim(model: NurbsBrep, edges: number[], radius: number): NurbsBrep {
+  const candidate = planarRimCandidate(model, edges, radius)
+  const pendingFaces = callGeometryRust<number[]>('brep_nurbs_planar_rim_faces', { model: candidate })
+  if (pendingFaces.length) throw Error(`Rim face injectivity unverified: ${pendingFaces.join(', ')}`)
+  const { pendingPairs } = callGeometryRust<{ pendingPairs: number[][] }>('brep_nurbs_planar_rim_pairs', { model: candidate })
+  if (pendingPairs.length) throw Error(`Rim contact unverified between faces ${pendingPairs[0]!.join(', ')}`)
+  return candidate
+}
 
 export const exactAnnularFillet = (model: NurbsBrep, edges: number[], radius: number): AuditedBrepFeature =>
   callGeometryRust('brep_nurbs_exact_annular_fillet', { model, edges, radius })

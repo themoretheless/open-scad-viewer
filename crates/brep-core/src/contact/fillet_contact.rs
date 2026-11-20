@@ -38,6 +38,51 @@ pub struct Report {
     pub skin_edit_error_upper: Option<f64>,
     pub skin_edit_work: usize,
 }
+
+impl Report {
+    /// Propose a center curve in the same station coordinate used by the
+    /// generated skin. Samples do not certify the intervening centers.
+    pub fn propose_spine_curve(&self) -> Result<Curve> {
+        if let Some(center) = &self.fillet.station_center_curve {
+            return Ok(center.clone());
+        }
+        let sections = self.fillet.spine.iter().map(|station| {
+            Curve::from_polyline(vec![station.center.to_vec(); 2])
+        }).collect::<Result<Vec<_>>>()?;
+        let parameters = self.fillet.spine.iter().map(|station| station.t).collect::<Vec<_>>();
+        natural_loft::interpolate(&sections, &parameters)?.iso(Axis::U, 0.)
+    }
+
+    /// Check a constant or linear law over the complete generated skin,
+    /// including between the traced contact stations.
+    pub fn inspect_spine_radius(
+        &self,
+        law: &RadiusLaw,
+        tolerance_mm: f64,
+        max_cells: usize,
+        max_work: u64,
+    ) -> Result<nurbs_core::moving_radius::Report> {
+        let Some(skin) = &self.fillet.surface else {
+            return Err(nurbs_core::Error::new(
+                "BREP_FILLET_SPINE_RADIUS_INPUT", "Need a constructed fillet skin",
+            ));
+        };
+        if matches!(law, RadiusLaw::Spline(_)) {
+            return Err(nurbs_core::Error::new(
+                "BREP_FILLET_SPINE_RADIUS_INPUT", "Spline radius law has no station-curve representation here",
+            ));
+        }
+        let radius = Curve::from_polyline(vec![
+            vec![law.evaluate_checked(0.)?, 0.],
+            vec![law.evaluate_checked(1.)?, 0.],
+        ])?;
+        let skin = nurbs_core::surface_edit::transpose(skin)?;
+        nurbs_core::moving_radius::qualify(
+            &skin, &self.propose_spine_curve()?, &radius, tolerance_mm, max_cells, max_work,
+        )
+    }
+}
+
 fn uv_proposal(report: &FilletReport, side: usize) -> Result<Curve> {
     if let Some(pcurves) = &report.contact_pcurves {
         return Ok(pcurves[side].clone());
@@ -133,6 +178,42 @@ pub fn build_g2_on_domains(
     out.skin_edit_work = edit_work;
     Ok(out)
 }
+/// Discover both supports from the selected edge, generate contacts within their
+/// search windows, and bind the verified curves back to the original edge.
+/// The result owns the common interior interval, without changing the source.
+pub fn build_selected_g2_contacts(
+    source: &crate::Model,
+    shell: usize,
+    request: crate::region_replacement::EdgeRadius,
+    domains: [[f64; 4]; 2],
+    options: &FilletOptions,
+    key: &str,
+    tolerance_uv: f64,
+    limits: crate::edge_partition::contact_interval::Limits,
+) -> Result<(Report, crate::edge_partition::contact_interval::ContactInterval)> {
+    use crate::edge_partition::contact_interval::{EdgeContacts, between_contacts};
+    let plan = crate::region_replacement::plan_radius_network(
+        source, shell, &[request], limits.topology_visits,
+    )?;
+    let supports = plan.edges[0].supports.map(|i| &source.faces[i].surface);
+    let report = build_g2_on_domains(supports, domains, request.radius_mm, options,
+        source.tolerance_mm, limits.refinement.max_cells, limits.branch_exact_work)?;
+    let missing = || nurbs_core::Error::new("BREP_SELECTED_CONTACT_UNPROVEN",
+        &format!("Selected fillet contact verification: {:?}; verified support lifts {:?}; {}",
+            report.status, report.contact_attempts.each_ref().map(|c| c.as_ref().map(|v| v.positions.proven)),
+            report.fillet.failure.as_ref().map(|f| f.detail.as_str()).unwrap_or("contact qualification incomplete")));
+    let contacts = report.contacts.as_ref().ok_or_else(missing)?;
+    let skin = report.fillet.surface.as_ref().ok_or_else(missing)?;
+    let mut remaining = limits;
+    remaining.topology_visits -= plan.topology_visits;
+    remaining.refinement.max_cells -= report.cells;
+    remaining.branch_exact_work -= report.exact_work;
+    let roots = between_contacts(EdgeContacts {
+        source, shell, request, skin, contacts: [&contacts[0], &contacts[1]],
+    }, key, tolerance_uv, remaining)?;
+    Ok((report, roots))
+}
+
 /// Variable nominal-radius quintic section proposals with fresh C2 skin
 /// preparation and complete contact lifts. VerifiedContacts concerns positions
 /// only; actual whole-seam G2 and geometric radius laws need independent proofs.

@@ -72,6 +72,115 @@ pub(super) fn projection(s: &Surface) -> Option<[usize; 2]> {
     })
 }
 
+/// Propose UV coordinates by projecting a world point into the same two
+/// coordinates of both support charts. The affine identities and inversion
+/// are exact; the returned UV coordinates are rounded proposals.
+pub fn paired_affine_chart_points(
+    supports: [&Surface; 2],
+    point: [f64; 3],
+) -> Option<[[f64; 2]; 2]> {
+    if !point.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    for s in supports {
+        admit(s).ok()?;
+    }
+    invert_paired_charts(supports, point, [None, None])
+}
+
+/// Additionally accepts charts whose homogeneous weights induce independent
+/// positive Mobius changes of parameter along U and V.
+pub fn paired_runout_chart_points(
+    supports: [&Surface; 2],
+    point: [f64; 3],
+) -> Option<[[f64; 2]; 2]> {
+    if let Some(uv) = paired_affine_chart_points(supports, point) {
+        return Some(uv);
+    }
+    if !point.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let mut views = [None, None];
+    let mut ratios = [None, None];
+    for (i, s) in supports.iter().enumerate() {
+        admit(s).ok()?;
+        if s.weights.iter().flatten().all(|w| *w == s.weights[0][0])
+            || !crate::numerics::geometric_weights::tensor(&s.weights, &mut 0, 100_000)
+        {
+            continue;
+        }
+        let w = Q::from_float(s.weights[0][0])?;
+        ratios[i] = Some([
+            Q::from_float(s.weights[1][0])? / &w,
+            Q::from_float(s.weights[0][1])? / w,
+        ]);
+        let mut view = (*s).clone();
+        for row in &mut view.weights {
+            row.fill(1.);
+        }
+        views[i] = Some(view);
+    }
+    if views.iter().all(Option::is_none) {
+        return None;
+    }
+    invert_paired_charts(
+        [
+            views[0].as_ref().unwrap_or(supports[0]),
+            views[1].as_ref().unwrap_or(supports[1]),
+        ],
+        point,
+        ratios,
+    )
+}
+
+fn invert_paired_charts(
+    supports: [&Surface; 2],
+    point: [f64; 3],
+    ratios: [Option<[Q; 2]>; 2],
+) -> Option<[[f64; 2]; 2]> {
+    use num_traits::{One, ToPrimitive};
+    let rows = supports.map(|s| [0, 1, 2].map(|k| affine_row(s, k)));
+    for [x, y] in [[0, 1], [0, 2], [1, 2]] {
+        let invert = |i: usize| -> Option<[f64; 2]> {
+            let s = supports[i];
+            let [a, b] = rows[i][x].as_ref()?;
+            let [c, d] = rows[i][y].as_ref()?;
+            let det = a * d - b * c;
+            if det.is_zero() {
+                return None;
+            }
+            let origin = &s.control_points[0][0];
+            let dx = Q::from_float(point[x])? - Q::from_float(origin[x])?;
+            let dy = Q::from_float(point[y])? - Q::from_float(origin[y])?;
+            let t = [(&dx * d - b * &dy) / &det, (a * &dy - c * &dx) / &det];
+            let coordinate = |knots: &[f64], degree: usize, axis: usize| {
+                let q = &t[axis];
+                let parameter = if let Some(r) = &ratios[i] {
+                    let denominator = &r[axis] * (Q::one() - q) + q;
+                    if denominator.is_zero() {
+                        return None;
+                    }
+                    q / denominator
+                } else {
+                    q.clone()
+                };
+                let lo = Q::from_float(knots[degree])?;
+                let hi = Q::from_float(knots[degree + 1])?;
+                let value = (&lo + (hi - &lo) * parameter).to_f64()?;
+                value.is_finite().then_some(value)
+            };
+            Some([
+                coordinate(&s.knots_u, s.degree_u, 0)?,
+                coordinate(&s.knots_v, s.degree_v, 1)?,
+            ])
+        };
+        if let (Some(a), Some(b)) = (invert(0), invert(1)) {
+            return Some([a, b]);
+        }
+    }
+    None
+}
+
 fn affine_row(s: &Surface, coordinate: usize) -> Option<[Q; 2]> {
     let [p, q] = [s.degree_u, s.degree_v];
     let [origin, end_u, end_v] = [[0, 0], [p, 0], [0, q]]

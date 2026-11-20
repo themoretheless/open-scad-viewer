@@ -71,7 +71,7 @@ pub fn linear_at_stations(
             RadiusLaw::Linear { start, end } => start.max(end),
             _ => unreachable!(),
         };
-        let fillet = build_report(
+        let mut fillet = build_report(
             &marcher,
             &raw,
             &law,
@@ -89,6 +89,9 @@ pub fn linear_at_stations(
             && !fillet.spine.is_empty()
             && residual <= options.tolerance * 0.1;
         if converged || fillet.failure.is_some() || iteration == 8 {
+            if converged && has_coordinate_plane_pair([a, b], coordinate) {
+                share_planar_station_coordinate(&mut fillet, coordinate, options.tolerance);
+            }
             return Ok(StationRadiusReport {
                 fillet,
                 normalized_law: law,
@@ -108,4 +111,50 @@ pub fn linear_at_stations(
         law = RadiusLaw::Linear { start, end };
     }
     unreachable!("bounded proposal loop returns on its final iteration")
+}
+
+fn has_coordinate_plane_pair(supports: [&Surface; 2], longitudinal: usize) -> bool {
+    let axes = supports.map(|surface| {
+        (0..3).filter(|&axis| axis != longitudinal).find(|&axis| {
+            let first = surface.control_points[0][0][axis];
+            surface.control_points.iter().flatten().all(|p| p[axis] == first)
+        })
+    });
+    matches!(axes, [Some(a), Some(b)] if a != b)
+}
+
+fn share_planar_station_coordinate(fillet: &mut FilletReport, axis: usize, tolerance: f64) {
+    let Some(skin) = &mut fillet.surface else { return };
+    // A weight constant along each transverse row factors out of the common
+    // longitudinal coordinate. Limit this normalization to roundoff-sized
+    // corrections on planar proposals. The caller rechecks the original lifts.
+    let reference = &skin.control_points[0];
+    let coordinate_shift = skin.control_points.iter()
+        .flat_map(|row| row.iter().zip(reference).map(|(p, r)| (p[axis] - r[axis]).abs()))
+        .fold(0., f64::max);
+    let relative_weight_shift = skin.weights.iter()
+        .flat_map(|row| row.iter().map(|w| (row[0] / w - 1.).abs()))
+        .fold(0., f64::max);
+    let hull_extent = (0..3).map(|axis| {
+        let [lo, hi] = skin.control_points.iter().flatten()
+            .fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], p| {
+                [lo.min(p[axis]), hi.max(p[axis])]
+            });
+        hi - lo
+    }).sum::<f64>();
+    // Bound the control displacement plus the change from reweighting a
+    // convex combination. Full geometric qualification follows separately.
+    let shift = coordinate_shift + 2. * relative_weight_shift * hull_extent;
+    if !shift.is_finite() || shift > tolerance * 1e-3 || relative_weight_shift > 1e-10 {
+        return;
+    }
+    let stations = reference.iter().map(|p| p[axis]).collect::<Vec<_>>();
+    for (row, weights) in skin.control_points.iter_mut().zip(&mut skin.weights) {
+        for (point, station) in row.iter_mut().zip(&stations) {
+            point[axis] = *station;
+        }
+        let weight = weights[0];
+        weights.fill(weight);
+    }
+    fillet.skin_deviation_estimate += shift;
 }

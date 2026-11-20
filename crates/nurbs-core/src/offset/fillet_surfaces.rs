@@ -240,6 +240,8 @@ pub struct FilletFailure {
 
 /// Fillet outcome: a built surface, or a detailed failure, plus evidence.
 pub struct FilletReport {
+    /// Center proposal built from the same station derivatives as the skin.
+    pub station_center_curve: Option<Curve>,
     /// Authored UV contact proposals using the same station interpolation as the skin.
     /// These are unqualified until the original-support lifts pass.
     pub contact_pcurves: Option<[Curve; 2]>,
@@ -264,6 +266,7 @@ impl FilletReport {
     fn failed(reason: FailureReason, t: Option<f64>, detail: impl Into<String>, warnings: Vec<String>) -> Self {
         Self {
             surface: None,
+            station_center_curve: None,
             contact_pcurves: None,
             failure: Some(FilletFailure { reason, t, detail: detail.into() }),
             spine: Vec::new(),

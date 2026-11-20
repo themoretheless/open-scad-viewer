@@ -1,18 +1,52 @@
 use super::*;
+
+/// A solid representation supported by the standard Boolean operation.
+pub trait BooleanOperand: Sized {
+    #[doc(hidden)]
+    fn apply_boolean(&self, other: &Self, operation: &str) -> Result<Self>;
+}
+
+/// Apply a regularized Boolean while preserving the operands' solid type.
+pub fn boolean<T: BooleanOperand>(a: &T, b: &T, operation: &str) -> Result<T> {
+    a.apply_boolean(b, operation)
+}
+
+impl BooleanOperand for Model {
+    fn apply_boolean(&self, other: &Self, operation: &str) -> Result<Self> {
+        boolean_nurbs(self, other, operation)
+    }
+}
+
+impl BooleanOperand for crate::ExactModel {
+    fn apply_boolean(&self, other: &Self, operation: &str) -> Result<Self> {
+        let options = crate::ExactBooleanOptions {
+            tolerance_mm: self.tolerance_mm().max(other.tolerance_mm()),
+            ..Default::default()
+        };
+        crate::algebraic_model::boolean_exact(self, other, operation, &options)
+    }
+}
+
 /// Bounded regularized CSG over retained boundary geometry. Empty results have
 /// no placeholder topology. Unsupported curved intersections remain explicit.
-pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
+fn boolean_nurbs(a: &Model, b: &Model, operation: &str) -> Result<Model> {
     let result = boolean_keeping_coplanar_faces(a, b, operation)?;
     // Approximate coplanar cleanup: merge adjacent faces on one plane and drop
     // their shared edges and collinear vertices. Optional, like the seam pass.
-    Ok(match super::coincident_faces::merge_coplanar_faces(&result) {
-        Ok((model, _)) => model,
-        Err(_) => result,
-    })
+    Ok(
+        match super::coincident_faces::merge_coplanar_faces(&result) {
+            Ok((model, _)) => model,
+            Err(_) => result,
+        },
+    )
 }
 /// [`boolean`] without the final coplanar face merge: adjacent coplanar
 /// fragments produced by the Boolean are kept as separate faces.
-pub(crate) fn boolean_keeping_coplanar_faces(a: &Model, b: &Model, operation: &str) -> Result<Model> {
+pub(crate) fn boolean_keeping_coplanar_faces(
+    a: &Model,
+    b: &Model,
+    operation: &str,
+) -> Result<Model> {
     for operand in [a, b] {
         if crate::boolean_robustness::classify_boolean_operand(operand)?
             == crate::boolean_robustness::BooleanOperandKind::Sheet
@@ -77,6 +111,29 @@ pub(super) fn boolean_impl(
         return match curved_boolean_exact(a, b, operation) {
             Ok(model) => Ok(model),
             Err(error) if proof_refusal(error.code) => {
+                if operation == "difference"
+                    && let Some(model) = crate::ss_face_membership::try_closed_difference(a, b)
+                {
+                    return Ok(model);
+                }
+                let mut work = cad_predicates::MAX_WORK;
+                let first = reduce_refined_carriers(a, &mut work)?;
+                let second = reduce_refined_carriers(b, &mut work)?;
+                if first.is_some() || second.is_some() {
+                    match curved_boolean_exact(
+                        first.as_ref().unwrap_or(a),
+                        second.as_ref().unwrap_or(b),
+                        operation,
+                    ) {
+                        Ok(mut model) => {
+                            model.refresh_change_set(&[a, b]);
+                            model.validate()?;
+                            return Ok(model);
+                        }
+                        Err(e) if proof_refusal(e.code) => {}
+                        Err(e) => return Err(e),
+                    }
+                }
                 if retry_seams {
                     if let Some(model) =
                         super::seam_boolean::try_seam_normalized_boolean(a, b, operation)?
@@ -118,7 +175,13 @@ pub(super) fn boolean_impl(
                 }
                 if let Some(model) =
                     crate::boolean::separated_prisms::try_separated_prism_boolean(a, b, operation)
-                        .or_else(|e| if proof_refusal(e.code) { Ok(None) } else { Err(e) })?
+                        .or_else(|e| {
+                        if proof_refusal(e.code) {
+                            Ok(None)
+                        } else {
+                            Err(e)
+                        }
+                    })?
                 {
                     return Ok(model);
                 }
@@ -204,8 +267,25 @@ pub(super) fn boolean_impl(
     if occupied.is_empty() {
         return Model::empty(a.tolerance_mm.max(b.tolerance_mm));
     }
-    let polygons = super::orthogonal_boundary::polygons(&coordinates, &occupied)?;
-    let mut result = model_from_polygons(polygons, a.tolerance_mm.max(b.tolerance_mm))?;
+    let tolerance = a.tolerance_mm.max(b.tolerance_mm);
+    let mut result = if operation == "xor" {
+        // Keep lower-dimensional contacts between distinct material components
+        // from welding their boundary edges into one non-manifold edge.
+        let mut model = Model::empty(tolerance)?;
+        let mut face_count = 0;
+        for component in super::orthogonal_boundary::face_connected_components(occupied) {
+            let polygons = super::orthogonal_boundary::polygons(&coordinates, &component)?;
+            face_count += polygons.len();
+            super::planar_model::check_result_face_count(face_count)?;
+            crate::body_edit::append(&mut model, &model_from_polygons(polygons, tolerance)?);
+        }
+        model
+    } else {
+        model_from_polygons(
+            super::orthogonal_boundary::polygons(&coordinates, &occupied)?,
+            tolerance,
+        )?
+    };
     result.inherit_topology_ids(&[a, b]);
     result.validate()?;
     Ok(result)
@@ -220,6 +300,51 @@ pub(super) fn proof_refusal(code: &str) -> bool {
         || code.ends_with("_UNPROVED")
         || code.ends_with("_UNRESOLVED")
 }
+/// Removing a redundant tensor knot proves both homogeneous row laws on the
+/// original UV domain. Trims and their orientation therefore stay valid.
+fn reduce_refined_carriers(source: &Model, work: &mut u64) -> Result<Option<Model>> {
+    use nurbs_core::{editing::exact_surface_knot_removal, surface::Axis};
+    let mut reduced: Option<Model> = None;
+    for (index, face) in source.faces.iter().enumerate() {
+        for axis in [Axis::U, Axis::V] {
+            if *work == 0 {
+                return Ok(reduced);
+            }
+            let s = reduced
+                .as_ref()
+                .map_or(&face.surface, |m| &m.faces[index].surface);
+            let (knots, degree, periodic) = match axis {
+                Axis::U => (&s.knots_u, s.degree_u, s.periodic_u),
+                Axis::V => (&s.knots_v, s.degree_v, s.periodic_v),
+            };
+            let last = knots.len() - degree - 1;
+            if periodic
+                || last <= degree + 1
+                || knots[0] != knots[degree]
+                || knots[last] != knots[knots.len() - 1]
+            {
+                continue;
+            }
+            let step = exact_surface_knot_removal::simplify(s, axis, *work)?;
+            *work -= step.work_used;
+            if step.removed > 0 {
+                let mut surface = step.surface;
+                // Tensor insertion may choose a different common weight gauge.
+                // Division by a normal power of two is exact for normal results.
+                let gauge = surface.weights[0][0];
+                if gauge.is_normal() && gauge.to_bits().trailing_zeros() >= 52
+                    && surface.weights.iter().flatten().all(|w| (w / gauge).is_normal()) {
+                    for weight in surface.weights.iter_mut().flatten() {
+                        *weight /= gauge;
+                    }
+                }
+                reduced.get_or_insert_with(|| source.clone()).faces[index].surface = surface;
+            }
+        }
+    }
+    Ok(reduced)
+}
+
 fn curved_boolean_exact(a: &Model, b: &Model, operation: &str) -> Result<Model> {
     if let Some(model) = crate::minkowski3d::curved::try_common_quadratic_boolean(a, b, operation)?
     {

@@ -9,9 +9,10 @@ pub fn partition(
     cuts: &[PcurveCut],
     max_cells: usize,
 ) -> Result<Partition> {
-    partition_impl(source, edge, parameter, cuts, max_cells, None)
+    partition_impl(source, edge, parameter, cuts, max_cells, None, source, None)
 }
-pub(crate) fn partition_with_position(
+#[cfg(test)]
+fn partition_with_position(
     source: &Model,
     edge: usize,
     parameter: f64,
@@ -20,14 +21,69 @@ pub(crate) fn partition_with_position(
     tolerance: f64,
     max_cells: usize,
 ) -> Result<Partition> {
-    partition_impl(
-        source,
-        edge,
-        parameter,
-        cuts,
-        max_cells,
-        Some((position, tolerance)),
+    partition_with_original_carriers(
+        source, source, edge, parameter, cuts, (position, tolerance), max_cells, None,
     )
+}
+
+pub(crate) fn partition_with_original_carriers(
+    source: &Model,
+    original: &Model,
+    edge: usize,
+    parameter: f64,
+    cuts: &[PcurveCut],
+    authored: ([f64; 3], f64),
+    max_cells: usize,
+    exact: Option<&mut u64>,
+) -> Result<Partition> {
+    partition_impl(source, edge, parameter, cuts, max_cells, Some(authored), original, exact)
+}
+
+fn check_reference_transport(
+    reference_world: [f64; 2],
+    reference_uv: [f64; 2],
+    world: [f64; 2],
+    uv: [f64; 2],
+    curve: &Curve,
+    tolerance: f64,
+    cells: &mut usize,
+    max_cells: usize,
+) -> Result<bool> {
+    use num_rational::BigRational as Q;
+    use num_traits::{Signed, ToPrimitive};
+    let within = |range: [f64; 2], used: [f64; 2]| {
+        used.into_iter().all(|t| range[0].min(range[1]) <= t && t <= range[0].max(range[1]))
+    };
+    let domain = curve.domain();
+    let discontinuous = curve.knots.chunk_by(|a, b| a == b).any(|knots| {
+        domain[0] < knots[0] && knots[0] < domain[1] && knots.len() > curve.degree
+    });
+    if discontinuous || !within(reference_uv, uv) || !within(reference_world, world) {
+        return Ok(false);
+    }
+    // Both correspondence clocks are affine, so their largest difference
+    // occurs at one of the two endpoints. Transport along the original curve
+    // from an exact parent lift also works at a surface chart border.
+    let q = |t| Q::from_float(t).unwrap();
+    let uv_origin = q(reference_uv[0]);
+    let uv_span = q(reference_uv[1]) - &uv_origin;
+    let world_origin = q(reference_world[0]);
+    let world_span = q(reference_world[1]) - &world_origin;
+    let mut drift: f64 = 0.;
+    for (p, t) in uv.into_iter().zip(world) {
+        let fraction = (q(p) - &uv_origin) / &uv_span;
+        let delta = (&world_origin + &world_span * fraction - q(t)).abs();
+        let value = delta.to_f64().ok_or_else(|| unresolved("Active clock drift is not bounded"))?;
+        let upper = if q(value) < delta { value.next_up() } else { value };
+        drift = drift.max(upper);
+    }
+    let remaining = (max_cells - *cells).min(100_000);
+    if remaining == 0 {
+        return Ok(false);
+    }
+    let (upper, work) = curve_surface_agreement::parameter_clock_error_bound(curve, drift, remaining)?;
+    *cells += work;
+    Ok(upper.is_some_and(|upper| upper <= tolerance))
 }
 /// Split a nonperiodic 3D edge and all one or two incident face-local pcurves.
 /// Independent natural pcurve cut parameters must be supplied for every use.
@@ -44,8 +100,15 @@ fn partition_impl(
     cuts: &[PcurveCut],
     max_cells: usize,
     authored: Option<([f64; 3], f64)>,
+    reference: &Model,
+    mut exact: Option<&mut u64>,
 ) -> Result<Partition> {
-    source.validate()?;
+    let active_model = source.has_active_edge_intervals();
+    if active_model {
+        source.validate_active_edge_geometry()?;
+    } else {
+        source.validate()?;
+    }
     if !source.persistent_naming_complete() {
         return Err(invalid("Source topology identities must be complete"));
     }
@@ -56,7 +119,8 @@ fn partition_impl(
         .edges
         .get(edge_id)
         .ok_or_else(|| invalid("Edge index is out of range"))?;
-    let [a, b] = edge.curve.domain();
+    let active_interval = if active_model { source.0.edge_intervals()?[edge_id] } else { None };
+    let [a, b] = active_interval.unwrap_or_else(|| edge.curve.domain());
     if edge.degenerate
         || edge.curve.periodic
         || !parameter.is_finite()
@@ -109,7 +173,7 @@ fn partition_impl(
             "Authored partition may not enlarge model or local edge tolerance",
         ));
     }
-    if authored.is_some() {
+    if authored.is_some() && active_interval.is_none() {
         for &(_, wire, coedge) in &uses {
             let c = &source.loops[wire].coedges[coedge];
             if c.trim().is_some_and(|t| {
@@ -135,36 +199,54 @@ fn partition_impl(
     if position.iter().any(|v| !v.is_finite() || v.abs() > 1e6) {
         return Err(invalid("Invalid authored vertex position"));
     }
-    let mut children = edge.curve.split(parameter)?;
-    let last = children[0].control_points.len() - 1;
-    children[0].control_points[last] = position.to_vec();
-    children[1].control_points[0] = position.to_vec();
-
-    // An exact representation copy of C(u), independent of v. This proof-only
-    // carrier retains the original knots, weights and poles, rather than an
-    // extracted/rounded proxy for the original restriction.
-    let carrier = Surface {
-        degree_u: edge.curve.degree,
-        degree_v: 1,
-        knots_u: edge.curve.knots.clone(),
-        knots_v: vec![0., 0., 1., 1.],
-        control_points: edge
-            .curve
-            .control_points
-            .iter()
-            .map(|p| vec![p.clone(), p.clone()])
-            .collect(),
-        weights: edge.curve.weights.iter().map(|&w| vec![w, w]).collect(),
-        periodic_u: false,
-        periodic_v: false,
-    };
-    let mut cells = 0;
-    for (child, domain) in children.iter().zip([[a, parameter], [parameter, b]]) {
-        let pcurve = crate::line(vec![domain[0], 0.], vec![domain[1], 0.]);
-        check_agreement(
-            child, &pcurve, &carrier, false, tolerance, &mut cells, max_cells,
-        )?;
+    if active_interval.is_some() {
+        use nurbs_core::interval_eval::Interval;
+        let bounds = nurbs_core::curve_distance::curve_bounds(&edge.curve, Interval::point(parameter))?;
+        let mut gap = Interval::point(0.);
+        for (bound, coordinate) in bounds.into_iter().zip(position) {
+            let delta = bound.sub(Interval::point(coordinate))?;
+            gap = gap.add(Interval::point(delta.lo.abs().max(delta.hi.abs())))?;
+        }
+        if gap.hi > tolerance {
+            return Err(unresolved("Authored vertex lies outside the active carrier tolerance"));
+        }
     }
+    let intervals = [[a, parameter], [parameter, b]];
+    let mut cells = 0;
+    let children = if active_interval.is_some() {
+        [edge.curve.clone(), edge.curve.clone()]
+    } else {
+        let mut children = edge.curve.split(parameter)?;
+        let last = children[0].control_points.len() - 1;
+        children[0].control_points[last] = position.to_vec();
+        children[1].control_points[0] = position.to_vec();
+
+        // An exact representation copy of C(u), independent of v. This proof-only
+        // carrier retains the original knots, weights and poles, rather than an
+        // extracted/rounded proxy for the original restriction.
+        let carrier = Surface {
+            degree_u: edge.curve.degree,
+            degree_v: 1,
+            knots_u: edge.curve.knots.clone(),
+            knots_v: vec![0., 0., 1., 1.],
+            control_points: edge
+                .curve
+                .control_points
+                .iter()
+                .map(|p| vec![p.clone(), p.clone()])
+                .collect(),
+            weights: edge.curve.weights.iter().map(|&w| vec![w, w]).collect(),
+            periodic_u: false,
+            periodic_v: false,
+        };
+        for (child, domain) in children.iter().zip(intervals) {
+            let pcurve = crate::line(vec![domain[0], 0.], vec![domain[1], 0.]);
+            check_agreement(
+                child, &pcurve, &carrier, false, tolerance, &mut cells, max_cells,
+            )?;
+        }
+        children
+    };
     let mut model = source.clone();
     let vertex = model.vertices.len();
     model.vertices.push(Vertex { point: position });
@@ -190,6 +272,118 @@ fn partition_impl(
                 "Periodic pcurve partition needs explicit lifted chart ownership",
             ));
         }
+        // A valid face uses this source edge at most once in each loop.
+        if model.loops[wire].coedges.iter().filter(|c| c.edge == edge_id).count() != 1 {
+            return Err(invalid("Repeated same-loop edge uses need explicit seam ownership"));
+        }
+        let order = if original.reversed { [1, 0] } else { [0, 1] };
+        if active_interval.is_some() {
+            let trim = original.trim().unwrap();
+            let [start, end] = trim.pcurve_parameter;
+            let t = cut.parameter;
+            if trim.periodic_lift != [[0; 2]; 2] || !(start.min(end) < t && t < start.max(end)) {
+                return Err(invalid("Need an interior cut on the active nonperiodic pcurve interval"));
+            }
+            let uses = [[start, t], [t, end]];
+            let replacements = (0..2).map(|j| {
+                let child = order[j];
+                Coedge::new(child_edges[child], original.reversed, original.pcurve.clone())
+                    .with_edge_interval(brep_topology::CoedgeTrim {
+                        curve_parameter: intervals[child],
+                        pcurve_parameter: uses[j],
+                        periodic_lift: [[0; 2]; 2],
+                    })
+                    .map_err(Into::into)
+            }).collect::<Result<Vec<_>>>()?;
+            model.loops[wire].coedges.splice(coedge..=coedge, replacements);
+            let reference_use = reference.loops.get(wire).and_then(|l| {
+                l.coedges.iter().find(|c| c.edge == edge_id && c.reversed == original.reversed)
+            });
+            let mut exact_reference = None;
+            for slot in coedge..coedge + 2 {
+                let use_ = &model.loops[wire].coedges[slot];
+                let trim = use_.trim().unwrap();
+                let mut world = trim.curve_parameter;
+                if use_.reversed {
+                    world.reverse();
+                }
+                let exact_budget = exact.as_deref().map_or(
+                    ((max_cells - cells) / 2).min(100_000) as u64,
+                    |budget| *budget / 4,
+                );
+                if exact_budget > 0 {
+                    let decision = nurbs_core::curve_surface_agreement::verify_exact_trimmed(
+                        &model.edges[use_.edge].curve, &use_.pcurve, &model.faces[face].surface,
+                        false, world, trim.pcurve_parameter, exact_budget,
+                    )?;
+                    if let Some(proof) = decision {
+                        if let Some(budget) = exact.as_deref_mut() {
+                            *budget -= proof.work_used;
+                        } else {
+                            cells += proof.work_used as usize;
+                        }
+                        if proof.outcome == cad_predicates::BezierIdentity::Equal {
+                            continue;
+                        }
+                    }
+                }
+                if exact_reference.is_none() {
+                    let mut proven = None;
+                    if let Some(parent) = reference_use
+                        && let Some(interval) = parent.edge_interval()
+                        && reference.edges[edge_id].curve == edge.curve
+                        && parent.pcurve == original.pcurve
+                        && reference.faces[face].surface == model.faces[face].surface
+                        && parent.trim().unwrap().periodic_lift == [[0; 2]; 2]
+                    {
+                        let mut parent_world = interval;
+                        if parent.reversed {
+                            parent_world.reverse();
+                        }
+                        let parent_uv = parent.trim().unwrap().pcurve_parameter;
+                        let budget = exact.as_deref().map_or(
+                            ((max_cells - cells) / 2).min(100_000) as u64,
+                            |left| *left / 2,
+                        );
+                        if budget > 0 && let Some(proof) = curve_surface_agreement::verify_exact_trimmed(
+                            &edge.curve, &parent.pcurve, &reference.faces[face].surface,
+                            false, parent_world, parent_uv, budget,
+                        )? {
+                            if let Some(left) = exact.as_deref_mut() {
+                                *left -= proof.work_used;
+                            } else {
+                                cells += proof.work_used as usize;
+                            }
+                            if proof.outcome == cad_predicates::BezierIdentity::Equal {
+                                proven = Some((parent_world, parent_uv));
+                            }
+                        }
+                    }
+                    exact_reference = Some(proven);
+                }
+                if let Some(Some((parent_world, parent_uv))) = exact_reference
+                    && check_reference_transport(
+                        parent_world, parent_uv, world, trim.pcurve_parameter,
+                        &edge.curve, tolerance, &mut cells, max_cells,
+                    )?
+                {
+                    continue;
+                }
+                if cells >= max_cells {
+                    return Err(unresolved("Active partition agreement budget exhausted"));
+                }
+                let (status, work) = crate::boundary_agreement::verify_authored_use_at_tolerance(
+                    &model, face, wire, slot, tolerance, (max_cells - cells).min(100_000),
+                )?;
+                cells += work;
+                if status != nurbs_core::curve_surface_agreement::Status::WithinTolerance {
+                    return Err(unresolved(&format!(
+                        "Active partition child on face {face}, loop {wire}, use {slot} has {status:?} support agreement after {work} cells",
+                    )));
+                }
+            }
+            continue;
+        }
         let [p0, p1] = original.pcurve.domain();
         if !cut.parameter.is_finite() || !(p0 < cut.parameter && cut.parameter < p1) {
             return Err(invalid(
@@ -197,7 +391,6 @@ fn partition_impl(
             ));
         }
         let pc = original.pcurve.split(cut.parameter)?;
-        let order = if original.reversed { [1, 0] } else { [0, 1] };
         let replacements: Vec<_> = pc
             .into_iter()
             .zip(order)
@@ -225,19 +418,6 @@ fn partition_impl(
                 &mut cells,
                 max_cells,
             )?;
-        }
-        // A valid face uses this source edge at most once in each loop. Reject
-        // ambiguous self-seams instead of shifting addresses during mutation.
-        if model.loops[wire]
-            .coedges
-            .iter()
-            .filter(|c| c.edge == edge_id)
-            .count()
-            != 1
-        {
-            return Err(invalid(
-                "Repeated same-loop edge uses need explicit seam ownership",
-            ));
         }
         model.loops[wire]
             .coedges
@@ -292,7 +472,11 @@ fn partition_impl(
             "Partition did not retain complete persistent topology identities",
         ));
     }
-    model.validate()?;
+    if active_model {
+        model.validate_active_edge_geometry()?;
+    } else {
+        model.validate()?;
+    }
     Ok(Partition {
         model,
         source_edge: edge_id,

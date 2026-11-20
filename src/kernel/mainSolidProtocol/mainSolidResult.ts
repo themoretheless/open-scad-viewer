@@ -1,10 +1,12 @@
+import { validContactPreview } from '../selectedEdgeContactPreview'
+import { validSixArmPreview, validSixArmCheck, validSixArmBody } from '../sixArmPreview'
 import { validIsolatedSsContactReport } from '../isolatedSsContact'
 import { validPeriodicBandReport, validPeriodicStockIntersectionReport } from '../periodicBand'
 import { validClosedSsNetworkBooleanResult } from '../closedSsBoolean'
 import { isBondedSolidResult } from '../bondedSolidProtocol'
 import { validExpressionShell } from '../expressionShell'
 import { validExpressionInspection } from '../expressionShellInspection'
-import { validFrozenGraphBody, validFrozenGraphDisplay } from '../frozenGraphBody'
+import { validFrozenGraphBody, validFrozenGraphDisplay, validFrozenGraphStep } from '../frozenGraphBody'
 import { validG2RunoutResult } from '../geometricG2'
 import { isNominalLatticeGraph } from '../../fabrication/latticeGraphProtocol'
 import type { MainSolidExpectation } from '../mainSolidProtocol'
@@ -67,6 +69,10 @@ import {
   validCurveMatchResult,
   validNurbsRefitResult,
   validPartialAnnularPreviewResult,
+  validCircularRimAudit,
+  validCircularRimWallAudit,
+  validCircularRimSeamAudit,
+  validCircularRimApplication,
   validSeamPrepareResult,
   validSolidBooleanResult,
   validSurfaceBuildResult,
@@ -96,6 +102,7 @@ const PRE_OBJECT_KINDS = new Set<MainSolidExpectation['kind']>([
   'expressionShellInspect',
   'sourceBodyRestore',
   'profileBridgeChords',
+  'frozenGraphBodyExportStep',
 ])
 
 const directDocumentEntry = (_job: unknown, value: unknown): boolean => validDirectDocument(value)
@@ -111,6 +118,11 @@ const RESULT_VALIDATORS: ResultValidatorMap = {
   profileBridgeChords: validProfileBridgeChordReport,
   frozenGraphBodyDisplay: (job, value) => validFrozenGraphDisplay(value, job.expected, job.segments),
   frozenGraphBodyRestore: (job, value) => validFrozenGraphBody(value, job.expected),
+  frozenGraphBodyExportStep: (_job, value) => validFrozenGraphStep(value),
+  sixArmCheck: (job, value) => validSixArmCheck(value, job.edgeIds),
+  sixArmBody: (job, value) => validSixArmBody(value, job.arms),
+  sixArmPreview: (job, value) => validSixArmPreview(value, job.arms),
+  selectedContactPreview: (job, value) => validContactPreview(value, job.expected),
   sourceGraphG2Preview: (job, value) => validSourceGraphG2Preview(value, job.options),
   g2RunoutSurface: (job, value) =>
     validG2RunoutResult(value, job.maxCells, job.maxExactWork, job.maxPatches, job.tolerances),
@@ -159,7 +171,16 @@ const RESULT_VALIDATORS: ResultValidatorMap = {
   meshExport: validMeshExportResult,
   measureEdge: (_job, value) => validMeasureEdgeResult(value),
   partialAnnularPreview: validPartialAnnularPreviewResult,
+  circularRimG2Preview: validPartialAnnularPreviewResult,
+  circularRimAudit: validCircularRimAudit,
+  circularRimSeamAudit: validCircularRimSeamAudit,
+  circularRimApplication: validCircularRimApplication,
+  circularRimWallAudit: validCircularRimWallAudit,
   displayMesh: validDisplayMeshResult,
+  displayMeshBatch: (job, value) =>
+    Array.isArray(value) && value.length === job.triangles.length &&
+    job.triangles.every((triangles, index) => value[index] === null ||
+      (!!value[index] && validDisplayMeshResult({ kind: 'displayMesh', triangles }, value[index]))),
   brepTool: validBrepToolResult,
   boolean: (_job, value) => validSolidBooleanResult(value),
   curveMatch: (_job, value) => validCurveMatchResult(value),

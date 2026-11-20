@@ -13,6 +13,10 @@ use brep_core::{Coedge, Edge, Face, FaceUse, Loop, Model, TopoId, TopoKind};
 use nurbs_core::{Result, curve::Curve, surface::Surface};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod active_intervals;
+mod stop_plane;
+pub use stop_plane::StopPlane;
+
 pub(crate) const STEP_V6_AUTHORED_CHART_MARKER: &str = "authored-chart-v1";
 
 pub(crate) struct Writer {
@@ -267,6 +271,7 @@ fn export_step_direct_impl(
     allow_degenerate: bool,
     capability: &'static str,
     semantic: Option<&StepSemanticMetadata>,
+    planar_stops: &BTreeMap<TopoId,f64>,
 ) -> Result<(String, FeatureCertificate, StepV3Report)> {
     if let Some(semantic) = semantic {
         semantic.presentation.validate_for_model(model)?;
@@ -295,9 +300,36 @@ fn export_step_direct_impl(
         let p = w.point(&v.point);
         vertex_entities.push(w.emit(format!("VERTEX_POINT('',#{p})")));
     }
+    let mut stop_faces = BTreeMap::new();
+    let mut omitted_poles = BTreeSet::new();
+    for (id,angle) in planar_stops {
+        let i=model.1.faces.iter().position(|f|f==id).ok_or_else(||refuse("Unknown planar stop face"))?;
+        let f=&model.faces[i];
+        let s=&f.surface;
+        if !f.holes.is_empty() || s.degree_v!=1 || s.degree_u!=5 || s.control_points.len()!=6
+            || s.control_points.iter().any(|row|row.len()!=2 || row[1]!=s.control_points[0][1])
+            || !s.weights.iter().flatten().all(|w|*w==1.) {
+            return Err(refuse("Expected a polynomial quintic stop with a constant V boundary"));
+        }
+        let xyz=|p:&Vec<f64>| -> [f64;3] {[p[0],p[1],p[2]]};
+        let frame=StopPlane::from_endpoints(xyz(&s.control_points[0][1]),xyz(&s.control_points[0][0]),xyz(&s.control_points[5][0]),*angle)?;
+        frame.project(&s.iso(nurbs_core::surface::Axis::V,s.knots_v[1])?,model.tolerance_mm)?;
+        let wire=&model.loops[f.outer];
+        let poles:Vec<_>=wire.coedges.iter().filter(|c|model.edges[c.edge].degenerate).collect();
+        if wire.coedges.len()!=4 || poles.len()!=1 || wire.coedges.iter().any(|c|c.trim().is_some())
+            || model.loops.iter().flat_map(|l|&l.coedges).filter(|c|c.edge==poles[0].edge).count()!=1 {
+            return Err(refuse("Expected three regular sides and one exclusively owned pole"));
+        }
+        omitted_poles.insert(poles[0].edge);
+        stop_faces.insert(i,frame);
+    }
     let mut surface_cache = BTreeMap::<String, usize>::new();
     let mut surfaces = Vec::new();
-    for face in &model.faces {
+    for (i,face) in model.faces.iter().enumerate() {
+        if let Some(plane)=stop_faces.get(&i) {
+            surfaces.push(plane.emit(&mut w));
+            continue;
+        }
         let key = format!("{:?}", face.surface);
         let id = if let Some(id) = surface_cache.get(&key) {
             *id
@@ -336,8 +368,23 @@ fn export_step_direct_impl(
                 .iter()
                 .position(|f| f.outer == li || f.holes.contains(&li))
                 .ok_or_else(|| refuse("Loop has no owning face"))?;
+            // A pole has no spatial tangent to recover the pcurve direction from.
+            // STEP stores its pcurve in edge direction; the loop applies ORIENTED_EDGE.
+            if omitted_poles.contains(&c.edge) {continue;}
+            let edge_pcurve;
+            let pcurve = if let Some(plane)=stop_faces.get(&face) {
+                edge_pcurve=plane.project(&model.edges[c.edge].curve,model.tolerance_mm)?;
+                &edge_pcurve
+            } else if capability == STEP_INTERCHANGE_V9_CAPABILITY
+                && c.reversed && model.edges[c.edge].degenerate
+            {
+                edge_pcurve = c.pcurve.reverse()?;
+                &edge_pcurve
+            } else {
+                &c.pcurve
+            };
             let curve2 = if ap242_composition {
-                emit_curve_v5(&mut w, &c.pcurve)
+                emit_curve_v5(&mut w, pcurve)
             } else {
                 emit_curve(&mut w, &c.pcurve)
             };
@@ -356,6 +403,7 @@ fn export_step_direct_impl(
     }
     let mut edge_entities = Vec::new();
     for (i, e) in model.edges.iter().enumerate() {
+        if omitted_poles.contains(&i) {edge_entities.push(0); continue;}
         if e.degenerate && !allow_degenerate {
             return Err(refuse(
                 "Pole/degenerate edges are typed-refused before STEP /6",
@@ -424,6 +472,7 @@ fn export_step_direct_impl(
         let oriented: Vec<_> = loop_
             .coedges
             .iter()
+            .filter(|c|!omitted_poles.contains(&c.edge))
             .map(|c| {
                 w.emit(format!(
                     "ORIENTED_EDGE('',*,*,#{},.{}.)",
@@ -620,6 +669,7 @@ fn export_step_direct_impl(
     ];
     for (kind, ids, entities_for_kind) in groups {
         for (&topo, &entity_id) in ids.iter().zip(entities_for_kind) {
+            if entity_id==0 {continue;}
             let digest = entity_digest(&parsed, entity_id)?;
             let entity = parsed.get_mut(&entity_id).unwrap();
             if let Value::Call(_, args) = &mut entity.value {
@@ -687,7 +737,7 @@ pub(crate) fn export_step_direct(
     allow_degenerate: bool,
     capability: &'static str,
 ) -> Result<(String, FeatureCertificate, StepV3Report)> {
-    export_step_direct_impl(model, ap242_composition, allow_degenerate, capability, None)
+    export_step_direct_impl(model, ap242_composition, allow_degenerate, capability, None, &BTreeMap::new())
 }
 
 pub fn export_step_v3(model: &Model) -> Result<(String, FeatureCertificate, StepV3Report)> {
@@ -729,6 +779,8 @@ pub fn export_step_v8(model: &Model) -> Result<(String, StepV8Certificate, StepV
     Ok((text, certificate, report))
 }
 pub fn export_step_v9(model: &Model) -> Result<(String, StepV8Certificate, StepV3Report)> {
+    let exchange = active_intervals::exchange_model(model)?;
+    let model = exchange.as_ref();
     // Compatibility API follows STEP /9 source-preserving chart semantics.
     let mut certificate = certify_step_v8_topology(model)?;
     certificate.capability = STEP_INTERCHANGE_V9_CAPABILITY;
@@ -744,10 +796,19 @@ pub fn export_step_v9(model: &Model) -> Result<(String, StepV8Certificate, StepV
     Ok((text, certificate, report))
 }
 
+/// Export explicitly selected stop faces as bounded analytic planes. Their
+/// collapsed parameter edges are omitted from the planar exchange topology.
+pub fn export_planar_stop_step(model:&Model, stops:&BTreeMap<TopoId,f64>)->Result<String>{
+    let exchange=active_intervals::exchange_model(model)?;
+    Ok(export_step_direct_impl(exchange.as_ref(),true,true,STEP_INTERCHANGE_V9_CAPABILITY,None,stops)?.0)
+}
+
 pub fn export_step_v9_with_metadata(
     model: &Model,
     semantic: &StepSemanticMetadata,
 ) -> Result<(String, StepV8Certificate, StepV3Report)> {
+    let exchange = active_intervals::exchange_model(model)?;
+    let model = exchange.as_ref();
     let mut certificate = certify_step_v8_topology(model)?;
     certificate.capability = STEP_INTERCHANGE_V9_CAPABILITY;
     certificate.notes.extend([
@@ -761,6 +822,7 @@ pub fn export_step_v9_with_metadata(
         true,
         STEP_INTERCHANGE_V9_CAPABILITY,
         Some(semantic),
+        &BTreeMap::new(),
     )?;
     Ok((text, certificate, report))
 }

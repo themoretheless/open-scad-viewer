@@ -7,6 +7,141 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) const MAX_SEW_PATCHES: usize = 64;
 pub(super) const G2_NORMAL_TOLERANCE: f64 = 1e-5;
 
+/// Resolve a trim-chain junction by shared topology, including reversed edges.
+pub fn trim_chain_vertex(model: &Model, edges: [usize; 2]) -> Result<usize> {
+    let edge = |index: usize| model.edges.get(index).ok_or_else(|| refused("Trim edge is missing"));
+    let a = edge(edges[0])?.vertices;
+    let b = edge(edges[1])?.vertices;
+    if edges[0] == edges[1] || a[0] == a[1] || b[0] == b[1] {
+        return Err(refused("Trim junction requires two distinct open edges"));
+    }
+    match (b.contains(&a[0]), b.contains(&a[1])) {
+        (true, false) => Ok(a[0]),
+        (false, true) => Ok(a[1]),
+        _ => Err(refused("Trim edges must share exactly one vertex")),
+    }
+}
+
+/// Attach a proposed interior seam to two existing trim vertices in route order.
+/// Both possible directions are tested in world space. Whole-curve agreement
+/// with each incident patch is checked separately during sewing.
+pub fn oriented_trim_interface(
+    model: &Model,
+    vertices: [usize; 2],
+    curve: nurbs_core::curve::Curve,
+    tolerance_mm: f64,
+) -> Result<Edge> {
+    if vertices[0] == vertices[1]
+        || !tolerance_mm.is_finite()
+        || tolerance_mm <= 0.
+        || tolerance_mm > model.tolerance_mm
+    {
+        return Err(refused("Invalid trim interface endpoints or tolerance"));
+    }
+    let vertex = |i| {
+        model
+            .vertices
+            .get(i)
+            .map(|v: &Vertex| v.point)
+            .ok_or_else(|| refused("Trim interface vertex is missing"))
+    };
+    let targets = [vertex(vertices[0])?, vertex(vertices[1])?];
+    curve.validate()?;
+    let [a, b] = curve.domain();
+    let ends = [curve.evaluate(a)?.point, curve.evaluate(b)?.point];
+    let direction = trim_interface_directions(&ends, targets, tolerance_mm);
+    let oriented = match direction {
+        (true, false) => curve,
+        (false, true) => curve.reverse()?,
+        _ => {
+            return Err(refused(
+                "Trim interface endpoints have no unique matching direction",
+            ));
+        }
+    };
+    Ok(Edge {
+        vertices,
+        curve: oriented,
+        degenerate: false,
+    })
+}
+
+fn trim_interface_directions(
+    ends: &[Vec<f64>; 2], targets: [[f64; 3]; 2], tolerance_mm: f64,
+) -> (bool, bool) {
+    let matches = |i: usize, j: usize| {
+        let p = &ends[i];
+        p.len() == 3 && (p[0]-targets[j][0]).hypot(p[1]-targets[j][1])
+            .hypot(p[2]-targets[j][2]) <= tolerance_mm
+    };
+    (matches(0,0) && matches(1,1), matches(0,1) && matches(1,0))
+}
+
+/// Order proposed seams by the junctions of two corresponding trim chains.
+/// Directions and candidate order may differ. Every junction must match exactly
+/// one full endpoint pair, and each candidate may be attached only once.
+pub fn bind_trim_interfaces(
+    model: &Model,
+    chains: [&[usize]; 2],
+    candidates: Vec<nurbs_core::curve::Curve>,
+    tolerance_mm: f64,
+) -> Result<Vec<Edge>> {
+    if candidates.is_empty() || candidates.len() >= MAX_SEW_PATCHES
+        || chains.iter().any(|chain| chain.len() != candidates.len() + 1)
+    {
+        return Err(refused("Trim chains and interface count disagree"));
+    }
+    // Sewing an open strip needs two simple paths. Pairwise adjacency alone
+    // would also accept a fork or a chain that returns to an earlier vertex.
+    for chain in chains {
+        let mut vertices = BTreeSet::new();
+        for (station, pair) in chain.windows(2).enumerate() {
+            let junction = trim_chain_vertex(model, [pair[0], pair[1]])?;
+            if !vertices.insert(junction) {
+                return Err(refused("Trim chain revisits a junction"));
+            }
+            for end_edge in [ (station == 0).then_some(pair[0]),
+                              (station + 2 == chain.len()).then_some(pair[1]) ].into_iter().flatten() {
+                let [a, b] = model.edges[end_edge].vertices;
+                if !vertices.insert(if a == junction { b } else { a }) {
+                    return Err(refused("Trim chain has a repeated endpoint"));
+                }
+            }
+        }
+    }
+    let ends = candidates.iter().map(|curve| {
+        curve.validate()?;
+        let [a,b] = curve.domain();
+        Ok([curve.evaluate(a)?.point, curve.evaluate(b)?.point])
+    }).collect::<Result<Vec<_>>>()?;
+    let mut used = BTreeSet::new();
+    let mut result = Vec::with_capacity(candidates.len());
+    for station in 0..candidates.len() {
+        let junction = |chain: &[usize]| trim_chain_vertex(model, [chain[station], chain[station+1]]);
+        let vertices = [junction(chains[0])?, junction(chains[1])?];
+        let mut found = None;
+        let targets = vertices.map(|i| model.vertices.get(i).map(|v| v.point));
+        let [Some(first), Some(last)] = targets else {
+            return Err(refused("Trim junction vertex is missing"));
+        };
+        for (index, endpoints) in ends.iter().enumerate() {
+            match trim_interface_directions(endpoints, [first, last], tolerance_mm) {
+                (true, true) => return Err(refused("Ambiguous interface curve direction")),
+                (false, false) => continue,
+                _ if found.replace(index).is_some() =>
+                    return Err(refused("Multiple interface curves match the same trim junctions")),
+                _ => {}
+            }
+        }
+        let index = found.ok_or_else(|| refused("No interface matches both trim junctions"))?;
+        if !used.insert(index) {
+            return Err(refused("Interface curve matches multiple trim junction pairs"));
+        }
+        result.push(oriented_trim_interface(model, vertices, candidates[index].clone(), tolerance_mm)?);
+    }
+    Ok(result)
+}
+
 pub struct SewPatch<'a> {
     pub surface: &'a Surface,
     /// Edges index source.edges followed by the supplied new_edges.
@@ -164,7 +299,7 @@ const MAX_NEW_ROLES: usize = 4096;
 /// Longest accepted topology key.
 const MAX_KEY_LEN: usize = 128;
 /// Admissible total cell budget.
-const CELL_BUDGET: std::ops::RangeInclusive<usize> = 8..=100_000;
+const CELL_BUDGET: std::ops::RangeInclusive<usize> = 8..=1_000_000;
 /// Largest exact-arithmetic work budget.
 const MAX_EXACT_WORK: u64 = 1_000_000;
 /// Admissible domain and shape cell budgets.
@@ -222,7 +357,11 @@ fn sew_g2_patch_set_impl(
         new_edges,
         patches,
     } = replacement;
-    source.validate()?;
+    if source.has_active_edge_intervals() {
+        source.validate_active_edge_geometry()?;
+    } else {
+        source.validate()?;
+    }
     let chosen = admitted_region(source, replacement, key, tolerance_uv, limits)?;
     let shell = owning_shell(source, &chosen)?;
     let old = region_edges(source, shell, selected)?;
@@ -247,7 +386,11 @@ fn sew_g2_patch_set_impl(
     let (new_vertices, new_edges) =
         author_identities(source, &mut model, selected, key, &map, &patch_faces)?;
     model.refresh_change_set(&[source]);
-    model.validate()?;
+    if model.has_active_edge_intervals() {
+        model.validate_active_edge_geometry()?;
+    } else {
+        model.validate()?;
+    }
     let mut work = Work::default();
     prove_patch_interiors(&model, &patch_faces, limits, &mut work)?;
     audit_trims(&model, tolerance_uv, limits, &mut work)?;
@@ -256,9 +399,18 @@ fn sew_g2_patch_set_impl(
         .keys()
         .map(|e| map.edges[*e].ok_or_else(|| refused("Saved seam edge was not retained")))
         .collect::<Result<Vec<_>>>()?;
+    let proof_view;
+    let proof_model = if model.has_active_edge_intervals() {
+        let mut budget = limits.exact_work - work.exact;
+        proof_view = crate::closed_solid::exact_active_edge_restrictions(&model, &mut budget)?;
+        work.exact = limits.exact_work - budget;
+        &proof_view
+    } else {
+        &model
+    };
     let (seams, seam_coefficient_work) =
-        prove_seams(source, &model, &seam_edges, limits, graph_work, &mut work)?;
-    let fields = prove_curvature(&model, tolerance_uv, limits, &mut work)?;
+        prove_seams(source, proof_model, &seam_edges, limits, graph_work, &mut work)?;
+    let fields = prove_curvature(proof_model, tolerance_uv, limits, &mut work)?;
     Ok(SewnPatchSet {
         model,
         source_faces,
@@ -687,7 +839,7 @@ fn prove_patch_interiors(
     for &f in patch_faces {
         let proof = nurbs_core::surface_linear_monotonicity::inspect_candidate(
             &model.faces[f].surface,
-            limits.cells - work.cells,
+            (limits.cells - work.cells).min(100_000),
         )?;
         work.cells += proof.cells;
         if !proof.certified {
@@ -706,7 +858,7 @@ fn audit_trims(
     limits: ContactQualificationLimits,
     work: &mut Work,
 ) -> Result<()> {
-    let allowance = (limits.cells - work.cells) / 2;
+    let allowance = ((limits.cells - work.cells) / 2).min(50_000);
     if allowance == 0 {
         return Err(refused("No trim audit work remains"));
     }
@@ -729,9 +881,14 @@ fn prove_closure(
     limits: ContactQualificationLimits,
     work: &mut Work,
 ) -> Result<crate::watertight::QualifiedReport> {
-    let closure = crate::watertight::inspect_with_exact(
+    let inspect = if model.has_active_edge_intervals() {
+        crate::watertight::inspect_active_edges_with_exact
+    } else {
+        crate::watertight::inspect_with_exact
+    };
+    let closure = inspect(
         model,
-        limits.cells - work.cells,
+        (limits.cells - work.cells).min(100_000),
         limits.exact_work - work.exact,
     )?;
     work.cells += closure.closure.agreement.cells;
@@ -785,8 +942,8 @@ fn prove_seams(
         let failures = seam_failures(&seams);
         let (cells, exact) = (work.cells, work.exact);
         return Err(refused(&format!(
-            "Final patch set G2 interfaces remain unproven: cells={cells}/{} exact={exact}/{} coefficients={seam_coefficient_work}/{:?}; {failures}",
-            limits.cells, limits.exact_work, graph_work
+            "Final patch set G2 interfaces remain unproven: cells={cells}/{} exact={exact}/{} coefficients={seam_coefficient_work}/{:?}; seam inspection used {} cells and {} exact work units; {failures}",
+            limits.cells, limits.exact_work, graph_work, seams.cells, seams.exact_work
         )));
     }
     Ok((seams, seam_coefficient_work))
@@ -804,11 +961,14 @@ fn seam_failures(seams: &crate::sweep_smoothness::geometric::Report) -> String {
         .take(QUOTED_SEAM_FAILURES)
         .map(|s| {
             format!(
-                "edge={} faces={:?} decision={:?} positions={:?} bounds={:?}",
+                "edge={} faces={:?} decision={:?} positions={:?} inspection_cells={:?} position_exact_work={:?} edge_coefficient_work={} bounds={:?}",
                 s.edge,
                 s.faces,
                 s.inspection.as_ref().map(|r| r.decision),
                 s.positions.as_ref().map(|p| p.proven),
+                s.inspection.as_ref().map(|r| r.cells),
+                s.positions.as_ref().map(|p| p.exact_work),
+                s.coefficient_work,
                 s.inspection.as_ref().map(|r| r
                     .branches
                     .each_ref()

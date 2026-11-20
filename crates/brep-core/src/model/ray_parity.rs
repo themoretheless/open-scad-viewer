@@ -32,6 +32,25 @@ pub struct PointReport {
     pub cells: usize,
     pub domain_cells: usize,
 }
+
+pub(crate) fn classify_authored_face(
+    model: &Model,
+    domain: &mut Option<FaceDomain>,
+    face: usize,
+    uv: [[f64; 2]; 2],
+    tolerance_uv: f64,
+    work: usize,
+) -> Result<(Location, usize)> {
+    // The ray census first excludes complete supports. Only a face that
+    // can meet the ray needs its authored trim domain.
+    let domain = match domain {
+        Some(domain) => domain,
+        None => domain.insert(FaceDomain::new(model, face, tolerance_uv)?),
+    };
+    let result = domain.classify(uv, work)?;
+    Ok((result.location, result.cells))
+}
+
 pub fn classify_point(
     model: &Model,
     point: [f64; 3],
@@ -40,7 +59,7 @@ pub fn classify_point(
     max_cells: usize,
     max_domain_cells: usize,
 ) -> Result<PointReport> {
-    model.validate()?;
+    model.validate_active_edge_geometry()?;
     if model.faces.is_empty()
         || directions.is_empty()
         || directions.len() > 16
@@ -64,9 +83,7 @@ pub fn classify_point(
         cells: 0,
         domain_cells: 0,
     };
-    let face_domains = (0..model.faces.len())
-        .map(|i| FaceDomain::new(model, i, tolerance_uv))
-        .collect::<Result<Vec<_>>>()?;
+    let mut face_domains: Vec<_> = (0..model.faces.len()).map(|_| None).collect();
     let surfaces: Vec<_> = model.faces.iter().map(|f| &f.surface).collect();
     for (i, &direction) in directions.iter().enumerate() {
         let cells = max_cells - result.cells;
@@ -85,8 +102,7 @@ pub fn classify_point(
             (cells / remaining).max(1),
             (domains / remaining).max(1),
             |face, uv, work| {
-                let c = face_domains[face].classify(uv, work)?;
-                Ok((c.location, c.cells))
+                classify_authored_face(model, &mut face_domains[face], face, uv, tolerance_uv, work)
             },
         )?;
         result.cells += attempt.cells;
@@ -107,7 +123,7 @@ pub fn classify_ray(
     max_cells: usize,
     max_domain_cells: usize,
 ) -> Result<Report> {
-    model.validate()?;
+    model.validate_active_edge_geometry()?;
     if model.faces.is_empty()
         || !point.iter().chain(&direction).all(|x| x.is_finite())
         || direction.iter().all(|&x| x == 0.)
@@ -121,9 +137,7 @@ pub fn classify_ray(
             "Ray parity needs a nonempty model, finite point and nonzero direction, positive UV tolerance and bounded work",
         ));
     }
-    let domains = (0..model.faces.len())
-        .map(|i| FaceDomain::new(model, i, tolerance_uv))
-        .collect::<Result<Vec<_>>>()?;
+    let mut domains: Vec<_> = (0..model.faces.len()).map(|_| None).collect();
     let surfaces: Vec<_> = model.faces.iter().map(|f| &f.surface).collect();
     classify_surface_ray(
         &surfaces,
@@ -133,8 +147,7 @@ pub fn classify_ray(
         max_cells,
         max_domain_cells,
         |face, uv, work| {
-            let c = domains[face].classify(uv, work)?;
-            Ok((c.location, c.cells))
+            classify_authored_face(model, &mut domains[face], face, uv, tolerance_uv, work)
         },
     )
 }

@@ -13,6 +13,49 @@ fn recipe()->VolumeRecipe{
  cuts:vec![RootCut{root:1,parameter:Q::new(1.into(),3.into())},RootCut{root:1,parameter:Q::new(2.into(),3.into())}],tolerance_mm:1e-7,bounds:VolumeBounds::new(Q::from_integer(0.into()),Q::from_integer(40.into())).unwrap()}
 }
 #[test]
+fn degree_twenty_two_roundtrip_reproves_the_selected_profile() {
+    use brep_core::exact_graph_strip::transport::GraphProfile;
+    let body = FrozenGraphVolume::construct_profile(
+        recipe(), GraphProfile::FlatCoreTwentyTwo, Vec::new(), 100, &mut budget(),
+    ).unwrap();
+    let artifact = body.export(4 << 20).unwrap();
+    assert_eq!(artifact["recipe"]["profile"], "convex-flat-core-twenty-two/1");
+    let bytes = value_codec::encode_binary(&artifact).unwrap();
+    let decoded = value_codec::decode_binary(&bytes).unwrap();
+    let restored = FrozenGraphVolume::restore(&decoded, 4 << 20, 100, &mut budget()).unwrap();
+    assert_eq!(restored.export(4 << 20).unwrap(), artifact);
+    assert_eq!(restored.body().volume(), body.body().volume());
+    assert!(restored.body().qualification().embedding().globally_embedded());
+}
+
+#[test]
+fn degree_eighteen_roundtrip_reproves_the_selected_profile() {
+    use brep_core::exact_graph_strip::transport::GraphProfile;
+    let body = FrozenGraphVolume::construct_profile(
+        recipe(),
+        GraphProfile::FlatCoreEighteen,
+        Vec::new(),
+        100,
+        &mut budget(),
+    )
+    .unwrap();
+    let artifact = body.export(4 << 20).unwrap();
+    assert_eq!(artifact["recipe"]["profile"], "convex-flat-core-eighteen/1");
+    let bytes = value_codec::encode_binary(&artifact).unwrap();
+    let decoded = value_codec::decode_binary(&bytes).unwrap();
+    let restored = FrozenGraphVolume::restore(&decoded, 4 << 20, 100, &mut budget()).unwrap();
+    assert_eq!(restored.export(4 << 20).unwrap(), artifact);
+    assert_eq!(restored.body().volume(), body.body().volume());
+    assert!(restored.body().qualification().embedding().globally_embedded());
+    let mut legacy = artifact.clone();
+    legacy["recipe"]["profile"] = json!("flat-core-eighteen/1");
+    let legacy_restored = FrozenGraphVolume::restore(&legacy, 4 << 20, 100, &mut budget()).unwrap();
+    assert_eq!(legacy_restored.export(4 << 20).unwrap(), legacy);
+    let mut changed = artifact;
+    changed["recipe"]["profile"] = json!("convex-core-six/1");
+    assert!(FrozenGraphVolume::restore(&changed, 4 << 20, 100, &mut budget()).is_err());
+}
+#[test]
 fn exact_body_roundtrips_binary_and_json_with_nondyadic_shared_root_cuts(){
  let r=recipe();let original=r.source.clone();let body=FrozenGraphVolume::construct(r,100,&mut budget()).unwrap();
  let artifact=body.export(4<<20).unwrap();

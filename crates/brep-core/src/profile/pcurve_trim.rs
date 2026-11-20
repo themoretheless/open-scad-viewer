@@ -88,6 +88,14 @@ pub(crate) fn active_pcurves(coedge: &Coedge) -> Result<Vec<Curve>> {
     let Some(trim) = coedge.trim() else {
         return Ok(vec![curve.clone()]);
     };
+    // A forward full-period trim already has the authored periodic
+    // representation. Its world curve may have an independently remapped clock.
+    if curve.periodic && trim.pcurve_parameter == curve.domain() {
+        if nurbs_core::curve_partition_agreement::verify_periodic_source_closure(curve)? {
+            return Ok(vec![curve.clone()]);
+        }
+        return Err(unsupported("Exact periodic pcurve restriction needs a closed native period"));
+    }
     // The pcurve already stores literal lifted coordinates. Its endpoint
     // lift metadata is validated by the caller against the surface chart.
     restrict_pcurve(
@@ -96,8 +104,41 @@ pub(crate) fn active_pcurves(coedge: &Coedge) -> Result<Vec<Curve>> {
     )
 }
 
-pub(crate) fn restrict_pcurve(curve: &Curve, [a, b]: [Q; 2]) -> Result<Vec<Curve>> {
+/// Exact homogeneous Bernstein span in traversal order.
+pub struct ExactPcurveSpan {
+    pub interval: [Q; 2],
+    pub poles: Vec<Point>,
+}
+
+pub(crate) fn restrict_pcurve(curve: &Curve, interval: [Q; 2]) -> Result<Vec<Curve>> {
+    exact_pcurve_spans(curve, interval)?.into_iter().map(|span| {
+        let mut domain = span.interval;
+        domain.sort();
+        materialize_span(curve, &span.poles, &domain)
+    }).collect()
+}
+
+pub(crate) fn exact_pcurve_spans(curve: &Curve, [a, b]: [Q; 2]) -> Result<Vec<ExactPcurveSpan>> {
+    curve.validate()?;
     let [lo, hi] = [(&a).min(&b).clone(), (&a).max(&b).clone()];
+    let [start, end] = curve.domain().map(|v| Q::from_float(v).unwrap());
+    if lo < start || hi > end || lo == hi {
+        return Err(unsupported("Exact pcurve restriction needs a nonempty native interval"));
+    }
+    let native;
+    let curve = if curve.periodic {
+        if !nurbs_core::curve_partition_agreement::verify_periodic_source_closure(curve)? {
+            return Err(unsupported("Exact periodic pcurve restriction needs a closed native period"));
+        }
+        // Within the native period, ordinary B-spline evaluation uses the
+        // same active poles. Exact closure identifies the endpoint limits.
+        let mut basis = curve.clone();
+        basis.periodic = false;
+        native = basis;
+        &native
+    } else {
+        curve
+    };
     let mut clocks = vec![lo.clone(), hi.clone()];
     clocks.extend(
         curve
@@ -115,12 +156,8 @@ pub(crate) fn restrict_pcurve(curve: &Curve, [a, b]: [Q; 2]) -> Result<Vec<Curve
         .windows(2)
         .map(|clock| {
             let interval = [clock[0].clone(), clock[1].clone()];
-            let net = exact_curve_bernstein_interval(curve, &interval[0], &interval[1])?;
-            // On a reversed trim the net is already reversed. Its new natural
-            // domain must still increase.
-            let mut domain = interval;
-            domain.sort();
-            materialize_span(curve, &net, &domain)
+            let poles = exact_curve_bernstein_interval(curve, &interval[0], &interval[1])?;
+            Ok(ExactPcurveSpan { interval, poles })
         })
         .collect()
 }

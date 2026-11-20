@@ -235,6 +235,20 @@ pub(super) fn directed_curve_key(curve: &Curve, reversed: bool) -> String {
 pub(super) fn curve_key(curve: &Curve) -> String {
         Self::directed_curve_key(curve, false).min(Self::directed_curve_key(curve, true))
     }
+fn trimmed_curve_key(curve: &Curve, reversed: bool, [start, end]: [f64; 2]) -> String {
+        let [a, b] = curve.domain();
+        let [start, end] = if reversed {
+            [b - end + a, b - start + a]
+        } else {
+            [start, end]
+        };
+        format!(
+            "{}:interval:{}:{}",
+            Self::directed_curve_key(curve, reversed),
+            Self::number_key(start),
+            Self::number_key(end),
+        )
+    }
 pub(super) fn cyclic_key(parts: &[String]) -> String {
         let Some(start) = (0..parts.len()).min_by(|&a, &b| {
             (0..parts.len())
@@ -259,7 +273,11 @@ pub(super) fn loop_key(&self, wire: &Loop) -> String {
                 .coedges
                 .iter()
                 .map(|coedge| {
-                    Self::directed_curve_key(&self.edges[coedge.edge].curve, coedge.reversed)
+                    let curve = &self.edges[coedge.edge].curve;
+                    match coedge.edge_interval() {
+                        Some(interval) => Self::trimmed_curve_key(curve, coedge.reversed, interval),
+                        None => Self::directed_curve_key(curve, coedge.reversed),
+                    }
                 })
                 .collect::<Vec<_>>(),
         )
@@ -321,7 +339,18 @@ pub(super) fn face_key(&self, face: &Face) -> String {
                     &self.loops[wire]
                         .coedges
                         .iter()
-                        .map(|coedge| Self::directed_curve_key(&coedge.pcurve, false))
+                        .map(|coedge| {
+                            let key = Self::directed_curve_key(&coedge.pcurve, false);
+                            match coedge.trim() {
+                                Some(trim) => format!(
+                                    "{key}:interval:{}:{}:lift:{:?}",
+                                    Self::number_key(trim.pcurve_parameter[0]),
+                                    Self::number_key(trim.pcurve_parameter[1]),
+                                    trim.periodic_lift,
+                                ),
+                                None => key,
+                            }
+                        })
                         .collect::<Vec<_>>(),
                 )
             };
@@ -342,12 +371,25 @@ pub fn rebuild_topology_ids(&mut self) {
             .iter()
             .map(|vertex| Self::hash([self.point_key(vertex.point)]))
             .collect();
+        let mut edge_windows = vec![None; self.edges.len()];
+        for coedge in self.loops.iter().flat_map(|wire| &wire.coedges) {
+            if let Some(window) = coedge.edge_interval() {
+                edge_windows[coedge.edge] = Some(window);
+            }
+        }
         let mut edges: Vec<_> = self
             .edges
             .iter()
-            .map(|edge| {
+            .zip(edge_windows)
+            .map(|(edge, window)| {
+                let curve = &edge.curve;
+                let key = match window {
+                    Some(interval) => Self::trimmed_curve_key(curve, false, interval)
+                        .min(Self::trimmed_curve_key(curve, true, interval)),
+                    None => Self::curve_key(curve),
+                };
                 Self::hash([
-                    Self::curve_key(&edge.curve),
+                    key,
                     if edge.degenerate {
                         "deg:1".into()
                     } else {

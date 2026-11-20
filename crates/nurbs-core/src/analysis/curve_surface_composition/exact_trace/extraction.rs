@@ -44,7 +44,14 @@ pub(in super::super) fn extraction(
 
 
 pub(super) fn mix(a: &Q, b: &Q, t: &Q, w: &mut Work) -> Result<Q> {
-    let q = a + t * (b - a);
+    // Knot endpoints and constant coefficient rows recur during extraction.
+    let q = if t.is_zero() || a == b {
+        a.clone()
+    } else if t.is_one() {
+        b.clone()
+    } else {
+        a + t * (b - a)
+    };
     w.charge(&q)?;
     Ok(q)
 }

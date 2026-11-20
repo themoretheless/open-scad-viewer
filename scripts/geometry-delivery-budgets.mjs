@@ -109,6 +109,55 @@ const profiles=Object.freeze({
     }),
     exactJsChunkBytes:Object.freeze({}),
   }),
+  // Selected-edge R1 contacts, retained regions and endpoint normal diagnostics.
+  // Production measurements: 19,513,907 raw, 6,959,079 packed, 13,108,522 asset bytes.
+  '9c77ab1c00a63a221cb9f4c32cdc004084e8afd538eeb871039e5517ed68c1f7':Object.freeze({
+    version:20,geometryChunkBytes:6_960_000,totalAssetBytes:13_110_000,rawGeometryBytes:19_514_000,
+    namedJsChunkBytes:Object.freeze({
+      index:256_600,DirectModeler:515_500,geometryBuildEngine:335_200,wasmStreaming:196_700,
+    }),
+    exactJsChunkBytes:Object.freeze({'assets/mainSolid.worker-DUqroPo2.js':178_400}),
+  }),
+  // Rational R1 contact locality. Measured 19,579,461 raw and 6,984,538 packed bytes.
+  '2ed08fb444d520c90d5050dcb3794f15c7274f759654769098d1d8bc538ea67b':Object.freeze({
+    version:21,geometryChunkBytes:6_985_500,totalAssetBytes:13_137_000,rawGeometryBytes:19_580_000,
+    namedJsChunkBytes:Object.freeze({
+      index:256_600,DirectModeler:516_000,geometryBuildEngine:335_200,wasmStreaming:196_700,
+    }),
+    exactJsChunkBytes:Object.freeze({'assets/mainSolid.worker-BnmkidgT.js':178_400}),
+  }),
+  // STEP boundary correspondence across inverse surface charts: 6,985,770 packed bytes.
+  '8a1ca732a5d981566c92d2d34442a26da95775cd715f7fd8bb10fc4ba61be5f4':Object.freeze({
+    version:22,geometryChunkBytes:6_986_000,totalAssetBytes:13_137_000,rawGeometryBytes:19_580_000,
+    namedJsChunkBytes:Object.freeze({
+      index:256_600,DirectModeler:516_000,geometryBuildEngine:335_200,wasmStreaming:196_700,
+    }),
+    exactJsChunkBytes:Object.freeze({'assets/mainSolid.worker-B4UV7Zsv.js':178_400}),
+  }),
+  // Through-hole preservation in the constant-radius prism fillet.
+  'bfd5ef5885c3fe6b5a1748122572b7e6c1bce9dfa5edf06d3b227dc4bb37a79e':Object.freeze({
+    version:23,geometryChunkBytes:6_986_000,totalAssetBytes:13_137_000,rawGeometryBytes:19_583_000,
+    namedJsChunkBytes:Object.freeze({
+      index:256_600,DirectModeler:516_000,geometryBuildEngine:335_200,wasmStreaming:196_700,
+    }),
+    exactJsChunkBytes:Object.freeze({'assets/mainSolid.worker-BQXiA5KJ.js':178_400}),
+  }),
+  // Six-arm sewn body under exact signed-axis rigid placement.
+  '89cd3ff4874bc6bbcedb21071880ee23d610ccbf0d380143f9017e5c64591b4f':Object.freeze({
+    version:24,geometryChunkBytes:6_986_000,totalAssetBytes:13_137_000,rawGeometryBytes:19_583_000,
+    namedJsChunkBytes:Object.freeze({
+      index:256_600,DirectModeler:516_000,geometryBuildEngine:335_200,wasmStreaming:196_700,
+    }),
+    exactJsChunkBytes:Object.freeze({'assets/mainSolid.worker-nD_lnKrf.js':178_400}),
+  }),
+  // Six-arm source recognition under oblique rigid placement.
+  'f3132ced47f30f1703f1674cf5054b3cc488b61572efae55a2300b821be305e2':Object.freeze({
+    version:25,geometryChunkBytes:6_986_300,totalAssetBytes:13_137_300,rawGeometryBytes:19_586_000,
+    namedJsChunkBytes:Object.freeze({
+      index:256_600,DirectModeler:516_000,geometryBuildEngine:335_200,wasmStreaming:196_700,
+    }),
+    exactJsChunkBytes:Object.freeze({'assets/mainSolid.worker-CSoPGCKk.js':178_400}),
+  }),
 })
 
 export function selectGeometryDeliveryBudget(wasmSha256){

@@ -31,18 +31,32 @@ pub fn inspect(model: &Model, tolerance_uv: f64, limits: Limits) -> Result<Repor
 pub fn inspect_with_linear(
     model: &Model,
     tolerance_uv: f64,
-    limits: Limits,
+    mut limits: Limits,
     max_linear_cells: usize,
 ) -> Result<Report> {
-    inspect_impl(
-        model,
+    let view;
+    let original = if model.has_active_edge_intervals() {
+        view = crate::closed_solid::exact_active_edge_restrictions(model, &mut limits.exact_work)?;
+        let agreement = boundary_agreement::verify_exact_active_edges(model, limits.exact_work)?;
+        limits.exact_work -= agreement.work;
+        Some((&view, agreement))
+    } else {
+        None
+    };
+    let mut report = inspect_impl(
+        original.as_ref().map_or(model, |(view, _)| *view),
         tolerance_uv,
         limits,
         max_linear_cells,
         EmbeddingMode::Plain {
             compatibility: false,
         },
-    )
+    )?;
+    if let Some((_, agreement)) = original {
+        report.proven &= agreement.all_equal && agreement.all_joins_exact;
+        report.agreement = agreement;
+    }
+    Ok(report)
 }
 /// Explicit cap selection; per-cap budgets are independent of joint audit budgets.
 pub fn inspect_sweep(

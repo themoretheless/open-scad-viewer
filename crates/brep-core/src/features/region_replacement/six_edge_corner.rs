@@ -156,7 +156,10 @@ fn area(p: &[Point]) -> i64 {
         .map(|i| p[i][0] * p[(i + 1) % p.len()][1] - p[i][1] * p[(i + 1) % p.len()][0])
         .sum()
 }
+#[derive(Clone)]
 struct Cell {
+    strip: Option<usize>,
+    support_bounds: Option<[[i64; 2]; 2]>,
     states: [i8; 3],
     polygon: Vec<Point>,
     height: Poly,
@@ -181,6 +184,8 @@ fn cells(rounded: bool, handles: [f64; 3]) -> Result<Vec<Cell>> {
                 }
                 if p.len() >= 3 && area(&p) > 0 {
                     out.push(Cell {
+                        strip: None,
+                        support_bounds: None,
                         states: state,
                         polygon: p,
                         height: roof(state, handles),
@@ -208,49 +213,45 @@ fn local(p: &Poly, b: [[i64; 2]; 2]) -> Poly {
     }
     out
 }
-fn graph(p: &Poly, b: [[i64; 2]; 2], degree: usize) -> Result<Surface> {
+type PoleConversion = fn(&Q) -> Result<f64>;
+fn graph(
+    p: &Poly,
+    b: [[i64; 2]; 2],
+    [du, dv]: [usize; 2],
+    pole: PoleConversion,
+) -> Result<Surface> {
     let poly = local(p, b);
-    let mut cp = vec![vec![vec![0.; 3]; degree + 1]; degree + 1];
-    for i in 0..=degree {
-        for j in 0..=degree {
-            cp[i][j][0] = exact(
-                &(scale() * (q(b[0][0]) + q(b[0][1] - b[0][0]) * q(i as i64) / q(degree as i64))),
+    let mut cp = vec![vec![vec![0.; 3]; dv + 1]; du + 1];
+    for i in 0..=du {
+        for j in 0..=dv {
+            cp[i][j][0] = pole(
+                &(scale() * (q(b[0][0]) + q(b[0][1] - b[0][0]) * q(i as i64) / q(du as i64))),
             )?;
-            cp[i][j][1] = exact(
-                &(scale() * (q(b[1][0]) + q(b[1][1] - b[1][0]) * q(j as i64) / q(degree as i64))),
+            cp[i][j][1] = pole(
+                &(scale() * (q(b[1][0]) + q(b[1][1] - b[1][0]) * q(j as i64) / q(dv as i64))),
             )?;
             let z = poly.iter().filter(|((a, b), _)| *a <= i && *b <= j).fold(
                 Q::zero(),
                 |v, (&(a, b), c)| {
-                    v + c * q(choose(i, a)) * q(choose(j, b))
-                        / q(choose(degree, a))
-                        / q(choose(degree, b))
+                    v + c * q(choose(i, a)) * q(choose(j, b)) / q(choose(du, a)) / q(choose(dv, b))
                 },
             );
-            cp[i][j][2] = exact(&(scale() * z))?;
+            cp[i][j][2] = pole(&(scale() * z))?;
         }
     }
     Ok(Surface {
-        degree_u: degree,
-        degree_v: degree,
-        knots_u: [
-            vec![b[0][0] as f64; degree + 1],
-            vec![b[0][1] as f64; degree + 1],
-        ]
-        .concat(),
-        knots_v: [
-            vec![b[1][0] as f64; degree + 1],
-            vec![b[1][1] as f64; degree + 1],
-        ]
-        .concat(),
+        degree_u: du,
+        degree_v: dv,
+        knots_u: [vec![b[0][0] as f64; du + 1], vec![b[0][1] as f64; du + 1]].concat(),
+        knots_v: [vec![b[1][0] as f64; dv + 1], vec![b[1][1] as f64; dv + 1]].concat(),
         control_points: cp,
-        weights: vec![vec![1.; degree + 1]; degree + 1],
+        weights: vec![vec![1.; dv + 1]; du + 1],
         periodic_u: false,
         periodic_v: false,
     })
 }
 fn restriction(p: &Poly, a: Point, b: Point) -> Vec<Q> {
-    let mut out = vec![Q::zero(); 7];
+    let mut out = vec![Q::zero(); 1 + p.keys().map(|(i, j)| i + j).max().unwrap_or(0).max(6)];
     for (&(i, j), v) in p {
         for r in 0..=i {
             for s in 0..=j {
@@ -266,24 +267,29 @@ fn restriction(p: &Poly, a: Point, b: Point) -> Vec<Q> {
     }
     out
 }
-fn edge_curve(p: &Poly, a: Point, b: Point) -> Result<Curve> {
+fn edge_curve(p: &Poly, a: Point, b: Point, pole: PoleConversion) -> Result<Curve> {
     let coefficients = restriction(p, a, b);
+    let degree = coefficients
+        .iter()
+        .rposition(|c| !c.is_zero())
+        .unwrap_or(0)
+        .max(6);
     let mut cp = Vec::new();
-    for i in 0..=6 {
+    for i in 0..=degree {
         let z = (0..=i).fold(Q::zero(), |v, k| {
-            v + &coefficients[k] * q(choose(i, k)) / q(choose(6, k))
+            v + &coefficients[k] * q(choose(i, k)) / q(choose(degree, k))
         });
         cp.push(vec![
-            exact(&(scale() * (q(a[0]) + q(b[0] - a[0]) * q(i as i64) / q(6))))?,
-            exact(&(scale() * (q(a[1]) + q(b[1] - a[1]) * q(i as i64) / q(6))))?,
-            exact(&(scale() * z))?,
+            pole(&(scale() * (q(a[0]) + q(b[0] - a[0]) * q(i as i64) / q(degree as i64))))?,
+            pole(&(scale() * (q(a[1]) + q(b[1] - a[1]) * q(i as i64) / q(degree as i64))))?,
+            pole(&(scale() * z))?,
         ]);
     }
     Ok(Curve {
-        degree: 6,
-        knots: vec![0., 0., 0., 0., 0., 0., 0., 1., 1., 1., 1., 1., 1., 1.],
+        degree,
+        knots: [vec![0.; degree + 1], vec![1.; degree + 1]].concat(),
         control_points: cp,
-        weights: vec![1.; 7],
+        weights: vec![1.; degree + 1],
         periodic: false,
     })
 }
@@ -294,6 +300,7 @@ fn pc(a: Point, b: Point) -> Result<Curve> {
     ])
 }
 struct Construction {
+    pole: PoleConversion,
     b: Build,
     nodes: BTreeMap<(Point, bool), usize>,
     top_faces: Vec<usize>,
@@ -308,7 +315,7 @@ impl Construction {
         let n = self.b.node([
             exact(&(scale() * q(p[0])))?,
             exact(&(scale() * q(p[1])))?,
-            exact(&(scale() * z))?,
+            (self.pole)(&(scale() * z))?,
         ]);
         self.nodes.insert((p, top), n);
         Ok(n)
@@ -350,8 +357,15 @@ fn construct(
     rounded: bool,
     handles: [f64; 3],
 ) -> Result<(Model, Vec<usize>, Vec<([i8; 3], usize)>)> {
-    let cells = cells(rounded, handles)?;
+    construct_cells(cells(rounded, handles)?, exact, 6)
+}
+fn construct_cells(
+    cells: Vec<Cell>,
+    pole: PoleConversion,
+    minimum_degree: usize,
+) -> Result<(Model, Vec<usize>, Vec<([i8; 3], usize)>)> {
     let mut c = Construction {
+        pole,
         b: Build::empty(1e-7),
         nodes: BTreeMap::new(),
         top_faces: vec![],
@@ -360,22 +374,50 @@ fn construct(
     let mut senses = Vec::new();
     for cell in &cells {
         let retained = cell.states.iter().all(|s| *s != 0);
-        let surface = graph(
-            &cell.height,
-            if retained {
-                [[-R, R]; 2]
-            } else {
-                bounds(&cell.polygon)
-            },
-            if retained { 1 } else { 6 },
-        )?;
+        let surface = if let Some(axis) = cell.strip {
+            independent_profiles::strip_surface(axis, &cell.height)?
+        } else {
+            graph(
+                &cell.height,
+                if retained {
+                    [[-R, R]; 2]
+                } else {
+                    cell.support_bounds.unwrap_or_else(|| bounds(&cell.polygon))
+                },
+                if retained {
+                    [1, 1]
+                } else {
+                    let degrees = cell
+                        .height
+                        .keys()
+                        .fold([minimum_degree; 2], |[u, v], &(i, j)| [u.max(i), v.max(j)]);
+                    // Elevating the quintic-blended center once makes the boundary
+                    // poles and their first transverse rows binary on the axial seams.
+                    if cell.states == [0; 3] && degrees == [11, 11] {
+                        [12, 12]
+                    } else {
+                        degrees
+                    }
+                },
+                pole,
+            )?
+        };
         let mut segments = Vec::new();
         for i in 0..cell.polygon.len() {
             let a = cell.polygon[i];
             let b = cell.polygon[(i + 1) % cell.polygon.len()];
             let na = c.node(a, true, &cell.height)?;
             let nb = c.node(b, true, &cell.height)?;
-            segments.push((na, nb, edge_curve(&cell.height, a, b)?, pc(a, b)?));
+            let chart = |p| {
+                cell.strip
+                    .map_or(p, |axis| independent_profiles::strip_chart(axis, p))
+            };
+            segments.push((
+                na,
+                nb,
+                edge_curve(&cell.height, a, b, pole)?,
+                pc(chart(a), chart(b))?,
+            ));
         }
         let f = c.b.face(surface, segments)?;
         c.top_faces.push(f);
@@ -426,7 +468,7 @@ fn construct(
         c.b.face(surface, segments)?;
         senses.push(reversed);
     }
-    let bottom = graph(&Poly::new(), [[-R, R]; 2], 1)?;
+    let bottom = graph(&Poly::new(), [[-R, R]; 2], [1, 1], exact)?;
     let mut segments = Vec::new();
     for i in 0..6 {
         let a = c.nodes[&(hex[i], false)];
@@ -548,7 +590,7 @@ pub fn propose_six_edge_corner(source: &Model, handles: [f64; 3]) -> Result<SixE
 
 #[path = "six_edge_corner/graph_proof.rs"]
 mod graph_proof;
-pub use graph_proof::{SixEdgeGraphProof,inspect_six_edge_graph};
+pub use graph_proof::{SixEdgeGraphProof, inspect_six_edge_graph};
 
 fn radius_intervals(handles: [f64; 3]) -> Result<[[f64; 2]; 3]> {
     use nurbs_core::interval_eval::Interval as I;
@@ -564,11 +606,7 @@ fn radius_intervals(handles: [f64; 3]) -> Result<[[f64; 2]; 3]> {
     }
     Ok(out)
 }
-/// Prescribe three arm MIDLINE principal radii, pairing opposite selected edges
-/// (x=0, y=0, x+y=0). G2 profiles have varying transverse curvature toward the
-/// planar supports. Quantisation is 2^-24; complete interval radius admission
-/// requires error <=1e-7 mm. The bounded convex family may refuse other radii.
-pub fn propose_six_edge_corner_radii(source: &Model, radii: [f64; 3]) -> Result<SixEdgeCorner> {
+fn fit_midline_radii(radii: [f64; 3]) -> Result<([f64; 3], [[f64; 2]; 3])> {
     let mut handles = [0.; 3];
     for i in 0..3 {
         if !radii[i].is_finite() || radii[i] <= 0. {
@@ -590,6 +628,15 @@ pub fn propose_six_edge_corner_radii(source: &Model, radii: [f64; 3]) -> Result<
     if (0..3).any(|i| bounds[i][0] < radii[i] - 1e-7 || bounds[i][1] > radii[i] + 1e-7) {
         return Err(fail("Quantised radius not within 1e-7 mm"));
     }
+    Ok((handles, bounds))
+}
+
+/// Prescribe three arm MIDLINE principal radii, pairing opposite selected edges
+/// (x=0, y=0, x+y=0). G2 profiles have varying transverse curvature toward the
+/// planar supports. Quantisation is 2^-24; complete interval radius admission
+/// requires error <=1e-7 mm. The bounded convex family may refuse other radii.
+pub fn propose_six_edge_corner_radii(source: &Model, radii: [f64; 3]) -> Result<SixEdgeCorner> {
+    let (handles, bounds) = fit_midline_radii(radii)?;
     let mut corner = propose_six_edge_corner(source, handles)?;
     corner.requested_mid_radii = Some(radii);
     corner.mid_radius_intervals = Some(bounds);
@@ -639,3 +686,11 @@ pub fn build_six_edge_corner_radii(
         closure,
     })
 }
+
+#[path = "six_edge_corner/independent_profiles.rs"]
+mod independent_profiles;
+pub use independent_profiles::{
+    IndependentCornerPanel, IndependentRadiusPanels, six_edge_independent_body_candidate,
+    six_edge_longitudinal_body_candidate, six_edge_profile_panels, six_edge_radius_panels,
+    six_edge_selected_body, six_edge_selected_radius_panels,
+};

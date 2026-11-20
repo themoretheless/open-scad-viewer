@@ -1066,6 +1066,74 @@ fn exact_patch_rims_rebuild_and_readmit_a_closed_body() {
 }
 
 #[test]
+fn exact_patch_sewing_preserves_reversed_active_rim_windows() {
+    let mut source = brep_core::cuboid([0.; 3], [2.; 3]).unwrap();
+    let edge = source.loops[source.faces[0].outer].coedges[0].edge;
+    let curve = &mut source.edges[edge].curve;
+    let [start, end] = [curve.control_points[0].clone(), curve.control_points[1].clone()];
+    for axis in 0..3 {
+        let delta = end[axis] - start[axis];
+        curve.control_points[0][axis] = start[axis] - delta;
+        curve.control_points[1][axis] = end[axis] + 2. * delta;
+    }
+    for c in source.loops.iter_mut().flat_map(|wire| &mut wire.coedges).filter(|c| c.edge == edge) {
+        *c = c.clone().with_edge_interval(brep_topology::CoedgeTrim {
+            curve_parameter: [0.25, 0.5],
+            pcurve_parameter: c.pcurve.domain(),
+            periodic_lift: [[0; 2]; 2],
+        }).unwrap();
+    }
+    source.rebuild_topology_ids();
+    let mut patches = [open_patch(&source, &[0]), open_patch(&source, &[1, 2, 3, 4, 5])];
+    let carrier = source.edges[edge].curve.clone();
+    let other = patches[1].edges.iter().position(|e| e.curve == carrier).unwrap();
+    let edge = &mut patches[1].edges[other];
+    edge.vertices.reverse();
+    edge.curve = edge.curve.reverse().unwrap();
+    edge.curve.knots.iter_mut().for_each(|knot| *knot = 2. + 4. * *knot);
+    for c in patches[1].loops.iter_mut().flat_map(|wire| &mut wire.coedges).filter(|c| c.edge == other) {
+        let mut trim = c.trim().unwrap();
+        trim.curve_parameter = [4., 5.];
+        c.reversed = !c.reversed;
+        *c = c.clone().with_edge_interval(trim).unwrap();
+    }
+    patches[1].rebuild_topology_ids();
+    let result = brep_core::ss_face_membership::assemble_exact_patch_shells(&patches, 4).unwrap();
+    assert_eq!(result.shells.len(), 1);
+    assert!(result.shells[0].closed);
+    let edge = result.edges.iter().position(|e| e.curve == carrier).unwrap();
+    let intervals = result.0.edge_intervals().unwrap();
+    assert_eq!(intervals[edge], Some([0.25, 0.5]));
+    assert_eq!(result.loops.iter().flat_map(|l| &l.coedges)
+        .filter(|c| c.edge == edge).count(), 2);
+    let closure = brep_core::watertight::inspect_active_edges_with_exact(&result, 10_000, 100_000).unwrap();
+    assert!(closure.exact.all_equal && closure.exact.all_joins_exact);
+    assert_eq!(closure.closure.status, brep_core::watertight::Closure::WithinTolerance);
+    let shell = solid::ShellRepairPolicy {
+        establish_forest: policy(), establish_orientation: policy(), readmit: policy(),
+    };
+    let admitted = brep_core::ss_face_membership::assemble_exact_patch_solid(&patches, 4, shell).unwrap();
+    assert_eq!(admitted.model().0.edge_intervals().unwrap(), intervals);
+    assert_eq!(admitted.model().edges[edge].curve, carrier);
+    assert!(admitted.geometry().boundary.agreement.all_equal);
+    assert!(admitted.geometry().boundary.intersections.absence_proven);
+    let parity = admitted.classify_point([1.; 3], &[[1., 0.317, 0.173]], 10000, 100000).unwrap();
+    assert_eq!(parity.parity, Some(true));
+    let volume = admitted.volume_bounds(solid::VolumeLimits {
+        axis: 0,
+        origin: 0.,
+        absolute_error: 1e-8,
+        cells: 10000,
+        spans: 10000,
+        domain_cells: 100000,
+        algebra: Default::default(),
+    }).unwrap().positive_volume.unwrap();
+    assert!(volume[0] <= 8. && 8. <= volume[1]);
+    assert!(volume[1] - volume[0] <= 1e-8);
+    admitted.reverify().unwrap();
+}
+
+#[test]
 fn continuous_geometry_admission_owns_point_material_classification() {
     let model = brep_core::cuboid([0.; 3], [2.; 3]).unwrap();
     let body = solid::qualify(model.clone(), policy())

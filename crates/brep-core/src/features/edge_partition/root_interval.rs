@@ -46,6 +46,15 @@ impl RootInterval {
     pub fn partition(&self) -> &shared::Split {
         &self.split
     }
+    /// Prove the saved middle curve equals the original 3D curve over the
+    /// retained parameter interval. Endpoint ownership by the cutter roots
+    /// is qualified separately by `root_parameters` and `root_error_upper`.
+    pub fn exact_middle_world_restriction(
+        &self,
+        max_work: u64,
+    ) -> Result<Option<nurbs_core::curve_partition_agreement::ExactBsplineRootPartition>> {
+        self.split.exact_world_root_range(1..2, max_work)
+    }
     /// Re-isolate on immutable original geometry, then reconstruct all uses.
     pub fn reverify(&self) -> Result<()> {
         let actual = between_faces(

@@ -73,8 +73,8 @@ pub fn join_certified_multispan_fragments(
         if a == b || ae == be {
             return Err(refuse("Ambiguous branch orientation at an exact join"));
         }
-        adjacency[*a][*ae] = Some(*b);
-        adjacency[*b][*be] = Some(*a);
+        adjacency[*a][*ae] = Some((*b, *be));
+        adjacency[*b][*be] = Some((*a, *ae));
     }
     let mut visited = BTreeSet::new();
     let mut components = Vec::new();
@@ -111,13 +111,12 @@ pub fn join_certified_multispan_fragments(
             }
             ordered.push(fragment);
             let exit = usize::from(!entered_end);
-            let Some(next) = adjacency[current][exit] else {
+            let Some((next, next_end)) = adjacency[current][exit] else {
                 closed = false;
                 break;
             };
-            let next_enter = adjacency[next][1] == Some(current);
             current = next;
-            entered_end = next_enter;
+            entered_end = next_end == 1;
         }
         components.push(BranchComponent {
             component_id: 0,
@@ -251,6 +250,36 @@ fn owning_span(breaks: &[f64], parameter: f64) -> Option<usize> {
     })
 }
 
+// A strictly separated control hull excludes the complete positive-weight
+// patch. Equality is allowed only on a non-owned upper knot edge. Every
+// basis function of the last row vanishes at the opposite edge, and an
+// interior parameter has a positive contribution from a strict row.
+fn separated_coordinate_cell(
+    source: &Surface,
+    span: &RationalBezierPatchSpan,
+    other: &Surface,
+) -> bool {
+    // Use the original poles, before any arithmetic for Bezier extraction.
+    let upper = |knots: &[f64], lo| knots.partition_point(|&t| t <= lo) - 1;
+    let u = upper(&source.knots_u, span.domain[0][0]);
+    let v = upper(&source.knots_v, span.domain[1][0]);
+    let rows = &source.control_points[u - source.degree_u..=u];
+    (0..3).any(|axis| {
+        let (lo, hi) = other.control_points.iter().flatten().map(|p| p[axis])
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)));
+        [true, false].into_iter().any(|above| {
+            let strict = |x| if above { x > hi } else { x < lo };
+            let weak = |x| if above { x >= hi } else { x <= lo };
+            (0..2).any(|d| rows.iter().enumerate().all(|(i, row)| {
+                row[v - source.degree_v..=v].iter().enumerate().all(|(j, p)| {
+                    let upper = if d == 0 { i == source.degree_u } else { j == source.degree_v };
+                    strict(p[axis]) || (!span.owns_upper[d] && upper && weak(p[axis]))
+                })
+            }))
+        })
+    })
+}
+
 /// Candidate `/6` infrastructure only. It certifies all affine homogeneous
 /// roots that are unique and transverse in each positive rational Bezier span,
 /// then joins their exact iso fragments. It does not assemble Boolean topology.
@@ -367,6 +396,9 @@ pub fn certify_multispan_ss(
             ));
         }
         let Some((fixed_u, fixed, coefficients, local_root, slope)) = cell_candidates.pop() else {
+            if !separated_coordinate_cell(source, span, plane) {
+                return Err(refuse("No complete intersection or separation proof for a knot cell"));
+            }
             continue;
         };
         let varying_domain = span.domain[usize::from(fixed_u)];

@@ -64,7 +64,7 @@ fn check_agreement(
 
 mod authored;
 pub use authored::partition;
-pub(crate) use authored::partition_with_position;
+pub(crate) use authored::partition_with_original_carriers;
 mod vertex_proposal;
 pub use vertex_proposal::partition_to_vertex;
 

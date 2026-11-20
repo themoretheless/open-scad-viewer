@@ -3,13 +3,13 @@
 //! fitted back into the legacy Model's rational Curve representation.
 use super::*;
 use crate::{
-    profile_certificate::{atlas_roots as roots, ExactRatio},
     Surface,
+    profile_certificate::{ExactRatio, atlas_roots as roots},
 };
 use domains::{DomainLocation, DomainPolynomial};
 mod polynomial;
 mod topology;
-use polynomial::{at, decode, derivative, encode, guard_poly, product, scale, sum, trim, Bi};
+use polynomial::{Bi, at, decode, derivative, encode, guard_poly, product, scale, sum, trim};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AlgebraicRegionFace {
     pub carrier: u8,
@@ -29,6 +29,9 @@ pub struct AlgebraicRegionSeam {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlgebraicRegionCertificate {
+    pub wall_sides: BTreeMap<u32, u8>,
+    pub lifted_vertices: BTreeSet<u32>,
+    pub wall_edge: Option<u32>,
     pub version: u32,
     pub sources: [String; 2],
     /// From the common triangle to each original knot cell's normalized UV.
@@ -187,7 +190,7 @@ pub fn certify_graph_region_brep(
     multiplier: &DomainPolynomial,
     selection: Option<&[u32]>,
 ) -> Result<AlgebraicRegionBrep> {
-    construct(upper, lower, multiplier, &[], selection)
+    construct(upper, lower, multiplier, &[], selection, false)
 }
 /// Optional exact factorization avoids monolithic resultant expression growth;
 /// its complete product must equal the original height equation coefficientwise.
@@ -201,7 +204,14 @@ pub fn certify_graph_region_brep_factored(
     if intersection_factors.is_empty() {
         return Err(fail("empty algebraic factor witness"));
     }
-    construct(upper, lower, multiplier, intersection_factors, selection)
+    construct(
+        upper,
+        lower,
+        multiplier,
+        intersection_factors,
+        selection,
+        false,
+    )
 }
 struct AlignedCarriers {
     powers: [[Bi; 4]; 2],
@@ -210,6 +220,14 @@ struct AlignedCarriers {
     lower_determinant: Q,
 }
 fn align(upper: &Surface, lower: &Surface, work: &mut Work) -> Result<AlignedCarriers> {
+    align_for_overlay(upper, lower, work, true)
+}
+fn align_for_overlay(
+    upper: &Surface,
+    lower: &Surface,
+    work: &mut Work,
+    require_full_cell: bool,
+) -> Result<AlignedCarriers> {
     let (a, xy) = input(upper, work)?;
     let (raw_b, other) = input(lower, work)?;
     let determinant = &other[0][1] * &other[1][2] - &other[0][2] * &other[1][1];
@@ -236,7 +254,7 @@ fn align(upper: &Surface, lower: &Surface, work: &mut Work) -> Result<AlignedCar
             &affine[0] + &affine[1],
             &affine[0] + &affine[2],
         ] {
-            if value < Q::zero() || value > Q::one() {
+            if require_full_cell && (value < Q::zero() || value > Q::one()) {
                 return Err(fail(
                     "common triangle leaves the independent lower carrier's original cell",
                 ));
@@ -266,6 +284,7 @@ fn construct(
     multiplier: &DomainPolynomial,
     intersection_factors: &[DomainPolynomial],
     selection: Option<&[u32]>,
+    allow_wall: bool,
 ) -> Result<AlgebraicRegionBrep> {
     if intersection_factors.len() > 13 {
         return Err(fail("algebraic region factor count exceeded"));
@@ -283,7 +302,8 @@ fn construct(
     let encoded = encode(&equation);
     let equation = decode(&encoded)?;
     let multiplier_decoded = decode(multiplier)?;
-    if !polynomial::negative_boundary(&equation, &mut work)? {
+    let touches = !polynomial::negative_boundary(&equation, &mut work)?;
+    if touches && !allow_wall {
         return Err(fail(
             "graph region reaches the source triangle boundary; independent side caps are required",
         ));
@@ -298,7 +318,13 @@ fn construct(
         &gradient,
         &product(&multiplier_decoded, &equation, &mut work)?,
     )?;
-    if !polynomial::positive(&regular, &mut work)? {
+    // Strict sign of either partial derivative excludes singular seam points.
+    let regular_wall = touches
+        && (polynomial::positive(&scale(&dv, &-Q::one()), &mut work)?
+            || polynomial::positive(&dv, &mut work)?
+            || polynomial::positive(&du, &mut work)?
+            || polynomial::positive(&scale(&du, &-Q::one()), &mut work)?);
+    if !regular_wall && !polynomial::positive(&regular, &mut work)? {
         return Err(fail(
             "algebraic seam regularity is not proved by the supplied multiplier",
         ));
@@ -319,14 +345,112 @@ fn construct(
     });
     selected.sort();
     let orientation = (&xy[0][1] * &xy[1][2] - &xy[0][2] * &xy[1][1]).is_negative();
-    let (faces, seams, components) = topology::assemble(
-        &partition,
-        &selected,
-        orientation,
-        determinant.is_negative(),
-    )?;
+    let mut wall_sides = BTreeMap::new();
+    let mut lifted_vertices = BTreeSet::new();
+    let (faces, seams, components) = if touches {
+        let (faces, boundaries, components) = topology::assemble_recipe(
+            &partition,
+            &selected,
+            orientation,
+            determinant.is_negative(),
+            false,
+            true,
+        )?;
+        let mut seams = Vec::new();
+        let mut shared = BTreeSet::new();
+        let z = Q::zero();
+        let o = Q::one();
+        // Use u as the clock on the bottom and diagonal, and v on the left.
+        let variable = [z.clone(), o.clone(), z.clone()];
+        let constant = [z.clone(), z.clone(), z.clone()];
+        let maps = [
+            [variable.clone(), constant.clone()],
+            [variable.clone(), [o.clone(), -o, z]],
+            [constant, variable],
+        ];
+        let side_equations = maps
+            .iter()
+            .map(|map| polynomial::compose(&equation, map, &mut work))
+            .collect::<Result<Vec<_>>>()?;
+        for boundary in boundaries {
+            let id = boundary.domain_edge;
+            let edge = &partition.edges[id as usize];
+            let side = match edge.kind {
+                domains::DomainEdgeKind::Section { rank: 0, .. } => Some(0),
+                domains::DomainEdgeKind::Section { slab, rank }
+                    if partition.arrangement.slabs[slab].diagonal_side[rank] == 0 =>
+                {
+                    Some(1)
+                }
+                domains::DomainEdgeKind::Fiber { cut: 0, .. } => Some(2),
+                _ => None,
+            };
+            if let Some(side) =
+                side.filter(|s| side_equations[*s].iter().flatten().any(|c| !c.is_zero()))
+            {
+                wall_sides.insert(id, side as u8);
+            } else {
+                shared.extend(edge.endpoints);
+                seams.push(boundary);
+            }
+        }
+        if wall_sides.is_empty() {
+            return Err(fail("No positive side wall was established"));
+        }
+        let projection = roots::arrangement_polynomial(&partition.arrangement.projection)?;
+        let mut left_fiber = partition
+            .arrangement
+            .fiber_relation
+            .iter()
+            .map(|row| {
+                row.first()
+                    .map(roots::decode)
+                    .unwrap_or_else(|| Ok(Q::zero()))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        while left_fiber.last().is_some_and(Q::is_zero) {
+            left_fiber.pop();
+        }
+        for (&id, &side) in &wall_sides {
+            for vertex in partition.edges[id as usize].endpoints {
+                if shared.contains(&vertex) || lifted_vertices.contains(&vertex) {
+                    continue;
+                }
+                let node = &partition.vertices[vertex as usize];
+                let cut = &partition.arrangement.cuts[node.cut];
+                let (range, isolating) = if side == 2 {
+                    (&cut.fibers[node.rank], &left_fiber)
+                } else {
+                    (&cut.parameter, &projection)
+                };
+                let range = [roots::decode(&range[0])?, roots::decode(&range[1])?];
+                let p = side_equations[side as usize]
+                    .first()
+                    .ok_or_else(|| fail("Missing wall height equation"))?;
+                match roots::arrangement_sign(p, isolating, &range)? {
+                    1 => {
+                        lifted_vertices.insert(vertex);
+                    }
+                    0 => {}
+                    _ => return Err(fail("Wall corner has negative height")),
+                }
+            }
+        }
+        (faces, seams, components)
+    } else {
+        topology::assemble(
+            &partition,
+            &selected,
+            orientation,
+            determinant.is_negative(),
+        )?
+    };
+    let wall_edge = wall_sides.keys().next().copied();
     let certificate = AlgebraicRegionCertificate {
-        version: 1,
+        wall_sides,
+        lifted_vertices,
+        wall_edge,
+        version: if wall_edge.is_some() { 2 } else { 1 },
         sources: [source(upper)?, source(lower)?],
         normalized_parameter_maps: maps
             .each_ref()
@@ -351,60 +475,138 @@ pub fn verify_graph_region_brep(
     lower: &Surface,
     cert: &AlgebraicRegionCertificate,
 ) -> Result<AlgebraicRegionBrep> {
-    if cert.sources != [source(upper)?, source(lower)?] {
-        return Err(fail("algebraic B-rep source binding mismatch"));
+    if cert.wall_edge.is_some() {
+        return Err(fail("Wall region needs algebraic shell reconstruction"));
     }
-    if cert
-        .seams
-        .iter()
-        .any(|s| s.oriented_uses[0] != -s.oriented_uses[1])
-    {
-        return Err(fail("algebraic B-rep seam orientation mismatch"));
+    AlgebraicRegionBrep::replay_for_model(upper, lower, cert)
+}
+impl AlgebraicRegionBrep {
+    pub(crate) fn replay_for_model(
+        upper: &Surface,
+        lower: &Surface,
+        cert: &AlgebraicRegionCertificate,
+    ) -> Result<Self> {
+        if cert.sources != [source(upper)?, source(lower)?] {
+            return Err(fail("algebraic B-rep source binding mismatch"));
+        }
+        if cert
+            .seams
+            .iter()
+            .any(|s| s.oriented_uses[0] != -s.oriented_uses[1])
+        {
+            return Err(fail("algebraic B-rep seam orientation mismatch"));
+        }
+        if cert.version != (if cert.wall_edge.is_some() { 2 } else { 1 }) {
+            return Err(fail("algebraic region B-rep certificate version mismatch"));
+        }
+        let expected = construct(
+            upper,
+            lower,
+            &cert.regularity_multiplier,
+            &cert.intersection_factors,
+            Some(&cert.selected),
+            cert.wall_edge.is_some(),
+        )?;
+        if expected.certificate != *cert {
+            return Err(fail(
+                "algebraic B-rep source, region, branch or cap certificate mismatch",
+            ));
+        }
+        Ok(expected)
     }
-    if cert.version != 1 {
-        return Err(fail("algebraic region B-rep certificate version mismatch"));
-    }
-    let expected = construct(
-        upper,
-        lower,
-        &cert.regularity_multiplier,
-        &cert.intersection_factors,
-        Some(&cert.selected),
-    )?;
-    if expected.certificate != *cert {
-        return Err(fail(
-            "algebraic B-rep source, region, branch or cap certificate mismatch",
-        ));
-    }
-    Ok(expected)
 }
 #[cfg(test)]
 mod tests;
 
 mod model_pocket;
 pub use model_pocket::{
-    certify_model_pocket, verify_model_pocket, AlgebraicModelPocket, ModelPocketCertificate,
-    PocketEdge, PocketEdgeUse, PocketFace, PocketFaceKind, PocketRegion, PocketVertex,
+    AlgebraicModelPocket, ModelPocketCertificate, PocketEdge, PocketEdgeUse, PocketFace,
+    PocketFaceKind, PocketRegion, PocketVertex, certify_model_pocket, verify_model_pocket,
 };
 
 pub use model_pocket::{
-    certify_pocket_boolean_model, certify_pocket_boolean_model_with_arcs,
-    verify_pocket_boolean_model, BoundaryArcWitness, CertifiedPocketModel, PocketModelCertificate,
+    BoundaryArcWitness, CertifiedPocketModel, PocketModelCertificate, certify_pocket_boolean_model,
+    certify_pocket_boolean_model_with_arcs, verify_pocket_boolean_model,
 };
 
 pub use model_pocket::{
+    CertifiedFramedPocketModel, CertifiedPocketModelBatch, FramedPocketModelCertificate,
+    ModelPocketRequest, PocketCoordinateFrame, PocketModelBatchCertificate,
     certify_framed_pocket_boolean_model, certify_model_pocket_batch,
     certify_oriented_pocket_boolean_model, verify_framed_pocket_boolean_model,
-    verify_model_pocket_batch, CertifiedFramedPocketModel, CertifiedPocketModelBatch,
-    FramedPocketModelCertificate, ModelPocketRequest, PocketCoordinateFrame,
-    PocketModelBatchCertificate,
+    verify_model_pocket_batch,
 };
 
-pub use model_pocket::{CertifiedGraphBoxBoolean, GraphBoxBooleanCertificate, certify_graph_box_boolean, verify_graph_box_boolean};
 pub(crate) use model_pocket::try_graph_box_boolean;
+pub use model_pocket::{
+    CertifiedGraphBoxBoolean, GraphBoxBooleanCertificate, certify_graph_box_boolean,
+    verify_graph_box_boolean,
+};
 
+mod envelope;
+pub use envelope::{EnvelopeEdge, EnvelopeFace, EnvelopeTopology, GraphEnvelope};
 mod graph_slabs;
-pub use graph_slabs::{GraphSlab,intersect_graph_slabs};
+pub(crate) use graph_slabs::intersect_full_graph_slabs;
+pub use graph_slabs::{GraphSlab, GraphWallInterval, intersect_graph_slabs};
 
 mod intersection_branches;
-pub use intersection_branches::{SurfaceAlgebraicBranchCertificate,CertifiedSurfaceAlgebraicBranches,certify_surface_algebraic_branches,verify_surface_algebraic_branches};
+pub use intersection_branches::{
+    CertifiedSurfaceAlgebraicBranches, SurfaceAlgebraicBranchCertificate,
+    certify_surface_algebraic_branches, verify_surface_algebraic_branches,
+};
+
+impl AlgebraicRegionBrep {
+    pub(crate) fn from_wall_sources(
+        upper: &Surface,
+        lower: &Surface,
+        multiplier: &DomainPolynomial,
+        selection: Option<&[u32]>,
+    ) -> Result<Self> {
+        let mut work = Work::default();
+        let aligned = align(upper, lower, &mut work)?;
+        let [a, b] = aligned.powers;
+        let f = sum(
+            &product(&a[2], &b[3], &mut work)?,
+            &scale(&product(&b[2], &a[3], &mut work)?, &-Q::one()),
+        )?;
+        construct(upper, lower, multiplier, &[encode(&f)], selection, true)
+    }
+    pub(crate) fn evaluate_wall(
+        &self,
+        id: u32,
+        along: &ExactRatio,
+        height: &ExactRatio,
+    ) -> Result<[ExactRatio; 3]> {
+        let side = *self
+            .certificate
+            .wall_sides
+            .get(&id)
+            .ok_or_else(|| fail("Missing wall interval"))?;
+        let t = roots::decode(along)?;
+        if t < Q::zero() || t > Q::one() {
+            return Err(fail("Wall parameter outside side"));
+        }
+        let (u, v) = match side {
+            0 => (t, Q::zero()),
+            1 => (Q::one() - &t, t),
+            _ => (Q::zero(), Q::one() - t),
+        };
+        let p = &self.certificate.partition;
+        match domains::locate(p, &u, &v)? {
+            DomainLocation::Edge(e) if e == id => {}
+            DomainLocation::Vertex(v) if p.edges[id as usize].endpoints.contains(&v) => {}
+            _ => return Err(fail("Query outside retained wall interval")),
+        }
+        graph_slabs::evaluate_ruled_face(
+            &self.carriers[0],
+            &self.carriers[1],
+            side as usize,
+            along,
+            height,
+        )
+    }
+    pub fn evaluate_bottom_wall(&self, u: &ExactRatio, h: &ExactRatio) -> Result<[ExactRatio; 3]> {
+        self.evaluate_rational(0, u, &roots::ratio(&Q::zero()))?;
+        graph_slabs::evaluate_ruled_face(&self.carriers[0], &self.carriers[1], 0, u, h)
+    }
+}

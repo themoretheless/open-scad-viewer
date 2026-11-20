@@ -1,5 +1,88 @@
     use super::*;
     #[test]
+    fn trimmed_rational_iso_at_interior_quadratic_station_matches_in_original_clocks() {
+        use cad_predicates::BezierIdentity;
+        let profile = [[0., 0.], [0.25, 2.], [1., -1.], [2., 1.]];
+        let weights = [1., 0.5, 1., 2.];
+        let surface = Surface {
+            degree_u: 2,
+            degree_v: 2,
+            knots_u: vec![0., 0., 0., 1., 1., 1.],
+            knots_v: vec![0., 0., 0., 0.5, 1., 1., 1.],
+            control_points: [0., 0.75, 1.5].into_iter()
+                .map(|x| profile.iter().map(|&[y, z]| vec![x, y, z]).collect())
+                .collect(),
+            weights: [1., 2., 1.].into_iter()
+                .map(|row| weights.iter().map(|w| row * w).collect())
+                .collect(),
+            periodic_u: false,
+            periodic_v: false,
+        };
+        let mut world = Curve {
+            degree: 2,
+            knots: surface.knots_v.iter().map(|knot| 10. + 4. * knot).collect(),
+            control_points: profile.iter().map(|&[y, z]| vec![0.75, y, z]).collect(),
+            weights: weights.to_vec(),
+            periodic: false,
+        };
+        let mut uv = Curve::from_polyline(vec![vec![0.5, 0.], vec![0.5, 1.]]).unwrap();
+        uv.knots = vec![-2., -2., 2., 2.];
+        let check = |curve: &Curve, reversed, budget| {
+            verify_exact_trimmed(curve, &uv, &surface, reversed, [11., 13.], [-1., 1.], budget)
+                .unwrap().unwrap()
+        };
+        assert_eq!(check(&world, false, 100_000).outcome, BezierIdentity::Equal);
+        assert_eq!(check(&world.reverse().unwrap(), true, 100_000).outcome, BezierIdentity::Equal);
+        assert_ne!(check(&world, false, 1).outcome, BezierIdentity::Equal);
+        world.control_points[1][2] += 0.001;
+        assert_ne!(check(&world, false, 100_000).outcome, BezierIdentity::Equal);
+    }
+
+    #[test]
+    fn trimmed_quadratic_lift_excludes_controls_on_inactive_spans() {
+        use cad_predicates::BezierIdentity;
+        let chart = Surface {
+            degree_u: 1,
+            degree_v: 1,
+            knots_u: vec![0., 0., 1., 1.],
+            knots_v: vec![0., 0., 1., 1.],
+            control_points: vec![
+                vec![vec![0., 0., 0.], vec![0., 1., 0.]],
+                vec![vec![1., 0., 0.], vec![1., 1., 0.]],
+            ],
+            weights: vec![vec![1.; 2]; 2],
+            periodic_u: false,
+            periodic_v: false,
+        };
+        let uv = Curve {
+            degree: 2,
+            knots: vec![-2., -2., -2., 0., 2., 2., 2.],
+            control_points: vec![
+                vec![0.125, 0.25],
+                vec![0.5, 0.75],
+                vec![0.75, 0.25],
+                vec![2., 0.5],
+            ],
+            weights: vec![1., 0.75, 1.5, 1.],
+            periodic: false,
+        };
+        let mut world = uv.clone();
+        world.knots.iter_mut().for_each(|knot| *knot += 12.);
+        world.control_points.iter_mut().for_each(|point| point.push(0.));
+        let safe = verify_exact_trimmed(
+            &world, &uv, &chart, false, [10.25, 11.75], [-1.75, -0.25], 100_000,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(safe.outcome, BezierIdentity::Equal);
+        let outside = verify_exact_trimmed(
+            &world, &uv, &chart, false, [11.75, 14.], [-0.25, 2.], 100_000,
+        )
+        .unwrap();
+        assert!(outside.is_none_or(|answer| answer.outcome != BezierIdentity::Equal));
+    }
+
+    #[test]
     fn multispan_natural_boundaries_preserve_basis_senses_and_work_limits() {
         use cad_predicates::BezierIdentity;
         let s=Surface{degree_u:1,degree_v:2,knots_u:vec![0.,0.,1.,1.],knots_v:vec![0.,0.,0.,0.25,1.,1.,1.],

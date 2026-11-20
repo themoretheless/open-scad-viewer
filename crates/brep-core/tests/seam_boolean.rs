@@ -199,11 +199,15 @@ fn a_curved_original_uv_seam_preserves_standard_operation_authority() {
     )
     .unwrap();
     let b = brep_core::cuboid([0.28125, 0.171875, 0.75], [0.40625, 0.265625, 2.]).unwrap();
-    for op in ["union", "intersection", "difference"] {
+    for op in ["union", "intersection", "difference", "xor"] {
         let r = operations::certify_seam_normalized_boolean(&split.model, &b, op, 0)
             .unwrap_or_else(|e| panic!("{op}: {e:?}"));
         assert_eq!(r.certificate().merges[0][0].removed_edges.len(), 1);
         let expected = operations::boolean(&cube, &b, op).unwrap();
+        if op == "xor" {
+            assert_eq!(expected.bodies.len(), 2);
+            expected.validate().unwrap();
+        }
         assert_eq!(r.model().0, expected.0);
         assert_eq!(
             operations::boolean(&split.model, &b, op).unwrap().0,
@@ -212,12 +216,6 @@ fn a_curved_original_uv_seam_preserves_standard_operation_authority() {
         operations::verify_seam_normalized_boolean(&split.model, &b, r.model(), r.certificate())
             .unwrap();
     }
-    // The existing orthogonal author refuses this touching-component XOR;
-    // exact seam removal must not turn that refusal into a proof of authorship.
-    let expected = operations::boolean(&cube, &b, "xor").unwrap_err();
-    let refused =
-        operations::certify_seam_normalized_boolean(&split.model, &b, "xor", 0).unwrap_err();
-    assert_eq!(refused.code, expected.code);
 }
 
 #[test]

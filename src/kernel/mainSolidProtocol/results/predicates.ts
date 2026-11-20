@@ -1,6 +1,7 @@
 import type { DirectDocument } from '../../../app/directModeling'
 import { finite } from '../../mainSolidProtocol'
 import { isSourceBodyRecordPayload } from '../../sourceBodyArchive'
+import { isFrozenGraphArtifact } from '../../frozenGraphBody'
 import { arrayOf } from '../mainSolidExpectation'
 
 export const isObjectRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object'
@@ -25,6 +26,13 @@ export function validDirectDocument(value: unknown): value is DirectDocument {
     (doc.sourceBodies === undefined ||
       (Array.isArray(doc.sourceBodies) &&
         doc.sourceBodies.length <= 200 &&
-        doc.sourceBodies.every(isSourceBodyRecordPayload)))
+        doc.sourceBodies.every(isSourceBodyRecordPayload))) &&
+    (doc.frozenGraphBodies === undefined ||
+      (Array.isArray(doc.frozenGraphBodies) &&
+        doc.frozenGraphBodies.length <= 200 &&
+        doc.frozenGraphBodies.every(
+          body => isObjectRecord(body) && typeof body.id === 'string' && body.id.length > 0 &&
+            typeof body.name === 'string' && body.name.length > 0 && isFrozenGraphArtifact(body.artifact),
+        )))
   )
 }

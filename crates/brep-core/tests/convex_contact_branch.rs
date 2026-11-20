@@ -162,6 +162,66 @@ fn partial_curved_branch_binds_to_oblique_edge_on_two_original_triangular_faces(
     assert_eq!(source, before);
 }
 #[test]
+fn active_edge_contact_roots_stay_in_the_original_world_clock() {
+    let (mut source, request, skin, contacts) = fixture();
+    let extend = |c: &Curve, a: f64, b: f64| {
+        let point = |t: f64| c.control_points[0].iter().zip(c.control_points.last().unwrap())
+            .map(|(p, q)| p + t * (q - p)).collect();
+        Curve::from_polyline(vec![point(a), point(b)]).unwrap()
+    };
+    let edge = request.edge;
+    source.edges[edge].curve = extend(&source.edges[edge].curve, -0.25, 1.75);
+    for c in source.loops.iter_mut().flat_map(|wire| &mut wire.coedges).filter(|c| c.edge == edge) {
+        let pcurve = extend(&c.pcurve.reverse().unwrap(), -0.5, 1.5);
+        *c = brep_core::Coedge::new(edge, c.reversed, pcurve)
+            .with_edge_interval(brep_topology::CoedgeTrim {
+                curve_parameter: [0.125, 0.625],
+                pcurve_parameter: [0.75, 0.25],
+                periodic_lift: [[0; 2]; 2],
+            }).unwrap();
+    }
+    source.rebuild_topology_ids();
+    let proof = b::inspect(
+        &source, 0, request, &skin, [&contacts[0], &contacts[1]],
+        b::BranchBudget { max_visits: 10_000, max_cells: 10_000, max_exact: 1_000_000, max_uv_work: 100_000 },
+    ).unwrap();
+    assert_eq!(proof.decision, b::Decision::BoundPartial, "{}", proof.reason);
+    let roots = [[0.25, 0.25], [0.5, 0.5]];
+    assert_eq!(proof.common_source_clock, Some(roots));
+    assert!(proof.contacts.iter().all(|owner| owner.source_clock_interval == roots));
+    use brep_core::edge_partition::contact_interval as interval;
+    let result = interval::between_contacts(
+        interval::EdgeContacts { source: &source, shell: 0, request, skin: &skin,
+            contacts: [&contacts[0], &contacts[1]] },
+        "active-contact-roots", 1e-8, Default::default(),
+    ).unwrap();
+    assert_eq!(result.root_parameters(), roots);
+    let model = result.model();
+    let middle = result.middle_edge();
+    assert_eq!(model.edges[middle].vertices, result.endpoints());
+    assert_eq!(model.1.faces, source.1.faces);
+    assert_eq!(model.1.bodies, source.1.bodies);
+    assert_eq!(model.edges[middle].curve, source.edges[edge].curve);
+    assert_eq!(model.0.edge_intervals().unwrap()[middle], Some([0.25, 0.5]));
+    assert_eq!(model.loops.iter().flat_map(|wire| &wire.coedges)
+        .filter(|c| c.edge == middle).count(), 2);
+    assert!(result.partition().exact_world_root_partition(100_000).unwrap().is_some());
+    result.reverify().unwrap();
+    let retained = brep_core::face_cut::plan_contact_retention(
+        interval::EdgeContacts { source: &source, shell: 0, request, skin: &skin,
+            contacts: [&contacts[0], &contacts[1]] },
+        "active-contact-roots", 1e-8, Default::default(),
+        |roots| Ok(contact_material_paths(&source, request, &contacts, roots)),
+    ).unwrap();
+    assert_eq!(retained.plan().regions.len(), 2);
+    assert!(retained.plan().regions.iter().all(|region| {
+        region.retained_faces.len() == 1 && region.discard_faces.len() == 1 && region.cut_edges.len() == 3
+    }));
+    assert_eq!(retained.plan().model.0.edge_intervals().unwrap()[middle], Some([0.25, 0.5]));
+    retained.reverify().unwrap();
+}
+
+#[test]
 fn opposite_carrier_stale_geometry_and_work_exhaustion_refuse_partial_ownership() {
     let (source, r, skin, mut c) = fixture();
     let exhausted = b::inspect(
@@ -557,8 +617,12 @@ fn contact_material_paths(
     let plan = r::plan_radius_network(source, 0, &[request], 10000).unwrap();
     plan.edges[0].supports.iter().enumerate().map(|(side, &face)| {
         let wire = &source.loops[source.faces[face].outer].coedges;
-        let keep = std::array::from_fn(|k| wire.iter()
-            .map(|co| co.pcurve.control_points[0][k]).sum::<f64>() / wire.len() as f64);
+        let points: Vec<_> = wire.iter().map(|co| {
+            let t = co.trim().map_or_else(|| co.pcurve.domain()[0], |trim| trim.pcurve_parameter[0]);
+            co.pcurve.evaluate(t).unwrap().point
+        }).collect();
+        let keep = std::array::from_fn(|k| points.iter()
+            .map(|point| point[k]).sum::<f64>() / points.len() as f64);
         let mut endpoints = roots.endpoints().map(|v| roots.model().vertices[v].point.to_vec());
         if roots.branch().contacts[side].contact_reversed { endpoints.reverse(); }
         let contact = &contacts[side].curve;
@@ -574,8 +638,8 @@ fn contact_material_paths(
 #[test]
 fn root_bound_contacts_cut_both_supports_and_select_the_middle_edge_material_sectors() {
     use brep_core::face_cut;
-    for weight in [1., 2.] {
-        let (source, request, skin, contacts) = nonlinear_fixture(weight);
+    for weight in [None, Some(1.), Some(2.)] {
+        let (source, request, skin, contacts) = weight.map_or_else(fixture, nonlinear_fixture);
         let before = source.clone();
         let result = face_cut::plan_contact_retention(
             brep_core::edge_partition::contact_interval::EdgeContacts {
@@ -601,7 +665,20 @@ fn root_bound_contacts_cut_both_supports_and_select_the_middle_edge_material_sec
                 result.plan().model.faces[f].surface == source.faces[region.source_face].surface));
         }
         assert!(result.cells() <= 100_000);
-        eprintln!("contact_retention weight={weight} faces={} cells={}",
+        let middle = result.roots().middle_edge();
+        assert_eq!(result.plan().model.edges[middle].vertices, result.roots().endpoints());
+        assert_eq!(
+            result.plan().model.1.edges[middle],
+            result.roots().model().1.edges[middle]
+        );
+        assert!(result.exact_middle_world_restriction(1).unwrap().is_none());
+        if weight.is_none() {
+            let proof = result.exact_middle_world_restriction(1_000_000).unwrap().unwrap();
+            assert_eq!(proof.range(), [0.25, 0.75]);
+            assert_eq!(proof.source(), &source.edges[request.edge].curve);
+            proof.reverify(1_000_000).unwrap();
+        }
+        eprintln!("contact_retention weight={weight:?} faces={} cells={}",
             result.plan().model.faces.len(), result.cells());
         result.reverify().unwrap();
     }

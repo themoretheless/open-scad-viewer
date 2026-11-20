@@ -2,6 +2,7 @@ import { importStepForWorkbench, exportRetainedStepForWorkbench } from './cadSte
 import { stringifyMeshJson } from '../exchange/meshJson'
 import { loadProjectStepModel, saveProjectStepModel } from './cadStepIndexedDb'
 import { parseDirectDocument, type DirectBody, type DirectDocument } from '../app/directModeling'
+import { currentCircularRimBrep } from './solidExactCircularRim'
 import { warmGeometryKernel } from './geometry/kernel'
 
 /** Validate the complete addition before replacing the independently retained original. */
@@ -32,9 +33,9 @@ export async function exportSolidStepOriginal() {
 
 /** Export the selected body's current B-rep, independent of the retained source file. */
 export async function exportSolidStepCurrent(body: DirectBody) {
-  if (!body.brep) throw Error('Current STEP export requires an exact B-rep body. Export this mesh as STL or OBJ.')
-  const model = structuredClone(body.brep)
   await warmGeometryKernel()
+  const model = body.brep ? structuredClone(body.brep) : currentCircularRimBrep(body)
+  if (!model) throw Error('Current STEP export requires an exact B-rep body. Export this mesh as STL or OBJ.')
   const { exportDirectStepV9 } = await import('./cadNurbsStep')
   return exportDirectStepV9(model).text
 }

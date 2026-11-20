@@ -1,3 +1,9 @@
+import { isDirectExactCircularRim } from '../../../app/directExactCircularRim'
+import {
+  circularRimEvidenceProvesApplication,
+  isCircularRimApplicationEvidence,
+  isCircularRimSeamAudit,
+} from '../../geometry/kernelJobs'
 import { validG2RunoutDiagnosticReport, validG2RunoutResult } from '../../geometricG2'
 import {
   finite,
@@ -11,18 +17,134 @@ import type { SolidBrepToolResult } from '../../solidBrepTool'
 import { arrayOf, numericSequenceOf } from '../mainSolidExpectation'
 import { isNonnegativeFinite, isSafeNonnegativeCount, validDirectDocument } from './predicates'
 
-export function validPartialAnnularPreviewResult(
-  job: Extract<MainSolidExpectation, { kind: 'partialAnnularPreview' }>,
+export function validCircularRimAudit(
+  job: Extract<MainSolidExpectation, { kind: 'circularRimAudit' }>,
   value: unknown,
 ): boolean {
-  const v = value as MainSolidResults['partialAnnularPreview']
+  const result = value as MainSolidResults['circularRimAudit']
+  if (result.id !== job.id || !job.bodyIdentity || result.sourceBodyIdentity !== job.bodyIdentity || !result.audit)
+    return false
+  const { faceCount, injectiveFaces, disjointPairs, confinedContacts, unresolvedPairs, curvature } = result.audit
+  if (
+    !isSafeNonnegativeCount(faceCount) ||
+    faceCount < 1 ||
+    faceCount > 64 ||
+    !isSafeNonnegativeCount(injectiveFaces) ||
+    injectiveFaces > faceCount ||
+    !isSafeNonnegativeCount(disjointPairs) ||
+    !isSafeNonnegativeCount(confinedContacts) ||
+    !Array.isArray(unresolvedPairs) ||
+    disjointPairs + confinedContacts + unresolvedPairs.length !== (faceCount * (faceCount - 1)) / 2
+  ) return false
+  const faceIndex = (value: unknown): value is number => isSafeNonnegativeCount(value) && value < faceCount
+  const pairs = new Set<number>()
+  for (const pair of unresolvedPairs) {
+    if (!Array.isArray(pair) || pair.length !== 2 || !faceIndex(pair[0]) || !faceIndex(pair[1]) || pair[0] >= pair[1])
+      return false
+    pairs.add(pair[0] * faceCount + pair[1])
+  }
+  if (pairs.size !== unresolvedPairs.length || curvature?.limitPerMm !== 10) return false
+  const { unresolvedFaces, exceedingFaces, upperPerMm } = curvature
+  if (!Array.isArray(unresolvedFaces) || !Array.isArray(exceedingFaces)) return false
+  const incompleteFaces = [...unresolvedFaces, ...exceedingFaces]
+  return incompleteFaces.every(faceIndex) &&
+    new Set(incompleteFaces).size === incompleteFaces.length &&
+    (incompleteFaces.length
+      ? upperPerMm === null
+      : isNonnegativeFinite(upperPerMm) && upperPerMm <= curvature.limitPerMm)
+}
+
+export function validCircularRimApplication(
+  job: Extract<MainSolidExpectation, { kind: 'circularRimApplication' }>,
+  value: unknown,
+): boolean {
+  const result = value as MainSolidResults['circularRimApplication'] | null
+  if (!result || !job.bodyIdentity || result.id !== job.id || result.sourceBodyIdentity !== job.bodyIdentity ||
+    !isCircularRimApplicationEvidence(result.evidence))
+    return false
+  if (result.body === null) return true
+  const { body, evidence } = result
+  const rim = body?.exactCircularRim
+  return !!body && body.id === job.id && !body.brep && !body.instance &&
+    isNumericSequence(body.mesh?.positions) && isNumericSequence(body.mesh?.indices) &&
+    isDirectExactCircularRim(rim) && rim.sourceBodyId === job.bodyIdentity &&
+    rim.setback === job.setback && rim.edgeIds.length === job.edgeIds.length &&
+    rim.edgeIds.every(edge => job.edgeIds.includes(edge)) &&
+    circularRimEvidenceProvesApplication(evidence)
+}
+
+export function validCircularRimSeamAudit(
+  job: Extract<MainSolidExpectation, { kind: 'circularRimSeamAudit' }>,
+  value: unknown,
+): boolean {
+  const result = value as MainSolidResults['circularRimSeamAudit'] | null
+  return !!result && !!job.bodyIdentity && result.id === job.id &&
+    result.sourceBodyIdentity === job.bodyIdentity && isCircularRimSeamAudit(result.audit) &&
+    Array.isArray(result.unresolvedPaths) && result.unresolvedPaths.length === result.audit.unresolvedEdges.length &&
+    result.unresolvedPaths.every((path, index) => path?.index === result.audit.unresolvedEdges[index] &&
+      Array.isArray(path.points) && path.points.length >= 2 && path.points.every(vector))
+}
+
+export function validCircularRimWallAudit(
+  job: Extract<MainSolidExpectation, { kind: 'circularRimWallAudit' }>,
+  value: unknown,
+): boolean {
+  const result = value as MainSolidResults['circularRimWallAudit']
+  if (!result || result.id !== job.id || !job.bodyIdentity || result.sourceBodyIdentity !== job.bodyIdentity)
+    return false
+  const audit = result.audit
+  if (!audit || !isSafeNonnegativeCount(audit.totalPairs) || !isSafeNonnegativeCount(audit.inspectedPairs))
+    return false
+  const faces = (Math.sqrt(1 + 8 * audit.totalPairs) - 1) / 2
+  if (
+    !Number.isInteger(faces) || faces < 1 || faces > 64 ||
+    audit.inspectedPairs > audit.totalPairs ||
+    !isNonnegativeFinite(audit.maxSineSquared) || audit.maxSineSquared >= 1 ||
+    audit.maxSineSquared !== job.maxSineSquared
+  ) return false
+  const pairList = (pairs: unknown): boolean => {
+    if (!Array.isArray(pairs) || pairs.length > audit.inspectedPairs) return false
+    const seen = new Set<number>()
+    for (const pair of pairs) {
+      if (!Array.isArray(pair) || pair.length !== 2) return false
+      const [a, b] = pair
+      if (!isSafeNonnegativeCount(a) || !isSafeNonnegativeCount(b) || a > b || b >= faces) return false
+      seen.add(a * faces + b)
+    }
+    return seen.size === pairs.length
+  }
+  const range = (v: unknown): v is [number, number] =>
+    Array.isArray(v) && v.length === 2 && isNonnegativeFinite(v[0]) && isNonnegativeFinite(v[1]) && v[0] <= v[1]
+  if (!pairList(audit.limitingPairs) || !pairList(audit.zeroLowerBoundPairs)) return false
+  const chord = audit.chord
+  if (
+    chord !== null &&
+    (!chord || !range(chord.lengthMm) || !Array.isArray(chord.aligned) ||
+      chord.aligned.length !== 2 || !chord.aligned.every(x => x === null || typeof x === 'boolean'))
+  ) return false
+  const interval = audit.intervalMm
+  if (interval === null) return true
+  if (!range(interval) || !chord || !chord.aligned.every(x => x === true) || interval[1] !== chord.lengthMm[1])
+    return false
+  return interval[0] === 0 || (!audit.zeroLowerBoundPairs.length && audit.inspectedPairs === audit.totalPairs)
+}
+
+export function validPartialAnnularPreviewResult(
+  job: Extract<MainSolidExpectation, { kind: 'partialAnnularPreview' | 'circularRimG2Preview' }>,
+  value: unknown,
+): boolean {
+  const v = value as MainSolidResults['circularRimG2Preview']
   const q = v.evidence?.qualification
   const mesh = v.body?.mesh
+  const bodyIds = v.body?.brep?.topologyIds?.bodies
+  const expectedSource = job.kind === 'circularRimG2Preview' ? v.sourceBodyIdentity : bodyIds?.[0]
   if (
     v.body?.id !== job.id ||
     !job.bodyIdentity ||
-    v.body.brep?.topologyIds?.bodies.length !== 1 ||
-    v.body.brep.topologyIds.bodies[0] !== job.bodyIdentity ||
+    bodyIds?.length !== 1 ||
+    expectedSource !== job.bodyIdentity ||
+    (job.kind === 'circularRimG2Preview' &&
+      (typeof bodyIds[0] !== 'string' || !bodyIds[0] || v.evidence?.model?.topologyIds?.bodies?.[0] !== bodyIds[0])) ||
     !mesh ||
     q?.status !== 'preview-only' ||
     q.commitAllowed !== false ||

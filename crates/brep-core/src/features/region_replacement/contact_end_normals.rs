@@ -30,6 +30,14 @@ pub struct ContactEndNormals {
     pub maximum_chain_normal_error: f64,
 }
 impl ContactEndNormals {
+    /// Necessary seam count along a regular fan at this end. None means the
+    /// endpoint comparison was unavailable. A count alone cannot certify G2.
+    pub fn minimum_seams_at(&self, end: usize) -> Option<usize> {
+        let gap = self.ends.get(end)?.unsigned_normal_gap_lower?;
+        let bound = I::point(gap).div(I::point(self.seam_normal_tolerance)).ok()?;
+        Some(bound.lo.max(0.).ceil() as usize)
+    }
+
     pub fn needs_expansion(&self) -> bool {
         self.ends.iter().any(|e| e.decision == EndNormalDecision::ExpandEndRegion)
     }

@@ -9,6 +9,7 @@ use nurbs_core::{
     trim_region_audit,
 };
 mod closed;
+pub(crate) use closed::try_closed_difference;
 pub use closed::{
     ClosedBranchFaces, ClosedBranchLimits, ClosedGraphAnnulus, ClosedGraphBoolean,
     ClosedGraphEnvelope, ClosedGraphLens, ClosedGraphSideLimits, ClosedSourceEdge,
@@ -31,7 +32,7 @@ pub use coedge_roots::{
     QualifiedOpenSSFace, QualifiedOpenSSNetwork, QualifiedOpenSSPair, QualifiedOpenSSPath,
     partition_cut_representatives, partition_open_ss_network, partition_open_ss_pair,
     partition_open_ss_path, qualify_coedge_roots, qualify_cut_representatives,
-    assemble_exact_patch_solid, OpenSSIntersectionCompletionLimits, discover_open_ss_network, discover_open_ss_path, discover_open_ss_paths, qualify_open_ss_path,
+    assemble_exact_patch_shells, assemble_exact_patch_solid, OpenSSIntersectionCompletionLimits, discover_open_ss_network, discover_open_ss_path, discover_open_ss_paths, qualify_open_ss_path,
 };
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -144,7 +145,12 @@ fn prepare(
     w: &mut Work,
     l: Limits,
 ) -> Result<(FaceDomain, bool)> {
-    model.validate_boundary_diagnostic_inputs()?;
+    let active_edges = model.has_active_edge_intervals();
+    if active_edges {
+        model.validate_active_boundary_diagnostic_inputs()?;
+    } else {
+        model.validate_boundary_diagnostic_inputs()?;
+    }
     if !model.persistent_naming_complete() {
         return Err(invalid("Face identities are incomplete"));
     }
@@ -161,7 +167,10 @@ fn prepare(
     if uses.len() != 1 {
         return Err(invalid("Face needs one authored shell use"));
     }
-    let loops: Vec<Vec<_>> = std::iter::once(f.outer)
+    let loops = if active_edges {
+        crate::face_domain::face_pcurves(model, f, false)?.0
+    } else {
+        std::iter::once(f.outer)
         .chain(f.holes.iter().copied())
         .map(|i| {
             model.loops[i]
@@ -170,7 +179,8 @@ fn prepare(
                 .map(|c| c.pcurve.clone())
                 .collect()
         })
-        .collect();
+        .collect()
+    };
     if w.pairs >= l.pairs || l.cells - w.cells < 2 {
         return Err(unproven("Shared face audit work exhausted"));
     }
@@ -188,7 +198,17 @@ fn prepare(
         return Err(unproven("Original face trim region is unproven"));
     }
     for wire in std::iter::once(f.outer).chain(f.holes.iter().copied()) {
-        for c in &model.loops[wire].coedges {
+        for (slot, c) in model.loops[wire].coedges.iter().enumerate() {
+            if c.edge_interval().is_some() {
+                let remaining = cells_left(w, l)?;
+                let (status, cells) =
+                    crate::boundary_agreement::verify_authored_use(model, face, wire, slot, remaining)?;
+                w.cells += cells;
+                if status != agreement::Status::WithinTolerance {
+                    return Err(unproven("Actual active face boundary lift is unproven"));
+                }
+                continue;
+            }
             let proof = agreement::verify(
                 &model.edges[c.edge].curve,
                 &c.pcurve,

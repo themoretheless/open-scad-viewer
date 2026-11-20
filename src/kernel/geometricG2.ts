@@ -311,6 +311,10 @@ function isValidControlGrid(controlPoints: number[][][], n: number, m: number): 
   }
   return true
 }
+function finitePair(value: unknown): value is [number, number] {
+  return Array.isArray(value) && value.length === 2 && Number.isFinite(value[0]) && Number.isFinite(value[1])
+}
+
 export function validG2RunoutReport(
   value: unknown,
   patchCount: number,
@@ -385,6 +389,11 @@ export function validG2RunoutReport(
         fieldSlots.has(f.patch) ||
         typeof f.injectivityCertified !== 'boolean' ||
         !['within', 'exceeds', 'unresolved', 'unvisited'].includes(f.curvatureDecision) ||
+        (f.witnessUv !== null && !finitePair(f.witnessUv)) ||
+        (f.witnessCurvature !== null &&
+          (!finitePair(f.witnessCurvature) || f.witnessCurvature[0] < 0 || f.witnessCurvature[0] > f.witnessCurvature[1])) ||
+        (f.curvatureDecision === 'exceeds' && f.witnessCurvature !== null &&
+          f.witnessCurvature[0] <= r.curvatureLimitPerMm) ||
         (f.absoluteCurvatureUpper !== null &&
           (!Number.isFinite(f.absoluteCurvatureUpper) || f.absoluteCurvatureUpper < 0))
       )

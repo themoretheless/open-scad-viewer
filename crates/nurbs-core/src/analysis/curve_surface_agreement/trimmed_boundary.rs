@@ -7,6 +7,43 @@ fn exact_float(value: Q) -> Option<f64> {
     value.to_f64().filter(|&x| Q::from_float(x) == Some(value))
 }
 
+fn station_basis(knots: &[f64], degree: usize, count: usize, at: f64) -> Option<(usize, Vec<Q>)> {
+    let span = (degree..count).find(|&i| {
+        knots[i] < knots[i + 1] && knots[i] <= at
+            && (at < knots[i + 1] || at == knots[count] && at == knots[i + 1])
+    })?;
+    let q = |value| Q::from_float(value).unwrap();
+    let at = q(at);
+    let mut basis = vec![q(0.); degree + 1];
+    basis[0] = q(1.);
+    for order in 1..=degree {
+        let mut saved = q(0.);
+        for offset in 0..order {
+            let lower = q(knots[span + offset + 1 - order]);
+            let upper = q(knots[span + offset + 1]);
+            let denominator = &upper - &lower;
+            if denominator <= q(0.) {
+                return None;
+            }
+            let factor = &basis[offset] / denominator;
+            basis[offset] = saved + (&upper - &at) * &factor;
+            saved = (&at - lower) * factor;
+        }
+        basis[order] = saved;
+    }
+    Some((span - degree, basis))
+}
+
+fn authored_rational(value: Q) -> Option<AuthoredScalar> {
+    if let Some(float) = exact_float(value.clone()) {
+        return Some(AuthoredScalar::Binary64Bits(float.to_bits()));
+    }
+    Some(AuthoredScalar::RationalConstant {
+        numerator: value.numer().to_i64()?,
+        denominator: value.denom().to_u64()?,
+    })
+}
+
 /// Extend the exact cyclic basis through adjacent periods, then keep the
 /// controls supporting its nonempty spans. The caller proves seam identity.
 fn lifted_basis(
@@ -125,15 +162,14 @@ pub(super) fn verify(
         } else {
             None
         };
-        let station = index.is_none()
-            && degree == 1
-            && count == 2
-            && low < at
-            && at < high
-            && fixed_knots == &[low, low, high, high];
-        if index.is_none() && !station {
-            continue;
-        }
+        let station = if index.is_none() {
+            let Some(basis) = station_basis(fixed_knots, degree, count, at) else {
+                continue;
+            };
+            Some(basis)
+        } else {
+            None
+        };
         let free_knots = knots[free];
         let free_degree = degrees[free];
         let mut active = free_degree..counts[free];
@@ -164,30 +200,36 @@ pub(super) fn verify(
             values.extend(p);
             values.push(*w);
         }
+        let bits = |value: f64| AuthoredScalar::Binary64Bits(value.to_bits());
         let q = |v| Q::from_float(v).unwrap();
-        let t = station.then(|| (q(at) - q(low)) / (q(high) - q(low)));
-        let row = |i: usize| -> Option<[f64; 4]> {
+        let row = |i: usize| -> Option<[AuthoredScalar; 4]> {
             let control = |j| {
                 let (u, v) = if fixed == 0 { (j, i) } else { (i, j) };
                 let p = &s.control_points[u][v];
                 [p[0], p[1], p[2], s.weights[u][v]]
             };
             if let Some(index) = index {
-                return Some(control(index));
+                return Some(control(index).map(bits));
             }
-            let [a, b] = [control(0), control(1)];
-            if a[3] != b[3] {
+            let (start, basis) = station.as_ref()?;
+            let mut sum = [q(0.), q(0.), q(0.), q(0.)];
+            for (offset, coefficient) in basis.iter().enumerate() {
+                let point = control(start + offset);
+                let weight = coefficient * q(point[3]);
+                for k in 0..3 {
+                    sum[k] += q(point[k]) * &weight;
+                }
+                sum[3] += weight;
+            }
+            if sum[3] <= q(0.) {
                 return None;
             }
-            let t = t.as_ref()?;
-            let mut point = a;
-            for k in 0..3 {
-                let exact = q(a[k]) + t * (q(b[k]) - q(a[k]));
-                point[k] = exact
-                    .to_f64()
-                    .filter(|&x| Q::from_float(x) == Some(exact))?;
-            }
-            Some(point)
+            Some([
+                authored_rational(&sum[0] / &sum[3])?,
+                authored_rational(&sum[1] / &sum[3])?,
+                authored_rational(&sum[2] / &sum[3])?,
+                authored_rational(sum[3].clone())?,
+            ])
         };
         let Some(trace) = controls.into_iter().map(row).collect::<Option<Vec<_>>>() else {
             continue;
@@ -195,27 +237,21 @@ pub(super) fn verify(
         if trace.len() > 4096 {
             continue;
         }
-        values.extend(trace.iter().flatten().copied());
+        let mut values = values.into_iter().map(bits).collect::<Vec<_>>();
+        values.extend(trace.iter().flatten().cloned());
         let ck = values.len();
-        values.extend(&c.knots);
+        values.extend(c.knots.iter().copied().map(bits));
         let bk = values.len();
-        values.extend_from_slice(&trace_knots);
+        values.extend(trace_knots.iter().copied().map(bits));
         let line = values.len();
-        values.extend([a[free], z[free]]);
-        values.extend(pd);
-        values.extend(pr);
-        values.extend(cr);
-        values.extend(s.control_points.iter().flatten().flatten().copied());
-        values.extend(s.weights.iter().flatten().copied());
-        values.extend(s.knots_u.iter().chain(&s.knots_v).copied());
-        let arena = SourceArena::authored(
-            "original-trimmed-tensor-boundary",
-            1,
-            values
-                .iter()
-                .map(|v: &f64| AuthoredScalar::Binary64Bits(v.to_bits()))
-                .collect(),
-        )
+        values.extend([a[free], z[free]].map(bits));
+        values.extend(pd.map(bits));
+        values.extend(pr.map(bits));
+        values.extend(cr.map(bits));
+        values.extend(s.control_points.iter().flatten().flatten().copied().map(bits));
+        values.extend(s.weights.iter().flatten().copied().map(bits));
+        values.extend(s.knots_u.iter().chain(&s.knots_v).copied().map(bits));
+        let arena = SourceArena::authored("original-trimmed-tensor-boundary", 1, values)
         .map_err(|_| crate::input("Invalid original tensor boundary source"))?;
         let rows = |start: usize, n: usize| {
             (0..n)

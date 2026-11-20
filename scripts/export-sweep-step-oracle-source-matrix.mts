@@ -664,10 +664,20 @@ const progressiveStationFixture=(file:string)=>{
  const sourceFile=`examples/rush/${file}`,source=readFileSync(sourceFile,'utf8')
  const graph=compileRushFrontend(source).document
  const built=buildOwnNurbs(graph,{action:'build',display:{segments:2,subdivisionLevels:0}})
- if(!built.nativeGeometry)throw Error('Missing owned progressive station geometry')
+ if(!built.nativeGeometry)throw Error(`${file}: missing owned progressive station geometry`)
  const data=readNativeGeometryData(built.nativeGeometry),model=data.geometry as NurbsBrep
  const boundaryEvidence=readSweepViewportEvidence(built.nativeGeometry)
- if(!boundaryEvidence?.continuousBound||!boundaryEvidence.boundaryErrorWithinBudget||(profileG2&&!boundaryEvidence.profileG2Certified)||!boundaryEvidence.stationG2Certified)throw Error('Actual complete progressive station G2/bound required')
+ if(!boundaryEvidence?.continuousBound||!boundaryEvidence.boundaryErrorWithinBudget||(profileG2&&!boundaryEvidence.profileG2Certified)||!boundaryEvidence.stationG2Certified){
+  const profileSeams=data.sweepEvidence?.profileSmoothness?.profile?.seams
+  const refusedProfileSeam=Array.isArray(profileSeams)?profileSeams.findIndex(seam=>seam?.certified===false):-1
+  throw Error(`${file}: incomplete progressive station verification ${JSON.stringify({
+   continuousBound:boundaryEvidence?.continuousBound??null,
+   boundaryErrorWithinBudget:boundaryEvidence?.boundaryErrorWithinBudget??null,
+   profileG2Certified:boundaryEvidence?.profileG2Certified??null,
+   stationG2Certified:boundaryEvidence?.stationG2Certified??null,
+   firstRefusedProfileSeam:refusedProfileSeam<0?null:{index:refusedProfileSeam,reason:profileSeams[refusedProfileSeam].reason??null},
+  })}`)
+ }
  const construction=built.report.construction![built.nativeGeometry.nodeId]
  const closed=data.sweepStationReconstruction.closedPath===true
  const capFaces=data.sweepPlanarCapFaces??(closed?[]:[model.faces.length-2,model.faces.length-1])

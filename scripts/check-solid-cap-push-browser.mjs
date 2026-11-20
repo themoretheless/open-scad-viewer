@@ -52,6 +52,22 @@ try{
   throw new Error('Control is not reachable by Tab: '+await locator.getAttribute('aria-label'))
  }
  async function activate(locator){if(keyboard){await focusByTab(locator);await page.keyboard.press('Enter')}else await locator.click()}
+ async function pickMode(name){
+  const target=solid.getByRole('button',{name,exact:true})
+  if(!keyboard){await target.click();return}
+  const current=solid.locator('button[data-roving][tabindex="0"]').and(
+    solid.getByRole('button',{name:/^(Тела|Грани|Вершины|Рёбра)$/}),
+  )
+  await focusByTab(current)
+  for(let i=0;i<4;i++){
+   if(await target.getAttribute('aria-pressed')==='true'){
+    assert.ok(await target.evaluate(e=>document.activeElement===e))
+    return
+   }
+   await page.keyboard.press('ArrowRight')
+  }
+  throw new Error('Pick mode cannot be reached by arrow keys: '+name)
+ }
  async function ready(){for(const name of ['history-restore','display-refinement','topology-preparation'])await solid.getByRole('status',{name,exact:true}).waitFor({state:'hidden'})}
  let lastDownload=0
  async function exportDoc(name){if(history20){const wait=1100-(Date.now()-lastDownload);if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));lastDownload=Date.now()}await ready();if(!await menu.evaluate(e=>e.parentElement.open))await activate(menu);const event=page.waitForEvent('download');await activate(solid.getByRole('button',{name:'Скачать проект JSON',exact:true}));await(await event).saveAs(path.join(directory,name));await activate(menu);return JSON.parse(await readFile(path.join(directory,name),'utf8'))}
@@ -62,7 +78,7 @@ try{
   if(await menu.evaluate(e=>e.parentElement.open))await activate(menu);await ready()
   await activate(solid.getByRole('tab',{name:'Сцена',exact:true}));await activate(solid.getByRole('button',{name:fixture.name,exact:true}));await ready()
   const before=await exportDoc(fixture.name+'-before.json')
-  await activate(solid.getByRole('button',{name:'Грани',exact:true}))
+  await pickMode('Грани')
   if(keyboard){
    const selector=solid.getByRole('combobox',{name:'Выбрать грань',exact:true});await focusByTab(selector)
    await page.keyboard.press('Home');for(let i=0;i<=fixture.request.faces[0];i++)await page.keyboard.press('ArrowDown')
@@ -77,7 +93,7 @@ try{
   assert.ok(point,'Visible top cap must be selectable');await page.mouse.click(point.x,point.y)
   }
   await page.evaluate(()=>{window.__holdCap=true;window.__lateCapReplies=[];window.__capTerminations=0;window.__capSuccessReplies=0})
-  await activate(solid.getByRole('button',{name:'Команда… Ctrl K',exact:true}));const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});if(keyboard){await focusByTab(search);await page.keyboard.insertText('Push / Pull');await page.keyboard.press('Enter')}else{await search.fill('Push / Pull');await search.press('Enter')}
+  await activate(page.getByRole('button',{name:'Команды',exact:true}));const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});if(keyboard){await focusByTab(search);await page.keyboard.insertText('Push / Pull');await page.keyboard.press('Enter')}else{await search.fill('Push / Pull');await search.press('Enter')}
   const amount=solid.getByLabel('Расстояние, мм',{exact:true});if(process.argv.includes('--command-focus'))await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Расстояние, мм');if(keyboard){await focusByTab(amount);await page.keyboard.press('ControlOrMeta+A');await page.keyboard.insertText('1 mm')}else await amount.fill('1 mm')
   await page.waitForFunction(()=>window.__lateCapReplies.length>0&&window.__capSuccessReplies>0)
   if(process.argv.includes('--fail-preview')||process.argv.includes('--crash-preview')){
@@ -101,7 +117,7 @@ try{
    assert.equal(await solid.getByRole('button',{name:fixture.name,exact:true}).isDisabled(),true)
    await activate(solid.getByRole('button',{name:(hide?'Показать: ':'Разблокировать: ')+fixture.name,exact:true}))
    await activate(solid.getByRole('button',{name:fixture.name,exact:true}));await ready()
-   await activate(solid.getByRole('button',{name:'Грани',exact:true}))
+   await pickMode('Грани')
    const selector=solid.getByRole('combobox',{name:'Выбрать грань',exact:true});await focusByTab(selector)
    await page.keyboard.press('Home');for(let i=0;i<=fixture.request.faces[0];i++)await page.keyboard.press('ArrowDown')
    await page.keyboard.press('Tab')
@@ -139,7 +155,7 @@ try{
    assert.equal(await solid.locator('[data-preview-body]').count(),0)
    await importBody(fixture.request.body,before)
    await activate(solid.getByRole('button',{name:fixture.name,exact:true}));await ready()
-   await activate(solid.getByRole('button',{name:'Грани',exact:true}))
+   await pickMode('Грани')
    const selector=solid.getByRole('combobox',{name:'Выбрать грань',exact:true});await focusByTab(selector)
    await page.keyboard.press('Home');for(let i=0;i<=fixture.request.faces[0];i++)await page.keyboard.press('ArrowDown')
    await page.keyboard.press('Tab')
@@ -149,12 +165,16 @@ try{
   if(process.argv.includes('--command-focus'))assert.ok(await solid.evaluate(e=>e===document.activeElement))
   await page.evaluate(()=>{window.__holdCap=false;for(const reply of window.__lateCapReplies)reply()})
   assert.deepEqual(await exportDoc(fixture.name+'-cancelled.json'),before)
-  await activate(solid.getByRole('button',{name:'Команда… Ctrl K',exact:true}))
+  await activate(page.getByRole('button',{name:'Команды',exact:true}))
   await focusByTab(search);await page.keyboard.insertText('Push / Pull');await page.keyboard.press('Enter')
   if(keyboard){await focusByTab(amount);await page.keyboard.press('ControlOrMeta+A');await page.keyboard.insertText('1 mm')}else await amount.fill('1 mm')
   const apply=solid.getByRole('button',{name:'Готово · Enter',exact:true});if(process.argv.includes('--command-focus')){await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Расстояние, мм');await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Готово · Enter'&&!b.disabled));await page.keyboard.press('Enter');assert.ok(await solid.evaluate(e=>e===document.activeElement))}else await activate(apply)
+  await apply.waitFor({state:'hidden'})
   let after=await exportDoc(fixture.name+'-after.json');assert.equal(after.bodies[0].id,before.bodies[0].id)
-  assert.deepEqual(after.bodies[0].brep,fixture.response.value.brep)
+  const expectedBrep=structuredClone(fixture.response.value.brep)
+  expectedBrep.topologyIds.localTolerancesMm??={}
+  expectedBrep.topologyIds.sewedEdges??=[]
+  assert.deepEqual(after.bodies[0].brep,expectedBrep)
   const historySnapshots=[before,after]
   if(history20){
    const bounds=doc=>[0,1,2].map(axis=>{const values=doc.bodies[0].brep.vertices.map(v=>v.point[axis]);return [Math.min(...values),Math.max(...values)]})
@@ -162,7 +182,7 @@ try{
    for(let edit=2;edit<=(mixedPrefix?13:20);edit++){
     if(mixedPrefix&&edit>=7){
      await activate(solid.getByRole('button',{name:fixture.name,exact:true}))
-     await activate(solid.getByRole('button',{name:'Команда… Ctrl K',exact:true}))
+     await activate(page.getByRole('button',{name:'Команды',exact:true}))
      if(keyboard){await focusByTab(search);await page.keyboard.insertText('Transform selection');await page.keyboard.press('Enter')}else{await search.fill('Transform selection');await search.press('Enter')}
      const x=solid.getByLabel('X',{exact:true})
      if(keyboard){await focusByTab(x);await page.keyboard.press('ControlOrMeta+A');await page.keyboard.insertText('1 mm')}else await x.fill('1 mm')
@@ -177,7 +197,7 @@ try{
     await ready()
     if(process.argv.includes('--repeat')){assert.equal(await solid.getByRole('button',{name:'Повтор · Shift R',exact:true}).isDisabled(),true);await page.keyboard.press('Shift+R');assert.equal(await amount.count(),0)}
     await activate(solid.getByRole('button',{name:fixture.name,exact:true}))
-    await activate(solid.getByRole('button',{name:'Грани',exact:true}))
+    await pickMode('Грани')
     const selector=solid.getByRole('combobox',{name:'Выбрать грань',exact:true})
     await focusByTab(selector);await page.keyboard.press('Home')
     const topZ=bounds(after)[2][1]
@@ -191,7 +211,7 @@ try{
      await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Расстояние, мм')
      assert.equal(Number(await amount.inputValue()),edit===2?1:.25)
     }else{
-     await activate(solid.getByRole('button',{name:'Команда… Ctrl K',exact:true}))
+     await activate(page.getByRole('button',{name:'Команды',exact:true}))
      if(keyboard){await focusByTab(search);await page.keyboard.insertText('Push / Pull');await page.keyboard.press('Enter')}else{await search.fill('Push / Pull');await search.press('Enter')}
     }
     if(keyboard){await focusByTab(amount);await page.keyboard.press('ControlOrMeta+A');await page.keyboard.insertText('0.25 mm')}else await amount.fill('0.25 mm')

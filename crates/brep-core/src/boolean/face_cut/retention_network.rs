@@ -1,5 +1,5 @@
 //! Atomic material planning across original support faces of a corner.
-use super::{OwnedCut, invalid, plan_projected_retention, unproven};
+use super::{OwnedCut, invalid, plan_projected_retention_with_contacts, unproven};
 use crate::Model;
 use nurbs_core::Result;
 
@@ -37,7 +37,19 @@ pub fn plan_retention_network(
     max_exact: u64,
     max_domain_cells: usize,
 ) -> Result<RetentionNetwork> {
-    source.validate()?;
+    plan_retention_network_with_contacts(source,requests,tolerance_uv,max_cells,max_exact,max_domain_cells,&[])
+}
+
+pub(super) fn plan_retention_network_with_contacts(
+    source: &Model,
+    requests: &[FaceRetention<'_>],
+    tolerance_uv: f64,
+    max_cells: usize,
+    max_exact: u64,
+    max_domain_cells: usize,
+    contacts: &[(usize, &nurbs_core::curve::Curve, &nurbs_core::curve::Curve)],
+) -> Result<RetentionNetwork> {
+    super::validate_cut_source(source)?;
     if !(1..=256).contains(&requests.len())
         || !(1..=100000).contains(&max_cells)
         || max_exact > 1000000
@@ -73,7 +85,7 @@ pub fn plan_retention_network(
         if out.cells == max_cells || out.domain_cells == max_domain_cells {
             return Err(unproven("Shared support-face planning work exhausted"));
         }
-        let plan = plan_projected_retention(
+        let plan = plan_projected_retention_with_contacts(
             &out.model,
             request.face,
             request.cuts,
@@ -84,6 +96,7 @@ pub fn plan_retention_network(
                 max_exact: max_exact - out.exact_work,
             },
             max_domain_cells - out.domain_cells,
+            contacts,
         )?;
         out.cells += plan.network.cells;
         out.exact_work += plan.network.exact_work;

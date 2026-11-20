@@ -3,6 +3,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = std::path::PathBuf::from(std::env::args().nth(1).ok_or("output directory")?);
     std::fs::create_dir_all(&dir)?;
     let source = r::six_edge_corner_stock()?;
+    let longitudinal = std::env::args().nth(2).as_deref() == Some("longitudinal");
+    if longitudinal || std::env::args().nth(2).as_deref() == Some("independent") {
+        let radii = [[2.55, 2.62], [2.72, 2.84], [0.87, 0.93]];
+        let profiles = r::six_edge_radius_panels(radii)?;
+        let body = if longitudinal { r::six_edge_longitudinal_body_candidate(profiles.handles)? } else {r::six_edge_independent_body_candidate(profiles.handles)?};
+        let (step, _, _) = cad_step::export_step_v5(&body)?;
+        std::fs::write(dir.join("candidate.step"), step)?;
+        std::fs::write(dir.join("body.json"), value_codec::to_string(&body)?)?;
+        return Ok(());
+    }
     let prescribed = std::env::args().nth(2).as_deref() == Some("radii");
     let corner = if prescribed {
         r::propose_six_edge_corner_radii(&source, [2.6, 2.8, 0.9])?

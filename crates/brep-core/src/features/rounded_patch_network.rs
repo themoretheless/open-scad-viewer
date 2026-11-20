@@ -10,6 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 fn refuse(code: &'static str, message: &str) -> Error {
     Error::new(code, message)
 }
+mod source_edge;
+pub use source_edge::shared_source_edge;
+pub(crate) use source_edge::refresh_source_edge;
 pub struct Assembly {
     pub model: Model,
     pub correspondence_work: u64,

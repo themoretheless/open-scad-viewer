@@ -52,6 +52,19 @@ pub fn inspect_with_exact(
         closure: inspect_agreement(model, proof.agreement)?,
     })
 }
+
+/// Qualify each incident use on the common edge's actual active interval.
+pub fn inspect_active_edges_with_exact(
+    model: &Model,
+    max_cells: usize,
+    max_work: u64,
+) -> Result<QualifiedReport> {
+    let proof = boundary_agreement::verify_with_exact_active_edges(model, max_cells, max_work)?;
+    Ok(QualifiedReport {
+        exact: proof.exact,
+        closure: inspect_agreement(model, proof.agreement)?,
+    })
+}
 pub(crate) fn inspect_shell_closures(model: &Model) -> Vec<ShellClosure> {
     let mut shells = Vec::with_capacity(model.shells.len());
     for (shell, s) in model.shells.iter().enumerate() {

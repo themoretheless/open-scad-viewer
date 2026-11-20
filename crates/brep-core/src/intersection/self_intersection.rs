@@ -88,3 +88,4 @@ mod tests {
         assert!(report.pairs.pairs[1..].iter().all(|p| p.reason == "pair-disjoint"));
     }
 }
+pub mod projected_strip;

@@ -10610,7 +10610,10 @@ it.each(['en', 'ru'])('blocks undersized analytic arc sweeps before worker dispa
   expect(parseDirectDocument(JSON.stringify(ui.doc()))).toEqual(parseDirectDocument(JSON.stringify(before)))
 })
 
-it('keeps partial annular mode preview-only and ignores a response after Escape', async () => {
+it.each([
+  { mode: 'partial-preview', kind: 'partialAnnularPreview', hint: 'Preview only: geometry checks remain incomplete' },
+  { mode: 'g2-rim-preview', kind: 'circularRimG2Preview', hint: 'Select every arc of the outer rim' },
+] as const)('keeps $mode preview-only and ignores a response after Escape', async ({ mode, kind, hint }) => {
   const brep = createBrepTube(20, 5, 6),
     mesh = tessellateNurbsBrep(brep, 2)
   const seed: DirectDocument = { version: 1, sketches: [], bodies: [{ id: 'annular', name: 'Annular', brep, mesh }] }
@@ -10625,7 +10628,7 @@ it('keeps partial annular mode preview-only and ignores a response after Escape'
   let resolvePreview: (value: unknown) => void = () => {}
   let request: MainSolidJob | undefined
   previewWorkerRun.mockImplementation(job => {
-    if (job.kind !== 'partialAnnularPreview') return undefined
+    if (job.kind !== kind) return undefined
     request = job
     return new Promise(resolve => {
       resolvePreview = resolve
@@ -10634,11 +10637,10 @@ it('keeps partial annular mode preview-only and ignores a response after Escape'
   try {
     ui.all()
       .find(n => n.tag === 'select' && n.props['aria-label'] === 'Fillet type')!
-      .props['onUpdate:modelValue']('partial-preview')
+      .props['onUpdate:modelValue'](mode)
     await flushClearance()
-    expect(request?.kind).toBe('partialAnnularPreview')
-    expect(request.edge).toBe(2)
-    expect(ui.text(ui.all()[0])).toContain('Preview only: geometry checks remain incomplete')
+    expect(request).toMatchObject(kind === 'partialAnnularPreview' ? { kind, edge: 2 } : { kind, edges: [2] })
+    expect(ui.text(ui.all()[0])).toContain(hint)
     expect(ui.button('Apply · Enter').props.disabled).toBe(true)
     await ui.click('Apply · Enter')
     expect(ui.doc()).toEqual(before)
@@ -10650,6 +10652,77 @@ it('keeps partial annular mode preview-only and ignores a response after Escape'
     await flushClearance()
     expect(ui.doc()).toEqual(before)
     expect(ui.all().some(n => n.tag === 'select' && n.props['aria-label'] === 'Fillet type')).toBe(false)
+  } finally {
+    previewWorkerRun.mockReset()
+  }
+})
+
+it('displays the circular rim audit and drops a late audit after cancellation', async () => {
+  const brep = createBrepTube(20, 5, 6)
+  const body = { id: 'annular', name: 'Annular', brep, mesh: tessellateNurbsBrep(brep, 2) }
+  const seed: DirectDocument = { version: 1, sketches: [], bodies: [body] }
+  const ui = await mount({ seedDocument: seed })
+  await flushClearance()
+  const before = ui.doc()
+  await ui.click('Edges')
+  const edge = ui.all(ui.svg()).find(n => n.props['data-topology-edge'] === brep.topologyIds!.edges[2])!
+  edge.props.onPointerdown(ui.event(edge))
+  await nextTick()
+  await ui.click('Fillet 3D')
+  const audits: Array<{ job: MainSolidJob; resolve: (value: unknown) => void }> = []
+  const reply = {
+    audit: {
+      faceCount: 34,
+      injectiveFaces: 34,
+      disjointPairs: 434,
+      confinedContacts: 127,
+      unresolvedPairs: [],
+      curvature: { upperPerMm: 9.998444346437035, limitPerMm: 10, unresolvedFaces: [], exceedingFaces: [] },
+    },
+  }
+  previewWorkerRun.mockImplementation(job => {
+    if (job.kind === 'circularRimG2Preview') return Promise.resolve({ body })
+    if (job.kind === 'circularRimAudit') return new Promise(resolve => audits.push({ job, resolve }))
+    return undefined
+  })
+  try {
+    ui.all()
+      .find(n => n.tag === 'select' && n.props['aria-label'] === 'Fillet type')!
+      .props['onUpdate:modelValue']('g2-rim-preview')
+    await flushClearance()
+    await ui.click('Check geometry')
+    expect(audits[0].job).toMatchObject({ kind: 'circularRimAudit', body: { id: 'annular' }, edges: [2] })
+    expect(ui.button('Check geometry').props['aria-disabled']).toBe(true)
+    expect(ui.button('Check geometry').props.disabled).toBe(false)
+    audits[0].resolve(reply)
+    await flushClearance()
+    const report = () => ui.all().find(n => n.props['data-diagnostic'] === 'circular-rim-audit')
+    expect(ui.text(report()!)).toContain('34/34')
+    expect(ui.text(report()!)).toContain('561/561')
+    expect(ui.text(report()!)).toContain('9.998444346437035')
+    expect(ui.button('Apply · Enter').props.disabled).toBe(true)
+    await ui.click('Check geometry')
+    const incompleteReply = {
+      audit: {
+        ...reply.audit,
+        disjointPairs: 433,
+        unresolvedPairs: [[2, 8]],
+        curvature: { upperPerMm: null, limitPerMm: 10, unresolvedFaces: [8], exceedingFaces: [11] },
+      },
+    }
+    audits[1].resolve(incompleteReply)
+    await flushClearance()
+    expect(ui.text(report()!)).toContain('560/561')
+    const details = ui.all().find(n => n.tag === 'details' && ui.text(n).includes('Transition faces to review'))!
+    expect(ui.text(details)).toContain('Unresolved pairs · 3–9')
+    expect(ui.text(details)).toContain('Curvature over limit · 12')
+    expect(ui.text(details)).toContain('Curvature unproven · 9')
+    await ui.click('Check geometry')
+    await ui.click('Cancel · Esc')
+    audits[2].resolve(reply)
+    await flushClearance()
+    expect(report()).toBeUndefined()
+    expect(ui.doc()).toEqual(before)
   } finally {
     previewWorkerRun.mockReset()
   }
@@ -10882,6 +10955,11 @@ it.each(['en', 'ru'])('builds and restores a native G2 runout through the comman
         : 'Curvature exceeds 10/mm. Change the transition size or shape.',
     ),
   )
+  const location = ui.all().find(n => n.props['data-testid'] === 'runout-curvature-location')
+  expect(location).toBeDefined()
+  expect(ui.text(location!)).toContain(locale === 'ru' ? 'Участок перехода' : 'Transition patch')
+  expect(ui.text(location!)).toContain('u =')
+  expect(ui.text(location!)).toContain('|κ| ≥')
   expect(ui.button(apply).props.disabled).toBe(true)
   expect(ui.doc()).toEqual(before)
   ui.all()
@@ -10899,6 +10977,7 @@ it.each(['en', 'ru'])('builds and restores a native G2 runout through the comman
   expect(ui.text(ui.all().find(n => n.props['data-testid'] === 'runout-report')!)).toBe(
     locale === 'ru' ? 'G2 и кривизна ≤10 мм⁻¹ подтверждены' : 'G2 and curvature ≤10/mm confirmed',
   )
+  expect(ui.all().some(n => n.props['data-testid'] === 'runout-curvature-location')).toBe(false)
   await commandKey(ui, 'Enter')
   const committed = ui.doc()
   expect(committed.surfaces).toHaveLength(3)
@@ -12505,7 +12584,15 @@ it('C2 matrix: drives every palette command through palette, shortcut, input, pr
       ),
     ].join('\n') + '\n',
   )
-  expect(rows.filter(row => row.source === 'solid').length).toBeGreaterThan(80)
+  const { execFileSync } = await import('node:child_process')
+  const { readFileSync } = await import('node:fs')
+  const inventoryFile = 'tmp/command-matrix-source-inventory.json'
+  execFileSync(process.execPath, ['scripts/inventory-solid-command-coverage.mjs', inventoryFile])
+  const inventory = JSON.parse(readFileSync(inventoryFile, 'utf8'))
+  expect(inventory.unresolvedDynamicCalls).toBe(0)
+  expect(rows.filter(row => row.source === 'solid').map(row => row.id).sort()).toEqual(
+    inventory.commands.map((command: { id: string }) => command.id).sort(),
+  )
   expect(failures.filter(failure => !MATRIX_KNOWN_FAILURES.has(failure))).toEqual([])
 }, 1800000)
 

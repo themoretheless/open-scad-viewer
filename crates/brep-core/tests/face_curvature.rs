@@ -290,3 +290,53 @@ fn closed_original_span_limits_do_not_borrow_the_neighboring_curvature() {
             .is_none()
     );
 }
+
+#[test]
+fn near_pole_hint_identifies_the_original_high_curvature_location() {
+    let mut m = brep_core::cuboid([0.; 3], [1.; 3]).unwrap();
+    let mut surface: Surface = value_codec::from_str(include_str!("fixtures/curvature/flat-pole-face.json")).unwrap();
+    let uv = [(0.9999980201148555 - surface.knots_u[0]) / (1. - surface.knots_u[0]), 0.31253749999999997];
+    // Use the cuboid face's unit-square trim, with the same Bezier net.
+    for knot in &mut surface.knots_u {
+        if *knot != 1. { *knot = 0.; }
+    }
+    m.faces[0].surface = surface;
+    let report = c::inspect(&m, 0, 10., 1e-8, work(), &[uv]).unwrap();
+    assert_eq!(report.witness_uv, Some(uv));
+    let [lo, hi] = report.witness_curvature.unwrap();
+    assert!(139.362 < lo && lo <= hi && hi < 139.363);
+}
+
+#[test]
+fn quartic_extrusion_certifies_the_reflected_profile_but_requires_perpendicular_rulings() {
+    let mut model = cylinder();
+    let surface = &mut model.faces[0].surface;
+    let end = 0.2000000004769713;
+    let inner = 0.20000000038157706;
+    surface.degree_u = 4;
+    surface.knots_u = vec![0., 0., 0., 0., 0., 1., 1., 1., 1., 1.];
+    surface.control_points = [(end, 0.), (inner, 0.), (0., 0.), (0., inner), (0., end)]
+        .map(|(y, z)| vec![vec![0., y, z], vec![1., y, z]])
+        .to_vec();
+    surface.weights = [
+        3.3726959751619793e-10,
+        0.25,
+        0.23570226039551587,
+        0.25,
+        3.3726959751619793e-10,
+    ]
+    .map(|weight| vec![weight; 2])
+    .to_vec();
+    let mut budget = work();
+    budget.cells = 1;
+    let regular = c::inspect(&model, 0, 10., 1e-8, budget, &[]).unwrap();
+    assert_eq!(regular.decision, Decision::Within);
+    assert_eq!(regular.reason, "perpendicular_bezier_extrusion");
+
+    // Translation remains exact while the base profile leaves its normal plane.
+    model.faces[0].surface.control_points[2][0][0] = 0.25;
+    model.faces[0].surface.control_points[2][1][0] = 1.25;
+    let oblique = c::inspect(&model, 0, 10., 1e-8, budget, &[]).unwrap();
+    assert_eq!(oblique.translation_invariant_axes, [false, true]);
+    assert_ne!(oblique.reason, "perpendicular_bezier_extrusion");
+}

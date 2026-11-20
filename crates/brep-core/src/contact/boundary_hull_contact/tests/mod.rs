@@ -1,4 +1,37 @@
 use super::*;
+
+#[test]
+fn shared_height_edges_cover_tube_rims_without_admitting_vertical_joins() {
+    let model = crate::tube(4., 2., 2.).unwrap();
+    let rows = inspect_shared_height_edges(&model).unwrap();
+    assert_eq!(rows.len(), 16);
+    for (_, edge) in rows {
+        let controls = &model.edges[edge].curve.control_points;
+        let height = controls[0][2];
+        assert!(height == 0. || height == 2.);
+        assert!(controls.iter().all(|p| p[2] == height));
+    }
+}
+
+#[test]
+fn full_edge_contact_audit_skips_faces_with_declared_intervals() {
+    let mut model = crate::cuboid([0.; 3], [1.; 3]).unwrap();
+    let before = inspect_full_edge_contacts(&model, 1e-8).unwrap();
+    assert_eq!(before.len(), 12);
+    let outer = model.faces[0].outer;
+    let coedge = model.loops[outer].coedges[0].clone();
+    model.loops[outer].coedges[0] = coedge.clone().with_trim(brep_topology::CoedgeTrim {
+        curve_parameter: model.edges[coedge.edge].curve.domain(),
+        pcurve_parameter: coedge.pcurve.domain(),
+        periodic_lift: [[0; 2]; 2],
+    }).unwrap();
+    let after = inspect_full_edge_contacts(&model, 1e-8).unwrap();
+    assert_eq!(
+        after.iter().map(|c| c.faces).collect::<Vec<_>>(),
+        before.iter().filter(|c| !c.faces.contains(&0)).map(|c| c.faces).collect::<Vec<_>>(),
+    );
+}
+
 #[test]
 fn variable_annular_contacts_require_whole_original_chart_proofs() {
     for radii in [[0.5, 1.25], [1.25, 0.5]] {

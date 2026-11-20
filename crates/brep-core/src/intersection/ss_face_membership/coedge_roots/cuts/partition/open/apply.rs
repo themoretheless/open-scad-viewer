@@ -249,7 +249,11 @@ pub(super) fn construct_range(
             .and_modify(|t| *t = t.min(stamp))
             .or_insert(stamp);
     }
-    model.validate()?;
+    if model.has_active_edge_intervals() {
+        model.validate_active_edge_geometry()?;
+    } else {
+        model.validate()?;
+    }
     model.refresh_change_set(&[source]);
     Ok(Construction {
         model,

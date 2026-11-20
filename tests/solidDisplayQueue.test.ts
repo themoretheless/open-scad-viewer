@@ -12,6 +12,31 @@ const body = (id: string) =>
     brep: { tag: id },
   }) as unknown as DirectBody
 const display = (b: DirectBody) => ({ mesh: b.mesh, map: [0], normals: [[0, 0, 1]] })
+it('keeps successful meshes from a partial batch and ignores a cancelled batch', async () => {
+  const [a, b, c] = ['a', 'b', 'c'].map(body)
+  const cache = new SolidDisplayCache()
+  const batches: Array<(value: (DisplayMesh | null)[]) => void> = []
+  const port = {
+    cancel: vi.fn(),
+    run: vi.fn(),
+    runBatch: vi.fn(() => new Promise<(DisplayMesh | null)[]>(resolve => batches.push(resolve))),
+  }
+  const queue = new SolidDisplayQueue(port, cache)
+  const first = queue.prepare([a, b, c])
+  batches[0]([display(a), null, display(c)])
+  expect(await first).toBe(true)
+  expect(queue.get(a)).toEqual(display(a))
+  expect(queue.get(b)).toBeUndefined()
+  expect(queue.get(c)).toEqual(display(c))
+  const stale = body('stale')
+  const pending = queue.prepare([b, stale])
+  queue.cancel()
+  batches[1]([display(b), display(stale)])
+  expect(await pending).toBe(false)
+  expect(cache.get(solidDisplayKey(b))).toBeUndefined()
+  expect(port.run).not.toHaveBeenCalled()
+})
+
 it('runs one request at a time, reuses exact cached results and continues after failure', async () => {
   const a = body('a'),
     b = body('b'),

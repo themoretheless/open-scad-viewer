@@ -126,8 +126,8 @@ pub(super) fn refine_local(
     repairs: &mut Work,
 ) -> Result<Vec<Surface>> {
     require(
-        source.len() == 3,
-        "Local search needs the face and its two neighbors",
+        (3..=4).contains(&source.len()),
+        "Local search requires three or four adjoining patches",
     )?;
     search(
         source,

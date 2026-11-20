@@ -16,30 +16,7 @@ fn limits() -> GraphLensLimits {
         },
     }
 }
-fn volume_limits() -> crate::volume_validity::Limits {
-    crate::volume_validity::Limits {
-        boundary: crate::boundary_embedding::Limits {
-            exact_work: 1000000,
-            trim_pairs: 10000,
-            trim_cells: 100000,
-            trim_domain_cells: 1000000,
-            spans: 1000,
-            contacts: crate::face_contacts::Limits {
-                pairs: 10000,
-                cells: 100000,
-                domain_cells: 1000000,
-                cells_per_pair: 1000,
-                domain_cells_per_pair: 10000,
-            },
-        },
-        nesting_pairs: 100,
-        nesting_cells: 100000,
-        nesting_domain_cells: 1000000,
-        orientation_cells: 100000,
-        orientation_domain_cells: 1000000,
-        orientation_spans: 100,
-    }
-}
+use crate::ss_face_membership::closed::boolean::volume_limits;
 #[test]
 fn actual_inner_difference_sews_original_ss_edges_into_a_closed_lens() {
     let models: [Model; 2] = std::array::from_fn(|side| {
@@ -155,4 +132,132 @@ fn actual_inner_difference_sews_original_ss_edges_into_a_closed_lens() {
         .into_qualified()
         .unwrap_or_else(|_| panic!("unproven result acquired volume authority"));
     assert_eq!(admitted.model().faces.len(), 2);
+}
+
+#[cfg(feature = "codec")]
+#[test]
+fn standard_difference_sews_oppositely_curved_caps_inside_a_cell_after_json() {
+    let make_body = |factor: f64| {
+        let mut roof = crate::ss_face_membership::tests::surface(true, 0.0625);
+        for point in roof.control_points.iter_mut().flatten() {
+            point[2] = 2. + factor * point[2];
+        }
+        column(roof)
+    };
+    let vertical = |m: &Model| {
+        crate::transform::affine(
+            m,
+            [
+                [0., 0., 1., 0.],
+                [1., 0., 0., 0.],
+                [0., 1., 0., 0.],
+                [0., 0., 0., 1.],
+            ],
+        )
+        .unwrap()
+    };
+    let source = make_body(-1.);
+    let cutter = make_body(1.);
+    super::super::boolean::closed_difference(&source, &cutter, [0, 1], [0, 1]).unwrap();
+    let a = vertical(&source);
+    let b = vertical(&cutter);
+    let cut = |a, b| crate::boolean(a, b, "difference").unwrap();
+    let reload = |model: &Model| {
+        value_codec::from_str::<Model>(&value_codec::to_string(model).unwrap()).unwrap()
+    };
+    let direct = cut(&a, &b);
+    assert_eq!(direct, cut(&reload(&a), &reload(&b)));
+    assert_eq!(direct.bodies.len(), 1);
+    assert_eq!(direct.shells.len(), 1);
+    assert!(direct.shells[0].closed);
+    assert_eq!(direct.faces.len(), 2);
+    assert_eq!(direct.validate().unwrap().boundary_edge_count, 0);
+    for vertex in &direct.vertices {
+        let [z, x, y] = vertex.point;
+        assert!((0. < x && x < 1.) && (0. < y && y < 1.));
+        assert!(
+            ((x - 0.5).powi(2) + (y - 0.5).powi(2) - 0.0625).abs() < 1e-12
+                && (z - 2.).abs() < 1e-12
+        );
+    }
+}
+
+#[cfg(feature = "codec")]
+#[test]
+fn standard_difference_closed_loop_inside_essential_knot_cell_after_json() {
+    use nurbs_core::{editing::exact_surface_knot_insertion, surface::Axis};
+    let make = |factor: f64, delta: f64| {
+        let mut roof = crate::ss_face_membership::tests::surface(true, 0.0625);
+        let q = [0.0625, -0.1875, 0.5625];
+        for (i, row) in roof.control_points.iter_mut().enumerate() {
+            for (j, p) in row.iter_mut().enumerate() {
+                p[2] = 2. + factor * (q[i] + q[j] - 0.015625);
+            }
+        }
+        let mut m = column(roof);
+        for axis in [Axis::U, Axis::V] {
+            let r =
+                exact_surface_knot_insertion::insert(&m.faces[0].surface, axis, 0.5, 2, 1_000_000)
+                    .unwrap();
+            assert_eq!(r.inserted, 2);
+            m.faces[0].surface = r.surface;
+        }
+        // This pole has support only on the far quarter, away from the perimeter.
+        m.faces[0].surface.control_points[3][3][2] += delta;
+        m.rebuild_topology_ids();
+        crate::transform::affine(
+            &m,
+            [
+                [0., 0., 1., 0.],
+                [1., 0., 0., 0.],
+                [0., 1., 0., 0.],
+                [0., 0., 0., 1.],
+            ],
+        )
+        .unwrap()
+    };
+    let a = make(-0.5, 0.03125);
+    let b = make(1., -0.015625);
+    let reload =
+        |m: &Model| value_codec::from_str::<Model>(&value_codec::to_string(m).unwrap()).unwrap();
+    let local = |m: &Model| {
+        crate::transform::affine(
+            m,
+            [
+                [0., 1., 0., 0.],
+                [0., 0., 1., 0.],
+                [1., 0., 0., 0.],
+                [0., 0., 0., 1.],
+            ],
+        )
+        .unwrap()
+    };
+    super::super::boolean::difference_in_frame(&local(&a), &local(&b), [0, 1], [0, 1]).unwrap();
+    let direct = crate::boolean(&a, &b, "difference").unwrap();
+    assert_eq!(
+        direct,
+        crate::boolean(&reload(&a), &reload(&b), "difference").unwrap()
+    );
+    assert_eq!(
+        (direct.bodies.len(), direct.shells.len(), direct.faces.len()),
+        (1, 1, 2)
+    );
+    assert_eq!(direct, reload(&direct));
+    assert!(direct.shells[0].closed);
+    assert_eq!(direct.validate().unwrap().boundary_edge_count, 0);
+    assert!(!direct.vertices.is_empty());
+    for v in &direct.vertices {
+        let [h, x, y] = v.point;
+        assert!(0. < x && x < 0.5 && 0. < y && y < 0.5);
+        assert!(
+            ((x - 0.25).powi(2) + (y - 0.25).powi(2) - 0.015625).abs() < 1e-12
+                && (h - 2.).abs() < 1e-12
+        );
+    }
+    // At U=V=.75 the middle pole of the far biquadratic cell has basis
+    // weight 1/4. This edit reverses the height ordering there, while all
+    // four edges of that cell remain in their previous order.
+    let mut extra_loop = a.clone();
+    extra_loop.faces[0].surface.control_points[3][3][0] += 8.;
+    assert!(crate::ss_face_membership::try_closed_difference(&extra_loop, &b).is_none());
 }

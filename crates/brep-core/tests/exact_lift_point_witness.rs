@@ -1,6 +1,47 @@
 use brep_core::{boundary_agreement, cuboid};
 use cad_predicates::BezierIdentity;
 use nurbs_core::curve::Curve;
+
+#[test]
+fn nonlinear_edge_uses_refute_mismatched_lifts_at_midpoint() {
+    let mut model = cuboid([0.; 3], [1.; 3]).unwrap();
+    let face = 0;
+    let wire = model.faces[face].outer;
+    let edge = model.loops[wire].coedges[0].edge;
+    for curve in [
+        &mut model.0.edges[edge].curve,
+        &mut model.0.loops[wire].coedges[0].pcurve,
+    ] {
+        let [lo, hi] = curve.domain();
+        let midpoint = curve.control_points[0]
+            .iter()
+            .zip(&curve.control_points[1])
+            .map(|(a, b)| (a + b) * 0.5)
+            .collect();
+        curve.control_points.insert(1, midpoint);
+        curve.weights = vec![1.; 3];
+        curve.knots = vec![lo, lo, lo, hi, hi, hi];
+        curve.degree = 2;
+    }
+    let matching = boundary_agreement::verify_exact(&model, 100000).unwrap();
+    assert!(matching.all_equal);
+
+    let pcurve = &mut model.0.loops[wire].coedges[0].pcurve;
+    let fixed = (0..2)
+        .find(|&axis| pcurve.control_points[0][axis] == pcurve.control_points[2][axis])
+        .unwrap();
+    let position = &mut pcurve.control_points[1][fixed];
+    *position = if *position == 0. { 0.125 } else { 0.875 };
+    let report = boundary_agreement::verify_exact(&model, 100000).unwrap();
+    let edge_use = report.uses.iter().find(|u| u.face == face && u.edge == edge).unwrap();
+    assert!(report.has_exact_counterexample());
+    assert!(!report.all_equal);
+    assert!(report.all_joins_exact);
+    assert!(edge_use.decision.is_none());
+    assert_eq!(edge_use.point_witness.as_ref().unwrap().result.point_equality, BezierIdentity::Different);
+    assert!(report.work <= 100000);
+}
+
 #[test]
 fn unsupported_full_lift_keeps_a_located_exact_counterexample_and_shared_work() {
     let mut model=cuboid([0.;3],[1.;3]).unwrap();

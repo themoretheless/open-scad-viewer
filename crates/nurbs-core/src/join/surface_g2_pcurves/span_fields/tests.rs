@@ -1,4 +1,27 @@
 use super::*;
+
+#[test]
+fn refinement_prioritizes_the_worst_bound_for_a_coherent_orientation() {
+    let cells = [
+        Cell { t: [0., 0.75], upper: Some([[0.2, 0.], [2., 0.]]) },
+        Cell { t: [0.75, 1.], upper: Some([[0.9, 0.], [2., 0.]]) },
+    ];
+    let mut frontier = Frontier::default();
+    for cell in cells {
+        frontier.push(cell);
+    }
+    let upper = frontier.maxima();
+    assert_eq!(frontier.next(upper, [false; 2], [0.1, 1.]), 1);
+    frontier.replace(
+        1,
+        Cell { t: [0.75, 0.875], upper: Some([[0.05, 0.], [2., 0.]]) },
+        Cell { t: [0.875, 1.], upper: Some([[0.04, 0.], [2., 0.]]) },
+    );
+    let upper = frontier.maxima();
+    assert_eq!(upper, Some([[0.2, 0.], [2., 0.]]));
+    assert_eq!(frontier.next(upper, [false; 2], [0.1, 1.]), 0);
+}
+
 fn plane(split: bool, height: f64) -> Surface {
     let rows = if split {
         vec![(0., 0.), (0.5, 0.), (1., height)]
@@ -28,6 +51,31 @@ fn trace() -> (Curve, Curve) {
         Curve::from_polyline(vec![vec![0.5, 0., 0.], vec![0.5, 1., 0.]]).unwrap(),
         Curve::from_polyline(vec![vec![0.5, 0.], vec![0.5, 1.]]).unwrap(),
     )
+}
+
+#[test]
+fn a_qualified_subrange_does_not_cover_the_remaining_original_edge() {
+    let a = plane(false, 0.);
+    let mut b = plane(true, 0.);
+    b.control_points[2][1][2] = 1.;
+    let c = Curve::from_polyline(vec![vec![0., 0., 0.], vec![1., 0., 0.]]).unwrap();
+    let p = Curve::from_polyline(vec![vec![0., 0.], vec![1., 0.]]).unwrap();
+    let seam = PcurveSeam {
+        curve: &c,
+        pcurves: [&p, &p],
+        surfaces: [&a, &b],
+        reversed: [false; 2],
+    };
+    let tolerance = G2PcurveTolerance { position: 1e-7, normal: 1e-5, curvature: 1e-4 };
+    let early = inspect_span_fields_on_range(seam, tolerance, [0., 0.25], 128, 100_000).unwrap();
+    assert_eq!(early.range, [0., 0.25]);
+    assert_eq!(early.decision, FieldDecision::Enclosed);
+    let late = inspect_span_fields_on_range(seam, tolerance, [0.75, 1.], 128, 100_000).unwrap();
+    assert_eq!(late.decision, FieldDecision::ExceedsTolerance);
+    let whole = inspect_span_fields(seam, tolerance, 128, 100_000).unwrap();
+    assert_eq!(whole.range, [0., 1.]);
+    assert_ne!(whole.decision, FieldDecision::Enclosed);
+    assert!(inspect_span_fields_on_range(seam, tolerance, [0.75, 0.25], 128, 100_000).is_err());
 }
 #[test]
 fn all_original_one_sided_fields_cover_a_whole_c0_trace_without_changing_strict_g2() {

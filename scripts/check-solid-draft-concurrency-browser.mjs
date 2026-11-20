@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os'
 import {readFile,mkdir,writeFile,mkdtemp,rm} from 'node:fs/promises'
 import path from 'node:path'
 import {loadQualificationPlaywrightPackage} from './qualificationPlaywrightPackage.mjs'
-const root=path.resolve('dist'),directory=path.resolve(process.argv[2]??'/tmp/solid-profile-offset')
+const root=path.resolve(process.env.SOLID_QUALIFICATION_DIST??'dist'),directory=path.resolve(process.argv[2]??'/tmp/solid-profile-offset')
 const keyboard=process.argv.includes('--keyboard'),theme=process.argv.find(a=>a.startsWith('--theme='))?.slice(8)??'system'
 assert.ok(['system','dark','light','nord','solarized'].includes(theme))
 await mkdir(directory,{recursive:true})
@@ -26,7 +26,8 @@ try{
  if(process.argv.includes('--persistent')){profile=await mkdtemp(path.join(tmpdir(),'cad-draft-quota-'));persistentContext=await playwright.chromium.launchPersistentContext(profile,{...browserOptions,...contextOptions});browser=persistentContext.browser()}
  else browser=await playwright.chromium.launch(browserOptions)
  const context=persistentContext??await browser.newContext(contextOptions)
- const origin=`http://127.0.0.1:${server.address().port}`
+ const origin=process.env.CAD_QUALIFICATION_URL??`http://127.0.0.1:${server.address().port}`
+ assert.ok(['127.0.0.1','localhost'].includes(new URL(origin).hostname))
  page=await context.newPage();page.on('pageerror',e=>errors.push(String(e)))
  await page.goto(origin)
  const region=p=>p.getByRole('region',{name:'Solid — CAD-лепка',exact:true})

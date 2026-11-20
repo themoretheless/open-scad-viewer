@@ -1,7 +1,7 @@
 //! Continuous finite-line evidence inside a qualified material volume.
 //! The segment is P(t)=origin+t*direction, 0<=t<=1, with authored binary64
 //! coefficients. Boundary endpoints and unresolved bands are not admitted.
-use crate::{Error, Model, Result, face_domain::FaceDomain, ray_parity, volume_validity};
+use crate::{Error, Model, Result, ray_parity, volume_validity};
 use nurbs_core::{ray_surface, trim_domain::Location};
 
 pub struct SegmentReport {
@@ -60,7 +60,23 @@ pub fn inspect_boundary(
     max_cells: usize,
     max_domain_cells: usize,
 ) -> Result<SegmentReport> {
-    model.validate()?;
+    inspect_boundary_with_outside(
+        model, origin, direction, tolerance_uv, max_cells, max_domain_cells, |_, _| Ok(false),
+    )
+}
+
+pub(crate) fn inspect_boundary_with_outside(
+    model: &Model,
+    origin: [f64; 3],
+    direction: [f64; 3],
+    tolerance_uv: f64,
+    max_cells: usize,
+    max_domain_cells: usize,
+    mut excludes: impl FnMut(usize, [[f64; 2]; 2]) -> Result<bool>,
+) -> Result<SegmentReport> {
+    // FaceDomain uses each authored pcurve window. The boundary search does
+    // not need a whole-carrier edge or make a claim about material parity.
+    model.validate_active_edge_geometry()?;
     valid_line(origin, direction, tolerance_uv, max_cells, max_domain_cells)?;
     if model.faces.is_empty() {
         return Err(Error::new(
@@ -68,9 +84,6 @@ pub fn inspect_boundary(
             "Segment boundary audit requires faces",
         ));
     }
-    let domains = (0..model.faces.len())
-        .map(|i| FaceDomain::new(model, i, tolerance_uv))
-        .collect::<Result<Vec<_>>>()?;
     let mut out = SegmentReport {
         boundary_free: false,
         contacts: Vec::new(),
@@ -101,6 +114,15 @@ pub fn inspect_boundary(
         }
         let roots = ray_surface::intersections(s, origin, direction, tolerance_uv, remaining)?;
         out.cells += roots.cells;
+        let mut domain = None;
+        let mut classify = |uv, work| {
+            match ray_parity::classify_authored_face(model, &mut domain, face, uv, tolerance_uv, work) {
+                Err(error) if error.code == "BREP_UNSUPPORTED_OPERATION" && excludes(face, uv)? => {
+                    Ok((Location::Outside, 0))
+                }
+                result => result,
+            }
+        };
         for uv in roots.unresolved {
             if disjoint(ray_surface::parameter_bounds(s, uv, origin, direction)?) {
                 continue;
@@ -114,9 +136,9 @@ pub fn inspect_boundary(
                 });
                 continue;
             }
-            let domain = domains[face].classify(uv, remaining.min(4096))?;
-            out.domain_cells += domain.cells;
-            if domain.location != Location::Outside {
+            let (location, cells) = classify(uv, remaining.min(4096))?;
+            out.domain_cells += cells;
+            if location != Location::Outside {
                 out.unresolved.push(ray_parity::Unresolved {
                     face,
                     uv,
@@ -137,12 +159,12 @@ pub fn inspect_boundary(
                 });
                 continue;
             }
-            let domain = domains[face].classify(root.uv, remaining.min(4096))?;
-            out.domain_cells += domain.cells;
-            if domain.location == Location::Outside {
+            let (location, cells) = classify(root.uv, remaining.min(4096))?;
+            out.domain_cells += cells;
+            if location == Location::Outside {
                 continue;
             }
-            if domain.location != Location::Inside {
+            if location != Location::Inside {
                 out.unresolved.push(ray_parity::Unresolved {
                     face,
                     uv: root.uv,
@@ -241,6 +263,84 @@ pub fn inspect(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn material_diagnostics_observe_independent_active_edge_and_pcurve_windows() {
+        let mut model = crate::cuboid([0.; 3], [10.; 3]).unwrap();
+        let edge = 0;
+        let original = model.edges[edge].curve.clone();
+        let a = &original.control_points[0];
+        let b = &original.control_points[1];
+        let extended = |t: f64| a.iter().zip(b).map(|(a, b)| a + t * (b - a)).collect();
+        model.edges[edge].curve =
+            crate::Curve::from_polyline(vec![extended(-0.5), extended(1.5)]).unwrap();
+        for coedge in model.loops.iter_mut().flat_map(|wire| &mut wire.coedges) {
+            if coedge.edge == edge {
+                let pcurve = coedge.pcurve.reverse().unwrap();
+                let [start, end] = pcurve.domain();
+                *coedge = crate::Coedge::new(edge, coedge.reversed, pcurve)
+                    .with_edge_interval(brep_topology::CoedgeTrim {
+                        curve_parameter: [0.25, 0.75],
+                        pcurve_parameter: [end, start],
+                        periodic_lift: [[0; 2]; 2],
+                    })
+                    .unwrap();
+            }
+        }
+        assert!(model.validate().is_err());
+        let report =
+            inspect_boundary(&model, [-1., 5., 5.], [12., 0., 0.], 1e-8, 10_000, 100_000)
+                .unwrap();
+        assert!(report.unresolved.is_empty());
+        assert_eq!(report.contacts.len(), 2);
+        for t in [1. / 12., 11. / 12.] {
+            assert!(report.contacts.iter().any(|c| c.parameter[0] <= t && t <= c.parameter[1]));
+        }
+        let clearance = crate::shell_distance::distance_between_face_sets(
+            &model,
+            &[report.contacts[0].face],
+            &model,
+            &[report.contacts[1].face],
+            crate::shell_distance::DistanceLimits {
+                tolerance_mm: 1e-6,
+                tolerance_uv: 1e-8,
+                max_cells: 10_000,
+                max_domain_cells: 100_000,
+            },
+        )
+        .unwrap();
+        assert!((10. - 1e-6..=10.).contains(&clearance.lower_bound_mm));
+        let ray = crate::ray_parity::classify_ray(
+            &model, [5.; 3], [1., 0.2, 0.1], 1e-8, 10_000, 100_000,
+        )
+        .unwrap();
+        assert_eq!(ray.parity, Some(true));
+        let outside = crate::ray_parity::classify_point(
+            &model, [-1., 5., 5.], &[[1., 0.1, 0.2]], 1e-8, 10_000, 100_000,
+        )
+        .unwrap();
+        assert_eq!(outside.parity, Some(false));
+        let oriented = crate::shell_orientation::inspect_trimmed(
+            &model,
+            [5.; 3],
+            [-0.1, 0.2, -1.],
+            1e-8,
+            crate::shell_orientation::RayBudget {
+                max_cells: 10_000,
+                max_domain_cells: 100_000,
+                max_spans: 100,
+            },
+            1000,
+        )
+        .unwrap();
+        let crossing_face = &model.faces[oriented.chart.face.unwrap()];
+        assert!(model.loops[crossing_face.outer].coedges.iter().any(|c| c.edge == edge));
+        assert_eq!(oriented.outward, Some(true));
+        let trims = crate::face_domain::audit_trim_regions(&model, 1e-8, 1000, 10_000, 100_000)
+            .unwrap();
+        assert!(trims.all_valid);
+    }
+
     pub(crate) fn limits() -> Limits {
         Limits {
             volume: volume_validity::Limits {

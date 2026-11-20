@@ -254,7 +254,11 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
   const displayCache = new SolidDisplayCache()
 
   const displayWorker = createSolidPreviewWorker()
-  const displayQueue = new SolidDisplayQueue(displayWorker, displayCache)
+  const displayQueue = new SolidDisplayQueue({
+    run: job => displayWorker.run(job),
+    runBatch: job => displayWorker.run(job),
+    cancel: () => displayWorker.cancel(),
+  }, displayCache)
   const displayVersion = ref(0)
   const displayPending = ref(false)
   let displayGeneration = 0

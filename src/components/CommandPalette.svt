@@ -171,6 +171,7 @@ function handleKeydown(event: KeyboardEvent) {
           :aria-setsize="filteredCommands.length"
           :aria-describedby="!isPaletteCommandEnabled(command) ? reasonId(index) : undefined"
           :data-palette-index="index"
+          :data-command-id="command.id"
           @pointermove="activatePointer(index)"
           @click="execute(command)"
         >

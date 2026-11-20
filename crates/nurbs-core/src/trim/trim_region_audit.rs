@@ -20,6 +20,15 @@ fn classify(domain:&TrimDomain,p:[f64;2],out:&mut Report,max:usize)->Result<Opti
     Ok(Some((r.location,r.winding)))
 }
 pub fn inspect(loops:&[Vec<Curve>],tolerance_uv:f64,max_pairs:usize,max_cells:usize,max_domain_cells:usize)->Result<Report>{
+    inspect_impl(loops,tolerance_uv,max_pairs,max_cells,max_domain_cells,usize::MAX)
+}
+/// Share one cell allowance between the spatial stage and the following
+/// domain stage; either can use the work not spent by the other.
+pub fn inspect_shared(loops:&[Vec<Curve>],tolerance_uv:f64,max_pairs:usize,total_cells:usize)->Result<Report>{
+    check((1..=1000000).contains(&total_cells),"Invalid shared trim cell allowance")?;
+    inspect_impl(loops,tolerance_uv,max_pairs,total_cells.min(100000),total_cells,total_cells)
+}
+fn inspect_impl(loops:&[Vec<Curve>],tolerance_uv:f64,max_pairs:usize,max_cells:usize,max_domain_cells:usize,total_cells:usize)->Result<Report>{
     let count=loops.iter().map(Vec::len).sum::<usize>();
     check((1..=16).contains(&loops.len()) && count<=256 && loops.iter().all(|l|l.len()>=2)
         && (1..=100000).contains(&max_pairs) && (1..=100000).contains(&max_cells)
@@ -51,6 +60,7 @@ pub fn inspect(loops:&[Vec<Curve>],tolerance_uv:f64,max_pairs:usize,max_cells:us
             if r.distance_interval_mm[0]<=0. {out.problem_loops=Some([a,b]);return Ok(out);}
         }}
     }}
+    let max_domain_cells = max_domain_cells.min(total_cells - out.cells);
     let domains=loops.iter().map(|l|TrimDomain::new(std::slice::from_ref(l),tolerance_uv)).collect::<Result<Vec<_>>>()?;
     out.reason="loop-interior-unproven";
     // A successful interval winding query proves an interior witness; failure

@@ -307,6 +307,20 @@ fn complete_after_boundary(
                 }
             }
         }
+        // Two trimmed caps can enclose a small lens far from the centres of
+        // their full carriers. A point near its seam centroid proposes a ray;
+        // only the original trimmed crossings and normal sign decide orientation.
+        if shell.faces.len() == 2 && shell.vertices.len() >= 3 {
+            let count = shell.vertices.len() as f64;
+            let center: [f64;3] = std::array::from_fn(|k|
+                shell.vertices.iter().map(|v| v.point[k] / count).sum());
+            let origin = std::array::from_fn(|k|
+                center[k] * 0.81 + shell.vertices[0].point[k] * 0.12
+                + shell.vertices[1].point[k] * 0.07);
+            if origin.iter().all(|x| x.is_finite()) {
+                rays.push((origin,[0.137,0.283,1.]));
+            }
+        }
         let ray_count = rays.len();
         for (attempt, (origin, direction)) in rays.into_iter().enumerate() {
             let cells = limits.orientation_cells - out.orientation_cells;

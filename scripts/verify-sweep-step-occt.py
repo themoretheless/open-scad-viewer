@@ -18,7 +18,12 @@ from OCP.TopAbs import TopAbs_FACE, TopAbs_SOLID, TopAbs_SHELL, TopAbs_WIRE, Top
 from OCP.TopExp import TopExp_Explorer, TopExp
 from OCP.BRep import BRep_Tool
 from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
-from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher
+try:
+    from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as EdgeFaceMap
+except ModuleNotFoundError as error:
+    if error.name != 'OCP.collections':
+        raise
+    from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape as EdgeFaceMap
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
 from OCP.GeomAbs import GeomAbs_Line, GeomAbs_BSplineCurve, GeomAbs_BSplineSurface
@@ -239,7 +244,7 @@ for case_index, case in enumerate(manifest['cases'], start=1):
             for actual, expected in [(du.Coord(), sample['du']), (dv.Coord(), sample['dv'])]:
                 derivative_error = max(derivative_error, max(abs(a-b) for a,b in zip(actual,expected)))
     surface_preserved = bool(case['wallSamples']) and max(surface_error, derivative_error) <= case['surfaceToleranceMm']
-    edge_faces = IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher()
+    edge_faces = EdgeFaceMap()
     TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, edge_faces)
     edge_uses = [edge_faces.FindFromIndex(i).Size() for i in range(1,edge_faces.Extent()+1)]
     imported_curves = [BRepAdaptor_Curve(TopoDS.Edge(edge_faces.FindKey(i))) for i in range(1,edge_faces.Extent()+1)]

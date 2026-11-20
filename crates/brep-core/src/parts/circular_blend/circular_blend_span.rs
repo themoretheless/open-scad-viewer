@@ -5,7 +5,7 @@ pub struct CircularBlendSpan {
     pub plane_contact: Curve,
     pub cylinder_contact: Curve,
     pub surface: Surface,
-    pub(super) radius_law: [f64; 4],
+    pub(super) radius_law: Vec<f64>,
     pub(super) cylinder_height: f64,
     pub(super) cylinder_radius: f64,
 }
@@ -24,13 +24,13 @@ pub struct CircularBlendBoundary {
 }
 
 impl CircularBlendSpan {
-    /// Original cubic radius coefficients for independent body-face admission.
+    /// Original Bernstein radius coefficients for independent body-face admission.
     pub fn radius_curve(&self) -> Curve {
         Curve {
-            degree: 3,
-            knots: vec![0., 0., 0., 0., 1., 1., 1., 1.],
+            degree: self.radius_law.len() - 1,
+            knots: [vec![0.; self.radius_law.len()], vec![1.; self.radius_law.len()]].concat(),
             control_points: self.radius_law.iter().map(|&r| vec![r, 0.]).collect(),
-            weights: vec![1.; 4],
+            weights: vec![1.; self.radius_law.len()],
             periodic: false,
         }
     }
@@ -81,7 +81,7 @@ impl CircularBlendSpan {
         trimmed_cylinder(
             &self.cylinder_contact,
             self.cylinder_height,
-            self.radius_law,
+            &self.radius_law,
             tolerance_mm,
         )
     }
@@ -98,7 +98,7 @@ impl CircularBlendSpan {
             &self.cylinder_contact,
             self.cylinder_radius,
             self.cylinder_height,
-            self.radius_law,
+            &self.radius_law,
             inner_radius,
             tolerance_mm,
         )
@@ -236,7 +236,7 @@ impl CircularBlendSpan {
 pub(super) fn trimmed_cylinder(
     rail: &Curve,
     height: f64,
-    _radius_law: [f64; 4],
+    _radius_law: impl AsRef<[f64]>,
     tolerance_mm: f64,
 ) -> Result<crate::Model> {
     if !height.is_finite()||height<=0.||rail.control_points.iter().any(|p|p[2]<=0.||p[2]>height){return Err(invalid("Cylinder contact rail must stay strictly above the bottom and below its declared height"));}
@@ -304,11 +304,11 @@ pub(super) fn trimmed_plane(
     angular: &Curve,
     radius: f64,
     height: f64,
-    radius_law: [f64; 4],
+    radius_law: impl AsRef<[f64]>,
     inner_radius: f64,
     tolerance_mm: f64,
 ) -> Result<crate::Model> {
-    let maximum = radius_law.iter().copied().fold(0., f64::max);
+    let maximum = radius_law.as_ref().iter().copied().fold(0., f64::max);
     if !inner_radius.is_finite() || inner_radius <= 0. || inner_radius >= radius - maximum {
         return Err(invalid(
             "Planar blend trim requires an inner circle strictly inside the contact rail",

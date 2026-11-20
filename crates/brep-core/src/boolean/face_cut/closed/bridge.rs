@@ -95,10 +95,10 @@ pub(crate) fn partition_bridges_with_tolerances(
     rings[1].extend(arc(source, p.loops[1], p.indices[1][1], p.indices[0][1]));
     rings[1].extend(traversal(&paths[0], offsets[0], !p.ab_forward[0])?);
     rings[1].extend(arc(source, p.loops[0], p.indices[0][0], p.indices[1][0]));
-    let curves = |ring: &[Coedge]| ring.iter().map(|c| c.pcurve.clone()).collect::<Vec<_>>();
+    let curves = |ring: &[Coedge]| contour_curves(ring, p.active_edges);
     let signs = [
-        audit(&[curves(&rings[0])], tolerance_uv, &mut work, limits)?,
-        audit(&[curves(&rings[1])], tolerance_uv, &mut work, limits)?,
+        audit(&[curves(&rings[0])?], tolerance_uv, &mut work, limits)?,
+        audit(&[curves(&rings[1])?], tolerance_uv, &mut work, limits)?,
     ];
     let outer = p.loops[0] == face.outer;
     let ring_order = if outer {
@@ -120,14 +120,14 @@ pub(crate) fn partition_bridges_with_tolerances(
         }
     };
     let mut regions = if outer {
-        [vec![curves(&rings[0])], vec![curves(&rings[1])]]
+        [vec![curves(&rings[0])?], vec![curves(&rings[1])?]]
     } else {
         [
             vec![
-                curves(&source.loops[face.outer].coedges),
-                curves(&rings[ring_order[0]]),
+                curves(&source.loops[face.outer].coedges)?,
+                curves(&rings[ring_order[0]])?,
             ],
-            vec![curves(&rings[ring_order[1]])],
+            vec![curves(&rings[ring_order[1]])?],
         ]
     };
     for region in &regions {
@@ -139,7 +139,7 @@ pub(crate) fn partition_bridges_with_tolerances(
     }
     let mut holes = [Vec::new(), Vec::new()];
     for &wire in face.holes.iter().filter(|w| !p.loops.contains(w)) {
-        let h = curves(&source.loops[wire].coedges);
+        let h = curves(&source.loops[wire].coedges)?;
         let mut valid = [None; 2];
         for side in 0..2 {
             let mut trial = regions[side].clone();
@@ -236,7 +236,11 @@ pub(crate) fn partition_bridges_with_tolerances(
         children: face_identities.to_vec(),
     });
     model.refresh_change_set(&[source]);
-    model.validate()?;
+    if p.active_edges {
+        model.validate_active_edge_geometry()?;
+    } else {
+        model.validate()?;
+    }
     if !model.persistent_naming_complete() {
         return Err(unproven("Bridge subdivision lost topology naming"));
     }

@@ -1,5 +1,5 @@
 //! Correlated ORIGINAL boundary jets for two independent rational U patches
-//! whose literal weights are constant along each V row. No re-gauged surrogate.
+//! whose three boundary rows each have a constant weight along V. No re-gauged surrogate.
 use super::*;
 type Polynomial = Vec<[I; 3]>;
 #[path = "patch_pair/exact_coefficients.rs"]
@@ -52,7 +52,7 @@ fn evaluate(p: &Polynomial, t: [f64; 2]) -> Result<[I; 3]> {
     }
     Ok(rows[0])
 }
-fn validate(s: &Surface) -> Result<()> {
+fn validate(s: &Surface, end: bool) -> Result<()> {
     s.validate()?;
     let p = s.degree_u;
     let q = s.degree_v;
@@ -68,7 +68,11 @@ fn validate(s: &Surface) -> Result<()> {
             && s.knots_u[p + 1..].iter().all(|&u| u == s.knots_u[p + 1])
             && s.knots_v[..=q].iter().all(|&v| v == s.knots_v[q])
             && s.knots_v[q + 1..].iter().all(|&v| v == s.knots_v[q + 1])
-            && s.weights.iter().all(|row| row.iter().all(|&w| w == row[0])),
+            && (0..3).all(|offset| {
+                // At a clamped endpoint, only these rows enter the value and first two jets.
+                let row = &s.weights[if end { p - offset } else { offset }];
+                row.iter().all(|&w| w == row[0])
+            }),
         "Patch-pair jets require original clamped U cells with common V denominators",
     )
 }
@@ -121,8 +125,8 @@ pub fn inspect_original_patch_pair(
     curvature: f64,
     max_cells: usize,
 ) -> Result<SpanJoinReport> {
-    validate(left)?;
-    validate(right)?;
+    validate(left, true)?;
+    validate(right, false)?;
     check(
         normal.is_finite()
             && (0. ..=2.).contains(&normal)
@@ -321,6 +325,25 @@ mod tests {
         assert!(r.regularity_proven);
         assert!(r.cells <= 200);
         assert_eq!([a, b], before);
+    }
+    #[test]
+    fn distant_weights_do_not_change_clamped_seam_jets() {
+        let [mut a, mut b] = pair();
+        for s in [&mut a, &mut b] {
+            let start = s.knots_u[0];
+            s.degree_u = 4;
+            s.knots_u = [vec![start; 5], vec![start + 1.; 5]].concat();
+            s.control_points = (0..5).map(|i| (0..3)
+                .map(|j| vec![start + i as f64 / 4., j as f64 / 2., 0.]).collect()).collect();
+            s.weights = vec![vec![1.; 3]; 5];
+        }
+        a.weights[1][1] = 0.25;
+        b.weights[3][1] = 2.;
+        let report = inspect_original_patch_pair(&a, &b, 1e-5, 1e-4, 200).unwrap();
+        assert_eq!(report.decision, Decision::WithinTolerance);
+        assert!(report.regularity_proven && report.pending == 0);
+        b.weights[2][1] = 2.;
+        assert!(inspect_original_patch_pair(&a, &b, 1e-5, 1e-4, 200).is_err());
     }
     #[test]
     fn curved_original_join_and_curvature_only_defect_are_distinguished() {

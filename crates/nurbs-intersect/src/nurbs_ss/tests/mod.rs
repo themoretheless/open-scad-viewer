@@ -770,3 +770,14 @@ fn multispan_ambiguity_coincidence_resource_and_certificate_mutations_refuse() {
         .unwrap();
     assert!(certify_multispan_ss(&high_degree, &plane, [0, 1], &context, 32).is_err());
 }
+
+#[test]
+fn a_transverse_branch_in_an_unresolved_cell_cannot_be_omitted() {
+    let mut source = multispan_wave(2, 2, false, false);
+    // Only the last cell loses its iso-coordinate factor. It still crosses
+    // x=0, and reporting the three surviving fragments would drop part of it.
+    source.control_points[2][2][0] = -0.5;
+    assert!(certify_multispan_ss(
+        &source, &multispan_plane(2.), [0, 1], &ToleranceContext::default_valid(), 32
+    ).is_err());
+}

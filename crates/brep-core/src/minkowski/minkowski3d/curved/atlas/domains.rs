@@ -1,14 +1,14 @@
 //! A checked 3D atlas with exact implicit parameter domains. The parent source
 //! charts and their full seam relations are retained, without algebraic rounding.
 use super::*;
-use crate::profile_certificate::{atlas_roots as roots, ExactRatio, ParameterBranchDecomposition};
+use crate::profile_certificate::{ExactRatio, ParameterBranchDecomposition, atlas_roots as roots};
 mod algebra;
 mod complex;
 mod query;
 use algebra::Bi;
 pub(super) use query::locate;
 pub use query::{
-    check_algebraic_domain_atlas, DomainEvaluation, DomainLocation, VerifiedDomainAtlas,
+    DomainEvaluation, DomainLocation, VerifiedDomainAtlas, check_algebraic_domain_atlas,
 };
 pub type DomainPolynomial = Vec<Vec<ExactRatio>>;
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +70,30 @@ pub(super) fn partition(cuts: &[DomainPolynomial]) -> Result<DomainPartition> {
         .collect::<Result<Vec<_>>>()?;
     let joint = algebra::joint(&decoded)?;
     let arrangement = roots::arrangement_branches(&joint)?;
+    complex::assemble(cuts, &decoded, arrangement)
+}
+/// Height comparisons and footprint lines for a four-carrier vertical overlay.
+pub(super) fn partition_overlay(cuts: &[DomainPolynomial]) -> Result<DomainPartition> {
+    if cuts.len() > 9 {
+        return Err(fail("Graph overlay exceeds its source cut count"));
+    }
+    let decoded = cuts
+        .iter()
+        .map(algebra::decode)
+        .collect::<Result<Vec<_>>>()?;
+    algebra::joint(&decoded)?;
+    let mut factors = vec![
+        vec![vec![Q::zero()], vec![Q::one()]],
+        vec![vec![Q::one()], vec![-Q::one()]],
+        vec![vec![Q::one(), -Q::one()], vec![-Q::one()]],
+    ];
+    factors.extend(
+        decoded
+            .iter()
+            .filter(|p| p.len() > 1 || p.first().is_some_and(|row| row.len() > 1))
+            .cloned(),
+    );
+    let arrangement = roots::arrangement_factored_branches(&factors)?;
     complex::assemble(cuts, &decoded, arrangement)
 }
 pub(super) fn partition_factorized(

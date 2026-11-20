@@ -153,3 +153,102 @@ fn prescribed_paired_radii_match_independent_actual_arm_shape_tensors() {
         );
     }
 }
+
+#[test]
+fn selected_arm_radii_follow_source_ids_in_any_order() {
+    let source = r::six_edge_corner_stock().unwrap();
+    let scale = 138600. / 262144.;
+    let mut selected = Vec::new();
+    for (xy, radius) in [
+        ([0, -12], 2.55),
+        ([0, 12], 2.62),
+        ([-12, 0], 2.72),
+        ([12, 0], 2.84),
+        ([-12, 12], 0.87),
+        ([12, -12], 0.93),
+    ] {
+        let edge = source
+            .edges
+            .iter()
+            .position(|edge| {
+                let pts = edge.vertices.map(|v| &source.vertices[v].point);
+                pts.iter().any(|p| p.as_slice() == [0., 0., 40. * scale])
+                    && pts
+                        .iter()
+                        .any(|p| p[0] == xy[0] as f64 * scale && p[1] == xy[1] as f64 * scale)
+            })
+            .unwrap();
+        selected.push((source.1.edges[edge], radius));
+    }
+    let baseline = r::six_edge_radius_panels([[2.55, 2.62], [2.72, 2.84], [0.87, 0.93]]).unwrap();
+    selected.reverse();
+    let built = r::six_edge_selected_radius_panels(&source, &selected).unwrap();
+    assert_eq!(built.handles, baseline.handles);
+    assert_eq!(built.panels.len(), baseline.panels.len());
+    for (a, b) in built.panels.iter().zip(&baseline.panels) {
+        assert_eq!(a.heights_mm, b.heights_mm);
+        assert_eq!(a.polygon, b.polygon);
+    }
+    let other = source
+        .1
+        .edges
+        .iter()
+        .find(|id| selected.iter().all(|(arm, _)| arm != *id))
+        .unwrap();
+    let mut outside = selected.clone();
+    outside[0].0 = *other;
+    assert!(r::six_edge_selected_radius_panels(&source, &outside).is_err());
+    outside[0].0 = source.1.faces[0];
+    assert!(r::six_edge_selected_radius_panels(&source, &outside).is_err());
+    assert!(r::six_edge_selected_radius_panels(&source, &selected[..5]).is_err());
+    let placement = [
+        [0., -1., 0., 12.],
+        [0., 0., 1., -8.],
+        [-1., 0., 0., 3.],
+        [0., 0., 0., 1.],
+    ];
+    let placed = brep_core::transform::affine(&source, placement).unwrap();
+    let canonical_body = r::six_edge_longitudinal_body_candidate(baseline.handles).unwrap();
+    let expected = brep_core::transform::affine(&canonical_body, placement).unwrap();
+    assert_eq!(
+        r::six_edge_selected_body(&placed, &selected).unwrap(),
+        expected
+    );
+    let scaled = brep_core::transform::affine(
+        &placed,
+        [
+            [2., 0., 0., 0.],
+            [0., 1., 0., 0.],
+            [0., 0., 1., 0.],
+            [0., 0., 0., 1.],
+        ],
+    )
+    .unwrap();
+    assert!(r::six_edge_selected_body(&scaled, &selected).is_err());
+    // Identical vertices and IDs alone cannot authorize replacing another surface.
+    let mut altered = placed.clone();
+    altered.faces[0].surface.control_points[0][0][0] += 0.125;
+    assert!(r::six_edge_selected_body(&altered, &selected).is_err());
+    assert_eq!(placed.1.edges, source.1.edges);
+
+    let (sa, ca) = 0.37_f64.sin_cos();
+    let (sb, cb) = (-0.61_f64).sin_cos();
+    let oblique = [
+        [ca * cb, -sa, ca * sb, 12.],
+        [sa * cb, ca, sa * sb, -8.],
+        [-sb, 0., cb, 3.],
+        [0., 0., 0., 1.],
+    ];
+    let moved = brep_core::transform::affine(&source, oblique).unwrap();
+    let actual = r::six_edge_selected_body(&moved, &selected).unwrap();
+    let expected = brep_core::transform::affine(&canonical_body, oblique).unwrap();
+    assert_eq!(actual.1, expected.1);
+    for (a, b) in actual.vertices.iter().zip(&expected.vertices) {
+        assert!((0..3).all(|k| (a.point[k] - b.point[k]).abs() < 1e-12));
+    }
+    let mut forged = moved.clone();
+    forged.faces[0].surface.control_points[0][0][0] += 1e-5;
+    assert!(r::six_edge_selected_body(&forged, &selected).is_err());
+    selected[0] = selected[1];
+    assert!(r::six_edge_selected_radius_panels(&source, &selected).is_err());
+}

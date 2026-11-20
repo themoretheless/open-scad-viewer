@@ -67,6 +67,18 @@ impl FlatPoleCertificate<'_> {
     pub fn tensor_coefficient(&self) -> f64 {
         self.tensor
     }
+    /// Endpoint spoke bounds (normal error / t², tensor norm / t) throughout
+    /// the certified radial band. Restrict only the angular coordinate.
+    pub fn spoke_coefficients(&self, angular_end: bool) -> Result<[f64; 2]> {
+        let prepared = prepared::Prepared::new(self.source, self.end, self.axis)?
+            .ok_or_else(|| crate::numeric_err("Flat pole factors unavailable"))?;
+        let coordinate = if angular_end { 1. } else { 0. };
+        let local = bounds::calculate(&prepared, self.band, [coordinate; 2])?;
+        Ok(match local {
+            Some(b) => [self.normal.min(b.normal), self.tensor.min(b.tensor)],
+            None => [self.normal, self.tensor],
+        })
+    }
     pub fn band_normalized(&self) -> f64 {
         self.band
     }

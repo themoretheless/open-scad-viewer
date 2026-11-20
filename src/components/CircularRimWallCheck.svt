@@ -1,0 +1,124 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref, shallowRef, watch } from 'svet'
+import type { DirectBody } from '../app/directModeling'
+import type { CircularRimWallOptions } from '../kernel/geometry/brep'
+import type { MainSolidProgress, MainSolidResults } from '../kernel/mainSolidProtocol'
+import { createSolidPreviewWorker } from '../kernel/solidPreviewWorker'
+
+const props = defineProps<{ body?: DirectBody; edges: number[]; setback: number; ready: boolean; ru: boolean }>()
+const emit = defineEmits<{ qualified: [DirectBody | null] }>()
+const label = (ru: string, en: string) => props.ru ? ru : en
+const worker = createSolidPreviewWorker()
+const open = ref(false)
+const fields = ref(['', '', '', ''])
+const names = computed(() => [
+  label('Точка для проверки оболочки', 'Shell check point'),
+  label('Направление луча', 'Shell ray direction'),
+  label('Начало отрезка', 'Chord start'),
+  label('Смещение до конца', 'Chord displacement'),
+])
+const target = ref<number | ''>('')
+const pending = ref(false)
+const checkingApplication = ref(false)
+const seamProgress = shallowRef<MainSolidProgress | null>(null)
+const error = ref('')
+const audit = shallowRef<MainSolidResults['circularRimWallAudit']['audit'] | null>(null)
+let generation = 0
+
+function parseVector(value: string): [number, number, number] | null {
+  const parts = value.trim().split(/\s+/)
+  if (parts.length !== 3) return null
+  const [x, y, z] = parts
+  if (!x || !y || !z) return null
+  const vector = [x, y, z].map(part => Number(part.replace(',', '.'))) as [number, number, number]
+  return vector.every(Number.isFinite) ? vector : null
+}
+
+function reset() {
+  generation++
+  worker.cancel()
+  pending.value = false
+  error.value = ''
+  audit.value = null
+  emit('qualified', null)
+}
+watch(() => [props.body, props.edges.join(','), props.setback, props.ready, ...fields.value, target.value, open.value], reset, { flush: 'sync' })
+onUnmounted(() => { reset(); worker.dispose() })
+
+async function run(application = false) {
+  if (!props.ready || !props.body || pending.value) return
+  const [seed, ray, origin, direction] = fields.value.map(parseVector)
+  if (!seed || !ray?.some(value => value !== 0) || !origin || !direction?.some(value => value !== 0)) {
+    error.value = label('Введите по три координаты и ненулевые направления.', 'Enter three coordinates per field and nonzero directions.')
+    return
+  }
+  const refineToMm = target.value === '' ? null : target.value
+  if (refineToMm !== null && (!Number.isFinite(refineToMm) || refineToMm <= 0)) {
+    error.value = label('Введите положительную нижнюю границу.', 'Enter a positive target lower bound.')
+    return
+  }
+  const options: CircularRimWallOptions = {
+    orientationRay: [seed, ray], chordRay: [origin, direction], maxSineSquared: 1e-6, refineToMm,
+  }
+  const current = ++generation
+  checkingApplication.value = application
+  seamProgress.value = null
+  emit('qualified', null)
+  pending.value = true
+  error.value = ''
+  audit.value = null
+  try {
+    if (application) {
+      const reply = await worker.run(
+        { kind: 'circularRimApplication', body: props.body, edges: [...props.edges], setback: props.setback, options },
+        { onProgress: update => {
+          if (current === generation) seamProgress.value = update
+        } },
+      )
+      if (current !== generation) return
+      emit('qualified', reply.body)
+      if (!reply.body) error.value = label('G2 ещё не подтверждён. Проверьте геометрию, толщину и швы.', 'G2 is unproven. Check geometry, thickness and seams.')
+      return
+    }
+    const reply = await worker.run({
+      kind: 'circularRimWallAudit', body: props.body, edges: [...props.edges], setback: props.setback, options,
+    })
+    if (current === generation) audit.value = reply.audit
+  } catch {
+    if (current === generation) error.value = label('Проверка не выполнена. Проверьте отрезок и повторите.', 'Check failed. Verify the line and retry.')
+  } finally {
+    if (current === generation) pending.value = false
+  }
+}
+</script>
+
+<template>
+  <button type="button" :aria-expanded="open" @click="open=!open">{{ label('Проверка толщины','Wall thickness check') }}</button>
+  <fieldset v-if="open" class="rim-wall">
+    <legend>{{ label('Минимальная толщина','Minimum wall thickness') }}</legend>
+    <small>{{ label('Задайте точку и луч для проверки оболочки. Измерительный отрезок должен начинаться снаружи и пересекать одну стенку. Ввод XYZ через пробел.','Set a point and ray to check shell orientation. The measurement line starts outside and crosses one wall. Separate XYZ values with spaces.') }}</small>
+    <label v-for="(name,index) in names" :key="index">
+      {{ name }}<input v-model="fields[index]" type="text" :aria-label="name" placeholder="X Y Z" @keydown.enter.prevent.stop="run()">
+    </label>
+    <label>{{ label('Целевая нижняя граница, мм','Target lower bound, mm') }}<input v-model.number="target" type="number" min="0" step="any" @keydown.enter.prevent.stop="run()"></label>
+    <button type="button" :disabled="!ready" :aria-disabled="pending || undefined" @click="run()">{{ error ? label('Повторить проверку','Retry check') : label('Проверить толщину','Check wall thickness') }}</button>
+    <button type="button" :disabled="!ready || pending" @click="run(true)">{{ error && checkingApplication ? label('Повторить подтверждение G2','Retry G2 qualification') : label('Подтвердить G2-скругление','Qualify G2 fillet') }}</button>
+    <button v-if="pending" type="button" @click="reset">{{ label('Отменить проверку','Cancel check') }}</button>
+    <small v-if="pending" role="status">
+      {{ checkingApplication ? label('Подтверждаю G2-скругление…','Qualifying G2 fillet…') : label('Проверяю пары граней…','Checking face pairs…') }}
+      <template v-if="checkingApplication && seamProgress">{{ seamProgress.completed }}/{{ seamProgress.total }}</template>
+    </small>
+    <small v-if="error" role="alert">{{ error }}</small>
+    <output v-if="audit" data-diagnostic="circular-rim-wall-audit">
+      {{ label('Пар граней','Face pairs') }} {{ audit.inspectedPairs }}/{{ audit.totalPairs }} ·
+      <template v-if="audit.intervalMm">{{ audit.intervalMm[0] }} – {{ audit.intervalMm[1] }} {{ label('мм','mm') }}</template>
+      <template v-else>{{ label('Толщина не подтверждена. Измените измерительный отрезок.','Thickness unproven. Change the measurement line.') }}</template>
+    </output>
+  </fieldset>
+</template>
+
+<style scoped>
+.rim-wall { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+.rim-wall label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5rem, 1fr); gap: .5rem; align-items: center; }
+.rim-wall input { min-width: 0; }
+</style>

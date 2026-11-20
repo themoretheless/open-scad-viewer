@@ -10,6 +10,8 @@ pub enum Decision {
     Unresolved,
 }
 pub struct Pair {
+    /// Strongest certified lower bound from the trimmed domains and pole boxes.
+    pub lower_bound_mm: f64,
     pub target_face: usize,
     pub distance: TrimmedDistance,
 }
@@ -28,7 +30,15 @@ pub struct Report {
     pub cells: usize,
     pub domain_cells: usize,
 }
+pub struct AdjacentCandidate {
+    pub target_face: usize,
+    pub shared_edges: Vec<usize>,
+}
+
 pub struct AutomaticReport {
+    /// Angular candidates sharing topological edges with the source. Their
+    /// set distance includes the joint and cannot measure a material chord.
+    pub adjacent_candidates: Vec<AdjacentCandidate>,
     pub selection: crate::wall_opposition::Report,
     /// Clearance to the conservative angular candidate set. If selection is
     /// unresolved, a close candidate is not yet a confirmed opposing wall.
@@ -106,13 +116,54 @@ pub fn inspect_shell(
             domains += r.domain_cells;
             Some(r)
         };
+    let edges_of = |index: usize| {
+        let face = &model.faces[index];
+        std::iter::once(face.outer).chain(face.holes.iter().copied())
+            .flat_map(|wire| model.loops[wire].coedges.iter().map(|c| c.edge))
+    };
+    let source_edges: std::collections::BTreeSet<_> = edges_of(source_face).collect();
+    let mut adjacent_candidates = Vec::new();
+    for &target_face in &selection.candidate_faces {
+        let shared: std::collections::BTreeSet<_> = edges_of(target_face)
+            .filter(|edge| source_edges.contains(edge)).collect();
+        if !shared.is_empty() {
+            adjacent_candidates.push(AdjacentCandidate {
+                target_face, shared_edges: shared.into_iter().collect(),
+            });
+        }
+    }
     Ok(AutomaticReport {
+        adjacent_candidates,
         selection,
         candidate_clearance,
         cells,
         domain_cells: domains,
     })
 }
+// The validated positive-weight surface and every trim lie in the convex
+// hull of the Euclidean poles. Each coordinate interval therefore supplies
+// an independent lower bound on the distance between the original faces.
+fn pole_box(surface: &nurbs_core::surface::Surface) -> [[f64; 2]; 3] {
+    let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
+    for point in surface.control_points.iter().flatten() {
+        for axis in 0..3 {
+            bounds[axis][0] = bounds[axis][0].min(point[axis]);
+            bounds[axis][1] = bounds[axis][1].max(point[axis]);
+        }
+    }
+    bounds
+}
+
+fn coordinate_gap_lower(high: f64, low: f64) -> f64 {
+    if high <= low { return 0.; }
+    let gap = high - low;
+    if !gap.is_finite() { return f64::MAX; }
+    // FastTwoSum with the larger magnitude first recovers the exact
+    // residual. Step down only if rounding increased the separation.
+    let (a, b) = if high.abs() >= low.abs() {(high, -low)} else {(-low, high)};
+    if b - (gap - a) < 0. { gap.next_down() } else { gap }
+}
+
 /// Every selected face contributes to the global lower bound. Unvisited
 /// targets contribute zero, never disappear. An upper bound always points to
 /// an admitted original-face witness in `pairs[witness_pair]`.
@@ -156,6 +207,7 @@ pub fn inspect(
         ));
     }
     let source = FaceDomain::new(model, source_face, tolerance_uv)?;
+    let source_box = pole_box(&model.faces[source_face].surface);
     let mut report = Report {
         source_face,
         target_faces: targets.to_vec(),
@@ -191,7 +243,13 @@ pub fn inspect(
         )?;
         report.cells += distance.cells;
         report.domain_cells += distance.domain_cells;
-        report.lower_bound_mm = report.lower_bound_mm.min(distance.lower_bound_mm);
+        let target_box = pole_box(&model.faces[face].surface);
+        let mut lower = distance.lower_bound_mm;
+        for (a,b) in source_box.into_iter().zip(target_box) {
+            lower = lower.max(coordinate_gap_lower(a[0], b[1]))
+                .max(coordinate_gap_lower(b[0], a[1]));
+        }
+        report.lower_bound_mm = report.lower_bound_mm.min(lower);
         if let Some(upper) = distance.upper_bound_mm {
             if report.upper_bound_mm.is_none_or(|old| upper < old) {
                 report.upper_bound_mm = Some(upper);
@@ -199,6 +257,7 @@ pub fn inspect(
             }
         }
         report.pairs.push(Pair {
+            lower_bound_mm: lower,
             target_face: face,
             distance,
         });
@@ -232,4 +291,16 @@ pub fn inspect(
         Decision::Unresolved
     };
     Ok(report)
+}
+
+#[cfg(test)]
+mod hull_gap_tests {
+    use super::coordinate_gap_lower;
+    #[test]
+    fn exact_threshold_and_below_threshold_stay_distinct() {
+        assert_eq!(coordinate_gap_lower(3., 2.), 1.);
+        assert!(coordinate_gap_lower(1., f64::EPSILON / 4.) < 1.);
+        assert!(coordinate_gap_lower(-f64::EPSILON / 4., -1.) < 1.);
+        assert_eq!(coordinate_gap_lower(0., 2.), 0.);
+    }
 }

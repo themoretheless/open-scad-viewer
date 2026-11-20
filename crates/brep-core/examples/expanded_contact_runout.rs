@@ -27,10 +27,24 @@ fn main() {
         let mut budget=nurbs_core::original_graph_transition::Budget::new(if check_curvature {10_000_000}else{1_000_000}).unwrap();
         let mut exact_panels=Vec::new();let mut preview_error=0f64;
         let mut source_laws=Vec::new();
+        use nurbs_core::original_graph_transition as graph;
+        let build_patch: fn(
+            [&nurbs_core::surface::Surface; 2], &nurbs_core::curve::Curve, &mut graph::Budget,
+        ) -> nurbs_core::Result<graph::Patch> = if std::env::args().any(|a| a == "--convex-g2") {
+            graph::build_convex_g2
+        } else if std::env::args().any(|a| a == "--quadratic-core-g2") {
+            graph::build_quadratic_core_g2
+        } else if std::env::args().any(|a| a == "--flat-core-g2") {
+            graph::build_flat_core_g2
+        } else if std::env::args().any(|a| a == "--sharper-core-g2") {
+            |sources, width, budget| graph::build_curvature_ramp_g2(sources, width, 9, budget)
+        } else {
+            graph::build
+        };
         for width in &proposal.width_segments {
             let law=nurbs_core::original_graph_transition::SourceContactCurvatureLaw::new(supports[0],width,&mut budget).unwrap();
             source_laws.push((exact_panels.len(),law));
-            let patch=if std::env::args().any(|a|a=="--convex-g2"){nurbs_core::original_graph_transition::build_convex_g2(supports,width,&mut budget).unwrap()}else if std::env::args().any(|a|a=="--quadratic-core-g2"){nurbs_core::original_graph_transition::build_quadratic_core_g2(supports,width,&mut budget).unwrap()}else{nurbs_core::original_graph_transition::build(supports,width,&mut budget).unwrap()};
+            let patch = build_patch(supports, width, &mut budget).unwrap();
             assert_eq!(patch.contact_jets(),[true;2]);
             let (_display,error)=patch.preview(&mut budget).unwrap();
             preview_error=preview_error.max(error);exact_panels.push(patch);
@@ -78,7 +92,10 @@ fn main() {
 
             let closed=roof.close_original_shell(&source,plan.edges[0].supports,&mut budget).unwrap();
             let top=closed.topology();
-            assert_eq!((top.faces.len(),top.edges.len(),top.vertices.len()),(27,82,57));
+            assert_eq!(top.faces.len(), 27);
+            // Edge partitions may be compacted when the original supports are
+            // attached. The closed control shell must still have genus zero.
+            assert_eq!(top.vertices.len() + top.faces.len(), top.edges.len() + 2);
             assert!(top.shells[0].closed&&top.bodies.is_empty());
             assert!(closed.geometry().open_edges.is_empty());
             assert_eq!(source,before);
@@ -97,32 +114,81 @@ fn main() {
             let retained=original.retained();let transverse=retained.transverse();let hulls=transverse.hulls();
             println!("source_owned_admitted_proofs pairs={} separated={} transverse={} retained={} original={} unresolved={:?} charts={} proofs_reused=true shared_coefficients={}",hulls.pairs().len(),hulls.separated(),transverse.contacts().len(),retained.contacts().len(),original.contacts().len(),original.unresolved(),original.charts().proven().len(),budget.used());
             assert_eq!(native.original_shell().original_source(),&before);
-            let radius=native.inspect_transition_normal_radius(request.radius_mm,0.001,[[0.,1.],[0.25,0.75]],1000,&mut budget).unwrap();
-            println!("source_owned_normal_radius target_mm={} tolerance_mm=0.001 domain=[[0,1],[0.25,0.75]] declared_direction_within={} reports={:?} shared_coefficients={}",request.radius_mm,radius.declared_direction_within(),radius.reports().iter().map(|(face,r)|(*face,r.decision,r.witness_radius_mm,r.witness_uv,r.coefficient_work)).collect::<Vec<_>>(),budget.used());
+            let inset: f64 = std::env::args().find_map(|arg| {
+                arg.strip_prefix("--radius-band-inset=").map(|value| value.parse().unwrap())
+            }).unwrap_or(0.25);
+            assert!((0.0..0.5).contains(&inset), "Invalid transverse radius-band inset");
+            let radius_domain = [[0., 1.], [inset, 1. - inset]];
+            let radius=native.inspect_transition_normal_radius(request.radius_mm,0.001,radius_domain,1000,&mut budget).unwrap();
+            println!("source_owned_normal_radius target_mm={} tolerance_mm=0.001 domain={radius_domain:?} declared_direction_within={} reports={:?} shared_coefficients={}",request.radius_mm,radius.declared_direction_within(),radius.reports().iter().map(|(face,r)|(*face,r.decision,r.witness_radius_mm,r.witness_uv,r.coefficient_work)).collect::<Vec<_>>(),budget.used());
             if std::env::args().any(|a|a=="--convex-g2") {
                 let core=native.inspect_transition_normal_radius(request.radius_mm,0.001,[[0.,1.],[0.499,0.501]],1000,&mut budget).unwrap();
                 println!("source_owned_convex_core_radius target_mm={} domain=[[0,1],[0.499,0.501]] reports={:?} shared_coefficients={}",request.radius_mm,core.reports().iter().map(|(face,r)|(*face,r.decision)).collect::<Vec<_>>(),budget.used());
             }
             let laws=native.inspect_transition_source_laws(&source_laws,0.001,0.001, 0.001,[[0.,1.],[0.25,0.75]],&mut budget).unwrap();
             println!("source_owned_source_curvature_laws complete={} curvature_tolerance_inverse_mm=0.001 radial_distance_tolerance_mm=0.001 normal_chord_tolerance=0.001 reports={:?} shared_coefficients={}",laws.all_within(),laws.reports().iter().map(|(face,r)|(*face,r.decision,r.source_inverse_radius_range,r.error_inverse_mm,r.radial_distance_error_upper_mm,r.normal_chord_error_upper,r.coefficient_work)).collect::<Vec<_>>(),budget.used());
+            if std::env::args().any(|a| a == "--flat-core-g2") {
+                let mut seam_budget = graph::Budget::new(1_000_000).unwrap();
+                let seams = native.inspect_transition_source_law_seams(
+                    &source_laws, 0.001, 0.001, 0.001, &mut seam_budget,
+                ).unwrap();
+                assert_eq!(seams.reports().len(), proposal.width_segments.len());
+                println!(
+                    "source_owned_source_law_seams within={} reports={:?} diagnostic_coefficients={}",
+                    seams.all_within(),
+                    seams.reports().iter().map(|(face, rails)| (
+                        *face, rails.each_ref().map(|rail| (rail.decision, rail.error_inverse_mm)),
+                    )).collect::<Vec<_>>(),
+                    seam_budget.used(),
+                );
+                let cells_per_face = std::env::args().find_map(|arg| {
+                    arg.strip_prefix("--source-law-cells=").map(|value| value.parse().unwrap())
+                }).unwrap_or(128);
+                let full_domain = [[0., 1.]; 2];
+                let mut full_budget = graph::Budget::new(10_000_000).unwrap();
+                let full = native.inspect_complete_transition_source_laws(
+                    &source_laws, 0.001, 0.001, 0.001, cells_per_face, &mut full_budget,
+                ).unwrap();
+                assert_eq!(full.reports().len(), proposal.width_segments.len());
+                use graph::CurvatureLawDecision::Within;
+                println!(
+                    "source_owned_full_source_law domain={full_domain:?} within={} reports={:?} diagnostic_coefficients={}",
+                    full.all_within(),
+                    full.reports().iter().map(|(face, report)| (
+                        *face, report.decision(), report.cells.len(),
+                        report.cells.iter().filter(|cell| cell.decision != Within)
+                            .map(|cell| (cell.normalized_domain, cell.reason)).collect::<Vec<_>>(),
+                    )).collect::<Vec<_>>(),
+                    full_budget.used(),
+                );
+            }
             let wall=native.inspect_aligned_wall_lower_bound(num_rational::BigRational::from_integer(2.into()),1e-6,378,&mut budget).unwrap();
             println!("source_owned_aligned_wall complete={} minimum_mm={} max_sine_squared={} products={} distance={} normal_excluded={} unresolved={:?} global_unconstrained_thickness=false attained_witness=false shared_coefficients={}",wall.complete(),wall.minimum_mm(),wall.max_sine_squared(),wall.pairs().len(),wall.pairs().iter().filter(|p|p.decision==brep_core::exact_graph_strip::AlignedWallPairDecision::DistanceLowerBound).count(),wall.pairs().iter().filter(|p|p.decision==brep_core::exact_graph_strip::AlignedWallPairDecision::OpposedNormalsExcluded).count(),wall.pairs().iter().filter(|p|p.decision==brep_core::exact_graph_strip::AlignedWallPairDecision::Unresolved).map(|p|p.faces).collect::<Vec<_>>(),budget.used());
             let witness=wall.find_axis_material_witness(&mut budget).unwrap();
             println!("source_owned_aligned_wall_witness {:?} exact_minimum={:?} unconstrained_thickness=false shared_coefficients={}",witness.as_ref().map(|w|(w.axis(),w.faces(),w.length_mm(),w.endpoint_uv(),w.endpoints(),w.excluded_faces().len())),witness.as_ref().and_then(|w|wall.exact_minimum_with(w)),budget.used());
             #[cfg(feature="codec")]
             if std::env::args().any(|a|a=="--frozen-graph-body") {
-                use brep_core::exact_graph_strip::{VolumeBounds,transport::{FrozenGraphVolume,RootCut,VolumeRecipe}};
+                use brep_core::exact_graph_strip::{VolumeBounds,transport::{FrozenGraphVolume,GraphProfile,RootCut,VolumeRecipe}};
                 use num_rational::BigRational as Q;
-                assert!(std::env::args().any(|a|a=="--convex-g2"));
-                let frozen=FrozenGraphVolume::construct(VolumeRecipe{source:source.clone(),supports:plan.edges[0].supports,widths:proposal.width_segments.clone(),cuts:vec![RootCut{root:1,parameter:Q::new(1.into(),3.into())},RootCut{root:1,parameter:Q::new(2.into(),3.into())},RootCut{root:21,parameter:Q::new(1.into(),3.into())}],tolerance_mm:1e-7,bounds:VolumeBounds::new(Q::from_integer(0.into()),Q::from_integer(40.into())).unwrap()},351,&mut budget).unwrap();
+                let profile = if std::env::args().any(|a| a == "--convex-g2") {
+                    GraphProfile::ConvexSix
+                } else if std::env::args().any(|a| a == "--sharper-core-g2") {
+                    GraphProfile::FlatCoreTwentyTwo
+                } else {
+                    assert!(std::env::args().any(|a| a == "--flat-core-g2"));
+                    GraphProfile::FlatCoreEighteen
+                };
+                let mut authoring = graph::Budget::new(10_000_000).unwrap();
+                let frozen=FrozenGraphVolume::construct_profile(VolumeRecipe{source:source.clone(),supports:plan.edges[0].supports,widths:proposal.width_segments.clone(),cuts:vec![RootCut{root:1,parameter:Q::new(1.into(),3.into())},RootCut{root:1,parameter:Q::new(2.into(),3.into())},RootCut{root:21,parameter:Q::new(1.into(),3.into())}],tolerance_mm:1e-7,bounds:VolumeBounds::new(Q::from_integer(0.into()),Q::from_integer(40.into())).unwrap()},profile,Vec::new(),351,&mut authoring).unwrap();
                 assert_eq!(frozen.body().volume(),native.volume());
                 let artifact=frozen.export(4<<20).unwrap();
                 let bytes=value_codec::encode_binary(&artifact).unwrap();
                 let decoded=value_codec::decode_binary(&bytes).unwrap();
-                let restored=FrozenGraphVolume::restore(&decoded,4<<20,351,&mut budget).unwrap();
+                let mut restore = graph::Budget::new(10_000_000).unwrap();
+                let restored=FrozenGraphVolume::restore(&decoded,4<<20,351,&mut restore).unwrap();
                 assert_eq!(restored.export(4<<20).unwrap(),artifact);
                 let top=restored.body().topology();
-                println!("source_owned_frozen_graph_body format={} binary_bytes={} faces={} edges={} vertices={} bodies={} exact_volume_equal=true exact_geometry_equal=true all_pairs_reproved={} application_admitted=false shared_coefficients={}",brep_core::exact_graph_strip::transport::FORMAT,bytes.len(),top.faces.len(),top.edges.len(),top.vertices.len(),top.bodies.len(),restored.body().qualification().embedding().globally_embedded(),budget.used());
+                println!("source_owned_frozen_graph_body format={} binary_bytes={} faces={} edges={} vertices={} bodies={} exact_volume_equal=true exact_geometry_equal=true all_pairs_reproved={} application_admitted=false authoring_coefficients={} restore_coefficients={}",brep_core::exact_graph_strip::transport::FORMAT,bytes.len(),top.faces.len(),top.edges.len(),top.vertices.len(),top.bodies.len(),restored.body().qualification().embedding().globally_embedded(),authoring.used(),restore.used());
             }
             return;
         }

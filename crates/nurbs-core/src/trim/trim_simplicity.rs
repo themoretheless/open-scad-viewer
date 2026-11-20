@@ -636,7 +636,8 @@ pub fn inspect(
                 if budget < initial {
                     false
                 } else {
-                    let r = curve_distance::distance(&curves[a], &curves[b], tolerance_uv, budget)?;
+                    // Loop simplicity only requires a strictly positive lower bound.
+                    let r = curve_distance::prove_separation(&curves[a], &curves[b], tolerance_uv, budget)?;
                     out.cells += r.cells;
                     r.distance_interval_mm[0] > 0.
                 }

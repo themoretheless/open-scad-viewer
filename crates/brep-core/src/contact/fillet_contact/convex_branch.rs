@@ -10,7 +10,7 @@ use num_traits::{FromPrimitive, ToPrimitive, Zero};
 use nurbs_core::{
     Result, curve::Curve, surface::Surface, surface_g2_pcurves, surface_linear_monotonicity,
 };
-use std::collections::BTreeSet;
+use std::{borrow::Cow, collections::BTreeSet};
 type Point = [Q; 2];
 mod source_clock;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,6 +179,8 @@ pub fn inspect(
     if !proven {
         return Ok(out);
     }
+    let domain = source.0.edge_intervals()?[request.edge]
+        .unwrap_or_else(|| source.edges[request.edge].curve.domain());
     let mut intervals = Vec::new();
     for (side, &fi) in e.supports.iter().enumerate() {
         out.reason = "Original UV trim is not one convex straight polygon";
@@ -201,22 +203,42 @@ pub fn inspect(
                 return Ok(out);
             }
             out.uv_work += cost;
-            // This path uses complete authored clocks; partial restrictions
-            // require their own endpoint/clock transaction.
-            if c.trim().is_some_and(|t| t.curve_parameter != source.edges[c.edge].curve.domain()
-                || t.pcurve_parameter != c.pcurve.domain() || t.periodic_lift != [[0; 2]; 2]) {
-                out.reason = "Restricted original trim clock unresolved";
-                return Ok(out);
-            }
-            let affine = segment(&c.pcurve);
-            let Some(s) = affine.clone().or_else(|| source_clock::straight(&c.pcurve)) else {
+            let pc = if c.edge_interval().is_some() {
+                let extra = c.pcurve.control_points.len()
+                    .saturating_mul(c.pcurve.degree.saturating_add(1).saturating_pow(3));
+                if extra > max_uv_work.saturating_sub(out.uv_work) {
+                    out.reason = "Active trim restriction work exhausted";
+                    return Ok(out);
+                }
+                out.uv_work += extra;
+                out.reason = "Active trim needs an exact nonperiodic straight restriction";
+                if c.pcurve.periodic || c.trim().unwrap().periodic_lift != [[0; 2]; 2] {
+                    return Ok(out);
+                }
+                let Ok(pieces) = crate::profile::pcurve_trim::active_pcurves(c) else {
+                    return Ok(out);
+                };
+                let Ok([piece]) = <[_; 1]>::try_from(pieces) else {
+                    return Ok(out);
+                };
+                Cow::Owned(piece)
+            } else {
+                if c.trim().is_some_and(|t| t.curve_parameter != source.edges[c.edge].curve.domain()
+                    || t.pcurve_parameter != c.pcurve.domain() || t.periodic_lift != [[0; 2]; 2]) {
+                    out.reason = "Restricted original trim clock unresolved";
+                    return Ok(out);
+                }
+                Cow::Borrowed(&c.pcurve)
+            };
+            let affine = segment(&pc);
+            let Some(s) = affine.clone().or_else(|| source_clock::straight(&pc)) else {
                 return Ok(out);
             };
             let clock = if affine.is_none() {
                 out.reason = "Original nonlinear trim clock unresolved";
                 let axis = usize::from(s[0][0] == s[1][0]);
                 let r = nurbs_core::curve_coordinate_clock::inspect(
-                    &c.pcurve, axis, max_cells.saturating_sub(out.cells),
+                    &pc, axis, max_cells.saturating_sub(out.cells),
                 )?;
                 out.cells += r.cells;
                 if !r.proven { return Ok(out); }
@@ -224,11 +246,11 @@ pub fn inspect(
             } else { None };
             source_clocks.push(clock);
             if c.edge == request.edge {
-                selected = Some((i, c));
+                selected = Some((i, c, pc));
             }
             segments.push(s);
         }
-        let Some((selected, co)) = selected else {
+        let Some((selected, co, pc)) = selected else {
             return Ok(out);
         };
         let unique: BTreeSet<_> = segments.iter().map(|s| s[0].clone()).collect();
@@ -370,9 +392,9 @@ pub fn inspect(
         } else {
             let ends = if contact_reversed { [points.last().unwrap(), &points[0]] }
                 else { [&points[0], points.last().unwrap()] };
-            let Some(start) = source_clock::inverse(&co.pcurve, free, &ends[0][free],
+            let Some(start) = source_clock::inverse(&pc, free, &ends[0][free],
                 co.reversed, &mut out.uv_work, max_uv_work) else { return Ok(out); };
-            let Some(end) = source_clock::inverse(&co.pcurve, free, &ends[1][free],
+            let Some(end) = source_clock::inverse(&pc, free, &ends[1][free],
                 co.reversed, &mut out.uv_work, max_uv_work) else { return Ok(out); };
             [start, end]
         };
@@ -380,7 +402,6 @@ pub fn inspect(
             out.reason = "Original inverse clock intervals not separated";
             return Ok(out);
         }
-        let domain = source.edges[request.edge].curve.domain();
         let origin = Q::from_f64(domain[0]).unwrap();
         let width = Q::from_f64(domain[1]).unwrap() - &origin;
         out.contacts.push(Ownership {
@@ -406,7 +427,6 @@ pub fn inspect(
         out.reason = "Contacts have no common original-edge interval";
         return Ok(out);
     }
-    let domain = source.edges[request.edge].curve.domain();
     let origin = Q::from_f64(domain[0]).unwrap();
     let width = Q::from_f64(domain[1]).unwrap() - &origin;
     let common = [

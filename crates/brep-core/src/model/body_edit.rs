@@ -136,7 +136,7 @@ fn extract_range(model: &Model, bodies: std::ops::Range<usize>) -> (Model, BTree
     (out, faces)
 }
 
-fn append(out: &mut Model, part: &Model) {
+pub(crate) fn append(out: &mut Model, part: &Model) {
     let (v, e, l, f, s) = (
         out.vertices.len(),
         out.edges.len(),

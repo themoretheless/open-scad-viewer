@@ -37,6 +37,22 @@ impl Budget {
     pub fn used(&self) -> usize {
         self.used
     }
+    /// Give this operation one share of the remaining work and charge only
+    /// what it consumes. Other operations retain their shares even on error.
+    pub fn with_work_share<T>(
+        &mut self,
+        remaining_operations: usize,
+        run: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        check(remaining_operations > 0, "Work sharing needs a remaining operation")?;
+        let mut share = Self {
+            used: 0,
+            limit: (self.limit - self.used).div_ceil(remaining_operations),
+        };
+        let result = run(&mut share);
+        self.charge(share.used)?;
+        result
+    }
     fn charge(&mut self, n: usize) -> Result<()> {
         check(
             n <= self.limit.saturating_sub(self.used),
@@ -322,6 +338,68 @@ pub fn build_quadratic_core_g2(sources:[&Surface;2],width:&Curve,b:&mut Budget)-
 pub fn build_convex_g2(sources: [&Surface; 2], width: &Curve, b: &mut Budget) -> Result<Patch> {
     build_profile(sources, width, vec![Q::one(), ratio(2,3), ratio(1,3),
         ratio(7,15), ratio(1,3), ratio(2,3), Q::one()], b)
+}
+/// Convex G2 profile with a flatter transverse second derivative around the
+/// center. For x = 2v - 1, its second derivative in v is
+/// 4(1 - x²)(1 + x² + x⁴ + x⁶ + x⁸ + x¹⁰ + x¹² + (17/2)x¹⁴).
+/// Radius and full-field curvature still require inspection on the built patch.
+pub fn build_flat_core_g2(sources: [&Surface; 2], width: &Curve, b: &mut Budget) -> Result<Patch> {
+    let half = [
+        (1, 1),
+        (8, 9),
+        (7, 9),
+        (439, 612),
+        (11, 18),
+        (91, 153),
+        (1, 2),
+        (319, 612),
+        (4, 9),
+        (76, 153),
+    ];
+    let profile = half
+        .into_iter()
+        .chain(half[..half.len() - 1].iter().rev().copied())
+        .map(|(n, d)| ratio(n, d))
+        .collect();
+    build_profile(sources, width, profile, b)
+}
+
+/// Exact G2 core with the transverse curvature ramp controlled by its order.
+/// Higher orders keep the quadratic core closer to the rails. Qualification of
+/// the resulting original-support geometry is still required.
+pub fn build_curvature_ramp_g2(
+    sources: [&Surface; 2],
+    width: &Curve,
+    order: usize,
+    b: &mut Budget,
+) -> Result<Patch> {
+    check((1..=12).contains(&order), "Choose bounded curvature ramp order")?;
+    let x = [-Q::one(), Q::one()];
+    let square = product(&x, &x, b)?;
+    let mut power = vec![Q::one()];
+    for _ in 0..order {
+        power = product(&power, &square, b)?;
+    }
+    // phi'' = 4(1-x^(2m)) + 2(2m+3)x^(2m)(1-x²), x=2v-1.
+    // Its integral is exactly four and it vanishes at both contacts.
+    let shoulder = product(&power, &[Q::zero(), ratio(2, 1), Q::zero()], b)?;
+    let power = elevate(&power, shoulder.len() - 1, b)?;
+    let amplitude = Q::from_integer((4 * order + 6).into());
+    let four = Q::from_integer(4.into());
+    let bending = power.iter().zip(&shoulder)
+        .map(|(p, s)| b.keep(&four * (Q::one() - p) + &amplitude * s))
+        .collect::<Result<Vec<_>>>()?;
+    let integrate = |values: &[Q], first: Q, budget: &mut Budget| -> Result<Vec<Q>> {
+        let denominator = Q::from_integer(values.len().into());
+        let mut primitive = vec![first];
+        for value in values {
+            primitive.push(budget.keep(primitive.last().unwrap() + value / &denominator)?);
+        }
+        Ok(primitive)
+    };
+    let slope = integrate(&bending, -ratio(2, 1), b)?;
+    let profile = integrate(&slope, Q::one(), b)?;
+    build_profile(sources, width, profile, b)
 }
 fn build_profile(sources: [&Surface; 2], width: &Curve, profile:Vec<Q>, b: &mut Budget) -> Result<Patch> {
     for s in sources {

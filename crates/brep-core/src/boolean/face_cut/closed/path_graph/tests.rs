@@ -122,6 +122,44 @@ fn three_different_holes_close_one_bridge_cycle_and_compact_only_owned_loops() {
     }
     assert_eq!(m, before);
 }
+
+#[test]
+fn three_contour_cycle_keeps_active_intervals_at_a_path_endpoint() {
+    let (mut source, paths) = fixture();
+    let edge = source.faces[0].holes.iter()
+        .flat_map(|&wire| &source.loops[wire].coedges)
+        .find(|c| source.edges[c.edge].vertices[usize::from(c.reversed)] == paths[0].endpoints[0])
+        .unwrap().edge;
+    let extend = |curve: &Curve| {
+        let point = |t: f64| curve.control_points[0].iter().zip(&curve.control_points[1])
+            .map(|(a, b)| a + t * (b - a)).collect();
+        Curve::from_polyline(vec![point(-0.25), point(1.75)]).unwrap()
+    };
+    let interval = [0.125, 0.625];
+    source.edges[edge].curve = extend(&source.edges[edge].curve);
+    for coedge in source.loops.iter_mut().flat_map(|wire| &mut wire.coedges) {
+        if coedge.edge == edge {
+            *coedge = Coedge::new(edge, coedge.reversed, extend(&coedge.pcurve))
+                .with_edge_interval(brep_topology::CoedgeTrim {
+                    curve_parameter: interval,
+                    pcurve_parameter: interval,
+                    periodic_lift: [[0; 2]; 2],
+                }).unwrap();
+        }
+    }
+    let cut = partition_path_graph(&source, 0, &paths, 1e-8, Default::default()).unwrap();
+    assert_eq!(cut.faces.len(), 2);
+    assert_eq!(cut.model.1.edges[edge], source.1.edges[edge]);
+    assert_eq!(cut.model.edges[edge], source.edges[edge]);
+    let uses = cut.model.loops.iter().flat_map(|wire| &wire.coedges)
+        .filter(|coedge| coedge.edge == edge).collect::<Vec<_>>();
+    assert_eq!(uses.len(), 2);
+    assert!(uses.iter().all(|coedge| coedge.edge_interval() == Some(interval)
+        && coedge.trim().unwrap().pcurve_parameter == interval));
+    let closure = crate::watertight::inspect_active_edges_with_exact(&cut.model, 100_000, 100_000).unwrap();
+    assert_eq!(closure.closure.status, crate::watertight::Closure::WithinTolerance);
+}
+
 #[test]
 fn two_graph_cycles_create_two_caps_and_keep_distinct_path_owner_pairs() {
     let m = crate::cuboid([0.; 3], [10., 8., 12.]).unwrap();

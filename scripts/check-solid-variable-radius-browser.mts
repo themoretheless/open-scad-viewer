@@ -22,7 +22,7 @@ try{
   window.Worker=class extends Native{
    constructor(...args:any[]){super(...args);this.addEventListener('message',(event:any)=>{
     if(w.__holdBodyEdit&&event.data?.kind==='bodyEdit'&&event.data.ok){
-     event.stopImmediatePropagation();const deliver=this.onmessage;w.__lateBodyEdit=()=>deliver?.call(this,event);w.__holdBodyEdit=false
+     event.stopImmediatePropagation();const deliver=this.onmessage;if(typeof deliver!=='function')throw Error('Missing body edit reply handler');w.__lateBodyEdit=()=>deliver.call(this,event);w.__holdBodyEdit=false
     }
    },true)}
    postMessage(message:any,...args:any[]){
@@ -66,7 +66,21 @@ try{
  await solid.getByText('Проект не открыт. Сетка тела повреждена: проверьте координаты вершин и индексы треугольников в JSON или экспортируйте проект заново.',{exact:false}).waitFor()
  assert.deepEqual(await exportDoc('invalid-import-preserved.json'),before)
  await activate(solid.getByRole('button',{name:'Rotated cuboid',exact:true}))
- async function begin(){await activate(solid.getByRole('button',{name:'Рёбра',exact:true}));await ready();await choose(solid.getByRole('combobox',{name:'Выбрать ребро',exact:true}),'0');await activate(page.getByRole('button',{name:'Команды',exact:true}));const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});if(keyboard){await tabTo(search);await page.keyboard.insertText('Скруглить 3D')}else await search.fill('Скруглить 3D');await search.press('Enter');await choose(solid.getByRole('combobox',{name:'Тип скругления',exact:true}),'variable');await fill('Радиус A, мм','0.5 mm');await fill('Радиус B, мм','1.5 mm');await apply.click({trial:true})}
+ async function selectEdges(){
+  const edgeMode=solid.getByRole('button',{name:'Рёбра',exact:true})
+  if(!keyboard){await activate(edgeMode);return}
+  const modes=solid.getByRole('button',{name:/^(Тела|Грани|Вершины|Рёбра)$/})
+  await tabTo(modes.and(solid.locator('[tabindex="0"]')))
+  for(let i=0;i<4;i++){
+   if(await edgeMode.getAttribute('aria-pressed')==='true'){
+    assert.ok(await edgeMode.evaluate((node:HTMLElement)=>node===document.activeElement))
+    return
+   }
+   await page.keyboard.press('ArrowRight')
+  }
+  throw Error('Arrow keys did not select edges')
+ }
+ async function begin(){await selectEdges();await ready();await choose(solid.getByRole('combobox',{name:'Выбрать ребро',exact:true}),'0');await activate(page.getByRole('button',{name:'Команды',exact:true}));const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});if(keyboard){await tabTo(search);await page.keyboard.insertText('Скруглить 3D')}else await search.fill('Скруглить 3D');await search.press('Enter');await choose(solid.getByRole('combobox',{name:'Тип скругления',exact:true}),'variable');await fill('Радиус A, мм','0.5 mm');await fill('Радиус B, мм','1.5 mm');await apply.click({trial:true})}
  if(process.argv.includes('--faults')){
   await begin();await page.evaluate(()=>{(window as any).__failBodyEdit=true});await fill('Радиус B, мм','1.6 mm')
   const retry=solid.getByRole('button',{name:'Повторить вычисление',exact:true});await retry.waitFor();assert.equal(await apply.isDisabled(),true)

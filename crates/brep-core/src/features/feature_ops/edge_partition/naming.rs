@@ -14,6 +14,8 @@ pub(super) fn assign(
     let old_local = source.1.local_tolerances_mm.get(&id).copied();
     model.1.local_tolerances_mm.remove(&id);
     model.1.sewed_edges.remove(&id);
+    model.1.vertices.resize(model.vertices.len(), id);
+    model.1.edges.resize(model.edges.len(), id);
     for (i, &vertex) in vertices.iter().enumerate() {
         let child = TopoId::derive(
             TopoKind::Vertex,
@@ -22,11 +24,10 @@ pub(super) fn assign(
             &format!("cut-{i}"),
             signature.as_bytes(),
         );
-        model.1.vertices.push(child);
+        model.1.vertices[vertex] = child;
         if let Some(t) = old_local {
             model.1.local_tolerances_mm.insert(child, t);
         }
-        assert_eq!(vertex, model.1.vertices.len() - 1);
     }
     let mut children = Vec::new();
     for (i, &edge) in edges.iter().enumerate() {
@@ -37,11 +38,7 @@ pub(super) fn assign(
             &format!("piece-{i}"),
             signature.as_bytes(),
         );
-        if i == 0 {
-            model.1.edges[edge] = child;
-        } else {
-            model.1.edges.push(child);
-        }
+        model.1.edges[edge] = child;
         children.push(child);
         if let Some(t) = old_local {
             model.1.local_tolerances_mm.insert(child, t);
@@ -83,6 +80,10 @@ pub(super) fn assign(
             change.role = "original-edge-cut-vertex".into();
         }
     }
-    model.validate()?;
+    if model.has_active_edge_intervals() {
+        model.validate_active_edge_geometry()?;
+    } else {
+        model.validate()?;
+    }
     Ok(())
 }

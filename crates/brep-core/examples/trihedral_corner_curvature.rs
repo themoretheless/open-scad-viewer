@@ -60,11 +60,15 @@ fn probe_central_curvature(body: &r::SewnCornerNetworkCandidate, handle: f64) ->
         let u = [s.knots_u[s.degree_u], s.knots_u[s.control_points.len()]];
         let v = [s.knots_v[s.degree_v], s.knots_v[s.control_points[0].len()]];
         let mut samples = Vec::new();
-        for i in 1..32 {
-            for j in 1..32 {
+        // Thin high-curvature bands can sit between the last uniform station and a rail.
+        // Stay inside the chart; the interval evaluator checks actual trim membership.
+        let stations: Vec<_> = (1..32).map(|i| i as f64 / 32.)
+            .chain([0.001, 0.01, 0.99, 0.999]).collect();
+        for &i in &stations {
+            for &j in &stations {
                 let uv = [
-                    u[0] + (u[1] - u[0]) * i as f64 / 32.,
-                    v[0] + (v[1] - v[0]) * j as f64 / 32.,
+                    u[0] + (u[1] - u[0]) * i,
+                    v[0] + (v[1] - v[0]) * j,
                 ];
                 if let Some((gaussian, mean)) = s.evaluate(uv[0], uv[1])?.curvatures() {
                     let curvature = mean.abs() + (mean * mean - gaussian).max(0.).sqrt();
@@ -139,6 +143,8 @@ fn main() -> Result<()> {
     let mut peak_sweeps = 0;
     let mut joint_peak_sweeps = 0;
     let mut window_sweeps = 0;
+    let mut rebuild_four = false;
+    let mut fixed_seams = false;
     let mut post_peak_sweeps = 0;
     let mut post_degree_v = None;
     for arg in std::env::args().skip(1) {
@@ -158,6 +164,10 @@ fn main() -> Result<()> {
             if !runout.is_finite() || runout <= 0. {
                 return Err(Error::new("CORNER_PROBE_INPUT", "Use a positive finite runout"));
             }
+        } else if arg == "--fixed-seam-interiors" {
+            fixed_seams = true;
+        } else if arg == "--rebuild-four" {
+            rebuild_four = true;
         } else if let Some(value) = arg.strip_prefix("--window-sweeps=") {
             window_sweeps = value.parse::<usize>().ok().filter(|n| (1..=256).contains(n))
                 .ok_or_else(|| Error::new("CORNER_PROBE_INPUT", "Use 1 to 256 local curvature sweeps"))?;
@@ -583,9 +593,57 @@ fn main() -> Result<()> {
                             patches = c.refine_shared_curvature_window(&patches, 3, sweeps)?;
                             remaining -= sweeps;
                         }
+                        if rebuild_four {
+                            patches = c.refine_curvature_patch_range(&patches, 1..5, 32)?;
+                        }
+                        if fixed_seams {
+                            let refined = c.refine_coordinated_curvature(&patches[1..5], 64, None)?;
+                            patches[1..5].clone_from_slice(&refined);
+                        }
+                        for (variable, patch, protected_end_rows) in [
+                            ("OSV_CORNER_FACE9_INTERIOR", 3, 3),
+                            ("OSV_CORNER_FACE10_POLE_ZONE", 4, 1),
+                        ] {
+                            let Some(path) = std::env::var_os(variable) else { continue };
+                            let text = std::fs::read_to_string(path)
+                                .map_err(|e| Error::new("CORNER_IMPORT", e.to_string()))?;
+                            let surface: nurbs_core::surface::Surface = value_codec::from_str(&text)
+                                .map_err(|e| Error::new("CORNER_IMPORT", e.to_string()))?;
+                            surface.validate()?;
+                            let source = &mut patches[patch];
+                            let mut expected = source.clone();
+                            for i in 3..source.control_points.len()-protected_end_rows {
+                                for j in 3..source.control_points[i].len()-3 {
+                                    let point = surface.control_points.get(i).and_then(|row| row.get(j))
+                                        .ok_or_else(|| Error::new("CORNER_IMPORT","Missing interior pole"))?;
+                                    if point.len() != 3 || point.iter().any(|x| !(0.0..=10.0).contains(x)) {
+                                        return Err(Error::new("CORNER_IMPORT","Interior pole leaves fixture stock"));
+                                    }
+                                    if i + 3 >= source.control_points.len() && point[2] != source.control_points[i][j][2] {
+                                        return Err(Error::new("CORNER_IMPORT","Pole fan must stay in its tangent plane"));
+                                    }
+                                    expected.control_points[i][j].clone_from(point);
+                                    if patch == 4 && i + 3 < source.control_points.len() {
+                                        expected.weights[i][j] = surface.weights[i][j];
+                                    }
+                                }
+                            }
+                            if expected != surface {
+                                return Err(Error::new("CORNER_IMPORT","Imported surface changes protected boundary jets or basis"));
+                            }
+                            *source = expected;
+                        }
                         if degree9 {
                             match c.sew_network_candidate(&patches,r::CornerSewLimits {cells:100000,exact_work:1000000,trim_pairs:10000,domain_cells:100000}) {
                                 Ok(body)=>{
+                                    if let Some(directory) = std::env::var_os("OSV_SEWN_CORNER_EXPORT_DIR") {
+                                        let path = std::path::PathBuf::from(directory)
+                                            .join(format!("sewn-{handle}-{sweeps}.json"));
+                                        let json = value_codec::to_string(body.model())
+                                            .map_err(|e| Error::new("CORNER_EXPORT", e.to_string()))?;
+                                        std::fs::write(path, json)
+                                            .map_err(|e| Error::new("CORNER_EXPORT", e.to_string()))?;
+                                    }
                                     println!("candidate handle_mm={handle} stage=network_body faces={} edges={} vertices={} bodies={} closed={} cells={} final_g2_seams={} trims_valid={} solid_admitted=false",body.model().faces.len(),body.model().edges.len(),body.model().vertices.len(),body.model().bodies.len(),body.model().shells[0].closed,body.cells,body.final_jets().len(),body.trims().all_valid);
                                     for (i,r) in body.final_jets().iter().enumerate() {println!("candidate handle_mm={handle} stage=network_body_g2 seam={i} decision={:?} normal={:?} tensor={:?} regular={} pending={}",r.decision,r.normal,r.tensor,r.regularity_proven,r.pending);}
                                     for (i, pair) in body.central_faces().windows(2).enumerate() {

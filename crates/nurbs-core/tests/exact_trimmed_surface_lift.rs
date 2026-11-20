@@ -147,3 +147,16 @@ fn physical_trim_clocks_preserve_exact_non_dyadic_normalized_ends() {
         B::Equal
     );
 }
+
+#[test]
+fn literal_iso_carrier_proves_a_trim_with_a_small_work_budget() {
+    let s = plane(1.);
+    let carrier = s.iso(nurbs_core::surface::Axis::V, 0.).unwrap();
+    let mapped = curve(vec![vec![0.125, 0.], vec![0.625, 0.]], vec![1.; 2], [0., 1.]);
+    let proof = verify(&carrier, &mapped, &s, false, [0.125, 0.625], [0., 1.], 128)
+        .unwrap().unwrap();
+    assert_eq!(proof.outcome, B::Equal);
+    assert!(proof.work_used <= 128);
+    assert!(!verify(&carrier, &mapped, &s, false, [0.25, 0.625], [0., 1.], 128)
+        .unwrap().is_some_and(|result| result.outcome == B::Equal));
+}

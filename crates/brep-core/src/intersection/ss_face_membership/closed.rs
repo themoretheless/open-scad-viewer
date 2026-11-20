@@ -2,6 +2,7 @@
 use super::*;
 use crate::face_cut::{self, Segment};
 mod boolean;
+pub(crate) use boolean::try_closed_difference;
 pub use boolean::{
     ClosedGraphBoolean, GraphBooleanComponent, GraphBooleanLimits, GraphBooleanOperation,
     assemble_closed_graph_boolean,

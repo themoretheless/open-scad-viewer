@@ -308,8 +308,8 @@ pub fn exact_convex_prism_fillet(
     exact_prism_fillet(model, edges, radius, true)
 }
 
-/// Constant-radius convex longitudinal rounds; holes, concave selected corners,
-/// curved input spans and unresolved boundary separation are refused.
+/// Constant-radius rounds on convex outer longitudinal edges. Recognized through-hole
+/// profiles are retained when their separation survives the round.
 pub fn exact_simple_prism_fillet(
     model: &Model,
     edges: &[usize],

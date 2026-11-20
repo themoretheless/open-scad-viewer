@@ -3,6 +3,9 @@
 //! Only used after exact edge/lift agreement, simple trims and chart injectivity.
 use crate::Model;
 use std::collections::BTreeSet;
+pub(crate) mod planar_quadrant;
+mod shared_height_seam;
+pub use shared_height_seam::{inspect_shared_height_seams, inspect_shared_height_vertices};
 #[derive(Clone, Debug)]
 pub struct Certificate {
     pub faces: [usize; 2],
@@ -155,6 +158,149 @@ pub(crate) fn certify(model: &Model, faces: [usize; 2]) -> Option<Certificate> {
             source_join: None,
         })
     })
+}
+
+/// Certify local contacts between faces whose entire uses still have full
+/// edge clocks. Other faces may have active intervals. Each participating
+/// face must independently pass exact lifts, trim validity and injectivity.
+pub fn inspect_full_edge_contacts(
+    model: &Model,
+    tolerance_uv: f64,
+) -> crate::Result<Vec<Certificate>> {
+    use cad_predicates::BezierIdentity;
+    use nurbs_core::{surface_injectivity, surface_linear_monotonicity, trim_region_audit};
+
+    if model.faces.len() > 64 || !tolerance_uv.is_finite() || tolerance_uv <= 0. {
+        return Err(crate::Error::new(
+            "BREP_INVALID_INPUT",
+            "Full-edge contact audit needs at most 64 faces and positive UV tolerance",
+        ));
+    }
+    let agreement = crate::boundary_agreement::verify_exact_active_edges(model, 1_000_000)?;
+    let mut eligible = Vec::new();
+    for (index, face) in model.faces.iter().enumerate() {
+        let wires = std::iter::once(face.outer).chain(face.holes.iter().copied());
+        let loops: Vec<_> = wires
+            .map(|wire| {
+                model.loops[wire].coedges.iter()
+                    .map(|c| c.trim().is_none().then(|| c.pcurve.clone()))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .collect();
+        let Some(loops) = loops.into_iter().collect::<Option<Vec<_>>>() else {
+            continue;
+        };
+        let uses = agreement.uses.iter().filter(|entry| entry.face == index);
+        if loops.len() > 16
+            || loops.iter().any(|wire| wire.len() < 2)
+            || loops.iter().map(Vec::len).sum::<usize>() > 256
+            || !uses.clone().all(|u| u.decision.as_ref().is_some_and(|d| d.outcome == BezierIdentity::Equal))
+            || uses.count() != loops.iter().map(Vec::len).sum::<usize>()
+        {
+            continue;
+        }
+        let trim = trim_region_audit::inspect(&loops, tolerance_uv, 10_000, 10_000, 100_000)?;
+        if trim.valid != Some(true) || trim.winding.first() != Some(&Some(1)) {
+            continue;
+        }
+        let surface = &face.surface;
+        if surface_injectivity::certify_chart(surface, 1024)?.proven
+            || surface_linear_monotonicity::inspect_candidate(surface, 2048)?.certified
+        {
+            eligible.push(index);
+        }
+    }
+    Ok(eligible.iter().enumerate().flat_map(|(i, &a)| {
+        eligible[i + 1..].iter().filter_map(move |&b| certify(model, [a, b]))
+    }).collect())
+}
+
+/// Prove that two supports on opposite sides of a height plane can meet
+/// only on a full authored edge. A single-span transverse direction with
+/// positive weights binds the entire level set to the clamped boundary.
+pub fn inspect_shared_height_edges(model: &Model) -> crate::Result<Vec<([usize; 2], usize)>> {
+    let contacts: BTreeSet<_> = inspect_height_rows(model)?.into_iter().map(|row| {
+        ([row.face.min(row.other), row.face.max(row.other)], row.edge)
+    }).collect();
+    Ok(contacts.into_iter().collect())
+}
+
+struct HeightRow {
+    face: usize,
+    other: usize,
+    edge: usize,
+    height: f64,
+    sign: f64,
+}
+
+fn inspect_height_rows(model: &Model) -> crate::Result<Vec<HeightRow>> {
+    use cad_predicates::BezierIdentity;
+
+    if model.faces.len() > 64 {
+        return Err(crate::Error::new(
+            "BREP_INVALID_INPUT",
+            "Shared height edge audit needs at most 64 faces",
+        ));
+    }
+    let agreement = crate::boundary_agreement::verify_exact_active_edges(model, 1_000_000)?;
+    let mut edge_owners = vec![Vec::new(); model.edges.len()];
+    for use_ in &agreement.uses {
+        if use_.decision.as_ref().is_some_and(|d| d.outcome == BezierIdentity::Equal) {
+            edge_owners[use_.edge].push(use_);
+        }
+    }
+    let mut contacts = Vec::new();
+    for (edge, owners) in edge_owners.iter().enumerate() {
+        let [a, b] = owners.as_slice() else { continue };
+        if a.face == b.face || model.edges[edge].degenerate {
+            continue;
+        }
+        for (row_use, other_use) in [(*a, *b), (*b, *a)] {
+            let row_face = &model.faces[row_use.face];
+            let surface = &row_face.surface;
+            let coedge = &model.loops[row_use.wire].coedges[row_use.coedge];
+            let pcurve = &coedge.pcurve;
+            if coedge.trim().is_some() || pcurve.degree != 1 || pcurve.periodic
+                || pcurve.control_points.len() != 2 || surface.periodic_u || surface.periodic_v
+                || surface.degree_v == 0 || surface.control_points[0].len() != surface.degree_v + 1
+                || !surface.weights.iter().flatten().all(|&w| w > 0.)
+            {
+                continue;
+            }
+            let u = [surface.knots_u[surface.degree_u], surface.knots_u[surface.control_points.len()]];
+            let v = [surface.knots_v[surface.degree_v], surface.knots_v[surface.degree_v + 1]];
+            let uv = &pcurve.control_points;
+            let row_v = uv[0][1];
+            if row_v != uv[1][1]
+                || !((uv[0][0] == u[0] && uv[1][0] == u[1]) || (uv[0][0] == u[1] && uv[1][0] == u[0]))
+                || !v.contains(&row_v)
+            {
+                continue;
+            }
+            let (at, opposite) = if row_v == v[0] { (0, surface.degree_v) } else { (surface.degree_v, 0) };
+            if !surface.knots_v[..=surface.degree_v].iter().all(|&k| k == v[0])
+                || !surface.knots_v[surface.degree_v + 1..].iter().all(|&k| k == v[1])
+            {
+                continue;
+            }
+            let height = surface.control_points[0][at][2];
+            let other = &model.faces[other_use.face].surface;
+            if !other.weights.iter().flatten().all(|&w| w > 0.)
+                || !surface.control_points.iter().all(|r| r[at][2] == height)
+            {
+                continue;
+            }
+            for sign in [-1., 1.] {
+                if surface.control_points.iter().all(|r| sign * (r[opposite][2] - height) > 0.)
+                    && surface.control_points.iter().flatten().all(|p| sign * (p[2] - height) >= 0.)
+                    && other.control_points.iter().flatten().all(|p| sign * (p[2] - height) <= 0.)
+                {
+                    contacts.push(HeightRow { face: row_use.face, other: other_use.face, edge, height, sign });
+                }
+            }
+        }
+    }
+    Ok(contacts)
 }
 fn certify_original(model: &Model, faces: [usize; 2]) -> Option<Certificate> {
     certify_axis(model, faces)

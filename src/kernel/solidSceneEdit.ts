@@ -78,6 +78,7 @@ export function applySolidSceneEdit(
   document: DirectDocument,
   p: SolidSceneEditOptions,
   instanceCache?: SolidInstanceBatchCache,
+  options?: { deferLinkedTransform?: boolean },
 ): DirectDocument {
   if (p.operation === 'duplicate') {
     const originals = [...document.bodies, ...document.sketches],
@@ -134,11 +135,16 @@ export function applySolidSceneEdit(
         : ([0, 0, 1] as const)
   if (Array.isArray(p.axis) && (p.axis.length !== 3 || !p.axis.every(Number.isFinite) || Math.hypot(...p.axis) < 1e-9))
     throw Error('Invalid transform axis.')
-  if (p.operation === 'transform')
-    return resolveSolidInstances(
-      transformSelection(document, p.ids, [p.x, p.y, p.z], [...axis], p.angle, p.scale),
-      instanceCache,
-    )
+  if (p.operation === 'transform') {
+    const deferLinked = options?.deferLinkedTransform === true && document.bodies.some(body => body.instance)
+    const transformed = transformSelection(document, p.ids, [p.x, p.y, p.z], [...axis], p.angle, p.scale, {
+      shareUnchanged: deferLinked,
+    })
+    // The worker's result validation materializes every referenced instance
+    // from the authoritative source, while also checking coordinate bounds.
+    if (deferLinked) return transformed
+    return resolveSolidInstances(transformed, instanceCache)
+  }
   if (p.operation === 'instance-transform')
     return transformSolidInstance(document, p.id, [p.x, p.y, p.z], [...axis], p.angle, p.scale, instanceCache)
   if (p.operation === 'instance-array')

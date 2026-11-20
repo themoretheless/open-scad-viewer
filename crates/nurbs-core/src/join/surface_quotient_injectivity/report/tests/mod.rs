@@ -91,6 +91,9 @@ fn ruled_ray_ratio_covers_nonunit_domains_and_independent_weight_rows() {
         let original = s.clone();
         let r = certify_ruled_source_frame(&s, end, 16, 16).unwrap();
         assert!(r.proven, "{r:?}");
+        let general = certify_source_frame(&s, end, 16, 16).unwrap();
+        assert!(general.proven, "{general:?}");
+        assert_eq!(general.cells, r.cells);
         assert_eq!(r.cells, 16);
         assert!(r.direction_denominator_lower.unwrap() > 0.);
         assert!(r.angular_derivative_numerator.unwrap()[0] > 0.);
@@ -101,6 +104,7 @@ fn ruled_ray_ratio_covers_nonunit_domains_and_independent_weight_rows() {
 fn ruled_fold_repeated_ray_and_nonconstant_pole_remain_unproven() {
     let mut folded = ruled_surface();
     folded.control_points[1][1] = vec![8., -12., 6.];
+    assert!(!certify_source_frame(&folded, 0, 16, 16).unwrap().proven);
     assert!(
         !certify_ruled_source_frame(&folded, 0, 16, 16)
             .unwrap()
@@ -185,4 +189,30 @@ fn folding_the_transverse_parameter_is_not_hidden_by_a_collapsed_boundary() {
             .unwrap()
             .proven
     );
+}
+
+#[test]
+fn polynomial_direction_cones_require_whole_chart_and_complete_budget() {
+    let mut patch = triangular();
+    patch.degree_u = 9;
+    patch.knots_u = [vec![2.; 10], vec![5.; 10]].concat();
+    patch.degree_v = 2;
+    patch.knots_v = vec![-1., -1., -1., 2., 2., 2.];
+    patch.weights = vec![vec![1.; 3]; 10];
+    patch.control_points = (0..10).map(|i| {
+        let r = f64::from(i);
+        vec![vec![r,-r,0.],vec![r,0.,0.],vec![r,r,0.]]
+    }).collect();
+    for end in [0, 1] {
+        if end == 1 { patch.control_points.reverse(); }
+        let report = certify_source_frame(&patch,end,16,256).unwrap();
+        assert!(report.proven, "{report:?}");
+        let short = certify_source_frame(&patch,end,16,1).unwrap();
+        assert!(!short.proven && short.cells == 1);
+    }
+    // With angular ordinates -r, 0, -r/2, distinct angles coincide.
+    for row in &mut patch.control_points {
+        row[2][1] = -0.5 * row[2][0];
+    }
+    assert!(!certify_source_frame(&patch,1,16,256).unwrap().proven);
 }

@@ -5,7 +5,11 @@ fn main() {
         .nth(1)
         .expect("usage: dump_step_model <file.step>");
     let text = std::fs::read_to_string(&path).expect("read STEP file");
-    let (model, _, _) = cad_step::import_step_v9(&text).expect("import STEP v9");
+    let model = if std::env::args().nth(2).as_deref() == Some("--v10") {
+        cad_step::import_step_v10(&text).expect("import STEP v10").0
+    } else {
+        cad_step::import_step_v9(&text).expect("import STEP v9").0
+    };
     println!(
         "{}",
         value_codec::to_string(&model).expect("serialize model")

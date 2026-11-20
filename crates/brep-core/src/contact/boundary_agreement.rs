@@ -106,7 +106,7 @@ pub(crate) fn verify_for_defects(model: &Model, max_cells: usize) -> Result<Repo
                 let nodes = trim_nodes(model, face, coedge)?;
                 if report.cells < max_cells {
                     let budget = (max_cells - report.cells).min(100_000);
-                    let checked = check_use(model, face, coedge, nodes, budget)?;
+                    let checked = check_use(model, face, coedge, nodes, model.tolerance_mm, budget)?;
                     report.cells += checked.1;
                     entry.status = checked.0;
                     entry.witness = checked.2;
@@ -124,16 +124,26 @@ fn check_use(
     face: &crate::Face,
     coedge: &crate::Coedge,
     nodes: Option<[[f64; 2]; 2]>,
+    tolerance_mm: f64,
     budget: usize,
 ) -> Result<(Status, usize, Option<f64>, Option<[f64; 2]>)> {
-    let checked = if let Some(nodes) = nodes {
+    let checked = if let Some(mut nodes) = nodes {
+        let reverse_world = if coedge.edge_interval().is_some() {
+            if coedge.reversed {
+                let [start, end] = &mut nodes;
+                std::mem::swap(&mut start[0], &mut end[0]);
+            }
+            false
+        } else {
+            coedge.reversed
+        };
         let checked = curve_surface_agreement::verify_parameter_correspondence(
             &model.edges[coedge.edge].curve,
             &coedge.pcurve,
             &face.surface,
             &nodes,
-            coedge.reversed,
-            model.tolerance_mm,
+            reverse_world,
+            tolerance_mm,
             budget,
         )?;
         (checked.status, checked.cells, None, None)
@@ -143,7 +153,7 @@ fn check_use(
             &coedge.pcurve,
             &face.surface,
             coedge.reversed,
-            model.tolerance_mm,
+            tolerance_mm,
             budget,
         )?;
         (
@@ -163,10 +173,41 @@ pub(crate) fn verify_authored_use(
     slot: usize,
     budget: usize,
 ) -> Result<(Status, usize)> {
+    verify_authored_use_at_tolerance(model, face, wire, slot, model.tolerance_mm, budget)
+}
+
+/// Check the declared parameter intervals of one incident edge use.
+pub fn verify_edge_use_at_tolerance(
+    model: &Model,
+    face: usize,
+    wire: usize,
+    slot: usize,
+    tolerance_mm: f64,
+    budget: usize,
+) -> Result<(Status, usize)> {
+    model.validate_boundary_diagnostic_inputs()?;
+    let source_face = model.faces.get(face).ok_or_else(|| Error::new("BREP_USE_INDEX", "Unknown face"))?;
+    if wire != source_face.outer && !source_face.holes.contains(&wire) {
+        return Err(Error::new("BREP_USE_INDEX", "Wire does not belong to face"));
+    }
+    if model.loops[wire].coedges.get(slot).is_none() {
+        return Err(Error::new("BREP_USE_INDEX", "Unknown coedge"));
+    }
+    verify_authored_use_at_tolerance(model, face, wire, slot, tolerance_mm, budget)
+}
+
+pub(crate) fn verify_authored_use_at_tolerance(
+    model: &Model,
+    face: usize,
+    wire: usize,
+    slot: usize,
+    tolerance_mm: f64,
+    budget: usize,
+) -> Result<(Status, usize)> {
     let face = &model.faces[face];
     let coedge = &model.loops[wire].coedges[slot];
     let nodes = trim_nodes(model, face, coedge)?;
-    let checked = check_use(model, face, coedge, nodes, budget)?;
+    let checked = check_use(model, face, coedge, nodes, tolerance_mm, budget)?;
     Ok((checked.0, checked.1))
 }
 #[derive(Clone, Debug)]
@@ -181,17 +222,29 @@ pub struct ExactUse {
     pub wire: usize,
     pub coedge: usize,
     pub edge: usize,
-    /// None for an unsupported representation or an unvisited use.
+    /// None when no whole-curve result was obtained, including an exact point refutation.
     pub decision: Option<cad_predicates::BezierIdentityDecision>,
     /// Point-only diagnostic. Equality here never grants whole-edge identity.
     pub point_witness: Option<ExactPointWitness>,
 }
+#[derive(Clone, Debug)]
+pub struct TrimmedJoinIssue {
+    pub face: usize,
+    pub wire: usize,
+    pub edges: [usize; 2],
+    pub vertex: usize,
+    pub uv_parameters: [f64; 2],
+    /// False indicates an exact mismatch. None indicates insufficient evidence.
+    pub equal: Option<bool>,
+}
+
 #[derive(Clone, Debug)]
 pub struct ExactReport {
     pub all_equal: bool,
     /// Endpoint closure alone does not establish simple trim regions.
     pub joins: Vec<(usize, usize, Option<bool>)>,
     pub all_joins_exact: bool,
+    pub trimmed_join_issues: Vec<TrimmedJoinIssue>,
     pub work: u64,
     pub uses: Vec<ExactUse>,
 }
@@ -210,6 +263,16 @@ impl ExactReport {
 /// not a certificate of valid trim regions, embedding or solid volume.
 pub fn verify_exact(model: &Model, max_work: u64) -> Result<ExactReport> {
     model.validate_boundary_diagnostic_inputs()?;
+    verify_exact_validated(model, max_work)
+}
+
+/// Exact boundary diagnostics for topology with declared active intervals.
+pub fn verify_exact_active_edges(model: &Model, max_work: u64) -> Result<ExactReport> {
+    model.validate_active_edge_geometry()?;
+    verify_exact_validated(model, max_work)
+}
+
+fn verify_exact_validated(model: &Model, max_work: u64) -> Result<ExactReport> {
     if max_work == 0 || max_work > cad_predicates::MAX_WORK {
         return Err(Error::new("BREP_AGREEMENT_BUDGET","Exact boundary work must be in 1..1000000"));
     }
@@ -220,7 +283,7 @@ pub fn verify_exact(model: &Model, max_work: u64) -> Result<ExactReport> {
         .flat_map(|f| std::iter::once(&f.outer).chain(&f.holes))
         .map(|&w| model.loops[w].coedges.len())
         .sum();
-    let mut report=ExactReport{all_equal:true,joins:Vec::with_capacity(total_wires),all_joins_exact:true,work:0,uses:Vec::with_capacity(total_coedges)};
+    let mut report=ExactReport{all_equal:true,joins:Vec::with_capacity(total_wires),all_joins_exact:true,trimmed_join_issues:Vec::new(),work:0,uses:Vec::with_capacity(total_coedges)};
     let mut curves = Vec::new();
     let mut jobs=Vec::new();
     for (face_id,face) in model.faces.iter().enumerate() {
@@ -241,6 +304,21 @@ pub fn verify_exact(model: &Model, max_work: u64) -> Result<ExactReport> {
                     &curves, &ranges, max_work - report.work,
                 )?;
                 report.work += joins.work_used;
+                for (i, equal) in joins.joins.into_iter().enumerate() {
+                    if equal == Some(true) {
+                        continue;
+                    }
+                    let next = (i + 1) % coedges.len();
+                    let incoming = &coedges[i];
+                    report.trimmed_join_issues.push(TrimmedJoinIssue {
+                        face: face_id,
+                        wire,
+                        edges: [incoming.edge, coedges[next].edge],
+                        vertex: model.edges[incoming.edge].vertices[usize::from(!incoming.reversed)],
+                        uv_parameters: [ranges[i][1], ranges[next][0]],
+                        equal,
+                    });
+                }
                 joins.closed
             };
             report.all_joins_exact &= closed==Some(true);
@@ -255,9 +333,46 @@ pub fn verify_exact(model: &Model, max_work: u64) -> Result<ExactReport> {
     // This preserves exact total-work admission and original output ordering.
     jobs.sort_by_key(|(_,face,c)| {
         let s=&model.faces[*face].surface;
-        (c.pcurve.degree!=1,s.degree_u+s.degree_v+c.pcurve.degree+model.edges[c.edge].curve.degree)
+        (c.edge_interval().is_some(), c.pcurve.degree!=1,s.degree_u+s.degree_v+c.pcurve.degree+model.edges[c.edge].curve.degree)
     });
     for (index,face,coedge) in jobs {
+        let curve = &model.edges[coedge.edge].curve;
+        let surface = &model.faces[face].surface;
+        // On a bilinear support an authored world curve often literally copies
+        // the trim's two coordinates. Let the full trace verifier check that
+        // inexpensive case before spending the shared budget on a point probe.
+        // This scheduling hint does not establish agreement.
+        let copied_coordinates = surface.degree_u == 1 && surface.degree_v == 1
+            && curve.control_points.len() == coedge.pcurve.control_points.len()
+            && [[0,1],[1,0],[0,2],[2,0],[1,2],[2,1]].into_iter().any(|[a,b]| {
+                coedge.pcurve.control_points.iter().enumerate().all(|(i,uv)| {
+                    let j = if coedge.reversed {curve.control_points.len()-1-i} else {i};
+                    curve.control_points[j][a] == uv[0] && curve.control_points[j][b] == uv[1]
+                })
+            });
+        // A single biquadratic patch and quadratic trim admit a small complete
+        // composition. Prefer its whole-curve decision on curved supports.
+        let quadratic_composition = surface.degree_u == 2 && surface.degree_v == 2
+            && surface.control_points.len() == 3 && surface.control_points[0].len() == 3
+            && curve.control_points.len() == 3 && coedge.pcurve.control_points.len() == 3
+            && curve.degree == 2 && coedge.pcurve.degree == 2;
+        if !quadratic_composition && !copied_coordinates && coedge.trim().is_none() && curve.degree > 1 && coedge.pcurve.degree > 1 && report.work < max_work {
+            // Refute nonlinear compositions at one exact station before attempting
+            // coefficient expansion. A matching station grants no authority.
+            if let Some(result) = curve_surface_agreement::verify_exact_point(
+                curve, &coedge.pcurve, surface, coedge.reversed, 0.5, max_work - report.work,
+            )? {
+                report.work += result.work_used;
+                if result.point_equality == cad_predicates::BezierIdentity::Different {
+                    report.uses[index].point_witness = Some(ExactPointWitness {
+                        normalized_parameter: 0.5,
+                        result,
+                    });
+                    report.all_equal = false;
+                    continue;
+                }
+            }
+        }
         let decision=if report.work<max_work {
             if let Some(trim)=coedge.trim() {
                 trim_nodes(model,&model.faces[face],coedge)?;
@@ -271,9 +386,17 @@ pub fn verify_exact(model: &Model, max_work: u64) -> Result<ExactReport> {
                         curve, &coedge.pcurve, surface, coedge.reversed, max_work - report.work,
                     )?
                 } else {
+                    let (range, reverse_world) = if let Some(mut active) = coedge.edge_interval() {
+                        if coedge.reversed {
+                            active.reverse();
+                        }
+                        (active, false)
+                    } else {
+                        (trim.curve_parameter, coedge.reversed)
+                    };
                     curve_surface_agreement::verify_exact_trimmed(
-                        curve, &coedge.pcurve, surface, coedge.reversed,
-                        trim.curve_parameter, trim.pcurve_parameter, max_work - report.work,
+                        curve, &coedge.pcurve, surface, reverse_world,
+                        range, trim.pcurve_parameter, max_work - report.work,
                     )?
                 }
             }else{
@@ -648,13 +771,36 @@ pub fn verify_with_exact(
     max_cells: usize,
     max_work: u64,
 ) -> Result<QualifiedReport> {
+    verify_with_exact_impl(model, max_cells, max_work, false)
+}
+
+/// Whole-shell agreement with physical intervals on owned world carriers.
+pub(crate) fn verify_with_exact_active_edges(
+    model: &Model,
+    max_cells: usize,
+    max_work: u64,
+) -> Result<QualifiedReport> {
+    verify_with_exact_impl(model, max_cells, max_work, true)
+}
+
+fn verify_with_exact_impl(
+    model: &Model,
+    max_cells: usize,
+    max_work: u64,
+    active_edges: bool,
+) -> Result<QualifiedReport> {
     if !(1..=1000000).contains(&max_cells) {
         return Err(Error::new(
             "BREP_AGREEMENT_BUDGET",
             "Boundary agreement budget must be in 1..1000000",
         ));
     }
-    let exact = verify_exact(model, max_work)?;
+    let exact = if active_edges {
+        model.validate_active_boundary_diagnostic_inputs()?;
+        verify_exact_validated(model, max_work)?
+    } else {
+        verify_exact(model, max_work)?
+    };
     let mut agreement = Report {
         complete: true,
         cells: 0,
@@ -670,25 +816,28 @@ pub fn verify_with_exact(
             witness: None,
             witness_distance: None,
         };
-        if u.decision
+        let c = &model.loops[u.wire].coedges[u.coedge];
+        let face = &model.faces[u.face];
+        let active = active_edges && c.edge_interval().is_some();
+        let covers_edge = !active_edges || active || c.trim().is_none_or(|trim| {
+            trim.curve_parameter == model.edges[c.edge].curve.domain()
+                && trim.pcurve_parameter == c.pcurve.domain()
+        });
+        if covers_edge && u.decision
             .as_ref()
             .is_some_and(|p| p.outcome == cad_predicates::BezierIdentity::Equal)
         {
             entry.status = Status::WithinTolerance;
         } else if agreement.cells < max_cells {
-            let c = &model.loops[u.wire].coedges[u.coedge];
-            let proof = curve_surface_agreement::verify(
-                &model.edges[c.edge].curve,
-                &c.pcurve,
-                &model.faces[u.face].surface,
-                c.reversed,
-                model.tolerance_mm,
+            let nodes = if active { trim_nodes(model, face, c)? } else { None };
+            let (status, cells, witness, witness_distance) = check_use(
+                model, face, c, nodes, model.tolerance_mm,
                 (max_cells - agreement.cells).min(100000),
             )?;
-            agreement.cells += proof.cells;
-            entry.status = proof.status;
-            entry.witness = proof.witness;
-            entry.witness_distance = proof.witness_distance;
+            agreement.cells += cells;
+            entry.status = status;
+            entry.witness = witness;
+            entry.witness_distance = witness_distance;
         }
         agreement.complete &= entry.status == Status::WithinTolerance;
         agreement.uses.push(entry);

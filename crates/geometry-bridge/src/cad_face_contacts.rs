@@ -394,6 +394,27 @@ fn diagnose_inner(v: Value, combined: bool) -> Result<Value> {
                 "contractionUpper":r.contraction_upper,"spans":r.spans,"reason":r.reason}))
         })).collect::<Vec<_>>());
     }
+    if combined && v.get("contactLocality").and_then(Value::as_bool)==Some(true) {
+        let max_spans: usize = field(&v, "maxSpans")?;
+        let budget = Limits {
+            cells: limits.cells.min(100_000),
+            domain_cells: limits.domain_cells.min(1_000_000),
+            cells_per_pair: limits.cells_per_pair.min(1000),
+            domain_cells_per_pair: limits.domain_cells_per_pair.min(10_000),
+            ..limits
+        };
+        let qualified = brep_core::self_intersection::inspect_qualified(
+            &model,tolerance_uv,max_spans.min((budget.cells/2).max(1)),budget,1_000_000,
+        )?;
+        output["contactLocality"]=json!({
+            "proven":qualified.tolerance_contact_locality_proven,
+            "injective":qualified.faces.all_faces_injective,
+            "unvisited":qualified.pairs.total_pairs-qualified.pairs.pairs.len()-qualified.pairs.grouped_pairs,
+            "unresolved":qualified.unresolved,"interiorContacts":qualified.interior_contacts,
+            "localized":qualified.localized.iter().map(|p|json!({"faces":p.faces,"edges":p.owned_edges,
+                "vertex":p.owned_vertex,"upperMm":p.distance_upper_mm})).collect::<Vec<_>>()
+        });
+    }
     if let Some(evidence) = embedding_evidence {
         output["boundaryEmbedding"] = evidence;
     }

@@ -1,0 +1,89 @@
+<script setup lang="ts">
+import {computed,onUnmounted,ref,shallowRef,toRaw,watch} from 'svet'
+import type {NurbsBrep} from '../kernel/geometry/brep/core'
+import {createSolidPreviewWorker} from '../kernel/solidPreviewWorker'
+import type {SixArmBody} from '../kernel/sixArmPreview'
+const props=defineProps<{model:NurbsBrep;edges:number[];ru:boolean}>()
+const emit=defineEmits<{fault:[active:boolean];display:[lines:[number,number,number][][]];apply:[body:SixArmBody,source:NurbsBrep]}>()
+const label=(ru:string,en:string)=>props.ru?ru:en
+const arms=computed(()=>props.edges.map(index=>({index,id:props.model.topologyIds?.edges[index]})))
+const radii=ref<Record<string,string>>({})
+const pending=ref(false),error=ref(''),ready=ref(false)
+const worker=createSolidPreviewWorker()
+const failedEdges=shallowRef(new Set<string>())
+const selectedSeam=ref(''),checkMessage=ref(''),checkFailed=ref(false)
+
+const body=shallowRef<SixArmBody|null>(null)
+const seamOptions=computed(()=>{
+ const result=body.value,ids=result?.model.topologyIds
+ if(!result?.roofSeams||!ids)return []
+ return result.roofSeams.map(seam=>({id:seam.edgeId,index:ids.edges.indexOf(seam.edgeId),
+  faces:seam.faceIds.map(id=>ids.faces.indexOf(id)+1).join(', ')}))
+})
+function showSeam(event:Event){displaySeam((event.target as HTMLSelectElement).value)}
+function displaySeam(id:string){
+ const result=body.value
+ if(!result)return
+ selectedSeam.value=id;emit('fault',failedEdges.value.has(id))
+ const index=result.model.topologyIds?.edges.indexOf(id)??-1
+ emit('display',index>=0?[result.lines[index]!]:result.lines)
+}
+let generation=0
+function cancel(){failedEdges.value=new Set();emit('fault',false);selectedSeam.value='';checkMessage.value='';checkFailed.value=false;generation++;body.value=null;worker.cancel();pending.value=false;ready.value=false;error.value='';emit('display',[])}
+watch(()=>[props.model,arms.value.map(a=>a.id).join(','),radii.value],cancel,{deep:true,flush:'sync'})
+onUnmounted(()=>{cancel();worker.dispose()})
+const canRun=computed(()=>arms.value.length===6&&arms.value.every(a=>a.id&&Number.isFinite(Number(radii.value[a.id]))&&Number(radii.value[a.id])>0))
+async function run(){
+ if(!canRun.value)return
+ cancel();const token=generation;pending.value=true
+ try{
+  const request={model:structuredClone(toRaw(props.model)),arms:arms.value.map(a=>({edgeId:a.id!,radiusMm:Number(radii.value[a.id!])}))}
+  const result=await worker.run({kind:'sixArmBody',request})
+  if(token!==generation)return
+  body.value=result;emit('display',result.lines);ready.value=true
+ }catch(e){if(token===generation)error.value=e instanceof Error?e.message:String(e)}
+ finally{if(token===generation)pending.value=false}
+}
+async function checkSeams(){
+ const result=body.value
+ if(!result?.roofSeams||pending.value)return
+ const token=++generation
+ pending.value=true;checkMessage.value='';error.value=''
+ try {
+  const report=await worker.run({kind:'sixArmCheck',model:structuredClone(toRaw(result.model)),edgeIds:result.roofSeams.map(s=>s.edgeId)})
+  if(token!==generation)return
+  const failures=report.seams.filter(s=>!s.positionPassed||!s.normalPassed||!s.curvaturePassed)
+  failedEdges.value=new Set(failures.map(s=>s.edgeId))
+  emit('fault',failedEdges.value.has(selectedSeam.value))
+  const first=failures[0]
+  checkFailed.value=!!first
+  if(first){
+   displaySeam(first.edgeId)
+   const edge=(result.model.topologyIds?.edges.indexOf(first.edgeId)??-1)+1
+   const reason=!first.positionPassed?label('положение','position'):!first.normalPassed?label('касание','tangency'):label('кривизну','curvature')
+   checkMessage.value=label(`Ребро ${edge}: проверьте ${reason}. Измените радиус и повторите проверку.`,`Edge ${edge}: check ${reason}. Adjust the radius and retry.`)
+  }else checkMessage.value=label('G2 подтверждён на 45 швах','G2 verified on 45 seams')
+ }catch(e){if(token===generation){checkFailed.value=true;error.value=e instanceof Error?e.message:String(e)}}
+ finally{if(token===generation)pending.value=false}
+}
+function applyBody(){if(body.value&&!pending.value&&!checkFailed.value){emit('apply',body.value,props.model);cancel()}}
+</script>
+<template>
+ <fieldset data-testid="six-arm-preview" @keydown.esc.stop.prevent="cancel">
+  <legend>{{label('Шестирёберный угол · предпросмотр','Six-edge corner preview')}}</legend>
+  <label v-for="a in arms" :key="a.id">{{label('Ребро','Edge')}} {{a.index+1}} · {{label('радиус, мм','radius, mm')}}
+   <input v-if="a.id" type="number" min="0" step="any" v-model="radii[a.id]" @keydown.enter.stop.prevent="run" />
+  </label>
+  <button type="button" :disabled="!canRun||pending" @click="run">{{error&&!body?label('Повторить','Retry'):label('Предпросмотр','Preview')}}</button>
+  <label v-if="seamOptions.length">{{label('Показать шов','Show seam')}}
+   <select :value="selectedSeam" @change="showSeam">
+    <option value="">{{label('Весь каркас','Full wireframe')}}</option>
+    <option v-for="seam in seamOptions" :key="seam.id" :value="seam.id">{{label('Ребро','Edge')}} {{seam.index+1}} · {{label('грани','faces')}} {{seam.faces}}</option>
+   </select>
+  </label>
+  <button v-if="seamOptions.length" type="button" :disabled="pending" @click="checkSeams">{{error&&checkFailed?label('Повторить проверку G2','Retry G2 check'):label('Проверить G2','Check G2')}}</button>
+  <button v-if="body" type="button" :disabled="pending||checkFailed" @click="applyBody">{{label('Применить','Apply')}}</button>
+  <button type="button" :disabled="!pending&&!ready&&!error" @click="cancel">{{label('Отмена','Cancel')}}</button>
+  <output aria-live="polite">{{pending?label('Вычисление…','Computing…'):error||checkMessage||(ready?label('Каркас готов','Wireframe ready'):'')}}</output>
+ </fieldset>
+</template>

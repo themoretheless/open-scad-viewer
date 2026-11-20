@@ -32,6 +32,51 @@ fn fixture() -> (Model, [usize; 2], Vec<Segment>) {
     (model, ends, cut)
 }
 #[test]
+fn same_hole_partition_preserves_independent_active_carrier_ranges() {
+    let (mut source, ends, cut) = fixture();
+    let hole = source.faces[0].holes[0];
+    let edge = source.loops[hole].coedges[0].edge;
+    let extended = |curve: &Curve, a: f64, b: f64| {
+        let point = |t: f64| curve.control_points[0].iter().zip(&curve.control_points[1])
+            .map(|(a, b)| a + t * (b - a)).collect();
+        Curve::from_polyline(vec![point(a), point(b)]).unwrap()
+    };
+    let world_range = [0.125, 0.625];
+    let uv_range = [0.75, 0.25];
+    source.edges[edge].curve = extended(&source.edges[edge].curve, -0.25, 1.75);
+    for coedge in source.loops.iter_mut().flat_map(|wire| &mut wire.coedges) {
+        if coedge.edge == edge {
+            let reversed_uv = coedge.pcurve.reverse().unwrap();
+            *coedge = Coedge::new(edge, coedge.reversed, extended(&reversed_uv, -0.5, 1.5))
+                .with_edge_interval(brep_topology::CoedgeTrim {
+                    curve_parameter: world_range,
+                    pcurve_parameter: uv_range,
+                    periodic_lift: [[0; 2]; 2],
+                }).unwrap();
+        }
+    }
+    let before = source.clone();
+    let out = crate::face_cut::partition(&source, 0, ends, &cut, 1e-8, 100_000).unwrap();
+    assert_eq!(out.model.faces.len(), source.faces.len() + 1);
+    assert_eq!(out.model.faces[out.faces[0]].holes, [hole]);
+    assert!(out.model.faces[out.faces[1]].holes.is_empty());
+    assert_eq!(out.model.edges[edge].curve, source.edges[edge].curve);
+    assert_eq!(out.model.1.edges[edge], source.1.edges[edge]);
+    let uses = out.model.loops.iter().flat_map(|wire| &wire.coedges)
+        .filter(|coedge| coedge.edge == edge).collect::<Vec<_>>();
+    assert_eq!(uses.len(), 2);
+    assert!(uses.iter().all(|coedge| coedge.edge_interval() == Some(world_range)
+        && coedge.trim().unwrap().pcurve_parameter == uv_range));
+    let closure = crate::watertight::inspect_active_edges_with_exact(&out.model, 100_000, 100_000).unwrap();
+    assert_eq!(closure.closure.status, crate::watertight::Closure::WithinTolerance);
+    assert_eq!(source, before);
+
+    let mut wrong_endpoint = cut.clone();
+    wrong_endpoint[0].pcurve.control_points[0][0] += 1e-9;
+    assert!(crate::face_cut::partition(&source, 0, ends, &wrong_endpoint, 1e-8, 100_000).is_err());
+}
+
+#[test]
 fn same_hole_path_creates_material_cap_and_enlarged_hole_in_a_closed_shell() {
     let (m, ends, p) = fixture();
     let before = m.clone();

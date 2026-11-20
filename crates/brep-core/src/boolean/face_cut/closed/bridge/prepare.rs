@@ -1,5 +1,6 @@
 use super::*;
 pub(super) struct Prepared {
+    pub active_edges: bool,
     pub loops: [usize; 2],
     pub indices: [[usize; 2]; 2],
     pub ab_forward: [bool; 2],
@@ -13,7 +14,12 @@ pub(super) fn prepare(
     limits: ClosedCutLimits,
     w: &mut Work,
 ) -> Result<Prepared> {
-    source.validate()?;
+    let active_edges = source.has_active_edge_intervals();
+    if active_edges {
+        source.validate_active_edge_geometry()?;
+    } else {
+        source.validate()?;
+    }
     if !source.persistent_naming_complete()
         || !uv.is_finite()
         || uv <= 0.
@@ -112,8 +118,9 @@ pub(super) fn prepare(
             } else {
                 s.pcurve.control_points.last().unwrap()
             };
+            let owner = contour_curves(std::slice::from_ref(c), active_edges)?;
             if world.as_slice() != source.vertices[p.endpoints[side]].point
-                || *uv != c.pcurve.control_points[0]
+                || *uv != owner[0].control_points[0]
             {
                 return Err(invalid(
                     "Bridge end must literally match its native world and UV port",
@@ -142,44 +149,18 @@ pub(super) fn prepare(
             indices[i][j] = hits[i][order[j]].1;
         }
     }
-    let original: Vec<_> = std::iter::once(f.outer)
+    let original = std::iter::once(f.outer)
         .chain(f.holes.iter().copied())
-        .map(|wire| {
-            source.loops[wire]
-                .coedges
-                .iter()
-                .map(|c| c.pcurve.clone())
-                .collect()
-        })
-        .collect();
+        .map(|wire| contour_curves(&source.loops[wire].coedges, active_edges))
+        .collect::<Result<Vec<_>>>()?;
     if audit(&original, uv, w, limits)? != Some(true) {
         return Err(unproven(
             "Original bridge region is not proven simple positive material",
         ));
     }
-    for wire in std::iter::once(f.outer).chain(f.holes.iter().copied()) {
-        for c in &source.loops[wire].coedges {
-            let e = &source.edges[c.edge];
-            if c.trim().is_some_and(|t| {
-                t.curve_parameter != e.curve.domain()
-                    || t.pcurve_parameter != c.pcurve.domain()
-                    || t.periodic_lift != [[0; 2]; 2]
-            }) {
-                return Err(unproven(
-                    "Bridge partition needs complete original coedge windows",
-                ));
-            }
-            let tol = source.tolerance_mm.min(
-                *source
-                    .1
-                    .local_tolerances_mm
-                    .get(&source.1.edges[c.edge])
-                    .unwrap_or(&source.tolerance_mm),
-            );
-            lift(&e.curve, &c.pcurve, &f.surface, c.reversed, tol, w, limits)?;
-        }
-    }
+    proof::lift_owned_face(source, face, w, limits)?;
     Ok(Prepared {
+        active_edges,
         loops,
         indices,
         ab_forward,

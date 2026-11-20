@@ -57,6 +57,7 @@ fn sample_pcurve_uv(
 
 struct PreparedEdge<'a> {
     sampler: CurveSampler<'a>,
+    interval: [f64; 2],
     endpoints: [[f64; 3]; 2],
 }
 
@@ -97,7 +98,8 @@ fn check_coedge_sampled_agreement(
         let raw_uv = sample_pcurve_uv(ctx.pcurve, ctx.window, t)?;
         uv_ring.push(raw_uv);
         let edge_t = if rev { 1. - t } else { t };
-        let q = ctx.prepared_edge.sampler.point_at_fraction3(edge_t)?;
+        let [a, b] = ctx.prepared_edge.interval;
+        let q = ctx.prepared_edge.sampler.point3(a + edge_t * (b - a))?;
         check_pair(raw_uv, q)?;
     }
     check_pair(ctx.uv1, ctx.prepared_edge.endpoints[usize::from(!rev)])
@@ -130,7 +132,18 @@ impl Model {
         Ok(uv)
     }
     pub fn validate(&self) -> Result<Report> {
-        self.validate_impl(true)
+        self.validate_impl(true, false)
+    }
+
+    /// Check an interval-authored model's endpoints and sampled face geometry.
+    /// Editing and exchange still require the legacy admission contract.
+    pub fn validate_active_edge_geometry(&self) -> Result<Report> {
+        self.validate_impl(true, true)
+    }
+
+    pub fn has_active_edge_intervals(&self) -> bool {
+        self.loops.iter().flat_map(|wire| &wire.coedges)
+            .any(|coedge| coedge.edge_interval().is_some())
     }
 
     /// Validate every edge/pcurve lift over its complete authored interval.
@@ -170,10 +183,14 @@ impl Model {
     /// UV-wire checks remain active; edge/lift agreement is checked separately
     /// over complete intervals. This does not admit the model to editing.
     pub(crate) fn validate_boundary_diagnostic_inputs(&self) -> Result<Report> {
-        self.validate_impl(false)
+        self.validate_impl(false, false)
     }
 
-    fn validate_impl(&self, sampled_agreement: bool) -> Result<Report> {
+    pub(crate) fn validate_active_boundary_diagnostic_inputs(&self) -> Result<Report> {
+        self.validate_impl(false, true)
+    }
+
+    fn validate_impl(&self, sampled_agreement: bool, active_intervals: bool) -> Result<Report> {
         self.0.validate_topology().map_err(|e| Error {
             code: e.code,
             message: e.message,
@@ -202,7 +219,16 @@ impl Model {
         )?;
         let tol = self.tolerance_mm;
         self.validate_ids_and_tolerances(count)?;
-        let prepared_edges = self.validate_vertices_and_edges(tol)?;
+        let intervals = if active_intervals {
+            self.0.edge_intervals()?
+        } else {
+            require(
+                self.loops.iter().flat_map(|wire| &wire.coedges).all(|use_| use_.edge_interval().is_none()),
+                "Active edge intervals are unsupported by the legacy B-rep validator",
+            )?;
+            Vec::new()
+        };
+        let prepared_edges = self.validate_vertices_and_edges(tol, &intervals)?;
         self.validate_faces_and_loops(&prepared_edges, tol, sampled_agreement)?;
         let boundary = self.count_boundary_edges();
         Ok(Report {
@@ -275,7 +301,7 @@ impl Model {
         Ok(())
     }
 
-    fn validate_vertices_and_edges(&self, tol: f64) -> Result<Vec<PreparedEdge<'_>>> {
+    fn validate_vertices_and_edges(&self, tol: f64, intervals: &[Option<[f64; 2]>]) -> Result<Vec<PreparedEdge<'_>>> {
         let mut vertex_used = vec![false; self.vertices.len()];
         for v in &self.vertices {
             require(
@@ -284,7 +310,7 @@ impl Model {
             )?;
         }
         let mut prepared = Vec::with_capacity(self.edges.len());
-        for e in &self.edges {
+        for (edge_index, e) in self.edges.iter().enumerate() {
             let sampler = CurveSampler::new(&e.curve)?;
             require(sampler.dimension() == 3, "Edge curve must be 3D")?;
             if e.degenerate {
@@ -305,6 +331,12 @@ impl Model {
                     "Constant edge requires an explicit collapsed-boundary marker",
                 )?;
             }
+            let domain = sampler.domain();
+            let interval = intervals.get(edge_index).copied().flatten().unwrap_or(domain);
+            require(
+                domain[0] <= interval[0] && interval[0] < interval[1] && interval[1] <= domain[1],
+                "Active edge interval lies outside its carrier domain",
+            )?;
             let mut endpoints = [[0.; 3]; 2];
             for (i, &v) in e.vertices.iter().enumerate() {
                 let point = self
@@ -313,14 +345,14 @@ impl Model {
                     .ok_or_else(|| invalid("Edge references unknown vertex"))?
                     .point;
                 vertex_used[v] = true;
-                let ep = sampler.point_at_fraction3(i as f64)?;
+                let ep = sampler.point3(interval[i])?;
                 require(
                     distance3(ep, point) <= tol,
                     "Edge endpoint does not match vertex",
                 )?;
                 endpoints[i] = ep;
             }
-            prepared.push(PreparedEdge { sampler, endpoints });
+            prepared.push(PreparedEdge { sampler, interval, endpoints });
         }
         require(vertex_used.iter().all(|v| *v), "Unused vertex")?;
         Ok(prepared)
@@ -379,11 +411,17 @@ impl Model {
                     }
                     previous = Some(end);
                     let window =
-                        resolve_coedge_uv_window(c, &pcurve, prepared_edge.sampler.domain())?;
+                        resolve_coedge_uv_window(c, &pcurve, prepared_edge.interval)?;
                     let uv0 = sample_pcurve_uv(&pcurve, window, 0.)?;
                     let uv1 = sample_pcurve_uv(&pcurve, window, 1.)?;
                     if let Some(p) = previous_uv {
-                        require(distance2(p, uv0) <= 1e-9, "Loop UV chain is disconnected")?;
+                        let gap = distance2(p, uv0);
+                        if !gap.is_finite() || gap > 1e-9 {
+                            return Err(invalid(format!(
+                                "Loop UV chain is disconnected on face {fi}, loop {l}, edge {}: {p:?} to {uv0:?}",
+                                c.edge,
+                            )));
+                        }
                     } else {
                         first_uv = Some(uv0);
                     }

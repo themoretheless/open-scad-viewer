@@ -414,6 +414,17 @@ pub fn split_edge(
     edge: usize,
     parameter: f64,
 ) -> Result<(Model, HealingStageReport)> {
+    let split = partition_edge_uses(model, edge, parameter)?;
+    let mut stage = metric("edgeSplit");
+    stage.fixed = 1;
+    Ok((split.model, stage))
+}
+
+pub(crate) fn partition_edge_uses(
+    model: &Model,
+    edge: usize,
+    parameter: f64,
+) -> Result<crate::edge_partition::Partition> {
     let Some(edge_model) = model.edges.get(edge) else {
         return Err(fail(EDGE_SPLIT_REFUSED, "Split edge is out of range"));
     };
@@ -456,9 +467,7 @@ pub fn split_edge(
     let split = crate::edge_partition::partition(model, edge, parameter, &cuts, EDGE_SPLIT_MAX_CELLS)
         .map_err(wrap)?;
     split.model.validate().map_err(wrap)?;
-    let mut stage = metric("edgeSplit");
-    stage.fixed = 1;
-    Ok((split.model, stage))
+    Ok(split)
 }
 
 fn append_skip_reasons(report: &mut crate::healing_report::HealingReport) {

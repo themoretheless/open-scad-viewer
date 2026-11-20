@@ -58,15 +58,15 @@ const status=computed(()=>{
 <template>
  <details :open="opened" @toggle="opened=($event.target as HTMLDetailsElement).open" data-testid="source-graph-preview-controls">
   <summary>{{ label('G2-переход между выбранными поверхностями','G2 blend between selected surfaces') }}</summary>
-  <div v-if="opened" @keydown.esc.stop.prevent="cancel" @keydown.enter.stop.prevent="run">
+  <form v-if="opened" @keydown.esc.stop.prevent="cancel" @submit.prevent="run">
    <p>{{ label('Каркас — только предварительный просмотр. Поддерживаются согласованные графовые поверхности; исходная деталь сохраняется.','The wireframe is a preview. Compatible graph supports are supported; the original part is preserved.') }}</p>
    <label>{{ label('Половина ширины, мм','Half width, mm') }}<CadQuantityInput v-model="width" :min="0.000001" :max="1" :locale="ru?'ru':'en'" @validity="valid.width=$event" /></label>
    <label>{{ label('Целевой радиус, мм','Target radius, mm') }}<CadQuantityInput v-model="radius" :min="0.000001" :locale="ru?'ru':'en'" @validity="valid.radius=$event" /></label>
    <label>{{ label('Допуск радиуса, мм','Radius tolerance, mm') }}<CadQuantityInput v-model="tolerance" :min="0" :locale="ru?'ru':'en'" @validity="valid.tolerance=$event" /></label>
-   <button type="button" :disabled="!canRun" @click="run">{{ result||error?label('Повторить','Retry'):label('Предпросмотр','Preview') }}</button>
+   <button type="submit" :disabled="!canRun">{{ result||error?label('Повторить','Retry'):label('Предпросмотр','Preview') }}</button>
    <button type="button" :disabled="!pending&&!result&&!error" @click="cancel">{{ label('Отмена · Esc','Cancel · Esc') }}</button>
    <output aria-live="polite">{{ pending?label('Проверка…','Checking…'):error||status }}</output>
-  </div>
+  </form>
  </details>
 </template>
 <style scoped>

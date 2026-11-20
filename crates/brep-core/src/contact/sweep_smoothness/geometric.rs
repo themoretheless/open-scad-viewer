@@ -12,6 +12,8 @@ pub struct Tolerances {
     pub curvature: f64,
 }
 pub struct Seam {
+    /// Coefficient operations charged to this edge in the shared graph budget.
+    pub coefficient_work: usize,
     pub edge: usize,
     pub faces: Vec<usize>,
     pub inspection: Option<surface_g2::Report>,
@@ -355,7 +357,7 @@ fn inspect_edges_impl(
 ) -> Result<GraphReport> {
     let mut coefficient_work = 0usize;
     model.validate_boundary_diagnostic_inputs()?;
-    if max_cells > 100_000
+    if max_cells > 1_000_000
         || max_exact > 1000000
         || edges.len() > crate::MAX_ENTITIES
         || !t.position.is_finite()
@@ -390,6 +392,7 @@ fn inspect_edges_impl(
         corners: Vec::new(),
     };
     for &edge in edges {
+        let initial_coefficients = coefficient_work;
         let owned = &uses[edge];
         let mut positions = None;
         let inspection = if model.edges[edge].degenerate {
@@ -402,7 +405,9 @@ fn inspect_edges_impl(
                     [(*a, ca), (*b, cb)],
                     SeamInspectBudgets {
                         tolerances: t,
-                        max_cells,
+                        // Each seam kernel accepts up to 100k cells; all charges
+                        // still accumulate in the body-wide report.
+                        max_cells: max_cells.min(out.cells + 100_000),
                         max_exact,
                         graph_work,
                     },
@@ -426,6 +431,7 @@ fn inspect_edges_impl(
             out.within_tolerance = false;
         }
         out.seams.push(Seam {
+            coefficient_work: coefficient_work - initial_coefficients,
             edge,
             faces: owned.iter().map(|u| u.0).collect(),
             inspection,
@@ -471,11 +477,14 @@ mod corner_tests {
         let legacy = inspect_edges_with_exact(&model, &[0], t, 256, 100000).unwrap();
         let zero = inspect_edges_with_graph_work(&model, &[0], t, 256, 100000, 0).unwrap();
         assert_eq!(zero.coefficient_work, 0);
+        assert_eq!(zero.report.seams[0].coefficient_work, 0);
         assert_eq!(zero.report.cells, legacy.cells);
         assert_eq!(zero.report.exact_work, legacy.exact_work);
         assert_eq!(zero.report.within_tolerance, legacy.within_tolerance);
         for budget in [1, 10000, 100000] {
-            if let Ok(proof) = inspect_edges_with_graph_work(&model, &[0], t, 256, 100000, budget) {
+            if let Ok(proof) = inspect_edges_with_graph_work(&model, &[0, 1], t, 256, 100000, budget) {
+                let charged: usize = proof.report.seams.iter().map(|s| s.coefficient_work).sum();
+                assert_eq!(charged, proof.coefficient_work);
                 assert!(
                     proof.coefficient_work <= budget
                         && proof.report.cells <= 256

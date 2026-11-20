@@ -62,7 +62,7 @@ pub(super) fn build(
     raw: &[RawPoint],
     law: &RadiusLaw,
     n: usize,
-) -> Result<(Surface, [Curve; 2], Vec<SpineSample>)> {
+) -> Result<(Surface, [Curve; 2], Vec<SpineSample>, Curve)> {
     // At most 6*n root corrections, each with the existing 32 iteration cap.
     // Tighter solve accuracy improves derivative proposals; proof tolerance and
     // the 100k/1M downstream qualification budgets are unchanged.
@@ -78,13 +78,25 @@ pub(super) fn build(
         let section = g2_section(&strict, sample)?.map_err(|_| {
             crate::Error::new("FILLET_STATION_SECTION", "Quintic station section failed")
         })?;
-        let mut v = section
-            .control_points
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>();
+        // Elevate the quintic before changing the middle control. Its sextic
+        // Bernstein basis vanishes to third order at each contact.
+        let midpoint = section.evaluate(0.5)?.point;
+        let radial = std::array::from_fn(|k| midpoint[k] - sample.center[k]);
+        let length = norm(radial);
+        let correction = unit(radial).map_or([0.; 3], |n| scale(n, (sample.radius - length) * 64. / 20.));
+        let controls = section.control_points;
+        let mut v = Vec::with_capacity(28);
+        for i in 0..=6usize {
+            let alpha = i as f64 / 6.;
+            for k in 0..3 {
+                let value = alpha * controls[i.saturating_sub(1)][k]
+                    + (1. - alpha) * controls[i.min(5)][k];
+                v.push(if i == 3 { value + correction[k] } else { value });
+            }
+        }
         v.extend(sample.uv_a);
         v.extend(sample.uv_b);
+        v.extend(sample.center);
         Ok(v)
     };
     for &q in &t {
@@ -145,13 +157,13 @@ pub(super) fn build(
         };
         interpolate(&slice(&values), &slice(&first), &slice(&second), &t)
     };
-    let rows = (0..6)
+    let rows = (0..7)
         .map(|i| field(3 * i, 3))
         .collect::<Result<Vec<_>>>()?;
     let skin = Surface {
-        degree_u: 5,
+        degree_u: 6,
         degree_v: 5,
-        knots_u: vec![0.; 6].into_iter().chain(vec![1.; 6]).collect(),
+        knots_u: vec![0.; 7].into_iter().chain(vec![1.; 7]).collect(),
         knots_v: rows[0].knots.clone(),
         control_points: rows.iter().map(|c| c.control_points.clone()).collect(),
         weights: rows.iter().map(|c| c.weights.clone()).collect(),
@@ -159,7 +171,7 @@ pub(super) fn build(
         periodic_v: false,
     };
     skin.validate()?;
-    Ok((skin, [field(18, 2)?, field(20, 2)?], spine))
+    Ok((skin, [field(21, 2)?, field(23, 2)?], spine, field(25, 3)?))
 }
 
 #[cfg(test)]

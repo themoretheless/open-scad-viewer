@@ -48,6 +48,7 @@ export interface BoundaryEmbeddingEvidence {
   sourceModel: NurbsBrep
 }
 export interface SelfIntersection extends Omit<FaceContacts, 'scope'> {
+  contactLocality?: { proven: boolean; injective: boolean; unvisited: number; unresolved: number[][]; interiorContacts: number[][]; localized: Array<{faces: number[]; edges: number[]; vertex: number | null; upperMm: number}> }
   boundaryEmbedding?: BoundaryEmbeddingEvidence
   scope: 'within-face-and-distinct-face-pairs'
   absenceProven: boolean
@@ -62,6 +63,7 @@ export interface QuotientProof {
   poleVertex: number
   proven: boolean
   cells: number
+  polar?: { proven: boolean; cells: number } | null
   reason: string
   sourceFrame: number[][] | null
   weightedBounds: [number, number, number, number] | null
@@ -100,6 +102,7 @@ export function selfIntersectionExpectation(
     )
   })
   return {
+    modelToleranceMm: model.toleranceMm,
     surfaces: model.faces.map(f => structuredClone(f.surface)),
     pMatrixSupported: model.faces.map(f => f.surface.degreeU <= 8 && f.surface.degreeV <= 8),
     faceEvidence: model.faces.map(f => surfaceEvidence(f.surface)),
@@ -332,6 +335,22 @@ export function validSelfIntersection(
   value: unknown,
 ): value is SelfIntersection {
   const r = value as SelfIntersection
+  if (r?.contactLocality !== undefined) {
+    const q = r.contactLocality
+    const n = e.domains.length
+    const pair = (p: number[]) => Array.isArray(p) && p.length === 2 &&
+      p.every(i => Number.isSafeInteger(i) && i >= 0 && i < n) && p[0]! < p[1]!
+    if (!q || typeof q.injective !== 'boolean' || !Number.isSafeInteger(q.unvisited) ||
+        q.unvisited < 0 || q.unvisited > n*(n-1)/2 ||
+        !Array.isArray(q.unresolved) || !q.unresolved.every(pair) ||
+        !Array.isArray(q.interiorContacts) || !q.interiorContacts.every(pair) ||
+        !Array.isArray(q.localized) || !q.localized.every(p => p && pair(p.faces) &&
+          Number.isFinite(p.upperMm) && p.upperMm >= 0 && p.upperMm <= e.modelToleranceMm &&
+          Array.isArray(p.edges) && p.edges.every(edge => p.faces.every(f => e.domains[f]!.edges.includes(edge))) &&
+          (p.vertex === null ? p.edges.length > 0 : p.faces.every(f => e.domains[f]!.vertices.includes(p.vertex!))))) return false
+    const keys = [...q.unresolved, ...q.interiorContacts, ...q.localized.map(p => p.faces)].map(p => p.join(','))
+    if (new Set(keys).size !== keys.length || q.proven !== (q.injective && !q.unvisited && !q.unresolved.length && !q.interiorContacts.length)) return false
+  }
   let admitted = false
   if (e.boundaryAudit) {
     const d = r?.boundaryEmbedding,
@@ -539,9 +558,20 @@ export function validSelfIntersection(
       } else return false
     }
     if (f.quotientProof != null) {
-      if (x.proven || periodic || !pole || !validQuotient(e.quotients[i]!, f.quotientProof, e.maxSpans - used))
+      const quotient = f.quotientProof
+      const remaining = e.maxSpans - used
+      if (x.proven || periodic || !pole || !validQuotient(e.quotients[i]!, quotient, remaining))
         return false
-      used += f.quotientProof.cells
+      used += quotient.cells
+      if (quotient.polar != null) {
+        const { proven, cells } = quotient.polar
+        if (
+          proven !== false || quotient.proven || e.maxSpans - used < 64 ||
+          !Number.isSafeInteger(cells) || cells < 0 || cells > 64
+        )
+          return false
+        used += cells
+      }
     }
     all = all && faceAbsenceProven(f)
   }
@@ -580,6 +610,6 @@ export function inspectSelfIntersection(
     toleranceUv,
     ...limits,
     maxSpans,
-    ...(boundaryAudit ? { boundaryAudit } : {}),
+    ...(boundaryAudit ? { boundaryAudit } : { contactLocality: true }),
   })
 }

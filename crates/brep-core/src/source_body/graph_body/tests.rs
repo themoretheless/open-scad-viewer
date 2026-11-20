@@ -128,42 +128,7 @@ pub(crate) fn column_at_floor(top: Surface, floor: f64) -> Model {
     model.validate().unwrap();
     model
 }
-pub(crate) fn limits() -> Limits {
-    Limits {
-        operations: 1000000,
-        body: source_body_restore::Limits {
-            shell: crate::source_shell_restore::Limits {
-                regions: crate::source_region_restore::test_limits(),
-                exact_work: 100000000,
-                driver_cells: 10000,
-            },
-            embedding: crate::source_shell_geometry::Limits {
-                tolerance_uv: 1e-8,
-                corners: 1000,
-                spans: 100000,
-                linear_cells: 100000,
-                pairs: crate::face_contacts::Limits {
-                    pairs: 15,
-                    cells: 100000,
-                    domain_cells: 100000,
-                    cells_per_pair: 10000,
-                    domain_cells_per_pair: 10000,
-                },
-                exact_work: 100000000,
-                driver_cells: 100000,
-            },
-            volume: crate::source_volume::Limits {
-                axis: 2,
-                origin: 0.,
-                absolute_error: 0.01,
-                tolerance_uv: 1e-8,
-                cells: 10000,
-                spans: 100000,
-                domain_cells: 100000,
-            },
-        },
-    }
-}
+pub(crate) fn limits() -> Limits { Limits::default() }
 #[test]
 fn actual_original_graph_column_has_coefficient_and_embedded_body_authority() {
     for rational in [false, true] {

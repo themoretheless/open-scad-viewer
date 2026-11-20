@@ -42,16 +42,22 @@ pub(super) fn reachability_warning(
 /// Offset-surface seed search: sample both ready-made offset surfaces on a
 /// grid, take the closest pairs, and Newton-refine them on the exact map.
 pub(super) fn find_seed(m: &Marcher<'_>, r: f64) -> Result<Option<[f64; 4]>> {
+    if let Some(seed) = seed_grid_pass(m, r, false)? { return Ok(Some(seed)); }
+    seed_grid_pass(m, r, true)
+}
+
+fn seed_grid_pass(m: &Marcher<'_>, r: f64, include_boundary: bool) -> Result<Option<[f64;4]>> {
     let sample_grid = |surface: &Surface, distance: f64| -> Result<Vec<([f64; 2], [f64; 3])>> {
         // Ready-made offset surface when available; exact normal offset as a
         // fallback (identical for planes/spheres/cylinders by construction).
-        let report = offset(surface, distance, (0.05 * r.abs()).max(10. * m.tol)).ok();
+        let report = if include_boundary { None } else { offset(surface, distance, (0.05 * r.abs()).max(10. * m.tol)).ok() };
         let (du, dv) = domain(surface);
+        let fraction = |i| if include_boundary { i as f64 / (SEED_GRID-1) as f64 } else { (i as f64 + 0.5) / SEED_GRID as f64 };
         let mut out = Vec::with_capacity(SEED_GRID * SEED_GRID);
         for i in 0..SEED_GRID {
             for j in 0..SEED_GRID {
-                let u = du[0] + (du[1] - du[0]) * (i as f64 + 0.5) / SEED_GRID as f64;
-                let v = dv[0] + (dv[1] - dv[0]) * (j as f64 + 0.5) / SEED_GRID as f64;
+                let u = du[0] + (du[1] - du[0]) * fraction(i);
+                let v = dv[0] + (dv[1] - dv[0]) * fraction(j);
                 let point = match &report {
                     Some(rep) => rep.surface.evaluate(u, v).ok().map(|e| e.point),
                     None => None,

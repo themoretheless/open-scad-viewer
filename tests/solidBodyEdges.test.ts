@@ -24,3 +24,18 @@ it('keeps polygon feature edges for mesh-only bodies', () => {
     mesh = tessellateNurbsBrep(brep)
   expect(solidBodyEdges({ id: 'm', name: 'Mesh', mesh })).toHaveLength(solidTopology(mesh).edges.length)
 })
+it('samples only the shared active edge interval and retains the edge identity', () => {
+  const brep = createBrepBox([0, 0, 0], [10, 8, 6])
+  const body = { id: 'b', name: 'B', brep, mesh: tessellateNurbsBrep(brep) }
+  const [a, b] = brep.edges[0].curve.controlPoints
+  const controls = (t: number) => a.map((value, axis) => value + t * (b[axis] - value))
+  brep.edges[0].curve.controlPoints = [controls(-0.5), controls(1.5)]
+  const uses = brep.loops.flatMap(wire => wire.coedges.filter(c => c.edge === 0))
+  for (const use of uses) {
+    use.definesEdgeInterval = true
+    use.trim = { curveParameter: [0.25, 0.75], pcurveParameter: [1, 0], periodicLift: [[0, 0], [0, 0]] }
+  }
+  expect(solidBodyEdges(body)[0]).toMatchObject({ id: brep.topologyIds!.edges[0], points: [a, b] })
+  uses[1].trim!.curveParameter = [0.25, 0.8]
+  expect(() => solidBodyEdges(body)).toThrow('Incident coedges disagree')
+})

@@ -24,7 +24,7 @@ pub use retention_network::{
 };
 #[path = "face_cut/contact_retention.rs"]
 mod contact_retention;
-pub use contact_retention::{ContactFaceCut, ContactRetention, ContactRetentionLimits, plan_contact_retention};
+pub use contact_retention::{ContactFaceCut, ContactRetention, ContactRetentionLimits, retain_selected_contact_interval, plan_contact_retention, plan_straight_contact_retention};
 
 #[path = "face_cut/rooted_retention.rs"]
 mod rooted_retention;
@@ -145,7 +145,20 @@ pub(crate) fn projected_with_budget(
     max_cells: usize,
     max_exact: u64,
 ) -> Result<Partition> {
-    source.validate()?;
+    projected_with_contact_curves(source, face_id, endpoints, curves, tolerance_uv, max_cells, max_exact, &[])
+}
+
+fn projected_with_contact_curves(
+    source: &Model,
+    face_id: usize,
+    endpoints: [usize; 2],
+    curves: &[Curve],
+    tolerance_uv: f64,
+    max_cells: usize,
+    max_exact: u64,
+    contacts: &[(usize, &Curve, &Curve)],
+) -> Result<Partition> {
+    validate_cut_source(source)?;
     if !(1..=256).contains(&curves.len())
         || !(1..=100000).contains(&max_cells)
         || endpoints[0] == endpoints[1]
@@ -166,8 +179,17 @@ pub(crate) fn projected_with_budget(
     })?;
     let endpoint_uv: Vec<_> = indices
         .iter()
-        .map(|&i| source.loops[wire].coedges[i].pcurve.control_points[0].clone())
-        .collect();
+        .map(|&i| {
+            let c = &source.loops[wire].coedges[i];
+            if c.edge_interval().is_some() {
+                let active = crate::profile::pcurve_trim::active_pcurves(c)?;
+                let first = active.first().ok_or_else(|| unproven("Active cut endpoint has no UV span"))?;
+                Ok(first.control_points[0].clone())
+            } else {
+                Ok(c.pcurve.control_points[0].clone())
+            }
+        })
+        .collect::<Result<_>>()?;
     let mut path: Vec<Segment> = Vec::with_capacity(curves.len());
     let mut cells = 0;
     for (i, curve) in curves.iter().enumerate() {
@@ -177,20 +199,26 @@ pub(crate) fn projected_with_budget(
                 "Need clamped 3D curves and remaining projection work",
             ));
         }
-        let proposal = nurbs_core::curve_pullback::project(
-            curve,
-            &face.surface,
-            nurbs_core::curve_pullback::Limits {
-                tolerance: source.tolerance_mm * 0.5,
-                max_segments: 256,
-                max_iterations: 32,
-                agreement_cells: max_cells - cells,
-            },
-        )?;
-        cells += proposal.agreement_cells;
-        let mut pcurve = proposal
-            .pcurve
-            .ok_or_else(|| unproven("Cut projection is unresolved"))?;
+        let mut pcurve = if let Some((_, _, uv)) = contacts.iter().find(|(f, c, _)| *f == face_id && *c == curve) {
+            // Same immutable support and complete world curve. The partitioner
+            // rechecks the saved lift after assigning the shared endpoints.
+            (*uv).clone()
+        } else {
+            let proposal = nurbs_core::curve_pullback::project(
+                curve,
+                &face.surface,
+                nurbs_core::curve_pullback::Limits {
+                    tolerance: source.tolerance_mm * 0.5,
+                    max_segments: 256,
+                    max_iterations: 32,
+                    agreement_cells: max_cells - cells,
+                },
+            )?;
+            cells += proposal.agreement_cells;
+            proposal
+                .pcurve
+                .ok_or_else(|| unproven(&format!("Cut projection unresolved on face {face_id}, segment {} of {} (degree {}, {} agreement cells)", i+1, curves.len(), curve.degree, proposal.agreement_cells)))?
+        };
         pcurve.control_points[0] = if i == 0 {
             endpoint_uv[0].clone()
         } else {
@@ -253,6 +281,18 @@ pub fn plan_projected_retention(
     limits: CutLimits,
     max_domain_cells: usize,
 ) -> Result<Retention> {
+    plan_projected_retention_with_contacts(source, face, cuts, keep_uv, limits, max_domain_cells, &[])
+}
+
+fn plan_projected_retention_with_contacts(
+    source: &Model,
+    face: usize,
+    cuts: &[OwnedCut],
+    keep_uv: &[[f64; 2]],
+    limits: CutLimits,
+    max_domain_cells: usize,
+    contacts: &[(usize, &Curve, &Curve)],
+) -> Result<Retention> {
     let CutLimits { tolerance_uv, max_cells, max_exact } = limits;
     if !(1..=256).contains(&keep_uv.len())
         || keep_uv.iter().flatten().any(|x| !x.is_finite())
@@ -263,7 +303,7 @@ pub fn plan_projected_retention(
         ));
     }
     let network =
-        partition_projected_network(source, face, cuts, tolerance_uv, max_cells, max_exact)?;
+        partition_projected_network_with_contacts(source, face, cuts, tolerance_uv, max_cells, max_exact, contacts)?;
     let domains = network
         .faces
         .iter()
@@ -328,7 +368,19 @@ pub fn partition_projected_network(
     max_cells: usize,
     max_exact: u64,
 ) -> Result<Network> {
-    source.validate()?;
+    partition_projected_network_with_contacts(source, face, cuts, tolerance_uv, max_cells, max_exact, &[])
+}
+
+fn partition_projected_network_with_contacts(
+    source: &Model,
+    face: usize,
+    cuts: &[OwnedCut],
+    tolerance_uv: f64,
+    max_cells: usize,
+    max_exact: u64,
+    contacts: &[(usize, &Curve, &Curve)],
+) -> Result<Network> {
+    validate_cut_source(source)?;
     if face >= source.faces.len()
         || !(1..=256).contains(&cuts.len())
         || !(1..=100000).contains(&max_cells)
@@ -360,7 +412,7 @@ pub fn partition_projected_network(
         if out.cells == max_cells {
             return Err(unproven("Trim network exhausted shared work"));
         }
-        let result = projected_with_budget(
+        let result = projected_with_contact_curves(
             &out.model,
             candidates[0],
             cut.endpoints,
@@ -368,6 +420,7 @@ pub fn partition_projected_network(
             tolerance_uv,
             max_cells - out.cells,
             max_exact - out.exact_work,
+            contacts,
         )?;
         out.cells += result.cells;
         out.exact_work += result.exact_work;
@@ -379,6 +432,15 @@ pub fn partition_projected_network(
     // rather than exposing only the last incremental split.
     out.model.refresh_change_set(&[source]);
     Ok(out)
+}
+
+fn validate_cut_source(source: &Model) -> Result<()> {
+    if source.has_active_edge_intervals() {
+        source.validate_active_edge_geometry()?;
+    } else {
+        source.validate()?;
+    }
+    Ok(())
 }
 fn audit(
     loops: &[Vec<Curve>],
@@ -455,6 +517,17 @@ pub(crate) fn partition_with_budget(
         10000,
     )
 }
+fn contour_curves(ring: &[Coedge], active_edges: bool) -> Result<Vec<Curve>> {
+    if !active_edges {
+        return Ok(ring.iter().map(|coedge| coedge.pcurve.clone()).collect());
+    }
+    let mut curves = Vec::new();
+    for coedge in ring {
+        curves.extend(crate::profile::pcurve_trim::active_pcurves(coedge)?);
+    }
+    Ok(curves)
+}
+
 pub(crate) fn partition_with_shared_limits(
     source: &Model,
     face_id: usize,
@@ -464,7 +537,12 @@ pub(crate) fn partition_with_shared_limits(
     max_pairs: usize,
 ) -> Result<Partition> {
     let CutLimits { tolerance_uv, max_cells, max_exact } = limits;
-    source.validate()?;
+    let active_edges = source.has_active_edge_intervals();
+    if active_edges {
+        source.validate_active_edge_geometry()?;
+    } else {
+        source.validate()?;
+    }
     if !source.persistent_naming_complete()
         || !(1..=256).contains(&path.len())
         || !(1..=1000000).contains(&max_cells)
@@ -607,15 +685,15 @@ pub(crate) fn partition_with_shared_limits(
     let mut rings = [forward, backward];
     rings[0].extend(arc(indices[1], indices[0]));
     rings[1].extend(arc(indices[0], indices[1]));
-    let curves = |ring: &[Coedge]| ring.iter().map(|c| c.pcurve.clone()).collect::<Vec<_>>();
-    let mut regions = [vec![curves(&rings[0])], vec![curves(&rings[1])]];
+    let curves = |ring: &[Coedge]| contour_curves(ring, active_edges);
+    let mut regions = [vec![curves(&rings[0])?], vec![curves(&rings[1])?]];
     let mut cells = 0;
     let mut pairs = 0;
     let mut exact_work = 0;
     let source_region = std::iter::once(face.outer)
         .chain(face.holes.iter().copied())
         .map(|w| curves(&source.loops[w].coedges))
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>>>()?;
     if audit(
         &source_region,
         tolerance_uv,
@@ -646,7 +724,7 @@ pub(crate) fn partition_with_shared_limits(
     }
     let mut holes = [Vec::new(), Vec::new()];
     for &hole in &face.holes {
-        let h = curves(&source.loops[hole].coedges);
+        let h = curves(&source.loops[hole].coedges)?;
         let mut valid = [None; 2];
         for side in 0..2 {
             let mut trial = regions[side].clone();
@@ -763,7 +841,11 @@ pub(crate) fn partition_with_shared_limits(
         children: face_identities.to_vec(),
     });
     model.refresh_change_set(&[source]);
-    model.validate()?;
+    if active_edges {
+        model.validate_active_edge_geometry()?;
+    } else {
+        model.validate()?;
+    }
     if !model.persistent_naming_complete() {
         return Err(unproven("Cut face naming is incomplete"));
     }

@@ -111,24 +111,45 @@ fn restrict_net(n: &Net, axis: usize, range: [Q; 2], b: &mut Budget) -> Result<N
     }
     Ok(out)
 }
+fn bernstein_at(degree: usize, t: &Q, b: &mut Budget) -> Result<Vec<Q>> {
+    let powers = |value: &Q, b: &mut Budget| -> Result<Vec<Q>> {
+        let mut p = Vec::with_capacity(degree + 1);
+        p.push(Q::one());
+        for i in 0..degree {
+            p.push(b.keep(&p[i] * value)?);
+        }
+        Ok(p)
+    };
+    let complement = b.keep(Q::one() - t)?;
+    let positive = powers(t, b)?;
+    let negative = powers(&complement, b)?;
+    (0..=degree)
+        .map(|i| {
+            let weight = b.keep(&positive[i] * &negative[degree - i])?;
+            b.keep(weight * ratio(choose(degree, i), 1))
+        })
+        .collect()
+}
 fn at(n: &Net, parameter: &[Q; 2], b: &mut Budget) -> Result<[I; 3]> {
-    let mut out = [I::point(0.); 3];
-    for k in 0..3 {
-        let values = n
-            .iter()
-            .map(|r| {
-                split(
-                    &r.iter().map(|p| p[k].clone()).collect::<Vec<_>>(),
-                    &parameter[1],
-                    b,
-                )
-                .map(|(a, _)| a.last().unwrap().clone())
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let value = split(&values, &parameter[0], b)?.0.last().unwrap().clone();
-        out[k] = curvature::enclose(&value, b)?;
+    // All coordinates share the same exact Bernstein weights. A point probe
+    // needs only the weighted sum, so keep subdivision for region bounds.
+    let u = bernstein_at(n.len() - 1, &parameter[0], b)?;
+    let v = bernstein_at(n[0].len() - 1, &parameter[1], b)?;
+    let mut sum = [Q::zero(), Q::zero(), Q::zero()];
+    for (row, a) in n.iter().zip(&u) {
+        for (p, z) in row.iter().zip(&v) {
+            let weight = b.keep(a * z)?;
+            for k in 0..3 {
+                let term = b.keep(&p[k] * &weight)?;
+                sum[k] = b.keep(&sum[k] + term)?;
+            }
+        }
     }
-    Ok(out)
+    Ok([
+        curvature::enclose(&sum[0], b)?,
+        curvature::enclose(&sum[1], b)?,
+        curvature::enclose(&sum[2], b)?,
+    ])
 }
 fn midpoint(n: &Net, b: &mut Budget) -> Result<[I; 3]> {
     at(n, &[ratio(1, 2), ratio(1, 2)], b)
@@ -239,13 +260,21 @@ impl Patch {
                         / Q::from_integer(2.into()),
                 )?;
             }
-            let point = jets
-                .iter()
-                .map(|n| at(n, &parameter, b))
-                .collect::<Result<Vec<_>>>()?;
-            let witness = bound(point.try_into().unwrap(), low, high)?;
-            if witness.0 == NormalRadiusDecision::Exceeds {
-                return Ok((low, high, jets, Some((parameter, witness.1))));
+            let section = [
+                parameter[1].clone(),
+                b.authored(domain[1][0])?,
+                b.authored(domain[1][1])?,
+            ];
+            for v in section {
+                let probe = [parameter[0].clone(), v];
+                let point = jets
+                    .iter()
+                    .map(|n| at(n, &probe, b))
+                    .collect::<Result<Vec<_>>>()?;
+                let witness = bound(point.try_into().unwrap(), low, high)?;
+                if witness.0 == NormalRadiusDecision::Exceeds {
+                    return Ok((low, high, jets, Some((probe, witness.1))));
+                }
             }
             for axis in 0..2 {
                 if domain[axis] != [0., 1.] {

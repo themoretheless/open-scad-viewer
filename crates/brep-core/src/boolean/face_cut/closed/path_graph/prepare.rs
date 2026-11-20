@@ -1,5 +1,6 @@
 use super::*;
 pub(super) struct Prepared {
+    pub active_edges: bool,
     pub ports: Vec<[(usize, usize); 2]>,
     pub shell: (usize, bool),
 }
@@ -12,7 +13,12 @@ pub(super) fn prepare(
     limits: ClosedCutLimits,
     w: &mut Work,
 ) -> Result<Prepared> {
-    source.validate()?;
+    let active_edges = source.has_active_edge_intervals();
+    if active_edges {
+        source.validate_active_edge_geometry()?;
+    } else {
+        source.validate()?;
+    }
     if !source.persistent_naming_complete()
         || !(1..=256).contains(&paths.len())
         || paths.iter().any(|p| p.segments.is_empty())
@@ -52,39 +58,13 @@ pub(super) fn prepare(
     let loops: Vec<_> = std::iter::once(f.outer)
         .chain(f.holes.iter().copied())
         .collect();
-    let original: Vec<_> = loops
-        .iter()
-        .map(|&l| {
-            source.loops[l]
-                .coedges
-                .iter()
-                .map(|c| c.pcurve.clone())
-                .collect()
-        })
-        .collect();
+    let original = loops.iter()
+        .map(|&wire| contour_curves(&source.loops[wire].coedges, active_edges))
+        .collect::<Result<Vec<_>>>()?;
     if audit(&original, uv, w, limits)? != Some(true) {
         return Err(unproven("Original path graph region is not valid material"));
     }
-    for &l in &loops {
-        for c in &source.loops[l].coedges {
-            let e = &source.edges[c.edge];
-            if c.trim().is_some_and(|t| {
-                t.curve_parameter != e.curve.domain()
-                    || t.pcurve_parameter != c.pcurve.domain()
-                    || t.periodic_lift != [[0; 2]; 2]
-            }) {
-                return Err(unproven("Path graph needs complete source coedge windows"));
-            }
-            let tol = source.tolerance_mm.min(
-                *source
-                    .1
-                    .local_tolerances_mm
-                    .get(&source.1.edges[c.edge])
-                    .unwrap_or(&source.tolerance_mm),
-            );
-            lift(&e.curve, &c.pcurve, &f.surface, c.reversed, tol, w, limits)?;
-        }
-    }
+    proof::lift_owned_face(source, face, w, limits)?;
     let mut endpoints = std::collections::BTreeSet::new();
     let mut ports = Vec::new();
     for p in paths {
@@ -143,11 +123,9 @@ pub(super) fn prepare(
             } else {
                 s.pcurve.control_points.last().unwrap()
             };
-            if world.as_slice() != source.vertices[v].point
-                || *pc
-                    != source.loops[owned[side].0].coedges[owned[side].1]
-                        .pcurve
-                        .control_points[0]
+            let (wire, slot) = owned[side];
+            let owner = contour_curves(&source.loops[wire].coedges[slot..=slot], active_edges)?;
+            if world.as_slice() != source.vertices[v].point || *pc != owner[0].control_points[0]
             {
                 return Err(unproven(
                     "Path graph endpoint does not literally match its native port",
@@ -157,6 +135,7 @@ pub(super) fn prepare(
         ports.push(owned);
     }
     Ok(Prepared {
+        active_edges,
         ports,
         shell: uses[0],
     })

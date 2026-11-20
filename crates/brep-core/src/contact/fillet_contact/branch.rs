@@ -118,7 +118,20 @@ pub fn inspect(
             .flat_map(|w| &source.loops[w].coedges)
             .find(|c| c.edge == request.edge)
             .unwrap();
-        let Some(edge) = line(&edge_use.pcurve) else {
+        let active;
+        let pcurve = if edge_use.edge_interval().is_some() {
+            let Ok(pieces) = crate::profile::pcurve_trim::active_pcurves(edge_use) else {
+                return Ok(out);
+            };
+            active = pieces;
+            let [piece] = active.as_slice() else {
+                return Ok(out);
+            };
+            piece
+        } else {
+            &edge_use.pcurve
+        };
+        let Some(edge) = line(pcurve) else {
             return Ok(out);
         };
         let Some(axis) =

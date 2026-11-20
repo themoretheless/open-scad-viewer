@@ -15,6 +15,9 @@ pub struct Report {
     /// adjacent-row point, and the two meridian controls in the next row.
     pub source_frame: Option<[[f64; 3]; 4]>,
 }
+mod direction_cones;
+mod box_pairs;
+pub use box_pairs::{BoxPairs, polynomial_box_pairs, certify_box_legs};
 mod ruled;
 pub use ruled::{RuledReport, certify_ruled_source_frame};
 
@@ -96,6 +99,40 @@ pub fn certify_source_frame(
     subdivisions: usize,
     max_cells: usize,
 ) -> Result<Report> {
+    // A linear radial span has no second interior row for the weighted
+    // source frame. Its direction-ratio proof works on the original rays.
+    if s.degree_u == 1 {
+        let ruled = certify_ruled_source_frame(s, collapsed_end, subdivisions, max_cells)?;
+        return Ok(Report {
+            proven: ruled.proven,
+            cells: ruled.cells,
+            reason: ruled.reason,
+            weighted_bounds: None,
+            dominance_margin_lower: None,
+            band_margins_lower: None,
+            source_frame: None,
+        });
+    }
+    if s.degree_u > 8 || s.degree_v > 8 {
+        s.validate()?;
+        check(collapsed_end <= 1 && (1..=64).contains(&subdivisions) && (1..=100000).contains(&max_cells),
+              "Choose bounded polynomial pole work")?;
+        let mut report = direction_cones::certify(s, collapsed_end, max_cells)?;
+        // Reserve one work unit per grid cell and unordered cell pair.
+        // Each pair has a fixed local certificate budget (two paths at most).
+        const CELLS: usize = 8 * 8;
+        const GRID_WORK: usize = CELLS + CELLS * (CELLS + 1) / 2;
+        if !report.proven && max_cells - report.cells >= GRID_WORK
+            && let Some(grid) = polynomial_box_pairs(s, 8)?
+        {
+            report.cells += GRID_WORK;
+            if grid.covers_declared_side(collapsed_end) {
+                report.proven = true;
+                report.reason = "polynomial-grid-injective-modulo-declared-pole";
+            }
+        }
+        return Ok(report);
+    }
     certify_inner(
         s,
         collapsed_end,

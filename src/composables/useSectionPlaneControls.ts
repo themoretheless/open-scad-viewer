@@ -1,6 +1,7 @@
 import { computed, nextTick, ref, watch, type ComputedRef, type Ref, type ShallowRef } from 'svet'
 import type { SectionAxis } from '../components/cadPanels.types'
 import type { MeshData } from '../core/mesh'
+import { isGeometryKernelReady, warmGeometryKernel } from '../kernel/geometry/kernel'
 import { clamp } from '../kernel/geometry/math3d'
 import { inspectMesh } from '../kernel/meshInspection'
 import type { PickHit } from '../render/rendererContracts'
@@ -28,6 +29,17 @@ export function useSectionPlaneControls(options: UseSectionPlaneControlsOptions)
   const sectionFlip = computed(() => sceneState.value.section.flip)
   const scanPanelOpen = ref(false)
   const scanToggleRef = ref<HTMLButtonElement | null>(null)
+  const sectionKernelReady = ref(isGeometryKernelReady())
+
+  watch(sceneMeshes, async meshes => {
+    if (!meshes.length || sectionKernelReady.value) return
+    try {
+      await warmGeometryKernel()
+      sectionKernelReady.value = true
+    } catch (error) {
+      console.error('Could not initialize section plane bounds', error)
+    }
+  }, { immediate: true })
 
   function isSectionMeshVisible(index: number) {
     return meshVisibility.value[index] !== false && (!isolated.value || index === selectedMesh.value)
@@ -38,7 +50,7 @@ export function useSectionPlaneControls(options: UseSectionPlaneControlsOptions)
     let min = Infinity
     let max = -Infinity
     sceneMeshes.value.forEach((mesh, index) => {
-      if (!isSectionMeshVisible(index)) return
+      if (!sectionKernelReady.value || !isSectionMeshVisible(index)) return
       const bounds = inspectMesh(mesh, index).bounds
       if (!bounds) return
       min = Math.min(min, bounds.min[axis])
@@ -50,7 +62,7 @@ export function useSectionPlaneControls(options: UseSectionPlaneControlsOptions)
   })
 
   const sectionAvailable = computed(
-    () => gpuOk.value && sceneMeshes.value.some((_, index) => isSectionMeshVisible(index)),
+    () => sectionKernelReady.value && gpuOk.value && sceneMeshes.value.some((_, index) => isSectionMeshVisible(index)),
   )
 
   function applySection() {
@@ -65,6 +77,7 @@ export function useSectionPlaneControls(options: UseSectionPlaneControlsOptions)
   }
 
   function syncSectionRange() {
+    if (!sectionKernelReady.value) return
     const { min, max } = sectionRange.value
     if (sectionOffset.value < min || sectionOffset.value > max) {
       sceneController.setSection({ offset: (min + max) / 2 })

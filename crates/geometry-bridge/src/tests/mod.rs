@@ -16,6 +16,32 @@ fn plane() -> Surface {
 }
 
 #[test]
+fn standard_boolean_transport_can_reuse_exact_results() {
+    let cap = |height| {
+        let mut s = plane();
+        for point in s.control_points.iter_mut().flatten() {
+            point[2] = height;
+        }
+        s
+    };
+    let slab = |lower, upper| {
+        json!({"version": 1, "kind": "graph-slab", "lower": cap(lower), "upper": cap(upper)})
+    };
+    let apply = |a, b, operation| {
+        dispatch(json!({
+            "op": "brep_nurbs_boolean", "representation": "exact",
+            "a": a, "b": b, "operation": operation
+        }))
+        .unwrap()
+    };
+
+    let overlap = apply(slab(0., 2.), slab(1., 3.), "intersection");
+    assert_eq!(overlap, slab(1., 2.));
+    let next = apply(overlap, slab(1., 1.5), "intersection");
+    assert_eq!(next, slab(1., 1.5));
+}
+
+#[test]
 fn brep_transport_carries_authoritative_canonical_change_set() {
     let value = dispatch(json!({
         "op": "brep_nurbs_box",
@@ -433,6 +459,44 @@ fn direct_step_v9_bridge_retains_open_shell() {
         dispatch(json!({"op":"brep_nurbs_import_step_v9","text":exported["text"]})).unwrap();
     assert_eq!(imported["model"]["bodies"].as_array().unwrap().len(), 0);
     assert_eq!(imported["model"]["shells"][0]["closed"], false);
+}
+
+#[test]
+fn bridge_inspects_and_tessellates_the_active_edge_interval() {
+    let mut model = brep_core::cuboid([0.; 3], [4.; 3]).unwrap();
+    let curve = &mut model.edges[0].curve;
+    for axis in 0..3 {
+        let delta = curve.control_points[1][axis] - curve.control_points[0][axis];
+        curve.control_points[0][axis] -= 0.5 * delta;
+        curve.control_points[1][axis] += 0.5 * delta;
+    }
+    for c in model.loops.iter_mut().flat_map(|l| &mut l.coedges).filter(|c| c.edge == 0) {
+        let pcurve = c.pcurve.reverse().unwrap();
+        let [start, end] = pcurve.domain();
+        *c = brep_core::Coedge::new(c.edge, c.reversed, pcurve)
+            .with_edge_interval(brep_topology::CoedgeTrim {
+                curve_parameter: [0.25, 0.75],
+                pcurve_parameter: [end, start],
+                periodic_lift: [[0; 2]; 2],
+            }).unwrap();
+    }
+    model.rebuild_topology_ids();
+    let face_ids: std::collections::BTreeSet<_> = model.1.faces.iter().map(ToString::to_string).collect();
+    let model = encode(model).unwrap();
+    dispatch(json!({"op":"brep_nurbs_inspect","model":model.clone()})).unwrap();
+    let lod = dispatch(json!({"op":"brep_nurbs_display_levels","model":model.clone(),"segments":[2,4]})).unwrap();
+    assert!(lod["levels"].is_null(), "The planar cube needs only its base mesh");
+    let mesh = dispatch(json!({"op":"brep_nurbs_tessellate","model":model,"segments":4})).unwrap();
+    assert_eq!(mesh["report"]["closed"], json!(true));
+    let mesh_face_ids: std::collections::BTreeSet<_> = mesh["topologyFaceIds"].as_array().unwrap().iter()
+        .map(|id| id.as_str().unwrap().to_owned()).collect();
+    assert_eq!(face_ids, mesh_face_ids);
+    let vertices = mesh["positions"].as_array().unwrap();
+    for axis in 0..3 {
+        let coordinates = vertices.iter().skip(axis).step_by(3).map(|v| v.as_f64().unwrap());
+        let bounds = coordinates.fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], x| [lo.min(x), hi.max(x)]);
+        assert_eq!(bounds, [0., 4.]);
+    }
 }
 
 #[test]

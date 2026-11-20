@@ -77,6 +77,7 @@ pub struct Coedge<P> {
     pub reversed: bool,
     pub pcurve: P,
     trim: Option<CoedgeTrim>,
+    defines_edge_interval: bool,
 }
 
 impl<P> Coedge<P> {
@@ -86,6 +87,7 @@ impl<P> Coedge<P> {
             reversed,
             pcurve,
             trim: None,
+            defines_edge_interval: false,
         }
     }
 
@@ -96,7 +98,25 @@ impl<P> Coedge<P> {
     pub fn with_trim(mut self, trim: CoedgeTrim) -> Result<Self> {
         trim.validate()?;
         self.trim = Some(trim);
+        self.defines_edge_interval = false;
         Ok(self)
+    }
+
+    /// Declare that this use traverses the active interval of the shared
+    /// edge carrier. Every use of the edge must declare the same interval.
+    pub fn with_edge_interval(mut self, trim: CoedgeTrim) -> Result<Self> {
+        trim.validate()?;
+        require(
+            trim.curve_parameter[0] < trim.curve_parameter[1],
+            "Active edge interval must follow the carrier direction",
+        )?;
+        self.trim = Some(trim);
+        self.defines_edge_interval = true;
+        Ok(self)
+    }
+
+    pub fn edge_interval(&self) -> Option<[f64; 2]> {
+        self.trim.filter(|_| self.defines_edge_interval).map(|trim| trim.curve_parameter)
     }
 }
 
@@ -141,6 +161,26 @@ pub struct Model<C, S, P, V = [f64; 3]> {
     pub shells: Vec<Shell>,
     pub bodies: Vec<Body>,
     pub tolerance_mm: f64,
+}
+
+impl<C, S, P, V> Model<C, S, P, V> {
+    /// Resolve each edge's declared active interval. An absent declaration
+    /// means the edge uses the complete carrier domain.
+    pub fn edge_intervals(&self) -> Result<Vec<Option<[f64; 2]>>> {
+        let mut declarations = vec![None; self.edges.len()];
+        for coedge in self.loops.iter().flat_map(|wire| &wire.coedges) {
+            let slot = declarations
+                .get_mut(coedge.edge)
+                .ok_or_else(|| invalid("Coedge references unknown edge"))?;
+            let interval = coedge.edge_interval();
+            require(
+                slot.is_none_or(|previous| previous == interval),
+                "Incident coedges disagree on the active edge interval",
+            )?;
+            *slot = Some(interval);
+        }
+        Ok(declarations.into_iter().map(Option::flatten).collect())
+    }
 }
 
 /// Which indexed entities an edit may have changed, for incremental

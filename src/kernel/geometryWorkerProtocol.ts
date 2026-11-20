@@ -2,6 +2,7 @@ import type { GeometryPhaseTimings, GeometryQuality } from '../core/build'
 import { type GeometryExecutionDescriptor } from '../core/geometryExecution'
 import type { MeshData } from '../core/mesh'
 import type { GeometryScene } from '../core/scene'
+import type { KernelJobKind } from './geometry/kernelJobs'
 export {
   isGeometryEvaluationResultPayload,
   isGeometryWorkerRequest,
@@ -75,7 +76,7 @@ export interface GeometryBuildStarted extends GeometryJobEnvelope {
 
 /** Progress of the kernel start/step/cancel job running inside a build. */
 export interface GeometryKernelJobProgress {
-  kind: 'mesh-boolean' | 'render-prepare'
+  kind: KernelJobKind
   done: number
   total: number
   /** Cooperative units stepped so far; cancellation is observed between them. */

@@ -2,8 +2,8 @@
 import {computed,onUnmounted,ref,shallowRef,watch} from 'svet'
 import {createSolidPreviewWorker} from '../kernel/solidPreviewWorker'
 import type {FrozenGraphDisplay} from '../kernel/frozenGraphBody'
-const props=defineProps<{active:boolean;ru:boolean}>()
-const emit=defineEmits<{display:[FrozenGraphDisplay|null];fit:[]}>()
+const props=defineProps<{active:boolean;ru:boolean;saving?:boolean}>()
+const emit=defineEmits<{display:[FrozenGraphDisplay|null];fit:[];save:[FrozenGraphDisplay['artifact'],string]}>()
 const selectedEdge=defineModel<number|null>('selectedEdge',{default:null})
 const label=(ru:string,en:string)=>props.ru?ru:en
 const opened=ref(false),segments=ref(8),pending=ref(false),error=ref(''),fileName=ref('')
@@ -56,7 +56,8 @@ const originalIds=computed(()=>{
     <p>{{ label('Кривизна ≤','Curvature ≤') }} {{ result.report.curvatureLimitPerMm }} {{ label('мм⁻¹','/mm') }}</p>
     <label>{{ label('Выбранное ребро','Selected edge') }}<select v-model="selectedEdge"><option :value="null">{{ label('Не выбрано','None') }}</option><option v-for="edge in result.display.edges" :key="edge.edge" :value="edge.edge">{{ edge.edge+1 }}</option></select></label>
     <small v-if="selected">{{ label('Корень: ','Root: ') }}{{ selected.root }}<span v-if="originalIds"> · {{ originalIds }}</span></small>
-    <p>{{ label('Каркас — только просмотр. Радиус и толщина ещё не подтверждены; тело не добавляется в модель.','The wireframe is a preview. Radius and thickness remain unqualified; the body is not added to the model.') }}</p>
+    <button type="button" :disabled="!active||saving" @click="emit('save',result.artifact,fileName)">{{ label('Сохранить точное тело в проекте','Keep exact body in project') }}</button>
+    <p>{{ label('Каркас точного тела. Проверка радиуса и толщины выполняется отдельно.','Exact body wireframe. Radius and thickness are checked separately.') }}</p>
    </template>
   </section>
  </details>

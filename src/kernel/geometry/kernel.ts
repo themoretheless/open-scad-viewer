@@ -173,21 +173,34 @@ let initialized = false
 let wasmMemory: WebAssembly.Memory
 let readingCadMesh = false
 let warming: Promise<void> | undefined
+let browserCompiledModule: WebAssembly.Module | undefined
+
+export function getCompiledBrowserGeometryModule(): WebAssembly.Module | undefined {
+  return browserCompiledModule
+}
+
 /** Compile before interactive use. Never replace an instance owning live handles. */
-export function warmGeometryKernel(): Promise<void> {
+export function warmGeometryKernel(parentModule?: WebAssembly.Module): Promise<void> {
   if (initialized) return Promise.resolve()
   warming ??= (async () => {
     if (sharedModuleRequired) throw new Error('Qualification Worker requires verified host module bootstrap')
-    const module = await compileGeometryKernelArtifact()
+    const module = parentModule ?? (await compileGeometryKernelArtifact())
     // Instantiate asynchronously as well: browsers refuse a synchronous instantiation of a module over
     // 8 MB on the main thread, which is where the viewport and the Solid workspace warm the kernel.
-    const instance = await WebAssembly.instantiate(module)
+    let instance: WebAssembly.Instance
+    try {
+      instance = await WebAssembly.instantiate(module)
+    } catch (error) {
+      if (!parentModule) throw error
+      instance = await WebAssembly.instantiate(await compileGeometryKernelArtifact())
+    }
     // A synchronous caller may have initialized the runtime while compilation
     // was pending. Its native snapshots must remain attached to that instance.
     if (!initialized) {
       wasm = instance.exports as KernelExports
       wasmMemory = wasm.memory
       initialized = true
+      if (typeof window !== 'undefined' && !parentModule) browserCompiledModule = module
     }
   })().finally(() => {
     warming = undefined

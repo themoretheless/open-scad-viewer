@@ -1,6 +1,50 @@
 use super::*;
 use crate::mesh::{BooleanJobOp, FACE_ID_COMPUTATIONS};
 
+#[test]
+fn circular_rim_job_releases_cancelled_and_failed_handles() {
+    let model = brep_core::tube(20., 5., 6.).unwrap();
+    let cancelled = start_circular_rim_seams(model.clone(), vec![usize::MAX], 1., 1, 100).unwrap();
+    assert_eq!(live_jobs(), 1);
+    cancel(cancelled);
+    assert!(step(cancelled, 1).is_err());
+    assert_eq!(live_jobs(), 0);
+
+    let refused = start_circular_rim_seams(model, vec![usize::MAX], 1., 1, 100).unwrap();
+    assert_ne!(cancelled, refused);
+    assert!(step(refused, 1).is_err());
+    assert_eq!(live_jobs(), 0);
+}
+
+#[test]
+fn circular_rim_application_binds_source_and_edges_before_admission() {
+    let model = brep_core::tube(20., 5., 6.).unwrap();
+    let source_id = model.1.bodies[0];
+    let edge_id = model.1.edges[0];
+    let mut request = json!({
+        "op": "brep_nurbs_circular_rim_application_start",
+        "source": model,
+        "sourceBodyId": edge_id,
+        "edgeIds": [edge_id],
+        "setback": 1.,
+        "orientationRay": [[-10., -10., 3.], [0., 0., 1.]],
+        "chordRay": [[10., 0., 7.], [0., 0., -8.]],
+        "refineToMm": null,
+    });
+    assert!(crate::dispatch(request.clone()).is_err());
+    assert_eq!(live_jobs(), 0);
+
+    request["sourceBodyId"] = json!(source_id);
+    request["edgeIds"] = json!([edge_id, edge_id]);
+    assert!(crate::dispatch(request.clone()).is_err());
+    assert_eq!(live_jobs(), 0);
+
+    request["edgeIds"] = json!([edge_id]);
+    let job = id(crate::dispatch(request).unwrap());
+    assert!(step(job, 1).is_err(), "an incomplete rim must not yield geometry");
+    assert_eq!(live_jobs(), 0);
+}
+
 fn call(v: Value) -> Value {
     crate::mesh::dispatch(v).unwrap()
 }

@@ -1,5 +1,6 @@
 //! Principal-curvature bounds on the authored trimmed support. No radius law,
 //! material, embedding or whole-solid admission is inferred from this report.
+mod exact_point;
 use crate::{Model, face_domain::FaceDomain};
 use nurbs_core::{
     Error, Result, surface_shape_operator, trim_domain::Location,
@@ -75,6 +76,54 @@ fn translation_axes(s: &nurbs_core::surface::Surface) -> [bool; 2] {
     }
     axes
 }
+// For a straight extrusion normal to the profile plane the principal
+// curvatures are zero and the signed planar curvature of the profile.
+fn perpendicular_bezier_profile(
+    s: &crate::Surface,
+    invariant: [bool; 2],
+) -> Option<nurbs_core::curve::Curve> {
+    let along_v = match invariant {
+        [false, true] => true,
+        [true, false] => false,
+        _ => return None,
+    };
+    let (degree, knots) = if along_v {
+        (s.degree_u, &s.knots_u)
+    } else {
+        (s.degree_v, &s.knots_v)
+    };
+    if !(2..=5).contains(&degree) || knots.len() != 2 * (degree + 1) {
+        return None;
+    }
+    let base = &s.control_points[0][0];
+    let tip = if along_v {
+        &s.control_points[0][1]
+    } else {
+        &s.control_points[1][0]
+    };
+    let axis = (0..3).find(|&k| base[k] != tip[k])?;
+    if (0..3).any(|k| k != axis && base[k] != tip[k]) {
+        return None;
+    }
+    let mut control_points = Vec::with_capacity(degree + 1);
+    let mut weights = Vec::with_capacity(degree + 1);
+    for k in 0..=degree {
+        let (i, j) = if along_v { (k, 0) } else { (0, k) };
+        let point = &s.control_points[i][j];
+        if point[axis] != base[axis] {
+            return None;
+        }
+        control_points.push(point.to_vec());
+        weights.push(s.weights[i][j]);
+    }
+    Some(nurbs_core::curve::Curve {
+        degree,
+        knots: knots.clone(),
+        control_points,
+        weights,
+        periodic: false,
+    })
+}
 fn shape_bound(
     model: &Model,
     face: usize,
@@ -125,8 +174,16 @@ struct FaceProbe<'a> {
     limits: Limits,
     continuity: Option<&'a nurbs_core::analysis::surface_continuity::Certificate<'a>>,
 }
+fn supports_interval_cover(surface: &nurbs_core::surface::Surface) -> bool {
+    (surface.degree_u <= 12 && surface.degree_v <= 12)
+        || [(surface.degree_u, &surface.knots_u), (surface.degree_v, &surface.knots_v)]
+            .into_iter().all(|(degree, knots)| knots.len() == 2 * (degree + 1)
+                && knots[..=degree].iter().all(|k| *k == knots[0])
+                && knots[degree+1..].iter().all(|k| *k == knots[degree+1]))
+}
 fn probe(
     at: FaceProbe<'_>,
+    explicit_hint: bool,
     uv: [f64; 2],
     out: &mut Report,
     span: Option<[usize; 2]>,
@@ -152,8 +209,21 @@ fn probe(
     if membership.location != Location::Inside {
         return Ok(false);
     }
-    if let Some(b) = shape_bound(model, face, r, out, limits.shape_cells, continuity, span)? {
-        if b[0] > maximum {
+    let surface = &model.faces[face].surface;
+    let interval = if supports_interval_cover(surface) {
+        shape_bound(model, face, r, out, limits.shape_cells, continuity, span)?
+    } else {
+        None
+    };
+    let mut witness = interval.filter(|bounds| bounds[0] > maximum);
+    if witness.is_none() && explicit_hint && interval.is_none_or(|bounds| bounds[1] > maximum) {
+        let cost = 6 * surface.control_points.len() * surface.control_points[0].len();
+        if cost <= limits.shape_cells.saturating_sub(out.shape_cells) {
+            out.shape_cells += cost;
+            witness = exact_point::exceeds(surface, uv, maximum);
+        }
+    }
+    if let Some(b) = witness {
             out.decision = Decision::Exceeds;
             out.unresolved_region = None;
             out.unresolved_curvature = None;
@@ -162,7 +232,6 @@ fn probe(
             out.witness_curvature = Some(b);
             out.reason = "certified_inside_witness";
             return Ok(true);
-        }
     }
     Ok(false)
 }
@@ -189,6 +258,23 @@ pub fn inspect(
         hints,
         Coverage::Whole(None),
     )
+}
+
+/// Bound the full natural support, including the retained part of any face
+/// on that support. No material-domain or seam claim follows.
+pub fn inspect_natural_support(
+    surface: &crate::Surface,
+    maximum: f64,
+    tolerance_mm: f64,
+    tolerance_uv: f64,
+    limits: Limits,
+) -> Result<Report> {
+    let sheet = crate::feature_ops::freeform::sheet(surface, tolerance_mm)?;
+    check(
+        sheet.faces.first().is_some_and(|face| &face.surface == surface),
+        "Curvature audit must preserve the original support",
+    )?;
+    inspect(&sheet, 0, maximum, tolerance_uv, limits, &[])
 }
 /// An exact C2 certificate may replace the conservative knot-multiplicity gate.
 /// It must borrow this same original face support; a caller flag, copied report,
@@ -276,11 +362,12 @@ fn inspect_mode(
     )?;
     let domain = FaceDomain::new(model, face, tolerance_uv)?;
     let s = &model.faces[face].surface;
+    if s.degree_u > exact_point::MAX_DEGREE || s.degree_v > exact_point::MAX_DEGREE {
+        return Err(crate::Error::new("BREP_FACE_CURVATURE_INPUT", format!("Face {face} has surface degrees ({}, {}); curvature inspection supports at most 16 per axis", s.degree_u, s.degree_v)));
+    }
     check(
         !s.periodic_u
             && !s.periodic_v
-            && s.degree_u <= 12
-            && s.degree_v <= 12
             && s.control_points
                 .len()
                 .saturating_mul(s.control_points[0].len())
@@ -351,11 +438,47 @@ fn inspect_mode(
     for &uv in hints {
         if probe(
             at,
+            true,
             uv,
             &mut out,
             None,
         )? {
             return Ok(out);
+        }
+    }
+    let profile_budget = limits.shape_cells.saturating_sub(out.shape_cells).min(4096) / 2;
+    if profile_budget > 0 && limits.cells > 0 && limits.domain_cells > 0 {
+        if let Some(profile) = perpendicular_bezier_profile(s, out.translation_invariant_axes) {
+            if let Ok(proof) = nurbs_core::analysis::bezier_curvature_bound::inspect(
+                &profile, maximum, profile_budget, 1_000_000,
+            ) {
+                out.shape_cells += proof.decision.cells;
+                if proof.certificate.is_some() && proof.decision.regularity_proven {
+                    out.decision = Decision::Within;
+                    out.absolute_curvature_upper = Some(maximum);
+                    out.cells = 1;
+                    out.covered_cells = 1;
+                    out.reason = "perpendicular_bezier_extrusion";
+                    return Ok(out);
+                }
+            }
+        }
+    }
+    if !supports_interval_cover(s) {
+        out.reason = "degree_exceeds_interval_coverage";
+        out.unresolved_region = Some(natural);
+        return Ok(out);
+    }
+    // Probe interior quadrants before depth-first coverage approaches a
+    // singular corner. Only certified, trimmed Inside witnesses can reject.
+    if s.degree_u.max(s.degree_v) > 12 && limits.cells > 0 {
+        for u in [0.5, 0.25, 0.75] {
+            for v in [0.5, 0.25, 0.75] {
+                let fractions = [u, v];
+                let uv = std::array::from_fn(|axis| natural[axis][0] +
+                    (natural[axis][1] - natural[axis][0]) * fractions[axis]);
+                if probe(at, true, uv, &mut out, None)? { return Ok(out); }
+            }
         }
     }
     for (degree, knots, n) in [
@@ -445,6 +568,7 @@ fn inspect_mode(
         let middle = r.map(|d| d[0] * 0.5 + d[1] * 0.5);
         if probe(
             at,
+            false,
             middle,
             &mut out,
             span,

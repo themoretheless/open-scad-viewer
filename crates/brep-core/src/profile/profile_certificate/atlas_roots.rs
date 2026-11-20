@@ -144,3 +144,14 @@ pub(crate) fn arrangement_factored_branches(
         &Q::new(1.into(), 65536.into()),
     )
 }
+
+/// Decide height equality at a node of the already verified projection.
+pub(crate) fn arrangement_node_zero(
+    q: &Vec<Vec<Q>>,
+    relation: &Vec<Vec<Q>>,
+    projection: &Vec<Q>,
+    x: &[Q; 2],
+    y: &[Q; 2],
+) -> Result<bool> {
+    arithmetic::algebraic_events::fibers::zero_at_node(q, relation, projection, x, y)
+}

@@ -410,7 +410,8 @@ function isKernelJobProgress(value: unknown): boolean {
   if (!isRecord(value) || !hasExactKeys(value, ['kind', 'done', 'total', 'steps'])) return false
   const { kind, done, total, steps } = value
   return (
-    (kind === 'mesh-boolean' || kind === 'render-prepare') &&
+    (kind === 'mesh-boolean' || kind === 'render-prepare' ||
+      kind === 'circular-rim-seams' || kind === 'circular-rim-application') &&
     Number.isSafeInteger(done) &&
     Number.isSafeInteger(total) &&
     Number.isSafeInteger(steps) &&

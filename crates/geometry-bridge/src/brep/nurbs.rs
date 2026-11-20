@@ -1,4 +1,16 @@
 use super::*;
+use std::borrow::Cow;
+
+fn display_geometry(model: &brep_core::Model) -> Result<Cow<'_, brep_core::Model>> {
+    if model.has_active_edge_intervals() {
+        let mut work = 1_000_000;
+        Ok(Cow::Owned(brep_core::closed_solid::exact_active_edge_restrictions(
+            model, &mut work,
+        )?))
+    } else {
+        Ok(Cow::Borrowed(model))
+    }
+}
 
 pub fn nurbs(model: &brep_core::Model, segments: usize) -> Result<Tessellation> {
     nurbs_with_freeform_note(model, segments, FreeformTessNote::SampledUncertified)
@@ -17,6 +29,8 @@ pub(super) fn nurbs_with_schedule(
     freeform_note: FreeformTessNote,
     reduce_linear_rulings: bool,
 ) -> Result<Tessellation> {
+    let geometry = display_geometry(model)?;
+    let model = geometry.as_ref();
     model.validate()?;
     if !(1..=32).contains(&segments) {
         return Err(input("B-rep tessellation segments must be 1..32"));
@@ -99,6 +113,8 @@ pub fn certified_nurbs(
             "Chord tolerance must be positive and triangle budget 12..20000",
         ));
     }
+    let geometry = display_geometry(model)?;
+    let model = geometry.as_ref();
     model.validate()?;
     let audit = brep_core::solid_audit::audit_solid(model)?;
     // Classify before adaptive search so unsupported geometry is a typed
@@ -205,6 +221,8 @@ pub fn certified_freeform_nurbs(
             "Chord tolerance must be positive and triangle budget 12..20000",
         ));
     }
+    let geometry = display_geometry(model)?;
+    let model = geometry.as_ref();
     model.validate()?;
     let audit = brep_core::solid_audit::audit_solid(model)?;
     brep_core::analysis::certified_freeform_tessellation_deviation(model, 1)?;
@@ -365,7 +383,10 @@ pub(super) fn rectangular_face(
                 ((uv[1] - min_v) / (max_v - min_v) * segments_v as f64).round() as usize,
             );
             let position = registry.position(coedge, sample)?;
-            boundary.insert(key, position);
+            if boundary.insert(key, position).is_some_and(|previous| previous != position) {
+                // Split sides can have nonuniform edge clocks that cannot share this grid.
+                return Ok(None);
+            }
             if model.edges[coedge.edge].degenerate {
                 // Quotient charts may collapse either parameter direction.
                 // Only the grid line owned by this edge maps to its pole.
@@ -389,6 +410,9 @@ pub(super) fn rectangular_face(
                 .copied()
                 .or_else(|| pole_rows.get(&y).copied())
                 .or_else(|| pole_columns.get(&x).copied());
+            if (x == 0 || x == segments_u || y == 0 || y == segments_v) && shared.is_none() {
+                return Ok(None);
+            }
             out.uv.push([
                 min_u + (max_u - min_u) * x as f64 / segments_u as f64,
                 min_v + (max_v - min_v) * y as f64 / segments_v as f64,
@@ -518,6 +542,8 @@ pub fn certified_display_levels(
             "Display levels need two or three strictly increasing subdivision counts in 1..32",
         ));
     }
+    let geometry = display_geometry(model)?;
+    let model = geometry.as_ref();
     model.validate()?;
     let bounds = segments
         .iter()

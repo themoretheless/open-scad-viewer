@@ -10,12 +10,12 @@ assert.ok(['system','dark','light','nord','solarized'].includes(theme))
 await mkdir(directory,{recursive:true})
 const server=createServer(async(req,res)=>{
  try {
-  const url=new URL(req.url,'http://localhost');if(url.pathname==='/favicon.ico'){res.writeHead(204).end();return}
+  const url=new URL(req.url,'http://localhost');if(url.pathname==='/favicon.ico'||url.pathname==='/__openscada/mcp-editor'){res.writeHead(204).end();return}
   const file=path.resolve(root,'.'+(url.pathname==='/'?'/index.html':decodeURIComponent(url.pathname)))
   if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return}
   res.setHeader('Content-Type',file.endsWith('.html')?'text/html':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.wasm')?'application/wasm':'application/octet-stream')
   res.end(await readFile(file))
- }catch{res.writeHead(404).end()}
+ }catch{console.error('Missing browser resource',req.url);res.writeHead(404).end()}
 })
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
 let browser,page
@@ -59,7 +59,16 @@ try {
  const source=process.env.CAD_MIXED_UI_EVIDENCE,reference=process.env.CAD_MIXED_UI_STEP_OUTPUT
  assert.ok(source&&reference,'Set CAD_MIXED_UI_EVIDENCE and CAD_MIXED_UI_STEP_OUTPUT')
  const manifest=JSON.parse(await readFile(path.join(reference,'manifest.json'),'utf8')),parts=[]
- async function importJson(document){await ready();await activate(menu);await solid.locator('input[accept=".json,application/json"]').setInputFiles({name:'part.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(document))});await closeMenu();await ready()}
+ async function importJson(document){
+  await ready()
+  await activate(menu)
+  const input=solid.locator('input[accept=".json,application/json"]')
+  await input.setInputFiles({name:'part.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(document))})
+  // The import closes the menu and clears the input when the history transaction finishes.
+  await page.waitForFunction(element=>element.value==='',await input.elementHandle())
+  await page.waitForFunction(summary=>!summary.parentElement.open,await menu.elementHandle())
+  await ready()
+ }
  async function step(file){await ready();await activate(menu);const event=page.waitForEvent('download');await activate(solid.getByRole('button',{name:'STEP выбранного тела · текущая геометрия',exact:true}));const download=await event;await download.saveAs(path.join(directory,file));await closeMenu();return readFile(path.join(directory,file))}
  for(const name of ['bracket','enclosure','flange']){
   const document=JSON.parse(await readFile(path.join(source,name+'-20.json'),'utf8'))

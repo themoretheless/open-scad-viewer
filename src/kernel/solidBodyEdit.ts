@@ -1,5 +1,6 @@
 import { parseDirectDocument, type DirectDocument } from '../app/directModeling'
 import { pushPullFace, bevelBrepBody, shellSolid, splitSolid } from '../app/directSolidTools'
+import { checkedPlanarRim, openRimG2Strip, planarRimCandidate, tessellateNurbsBrep } from './geometry/brep'
 import { solidExactEdgeFeature } from './solidExactEdgeFeature'
 import { stringifyMeshJson } from '../exchange/meshJson'
 export type SolidBodyEditOperation = 'push' | 'chamfer' | 'edge-fillet' | 'shell' | 'split'
@@ -12,8 +13,9 @@ export interface SolidBodyEditOptions {
   segments: number
   distance: number
   radius: number
+  previewSurfaceId?: string
   endRadius: number
-  filletMode: 'constant' | 'variable' | 'corner'
+  filletMode: 'constant' | 'variable' | 'corner' | 'planar-rim-preview' | 'open-rim-g2-preview' | 'planar-rim'
   axis: 'x' | 'y' | 'z'
 }
 export function isSolidBodyEdit(operation: unknown): operation is SolidBodyEditOperation {
@@ -31,9 +33,24 @@ export function applySolidBodyEdit(document: DirectDocument, p: SolidBodyEditOpt
       break
     case 'chamfer':
     case 'edge-fillet': {
+      if (p.filletMode === 'open-rim-g2-preview') {
+        if (p.operation !== 'edge-fillet' || !b.brep || p.edges.length !== 1 || !p.previewSurfaceId)
+          throw Error('Select one open B-rep edge for the G2 preview.')
+        const surface = openRimG2Strip(b.brep, p.edges[0]!, p.radius)
+        d.surfaces = [...(d.surfaces ?? []), { id: p.previewSurfaceId, name: 'G2', surface, segmentsU: 12, segmentsV: 32 }]
+        break
+      }
+      const planar = p.filletMode === 'planar-rim-preview' || p.filletMode === 'planar-rim'
+      if (planar && p.operation === 'edge-fillet') {
+        if (!b.brep) throw Error('Select the outer rim of a B-rep body.')
+        const buildRim = p.filletMode === 'planar-rim' ? checkedPlanarRim : planarRimCandidate
+        const brep = buildRim(b.brep, p.edges, p.radius)
+        d.bodies[index] = { ...b, brep, mesh: tessellateNurbsBrep(brep, 12) }
+        break
+      }
       const kind = p.operation === 'chamfer' ? 'chamfer' : 'fillet'
       d.bodies[index] = b.brep
-        ? solidExactEdgeFeature(b, p.edges, p.radius, kind, 'brep', { mode: p.filletMode, endRadius: p.endRadius }).body
+        ? solidExactEdgeFeature(b, p.edges, p.radius, kind, 'brep', { mode: p.filletMode === 'variable' || p.filletMode === 'corner' ? p.filletMode : 'constant', endRadius: p.endRadius }).body
         : bevelBrepBody(b, p.edges, p.radius, kind, p.segments)
       break
     }

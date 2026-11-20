@@ -1,5 +1,7 @@
 //! Fresh layered boundary diagnostics with explicit exact/locality separation.
 use super::*;
+#[path = "separated_rims.rs"]
+mod separated_rims;
 #[derive(Clone, Debug)]
 pub struct LocalizedPair {
     pub faces: [usize; 2],
@@ -150,7 +152,35 @@ pub fn inspect_qualified(
                 distance_upper_mm: c.boundary_error_upper,
             });
         } else {
-            unresolved.push(pair.faces);
+            let allowance = (limits.cells - cells) / count;
+            let (contact, spent, predicates) = separated_rims::inspect(
+                model, pair.faces, allowance, (max_exact - exact) / count as u64,
+            )?;
+            cells += spent;
+            exact += predicates;
+            if let Some(contact) = contact {
+                localized.push(contact);
+            } else {
+                // Reserve a bounded exact-proof attempt per supported face pair.
+                // Keep the original pair classification and exact absence flag intact.
+                const GRAPH_PAIR_ALLOWANCE: u64 = 32_768;
+                if (max_exact - exact) / count as u64 >= GRAPH_PAIR_ALLOWANCE {
+                    let [a,b]=pair.faces;
+                    let candidate=[(a,b),(b,a)].into_iter().find(|&(support,panel)| {
+                        let f=&model.faces[support];
+                        f.surface.degree_v==1 && model.loops[f.outer].coedges.len()>=8
+                            && !model.faces[panel].surface.periodic_u
+                    });
+                    if let Some((support,panel))=candidate {
+                        exact+=GRAPH_PAIR_ALLOWANCE;
+                        if let Some((owned_edges,distance_upper_mm))=projected_strip::contact_tube(model,support,panel) {
+                            localized.push(LocalizedPair {faces:pair.faces,owned_edges,owned_vertex:None,distance_upper_mm});
+                            continue;
+                        }
+                    }
+                }
+                unresolved.push(pair.faces);
+            }
         }
     }
     let all_exact = pairs.next_pair.is_none()

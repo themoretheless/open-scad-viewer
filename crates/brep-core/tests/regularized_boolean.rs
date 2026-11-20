@@ -190,3 +190,38 @@ fn prismatic_holes_and_z_overlap_keep_exact_round_sections() {
     let stacked = boolean(&cylinder(3., 5.).unwrap(), &elevated, "union").unwrap();
     near(volume(&stacked), 63. * std::f64::consts::PI);
 }
+
+#[cfg(feature = "codec")]
+#[test]
+fn refined_sphere_pair_difference_replays_after_json() {
+    use nurbs_core::{editing::exact_surface_knot_insertion, surface::Axis};
+    let stock = sphere(15.).unwrap();
+    let tool = translate(sphere(30.).unwrap(), [23., 11., 7.]);
+    let expected = boolean(&stock, &tool, "difference").unwrap();
+    let refine = |mut solid: Model, axis| {
+        let face = &mut solid.faces[0];
+        let step =
+            exact_surface_knot_insertion::insert(&face.surface, axis, 0.5, 1, 1_000_000).unwrap();
+        assert_eq!(step.inserted, 1, "{:?}", step.refusal);
+        face.surface = step.surface;
+        solid
+    };
+    let stock = refine(stock, Axis::U);
+    let tool = refine(tool, Axis::V);
+    let reload =
+        |m: &Model| value_codec::from_str::<Model>(&value_codec::to_string(m).unwrap()).unwrap();
+    let result = boolean(&stock, &tool, "difference").unwrap();
+    let replay = boolean(&reload(&stock), &reload(&tool), "difference").unwrap();
+    assert_eq!(result, replay);
+    assert_eq!(result.faces, expected.faces);
+    assert_eq!(result.edges, expected.edges);
+    assert_eq!(result.bodies.len(), 1);
+    assert_eq!(result.shells.len(), 1);
+    assert!(result.shells[0].closed);
+    assert_eq!(result.validate().unwrap().boundary_edge_count, 0);
+
+    // Moving an interior pole changes the carrier while keeping its outside UV rectangle.
+    let mut changed = stock;
+    changed.faces[0].surface.control_points[1][1][2] += 0.125;
+    assert!(boolean(&changed, &tool, "difference").is_err());
+}

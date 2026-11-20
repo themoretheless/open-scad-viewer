@@ -58,6 +58,15 @@ export function prepareMainSolidTransfer(response: MainSolidResponse): {
     pushTransferView(transfer, mesh.uv)
     return { response, transfer }
   }
+  if (response.ok && response.kind === 'displayMeshBatch') {
+    const transfer: ArrayBuffer[] = []
+    for (const item of response.result as MainSolidResults['displayMeshBatch']) {
+      pushTransferView(transfer, item?.mesh.positions)
+      pushTransferView(transfer, item?.mesh.indices)
+      pushTransferView(transfer, item?.mesh.uv)
+    }
+    return { response, transfer }
+  }
   if (response.ok && response.kind === 'meshManifold') {
     const entries = response.result as MainSolidResults['meshManifold'],
       transfer: ArrayBuffer[] = []

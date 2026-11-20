@@ -1,7 +1,9 @@
+import { previewSelectedContacts } from './selectedEdgeContactPreview'
+import { buildSixArmBody, checkSixArmSeams, previewSixArms } from './sixArmPreview'
 import { qualifyIsolatedSsContact } from './isolatedSsContact'
 import { qualifyPeriodicBand, intersectPeriodicStockBand } from './periodicBand'
 import { assembleClosedSsNetworkBoolean } from './closedSsBoolean'
-import { restoreFrozenGraphBody, displayFrozenGraphBody } from './frozenGraphBody'
+import { restoreFrozenGraphBody, displayFrozenGraphBody, exportFrozenGraphStep } from './frozenGraphBody'
 import { inspectNurbsOffsetDeviation } from './nurbsOffsetDeviation'
 import { createSourceGraphG2Preview } from './sourceGraphG2Preview'
 import { createG2RunoutSurface } from './geometricG2'
@@ -22,7 +24,7 @@ import {
 import { inspectWholeWall } from './solidWholeWall'
 import { inspectMaterialWall } from './solidMaterialWall'
 import { inspectMaterialSegment, inspectMaterialChord } from './solidMaterialVolume'
-import { solidPartialAnnularPreview } from './solidPartialAnnularPreview'
+import { solidAuditCircularRim, solidAuditCircularRimSeams, solidAuditCircularRimWall, solidCircularRimG2Preview, solidPartialAnnularPreview } from './solidPartialAnnularPreview'
 import { inspectProfileIntersections } from './geometry/profileIntersections'
 import { measureSolidDistance } from './solidDistance'
 import { inspectSelfIntersection } from './solidSelfIntersection'
@@ -63,6 +65,7 @@ import { refitSolidNurbs } from './solidCurveReduction'
 import { prepareSolidProfile } from './solidProfilePreparation'
 import { applySolidProfileEdit } from './solidProfileEdit'
 import { applySolidBodyEdit } from './solidBodyEdit'
+import { prepareSolidCircularRim, restoreSolidCircularRimBodies } from './solidExactCircularRim'
 import { applySolidFullRound, restoreSolidFullRoundBodies } from './solidFullRound'
 import { applySolidRevolve } from './solidRevolve'
 import { applyDirectExtrusionProfile } from '../app/directExtrusion'
@@ -132,7 +135,7 @@ const restoreDocumentResult = (job: { text: string; base?: string; verifyNative?
   }
   residentRestore = null
   const parsed = parseDirectDocument(job.text, instanceCache, reuse),
-    next = job.verifyNative ? restoreSolidFullRoundBodies(parsed) : parsed
+    next = job.verifyNative ? restoreSolidCircularRimBodies(restoreSolidFullRoundBodies(parsed)) : parsed
   // A commit payload (`DirectHistory.commitPayload`) is not always the canonical snapshot text
   // the client later names as `base`; keep the canonical form so the next commit or Undo/Redo
   // from this state finds it. Only linked instances benefit, so other documents keep the text.
@@ -143,6 +146,7 @@ const restoreDocumentResult = (job: { text: string; base?: string; verifyNative?
 async function execute(
   job: MainSolidJob,
   onProgress?: (progress: MainSolidProgress) => void,
+  scenePhases?: Record<string, number>,
 ): Promise<MainSolidResults[keyof MainSolidResults]> {
   switch (job.kind) {
     case 'frozenGraphBodyDisplay':
@@ -155,8 +159,15 @@ async function execute(
       return intersectPeriodicStockBand(job.request)
     case 'closedSsNetworkBoolean':
       return assembleClosedSsNetworkBoolean(job.request)
+    case 'frozenGraphBodyExportStep':
+      return exportFrozenGraphStep(job.artifact, job.options)
     case 'frozenGraphBodyRestore':
       return restoreFrozenGraphBody(job.artifact, job.options)
+    case 'sixArmCheck': return checkSixArmSeams(job.model, job.edgeIds)
+    case 'sixArmBody': return buildSixArmBody(job.request)
+    case 'sixArmPreview':
+      return previewSixArms(job.request)
+    case 'selectedContactPreview': return previewSelectedContacts(job.request)
     case 'sourceGraphG2Preview':
       return createSourceGraphG2Preview(job.sources, job.width, job.options)
     case 'g2RunoutSurface':
@@ -272,6 +283,16 @@ async function execute(
       return addSolidPrimitive(job.document, job.options)
     case 'displayMesh':
       return prepareSolidDisplay(job.mesh, job.brep, job.segments)
+    case 'displayMeshBatch':
+      if (!Array.isArray(job.items) || job.items.length < 1 || job.items.length > 16)
+        throw Error('Display batches require one to sixteen bodies.')
+      return job.items.map(item => {
+        try {
+          return prepareSolidDisplay(item.mesh, item.brep, item.segments)
+        } catch {
+          return null
+        }
+      })
     case 'restoreDocument':
       return restoreDocumentResult(job)
     case 'rushGraphImport':
@@ -299,15 +320,24 @@ async function execute(
     case 'boolean':
       return documentResult(job, applySolidBoolean(job.document, job.options))
     case 'sceneEdit': {
+      let previous = scenePhases ? performance.now() : 0
+      const mark = (phase: string) => {
+        if (!scenePhases) return
+        const now = performance.now()
+        scenePhases[phase] = now - previous
+        previous = now
+      }
       const base = residentBase(job)
-      return residentResult(
-        job,
-        base,
-        parseDirectDocument(
-          serializeDirectDocument(applySolidSceneEdit(base, job.options, instanceCache)),
-          instanceCache,
-        ),
-      )
+      mark('loadBaseMs')
+      const edited = applySolidSceneEdit(base, job.options, instanceCache, { deferLinkedTransform: true })
+      mark('editMs')
+      const compact = serializeDirectDocument(edited)
+      mark('serializeMs')
+      const restored = parseDirectDocument(compact, instanceCache)
+      mark('validateAndResolveMs')
+      const result = residentResult(job, base, restored)
+      mark('resultMs')
+      return result
     }
     case 'curveMatch':
       return matchSolidCurve(...job.args)
@@ -327,6 +357,22 @@ async function execute(
       return applySolidProfileEdit(job.document, job.options)
     case 'partialAnnularPreview':
       return solidPartialAnnularPreview(job.body, job.edge, job.radius)
+    case 'circularRimWallAudit':
+      return solidAuditCircularRimWall(job.body, job.edges, job.setback, job.options)
+    case 'circularRimApplication':
+      return prepareSolidCircularRim(job.body, job.edges, job.setback, job.options, async progress => {
+        if (progress) onProgress?.({ phase: 'seams', completed: progress.done, total: progress.total })
+        await new Promise<void>(resolve => setTimeout(resolve, 0))
+      })
+    case 'circularRimSeamAudit':
+      return solidAuditCircularRimSeams(job.body, job.edges, job.setback, async progress => {
+        if (progress) onProgress?.({ phase: 'seams', completed: progress.done, total: progress.total })
+        await new Promise<void>(resolve => setTimeout(resolve, 0))
+      })
+    case 'circularRimAudit':
+      return solidAuditCircularRim(job.body, job.edges, job.setback)
+    case 'circularRimG2Preview':
+      return solidCircularRimG2Preview(job.body, job.edges, job.setback)
     case 'bodyEdit':
       return applySolidBodyEdit(job.document, job.options)
     case 'fullRound':
@@ -381,7 +427,7 @@ export function createMainSolidWorkerHandler(
   postProgress: (response: MainSolidProgressMessage) => void = () => {},
 ) {
   let kernelWarm = false
-  const timing = new Map<number, { warmupMs: number; executeMs: number; prepareMs: number }>()
+  const timing = new Map<number, { warmupMs: number; executeMs: number; prepareMs: number; scenePhases?: Record<string, number> }>()
   return createWorkerHandler<MainSolidRequest, MainSolidResponse, MainSolidResults[keyof MainSolidResults]>(post, {
     validate: value => {
       const request = value as Partial<MainSolidRequest> | null
@@ -421,7 +467,8 @@ export function createMainSolidWorkerHandler(
       if (!entry) return execute(request.job, onProgress)
       const start = performance.now()
       try {
-        return await execute(request.job, onProgress)
+        if (request.job.kind === 'sceneEdit') entry.scenePhases = {}
+        return await execute(request.job, onProgress, entry.scenePhases)
       } finally {
         entry.executeMs = performance.now() - start
       }

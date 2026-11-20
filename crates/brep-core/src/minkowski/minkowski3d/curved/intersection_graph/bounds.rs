@@ -91,9 +91,103 @@ fn face(s: &crate::Surface, ring: &[crate::Coedge]) -> Result<[[f64; 2]; 3]> {
     }))
 }
 
+/// Positive rational B-spline bases enclose each complete knot rectangle
+/// in the hull of its active poles, including both one-sided boundary limits.
+pub(super) fn separated_cells(
+    a: &crate::Surface,
+    b: &crate::Surface,
+    budget: usize,
+    used: &mut usize,
+) -> Vec<u8> {
+    let spans = |knots: &[f64], degree: usize, count: usize| {
+        (degree..count)
+            .filter(|&i| knots[i] < knots[i + 1])
+            .collect::<Vec<_>>()
+    };
+    let grid = |s: &crate::Surface| {
+        [
+            spans(&s.knots_u, s.degree_u, s.control_points.len()),
+            spans(&s.knots_v, s.degree_v, s.control_points[0].len()),
+        ]
+    };
+    let grids = [grid(a), grid(b)];
+    let count = grids
+        .iter()
+        .flatten()
+        .fold(1usize, |n, spans| n.saturating_mul(spans.len()));
+    if count <= 1 || count > budget {
+        return Vec::new();
+    }
+    let hulls = |s: &crate::Surface, [us, vs]: &[Vec<usize>; 2]| {
+        let mut boxes = Vec::with_capacity(us.len() * vs.len());
+        for &u in us {
+            for &v in vs {
+                let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
+                for row in &s.control_points[u - s.degree_u..=u] {
+                    for point in &row[v - s.degree_v..=v] {
+                        for (k, pair) in bounds.iter_mut().enumerate() {
+                            pair[0] = pair[0].min(point[k]);
+                            pair[1] = pair[1].max(point[k]);
+                        }
+                    }
+                }
+                boxes.push(bounds);
+            }
+        }
+        boxes
+    };
+    let first = hulls(a, &grids[0]);
+    let second = hulls(b, &grids[1]);
+    let mut axes = Vec::with_capacity(count);
+    for x in first {
+        for y in &second {
+            *used += 1;
+            let Some(axis) = (0..3).find(|&k| x[k][1] < y[k][0] || y[k][1] < x[k][0]) else {
+                return Vec::new();
+            };
+            axes.push(axis as u8);
+        }
+    }
+    axes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn essential_knot_cells_separate_with_overlapping_global_boxes() {
+        let ribbon = |offset: f64| crate::Surface {
+            degree_u: 1,
+            degree_v: 1,
+            knots_u: vec![0., 0., 1., 2., 3., 4., 4.],
+            knots_v: vec![0., 0., 1., 1.],
+            control_points: (0..5)
+                .map(|i| {
+                    let t = i as f64;
+                    let bend = (i % 2) as f64 * 0.125;
+                    vec![
+                        vec![t, t + bend + offset, 0.],
+                        vec![t, t + offset, 1. + bend],
+                    ]
+                })
+                .collect(),
+            weights: vec![vec![1.; 2]; 5],
+            periodic_u: false,
+            periodic_v: false,
+        };
+        let a = ribbon(0.);
+        let b = ribbon(2.5);
+        a.validate().unwrap();
+        b.validate().unwrap();
+        let mut work = 0;
+        assert!(separated_cells(&a, &b, 15, &mut work).is_empty());
+        assert_eq!(work, 0);
+        let axes = separated_cells(&a, &b, 16, &mut work);
+        assert_eq!(axes.len(), 16);
+        assert!(axes.contains(&0) && axes.contains(&1));
+        assert_eq!(work, 16);
+        assert!(separated_cells(&a, &a, 16, &mut work).is_empty());
+    }
     #[test]
     fn periodic_uv_lifts_cannot_shrink_the_original_carrier_enclosure() {
         let poles = [

@@ -4,7 +4,7 @@ import {createServer} from 'node:http'
 import {readFile,mkdir,writeFile} from 'node:fs/promises'
 import path from 'node:path'
 import {loadQualificationPlaywrightPackage} from './qualificationPlaywrightPackage.mjs'
-const root=path.resolve('dist'),directory=path.resolve(process.argv[2]??'/tmp/solid-blender-qualification')
+const root=path.resolve(process.env.SOLID_QUALIFICATION_DIST??'dist'),directory=path.resolve(process.argv[2]??'/tmp/solid-blender-qualification')
 const keyboard=process.argv.includes('--keyboard'),theme=process.argv.find(a=>a.startsWith('--theme='))?.slice(8)??'system'
 assert.ok(['system','dark','light','nord','solarized'].includes(theme))
 await mkdir(directory,{recursive:true})
@@ -21,10 +21,16 @@ let browser
 try {
  const {playwright}=await loadQualificationPlaywrightPackage()
  browser=await playwright.chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})})
- const page=await browser.newPage({acceptDownloads:true})
- const origin=`http://127.0.0.1:${server.address().port}`
+ const page=await browser.newPage({acceptDownloads:true,viewport:{width:1440,height:1000}})
+ const origin=process.env.SOLID_BROWSER_ORIGIN??`http://127.0.0.1:${server.address().port}`
  await page.goto(origin)
- await page.getByRole('combobox',{name:'Тема',exact:true}).selectOption(theme)
+ if(theme!=='system'){
+  const settings=page.locator('details.settings-menu > summary')
+  await settings.click()
+  await page.getByRole('combobox',{name:'Тема',exact:true}).selectOption(theme)
+  await page.waitForFunction(value=>document.documentElement.dataset.themePreset===value,theme)
+  await settings.click()
+ }
  let tabPresses=0
  async function tabTo(locator){
   for(let i=0;i<250;i++){
@@ -56,10 +62,80 @@ try {
   const text=await readFile(path.join(directory,file),'utf8')
   return json?JSON.parse(text):text
  }
+ if(process.argv.includes('--palette-exports')){
+  async function palette(label,id){
+   await activate(page.getByRole('button',{name:'Команды',exact:true}))
+   const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'})
+   if(keyboard){await search.focus();await page.keyboard.insertText(label)}else await search.fill(label)
+   const row=page.getByRole('option').filter({has:page.getByText(label,{exact:true})})
+   await row.waitFor()
+   assert.ok((await row.getAttribute('data-command-id')).endsWith(id))
+   assert.equal(await row.getAttribute('aria-disabled'),'false')
+   if(keyboard){assert.equal(await row.getAttribute('aria-selected'),'true');await search.press('Enter')}else await row.click()
+  }
+  await palette('Куб','add-box')
+  await activate(solid.getByRole('tab',{name:'Сцена',exact:true}))
+  await solid.getByRole('button',{name:'Куб · 3D',exact:true}).waitFor()
+  const receipts=[]
+  async function exportPalette(label,id){
+   const [download]=await Promise.all([page.waitForEvent('download'),palette(label,id)])
+   assert.equal(await download.failure(),null)
+   const name=download.suggestedFilename()
+   await download.saveAs(path.join(directory,receipts.length+'-'+name))
+   const data=await readFile(path.join(directory,receipts.length+'-'+name),'utf8')
+   receipts.push({id,name,bytes:Buffer.byteLength(data),sha256:createHash('sha256').update(data).digest('hex')})
+   return data
+  }
+  const model=JSON.parse(await exportPalette('Скачать проект JSON','download-json'))
+  assert.equal(model.bodies.length,1)
+  const body=model.bodies[0]
+  assert.equal(body.brep.faces.length,6)
+  const snapshot=JSON.parse(await exportPalette('Экспорт для Blender','download-blender'))
+  assert.equal(snapshot.schema,'openscad-viewer/blender-1')
+  assert.equal(snapshot.bodies[0].id,body.id)
+  assert.deepEqual(snapshot.bodies[0].mesh.positions,body.mesh.positions)
+  const scad=await exportPalette('Экспорт SCAD','download-scad')
+  const poly=scad.match(/polyhedron\(points=(\[.*?\]),faces=(\[.*?\]),convexity=/)
+  assert.ok(poly)
+  assert.deepEqual(JSON.parse(poly[1]).flat(),body.mesh.positions)
+  assert.deepEqual(JSON.parse(poly[2]).flatMap(triangle=>triangle.reverse()),body.mesh.indices)
+  const svg=await exportPalette('SVG выбранного тела · проекция XY','download-svg')
+  const projection=await page.evaluate(text=>{
+   const doc=new DOMParser().parseFromString(text,'image/svg+xml')
+   return {root:doc.documentElement.localName,width:doc.documentElement.getAttribute('width'),height:doc.documentElement.getAttribute('height'),geometry:doc.querySelectorAll('path,polygon,polyline,line').length,errors:doc.querySelectorAll('parsererror').length}
+  },svg)
+  assert.equal(projection.root,'svg');assert.equal(projection.errors,0);assert.ok(projection.geometry)
+  assert.equal(projection.width,'20mm');assert.equal(projection.height,'20mm')
+  const apply=solid.getByRole('button',{name:'Готово · Enter',exact:true})
+  await palette('Преобразовать выбор','transform')
+  const x=solid.getByLabel(/^X/)
+  await x.fill('2')
+  await apply.click({trial:true});await activate(apply);await apply.waitFor({state:'hidden'})
+  await palette('Повторить команду','repeat')
+  assert.equal(await x.inputValue(),'2')
+  await apply.click({trial:true});await activate(apply);await apply.waitFor({state:'hidden'})
+  const repeated=JSON.parse(await exportPalette('Скачать проект JSON','download-json'))
+  assert.equal(repeated.bodies.length,1)
+  assert.equal(repeated.bodies[0].id,body.id)
+  assert.deepEqual(repeated.bodies[0].mesh.positions,body.mesh.positions.map((v,i)=>v+(i%3===0?4:0)))
+  await palette('Открыть в Mesh','to-mesh')
+  const mesh=await page.evaluate(()=>JSON.parse(localStorage.getItem('scad-mesh-modeler-v1')))
+  assert.deepEqual(mesh.objects.map(o=>[o.id,o.mesh.positions,o.mesh.indices]),repeated.bodies.map(b=>[b.id,b.mesh.positions,b.mesh.indices]))
+  await activate(page.getByRole('button',{name:'Solid',exact:true}))
+  await solid.waitFor()
+  const finalScad=await exportPalette('Экспорт SCAD','download-scad')
+  await palette('Bake в Code','bake')
+  const editor=page.locator('.code-editor textarea:visible,.code-editor .cm-content:visible').first()
+  await editor.waitFor()
+  assert.ok((await editor.evaluate(el=>(el.value??el.innerText).trimEnd())).endsWith(finalScad.trim()))
+  await writeFile(path.join(directory,'palette-exports.json'),JSON.stringify({keyboard,receipts,projection,repeatDisplacementMm:4,meshBodies:1,bakedScadVerified:true},null,2))
+ }else{
  const snapshots=[],stepParts=[]
  for(const width of [2,7]){
   await openMenu()
   await solid.locator('input[accept=".json,application/json"]').setInputFiles(path.join(directory,`width-${width}.json`))
+  if(await menu.evaluate(e=>e.parentElement.open))await activate(menu)
+  await activate(solid.getByRole('tab',{name:'Сцена',exact:true}))
   await solid.getByRole('button',{name:'Qualified part',exact:true}).waitFor()
   // Import is asynchronous; inspect the serialized UI export before testing bridge output.
   let saved
@@ -88,11 +164,14 @@ try {
  const recovered=await download('Экспорт для Blender','browser-recovered.osv-blender.json')
  assert.deepEqual(recovered,snapshots[1])
  if(await menu.evaluate(e=>e.parentElement.open))await activate(menu)
+ await activate(solid.getByRole('tab',{name:'Сцена',exact:true}))
  await activate(solid.getByRole('button',{name:'Qualified part',exact:true}))
  await activate(solid.getByRole('tab',{name:'Свойства',exact:true}))
- const scale=solid.getByRole('spinbutton',{name:'Масштаб',exact:true})
+ const scale=solid.getByRole('textbox',{name:'Масштаб',exact:true})
  if(keyboard){await tabTo(scale);await page.keyboard.press('ControlOrMeta+A');await page.keyboard.press('2')}else await scale.fill('2')
  await activate(solid.getByRole('button',{name:'Применить',exact:true}))
+ await page.waitForFunction(input=>input.value==='1',await scale.elementHandle())
+ await solid.getByRole('status',{name:'Сохранено в браузере',exact:true}).waitFor()
  const editedStep=await download('STEP выбранного тела · текущая геометрия','browser-edited.step',false)
  stepParts.push({name:'Browser UI scale 2',file:'browser-edited.step',sha256:createHash('sha256').update(editedStep).digest('hex'),expected:{boundsMm:[[-3.5,-1.5,-2],[10.5,4.5,6]],volumeMm3:672}})
  const svg=await download('SVG выбранного тела · проекция XY','browser-edited.svg',false)
@@ -118,6 +197,7 @@ try {
  assert.equal(Math.max(...points.map(p=>p[1]))-Math.min(...points.map(p=>p[1])),6)
  if(await menu.evaluate(e=>e.parentElement.open))await activate(menu)
  await activate(solid.getByRole('button',{name:'↶',exact:true}))
+ await solid.getByRole('button',{name:'browser-edited.svg · 1',exact:true}).waitFor({state:'detached'})
  const undoneSvg=await download('Скачать проект JSON','svg-undone.json')
  assert.equal(undoneSvg.sketches.length,0)
  assert.equal(undoneSvg.bodies.length,2)
@@ -130,7 +210,9 @@ try {
  await activate(solid.getByRole('button',{name:'Выдавить · E',exact:true}))
  const height=solid.getByLabel('Высота, мм',{exact:true})
  if(keyboard){await tabTo(height);await page.keyboard.press('ControlOrMeta+A');await page.keyboard.press('2')}else await height.fill('2')
- await activate(solid.getByRole('button',{name:'Готово · Enter',exact:true}))
+ const confirmExtrusion=solid.getByRole('button',{name:'Готово · Enter',exact:true})
+ await activate(confirmExtrusion)
+ await confirmExtrusion.waitFor({state:'hidden'})
  const extruded=await download('Скачать проект JSON','svg-hole-extruded.json')
  const added=extruded.bodies.filter(body=>!undoneSvg.bodies.some(old=>old.id===body.id))
  assert.equal(added.length,1)
@@ -154,4 +236,5 @@ try {
  const report={assemblyDownloaded:!!assemblyDirectory,holeExtrusionVolumeMm3:holeVolume,svgImported:true,svgUndo:true,svgDimensions,tabPresses,sequentialTabNavigation:keyboard,escapeRestoresFileFocus:keyboard,interaction:keyboard?'keyboard':'mouse',theme,uiScaleEdit:2,stepDownloads:stepParts.length,browser:browser.version(),downloads,sourceWidthsMm:[2,7],stableProjectId:true,reloadPreserved:true}
  await writeFile(path.join(directory,'browser-download-verification.json'),JSON.stringify(report,null,2)+'\n')
  console.log('SOLID_BROWSER_DOWNLOAD_VERIFIED',report)
+ }
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve))}

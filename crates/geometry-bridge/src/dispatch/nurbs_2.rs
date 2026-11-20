@@ -2,11 +2,21 @@
 use crate::*;
 
 const OPS: &[&str] = &[
+    "brep_nurbs_open_rim_g2_strip",
+    "brep_nurbs_planar_rim_candidate",
+    "brep_nurbs_planar_rim_pairs",
+    "brep_nurbs_planar_rim_faces",
     "brep_nurbs_exact_convex_prism_fillet",
     "brep_nurbs_exact_simple_prism_fillet",
     "brep_nurbs_exact_annular_fillet",
     "brep_nurbs_exact_layered_prism_fillet",
     "brep_nurbs_partial_annular_preview",
+    "brep_nurbs_circular_rim_g2_preview",
+    "brep_nurbs_circular_rim_embedding_audit",
+    "brep_nurbs_circular_rim_wall_audit",
+    "brep_nurbs_circular_rim_replay_candidate",
+    "brep_nurbs_circular_rim_seams_start",
+    "brep_nurbs_circular_rim_application_start",
     "brep_nurbs_exact_variable_radius_fillet",
     "brep_nurbs_exact_valence3_corner_blend",
     "brep_nurbs_audited_parallel_frame_sweep",
@@ -29,8 +39,55 @@ pub(crate) fn route(v: Value) -> Routed {
     Routed::Handled(handle(v))
 }
 
+fn circular_rim_recipe(v: &Value) -> Result<(brep_core::Model, brep_core::TopoId, Vec<usize>)> {
+    let source: brep_core::Model = field(v, "source")?;
+    source.validate()?;
+    let source_body_id: brep_core::TopoId = field(v, "sourceBodyId")?;
+    if source.1.bodies.as_slice() != [source_body_id] {
+        return Err(input("The circular rim recipe no longer identifies the source body"));
+    }
+    let edge_ids: Vec<brep_core::TopoId> = field(v, "edgeIds")?;
+    let mut edges = Vec::with_capacity(edge_ids.len());
+    for edge in &edge_ids {
+        let index = source.1.edges.iter().position(|id| id == edge)
+            .ok_or_else(|| input("A circular rim edge no longer exists on the source body"))?;
+        edges.push(index);
+    }
+    edges.sort_unstable();
+    if edges.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(input("Circular rim replay edge identities must be unique"));
+    }
+    Ok((source, source_body_id, edges))
+}
+
 fn handle(mut v: Value) -> Result<Value> {
     match v["op"].as_str().unwrap_or("") {
+        "brep_nurbs_open_rim_g2_strip" => {
+            require_exact_fields(&v, &["op", "model", "edge", "setback"], "open rim G2 preview")?;
+            let (_, surface) = brep_core::region_replacement::open_rim_g2_strip(
+                &field(&v,"model")?, field(&v,"edge")?, field(&v,"setback")?
+            )?;
+            encode(surface)
+        }
+        "brep_nurbs_planar_rim_faces" => {
+            require_exact_fields(&v, &["op", "model"], "planar rim face audit")?;
+            encode(brep_core::region_replacement::planar_rim_unverified_faces(&field(&v, "model")?)?)
+        }
+        "brep_nurbs_planar_rim_pairs" => {
+            require_exact_fields(&v, &["op", "model"], "planar rim pair screen")?;
+            let report = brep_core::region_replacement::screen_planar_rim_pairs(&field(&v, "model")?, 100_000)?;
+            encode(value_codec::json!({"totalPairs": report.total, "vertexContacts": report.vertex_contacts, "edgeContacts": report.edge_contacts, "pendingPairs": report.pending}))
+        }
+        "brep_nurbs_planar_rim_candidate" => {
+            require_exact_fields(&v, &["op", "model", "edges", "radius", "toleranceMm"], "planar rim candidate")?;
+            let model = field(&v, "model")?;
+            let edges: Vec<usize> = field(&v, "edges")?;
+            let candidate = brep_core::region_replacement::sew_planar_rim_candidate(
+                &model, &edges, field(&v, "radius")?, field(&v, "toleranceMm")?, 8192,
+            )?;
+            brep_core::region_replacement::audit_planar_rim_boundary(&candidate)?;
+            encode(candidate)
+        }
         "brep_nurbs_exact_convex_prism_fillet"
         | "brep_nurbs_exact_simple_prism_fillet"
         | "brep_nurbs_exact_annular_fillet"
@@ -55,6 +112,142 @@ fn handle(mut v: Value) -> Result<Value> {
                 &field::<Vec<usize>>(&v, "edges")?,
                 field(&v, "radius")?,
             )?)
+        }
+        "brep_nurbs_circular_rim_seams_start" => {
+            require_exact_fields(
+                &v,
+                &["op", "model", "edges", "setback", "ranges", "cellsPerRange"],
+                "circular rim seam check request",
+            )?;
+            encode(crate::kernel_jobs::start_circular_rim_seams(
+                field(&v, "model")?,
+                field(&v, "edges")?,
+                field(&v, "setback")?,
+                field(&v, "ranges")?,
+                field(&v, "cellsPerRange")?,
+            )?)
+        }
+        "brep_nurbs_circular_rim_application_start" => {
+            require_exact_fields(
+                &v,
+                &["op", "source", "sourceBodyId", "edgeIds", "setback",
+                    "orientationRay", "chordRay", "refineToMm"],
+                "circular rim application request",
+            )?;
+            let (source, _, edges) = circular_rim_recipe(&v)?;
+            encode(crate::kernel_jobs::start_circular_rim_application(
+                source,
+                edges,
+                field(&v, "setback")?,
+                field(&v, "orientationRay")?,
+                field(&v, "chordRay")?,
+                field(&v, "refineToMm")?,
+            )?)
+        }
+        "brep_nurbs_circular_rim_replay_candidate" => {
+            require_exact_fields(
+                &v,
+                &["op", "source", "sourceBodyId", "edgeIds", "setback"],
+                "circular rim replay request",
+            )?;
+            let (source, source_body_id, edges) = circular_rim_recipe(&v)?;
+            let (display, rooted) = brep_core::region_replacement::sew_circular_rim_g2_with_active_candidate(
+                &source, &edges, field(&v, "setback")?,
+            )?;
+            let rooted = rooted.ok_or_else(|| input("The recipe did not produce a rooted body"))?;
+            let closure = rooted.audit_closure(1_000_000)?;
+            if !closure.numeric.all_equal || !closure.all_rooted_contours_closed {
+                return Err(input("The replayed circular rim has unconfirmed edge or contour agreement"));
+            }
+            Ok(json!({
+                "status": "replayed-candidate",
+                "sourceBodyId": source_body_id,
+                "edgeIds": edges.iter().map(|&index| source.1.edges[index]).collect::<Vec<_>>(),
+                "rootJoins": closure.root_joins.len(),
+                "model": rooted.model,
+                "display": display,
+            }))
+        }
+        "brep_nurbs_circular_rim_wall_audit" => {
+            require_exact_fields(
+                &v,
+                &["op", "model", "edges", "setback", "orientationRay", "chordRay",
+                    "maxSineSquared", "refineToMm"],
+                "circular rim wall audit request",
+            )?;
+            let (_, rooted) = brep_core::region_replacement::sew_circular_rim_g2_with_active_candidate(
+                &field(&v, "model")?,
+                &field::<Vec<usize>>(&v, "edges")?,
+                field(&v, "setback")?,
+            )?;
+            let rooted = rooted.ok_or_else(|| input("The selected rim did not produce a rooted body"))?;
+            let max_sine_squared = field(&v, "maxSineSquared")?;
+            let report = rooted.audit_wall(
+                field(&v, "orientationRay")?, field(&v, "chordRay")?,
+                max_sine_squared, field(&v, "refineToMm")?,
+            )?;
+            Ok(json!({
+                "intervalMm": report.interval_mm,
+                "maxSineSquared": max_sine_squared,
+                "totalPairs": report.total_pairs,
+                "inspectedPairs": report.inspected_pairs,
+                "limitingPairs": report.limiting_pairs,
+                "zeroLowerBoundPairs": report.zero_lower_bound_pairs,
+                "chord": report.chord.map(|chord| json!({
+                    "lengthMm": chord.length_mm,
+                    "aligned": chord.aligned
+                })),
+            }))
+        }
+        "brep_nurbs_circular_rim_embedding_audit" => {
+            require_exact_fields(
+                &v,
+                &["op", "model", "edges", "setback"],
+                "circular rim embedding audit request",
+            )?;
+            let (_, rooted) = brep_core::region_replacement::sew_circular_rim_g2_with_active_candidate(
+                &field(&v, "model")?,
+                &field::<Vec<usize>>(&v, "edges")?,
+                field(&v, "setback")?,
+            )?;
+            let rooted = rooted.ok_or_else(|| input("The selected rim did not produce a rooted body"))?;
+            let report = rooted.audit_embedding()?;
+            let curvature = rooted.audit_curvature()?;
+            Ok(json!({
+                "faceCount": rooted.model.faces.len(),
+                "injectiveFaces": report.injective_faces,
+                "disjointPairs": report.disjoint_pairs,
+                "confinedContacts": report.confined_contacts,
+                "unresolvedPairs": report.unresolved_pairs,
+                "curvature": {
+                    "limitPerMm": curvature.limit_per_mm,
+                    "upperPerMm": curvature.upper_per_mm,
+                    "unresolvedFaces": curvature.unresolved_faces,
+                    "exceedingFaces": curvature.exceeding_faces
+                }
+            }))
+        }
+        "brep_nurbs_circular_rim_g2_preview" => {
+            require_exact_fields(
+                &v,
+                &["op", "model", "edges", "setback"],
+                "circular rim G2 preview request",
+            )?;
+            let model = brep_core::region_replacement::sew_circular_rim_g2(
+                &field(&v, "model")?,
+                &field::<Vec<usize>>(&v, "edges")?,
+                field(&v, "setback")?,
+            )?;
+            Ok(json!({
+                "model": model,
+                "changeSet": model.1.change_set,
+                "qualification": {
+                    "status": "preview-only",
+                    "commitAllowed": false,
+                    "boundaryIntersectionProof": "unqualified",
+                    "transitionContinuityProof": "unqualified"
+                }
+            }))
         }
         "brep_nurbs_partial_annular_preview" => {
             require_exact_fields(
@@ -131,7 +324,12 @@ fn handle(mut v: Value) -> Result<Value> {
             )?)
         }
         "brep_nurbs_inspect" => {
-            encode(take_field::<brep_core::Model>(&mut v, "model")?.validate()?)
+            let model: brep_core::Model = take_field(&mut v, "model")?;
+            encode(if model.has_active_edge_intervals() {
+                model.validate_active_edge_geometry()?
+            } else {
+                model.validate()?
+            })
         }
         "brep_nurbs_tessellate" => encode(brep::nurbs(
             &take_field(&mut v, "model")?,

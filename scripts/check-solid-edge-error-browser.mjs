@@ -6,7 +6,7 @@ import path from 'node:path'
 import {loadQualificationPlaywrightPackage} from './qualificationPlaywrightPackage.mjs'
 const root=path.resolve(process.env.SOLID_QUALIFICATION_DIST??'dist'),directory=path.resolve(process.argv[2]??'/tmp/solid-edge-errors')
 const inputMode=process.env.SOLID_EDGE_INPUT??'keyboard';assert.ok(['mouse','keyboard'].includes(inputMode))
-const mode=process.argv[3]??'constant';assert.ok(['constant','variable','corner','partial-preview'].includes(mode))
+const mode=process.argv[3]??'constant';assert.ok(['constant','variable','corner','partial-preview','planar-rim-preview','planar-rim'].includes(mode))
 await mkdir(directory,{recursive:true})
 const server=createServer(async(req,res)=>{
  try {
@@ -20,15 +20,38 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
 let browser,page
 const errors=[]
 try{
+ const wasmSha256=createHash('sha256').update(await readFile(path.join(root,'wasm/geometry-kernel.wasm'))).digest('hex')
  const {playwright}=await loadQualificationPlaywrightPackage();browser=await playwright.chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}: {})})
  page=await browser.newPage({acceptDownloads:true,viewport:{width:1440,height:1000}});page.on('pageerror',e=>errors.push(String(e)))
  await page.addInitScript(()=>{
-  window.__holdEdge=false;window.__lateEdge=null;window.__edgeTerminated=false;window.__edgeRequests=0
+  window.__holdEdge=false;window.__lateEdge=null;window.__edgeTerminated=false;window.__edgeRequests=0;window.__failNextEdge=false
   const NativeWorker=window.Worker
   window.Worker=class extends NativeWorker{
+   constructor(...args){super(...args);this.addEventListener('message',event=>{
+    if(event.data?.ok===false)(window.__edgeErrors??=[]).push(event.data.error)
+   })}
    postMessage(message,...args){
     if((message?.job?.kind==='bodyEdit'&&message.job.options?.operation==='edge-fillet'||message?.job?.kind==='partialAnnularPreview')){
      window.__edgeRequests++
+     const options=message.job.options
+     if(['planar-rim-preview','planar-rim'].includes(options?.filletMode)&&options.radius===1&&!window.__failNextEdge){
+      const capture=({data})=>{
+       if(data.id!==message.id||data.ok===undefined)return
+       this.removeEventListener('message',capture)
+       if(data.ok)window.__rimPreviewBody=data.result.bodies.find(body=>body.id===options.id)?.brep
+      }
+      this.addEventListener('message',capture)
+     }
+     if(window.__failNextEdge){
+      window.__failNextEdge=false
+      const callback=this.onmessage
+      this.onmessage=event=>{
+       if(event.data?.id!==message.id||event.data.ok===undefined)return callback?.call(this,event)
+       if(event.data.ok)window.__replayFailedEdgeSuccess=()=>callback?.call(this,event)
+       this.onmessage=callback
+       callback?.call(this,{data:{version:1,id:message.id,kind:message.job.kind,ok:false,error:{name:'Error',code:'CAD_CRASH',message:'Injected edge calculation failure'}}})
+      }
+     }
      if(window.__holdEdge){
       this.held=true;const callback=this.onmessage
       this.onmessage=event=>{if(event.data?.ok===true)window.__lateEdge=fail=>callback?.call(this,fail?{data:{...event.data,ok:false,error:{name:'Error',code:'CAD_CRASH',message:'Late discarded edge failure'}}}:event)}
@@ -84,6 +107,7 @@ try{
  const vertex=brep.vertices.findIndex(v=>v.point.every((x,i)=>x===max[i]))
  const fixtureEdges=await readFile(path.join(fixtureRoot,'edge-ids.json'),'utf8').then(JSON.parse).catch(error=>{if(error.code==='ENOENT')return [id];throw error})
  const ids=mode==='corner'&&!process.env.SOLID_EDGE_CORNER_EDGES?brep.edges.flatMap((e,i)=>e.vertices.includes(vertex)?[brep.topologyIds.edges[i]]:[]):fixtureEdges
+ if(mode==='corner')assert.equal(ids.length,3,'Corner fixture must select three incident edges')
  if(inputMode==='mouse'){
   const bounds=await solid.locator(`[data-topology-edge="${ids[0]}"]`).evaluate(e=>{
    const r=e.ownerSVGElement.getBoundingClientRect();return {x:r.x+r.width*.7,y:r.y+r.height*.2}
@@ -132,10 +156,55 @@ try{
   await page.reload();await ready();assert.deepEqual(await doc('reloaded'),before)
   assert.deepEqual(errors,[])
   await writeFile(path.join(directory,'result.json'),JSON.stringify({ok:true,mode,inputMode,scope:'Unconfirmed separation refusal only; no constant-fillet success',localizedUncertainty:true,highlightedEdges:true,commitBlocked:true,retry:true,cancel:true,documentUnchanged:true,reload:true,errors},null,2))
- }else if(mode==='partial-preview'){
+ }else if(mode==='planar-rim'){
+  const radius=solid.getByRole('textbox',{name:'Радиус / размер, мм',exact:true})
+  const apply=solid.getByRole('button',{name:'Готово · Enter',exact:true})
+  await page.evaluate(()=>window.__failNextEdge=true)
+  await enterText(radius,'1 mm')
+  const retry=solid.getByRole('button',{name:'Повторить вычисление',exact:true})
+  await retry.waitFor()
+  assert.ok(await apply.isDisabled())
+  await activate(retry)
+  await apply.click({trial:true})
+  const certified=await page.evaluate(()=>window.__rimPreviewBody)
+  assert.equal(certified.faces.length,42)
+  await activate(apply)
+  await apply.waitFor({state:'hidden'})
+  const applied=await doc('applied')
+  assert.deepEqual(applied.bodies[0].brep,certified)
+  const body=solid.getByRole('button',{name:before.bodies[0].name,exact:true})
+  async function step(file){
+   await activate(solid.getByRole('tab',{name:'Сцена',exact:true}))
+   if(await body.getAttribute('aria-pressed')!=='true')await activate(body)
+   await download('STEP выбранного тела · текущая геометрия',file)
+  }
+  await step('flange.step')
+  await activate(solid.getByRole('button',{name:'↶',exact:true}))
+  assert.deepEqual(await doc('undo'),before)
+  await activate(solid.getByRole('button',{name:'↷',exact:true}))
+  assert.deepEqual(await doc('redo'),applied)
+  await solid.getByRole('status',{name:'Сохранено в браузере',exact:true}).waitFor()
+  await page.reload();await body.waitFor()
+  assert.deepEqual(await doc('reloaded'),applied)
+  await step('flange-reloaded.step')
+  assert.deepEqual(errors,[])
+  await writeFile(path.join(directory,'result.json'),JSON.stringify({ok:true,mode,inputMode,wasmSha256,retry:true,undo:true,redo:true,reload:true,errors},null,2))
+ }else if(mode==='partial-preview'||mode==='planar-rim-preview'){
   await enterText(solid.getByRole('textbox',{name:'\u0420\u0430\u0434\u0438\u0443\u0441 / \u0440\u0430\u0437\u043c\u0435\u0440, \u043c\u043c',exact:true}),'1.25 mm')
   await solid.locator('[data-preview-body]').first().waitFor()
   assert.equal(await solid.getByRole('button',{name:'\u0413\u043e\u0442\u043e\u0432\u043e \u00b7 Enter',exact:true}).isDisabled(),true)
+  if(mode==='planar-rim-preview'){
+   await page.evaluate(()=>window.__failNextEdge=true)
+   await enterText(solid.getByRole('textbox',{name:'Радиус / размер, мм',exact:true}),'1 mm')
+   const retry=solid.getByRole('button',{name:'Повторить вычисление',exact:true})
+   await retry.waitFor()
+   await activate(retry)
+   await retry.waitFor({state:'hidden'})
+   await solid.locator('[data-preview-body]').first().waitFor()
+   const previewBody=await page.evaluate(()=>window.__rimPreviewBody)
+   assert.ok(previewBody?.shells.length,'Retry must return the selected B-rep body')
+   await writeFile(path.join(directory,'preview-body.json'),JSON.stringify(previewBody))
+  }
   await solid.focus();await page.keyboard.press('Enter');assert.deepEqual(await doc('preview-no-commit'),before)
   await page.screenshot({path:path.join(directory,'preview.png')})
   await page.evaluate(()=>window.__holdEdge=true)
@@ -147,7 +216,7 @@ try{
   assert.deepEqual(await doc('cancelled'),before)
   assert.equal(await solid.locator('[data-preview-body]').count(),0)
   assert.deepEqual(errors,[])
-  await writeFile(path.join(directory,'result.json'),JSON.stringify({ok:true,mode,inputMode,actualPreview:true,commitBlocked:true,lateResponseIgnored:true,documentUnchanged:true,errors},null,2))
+  await writeFile(path.join(directory,'result.json'),JSON.stringify({ok:true,mode,inputMode,wasmSha256,actualPreview:true,retryAfterWorkerFailure:mode==='planar-rim-preview',commitBlocked:true,lateResponseIgnored:true,documentUnchanged:true,errors},null,2))
  }else{
  if(process.env.SOLID_EDGE_FIXTURE_ROOT){
   await solid.getByRole('button',{name:'Готово · Enter',exact:true}).click({trial:true})
@@ -177,8 +246,22 @@ try{
   assert.equal(await solid.getByRole('button',{name:'Готово · Enter',exact:true}).isDisabled(),false)
   assert.deepEqual(await solid.locator('[data-preview-body]').evaluateAll(nodes=>nodes.map(n=>n.outerHTML)),currentPreview)
  }
+ if(process.env.SOLID_EDGE_RETRY_FAILURE){
+  const radius=solid.getByRole('textbox',{name:mode==='variable'?'Радиус A, мм':'Радиус / размер, мм',exact:true})
+  await page.evaluate(()=>window.__failNextEdge=true)
+  await enterText(radius,'1.5 mm')
+  const enteredRadius=await radius.inputValue()
+  const retry=solid.getByRole('button',{name:'Повторить вычисление',exact:true})
+  await retry.waitFor()
+  const apply=solid.getByRole('button',{name:'Готово · Enter',exact:true})
+  assert.equal(await apply.isDisabled(),true)
+  assert.deepEqual(await doc('transport-failure'),before)
+  await activate(retry)
+  await apply.click({trial:true})
+  assert.equal(await radius.inputValue(),enteredRadius)
+ }
  const amount=solid.getByRole('textbox',{name:mode==='variable'?'Радиус A, мм':'Радиус / размер, мм',exact:true});await enterText(amount,'30 mm')
- await solid.getByText('Размер сопряжения не помещается.',{exact:false}).waitFor()
+ await solid.getByRole('alert').filter({hasText:'Размер сопряжения не помещается.'}).waitFor()
  assert.ok((await solid.innerText()).includes(before.bodies[0].name+' · рёбра '))
  assert.ok((await solid.innerText()).includes('Уменьшите радиус или размер фаски.'))
  assert.equal(await solid.getByRole('button',{name:'Готово · Enter',exact:true}).isDisabled(),true)
@@ -206,7 +289,8 @@ try{
  assert.ok(dimensionLayout.input.y+dimensionLayout.input.height<=dimensionLayout.host.y+dimensionLayout.host.height+1,'dimension input must fit the SVG host')
 
  assert.deepEqual(await doc('failed'),before)
- assert.equal(await solid.locator('.invalid-input-geometry').count(),0)
+ const invalidOverlayIds=await solid.locator('.invalid-input-geometry').evaluateAll(nodes=>nodes.flatMap(node=>node.dataset.invalidIds.split(' ')))
+ assert.ok(invalidOverlayIds.every(id=>id===before.bodies[0].id))
  const unselected=await solid.locator('[data-topology-edge][aria-pressed="false"]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('stroke')))
  assert.ok(unselected.every(color=>color==='#89baff'))
  for(const edge of ids)assert.equal(await solid.locator(`[data-topology-edge="${edge}"]`).getAttribute('stroke'),'#f87171')
@@ -234,13 +318,23 @@ try{
  assert.equal(await amount.inputValue(),'1')
  await solid.getByRole('button',{name:'Готово · Enter',exact:true}).click({trial:true})
  const requestsBeforeApply=await page.evaluate(()=>window.__edgeRequests)
- await activate(solid.getByRole('button',{name:'Готово · Enter',exact:true}));await ready()
+ const apply=solid.getByRole('button',{name:'Готово · Enter',exact:true})
+ await activate(apply)
+ await apply.waitFor({state:'hidden'})
+ await ready()
+ await solid.getByRole('status',{name:'Сохранено в браузере',exact:true}).waitFor()
  assert.equal(await page.evaluate(()=>window.__edgeRequests),requestsBeforeApply)
  const after=await doc('after');assert.notDeepEqual(after.bodies[0].brep,before.bodies[0].brep)
+ if(process.env.SOLID_EDGE_RETRY_FAILURE){
+  await page.evaluate(()=>window.__replayFailedEdgeSuccess())
+  await ready()
+  assert.deepEqual(await doc('late-after-apply'),after)
+  assert.equal(await apply.count(),0)
+ }
  await activate(solid.getByRole('button',{name:'↶',exact:true}));assert.deepEqual(await doc('undo'),before)
  await activate(solid.getByRole('button',{name:'↷',exact:true}));assert.deepEqual(await doc('redo'),after)
  await page.reload();await solid.getByRole('button',{name:after.bodies[0].name,exact:true}).waitFor();await ready();assert.deepEqual(await doc('reloaded'),after)
- assert.deepEqual(errors,[]);await writeFile(path.join(directory,'result.json'),JSON.stringify({ok:true,mode,inputMode,keyboardNumericInput:inputMode==='keyboard',contextSwitch:!!process.env.SOLID_EDGE_CONTEXT_SWITCH,oversizeRefusal:true,localized:true,reduceRadiusRecovery:true,inlineQuantityRecovery:true,dimensionZoomAndResize:true,undoRedo:true,reload:true,applyWithoutRecompute:true,lateResponseAfterCancelAndReopen:!!process.env.SOLID_EDGE_FIXTURE_ROOT,errors},null,2))
+ assert.deepEqual(errors,[]);await writeFile(path.join(directory,'result.json'),JSON.stringify({ok:true,mode,inputMode,wasmSha256,keyboardNumericInput:inputMode==='keyboard',contextSwitch:!!process.env.SOLID_EDGE_CONTEXT_SWITCH,oversizeRefusal:true,localized:true,retryAfterWorkerFailure:!!process.env.SOLID_EDGE_RETRY_FAILURE,lateSuccessAfterRetryCommit:!!process.env.SOLID_EDGE_RETRY_FAILURE,reduceRadiusRecovery:true,inlineQuantityRecovery:true,dimensionZoomAndResize:true,undoRedo:true,reload:true,applyWithoutRecompute:true,lateResponseAfterCancelAndReopen:!!process.env.SOLID_EDGE_FIXTURE_ROOT,errors},null,2))
  }
-}catch(error){if(page){await page.screenshot({path:path.join(directory,'failure.png')}).catch(()=>{});await writeFile(path.join(directory,'failure.txt'),await page.locator('body').innerText().catch(()=>''))}throw error}
+}catch(error){if(page){await writeFile(path.join(directory,'worker-errors.json'),JSON.stringify(await page.evaluate(()=>window.__edgeErrors??[]))).catch(()=>{});await page.screenshot({path:path.join(directory,'failure.png')}).catch(()=>{});await writeFile(path.join(directory,'failure.txt'),await page.locator('body').innerText().catch(()=>''))}throw error}
 finally{await browser?.close();await new Promise(resolve=>server.close(resolve))}

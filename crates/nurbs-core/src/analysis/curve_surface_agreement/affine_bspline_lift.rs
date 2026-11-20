@@ -7,6 +7,61 @@ use cad_predicates::{
 use num_rational::BigRational as Q;
 use num_traits::ToPrimitive;
 
+fn uv_inside_chart(uv: &Curve, range: [f64; 2], domain: [[f64; 2]; 2]) -> bool {
+    let inside = |p: &Vec<f64>| {
+        (0..2).all(|k| domain[k][0] <= p[k] && p[k] <= domain[k][1])
+    };
+    if uv.control_points.iter().all(inside) {
+        return true;
+    }
+    if uv.periodic || uv.weights.iter().any(|&w| w <= 0.) {
+        return false;
+    }
+    let [lo, hi] = [range[0].min(range[1]), range[0].max(range[1])];
+    // Include knot limits on either side of the trim endpoints. Only controls
+    // of overlapping positive spans can contribute to the rational UV hull.
+    let spans = (uv.degree..uv.control_points.len()).filter(|&i| {
+        let [a, b] = [uv.knots[i], uv.knots[i + 1]];
+        a < b && a <= hi && lo <= b
+    });
+    if spans.clone().next().is_some()
+        && spans.into_iter().all(|i| uv.control_points[i - uv.degree..=i].iter().all(inside))
+    {
+        return true;
+    }
+    if uv.degree != 1 {
+        return false;
+    }
+    // Each positive-weight linear span stays between its two exact trimmed
+    // endpoint values. Exterior spans need not lie inside the support.
+    let q = |v| Q::from_float(v).unwrap();
+    for i in 1..uv.control_points.len() {
+        let a = uv.knots[i];
+        let b = uv.knots[i + 1];
+        let start = a.max(lo);
+        let end = b.min(hi);
+        if start >= end {
+            continue;
+        }
+        for t in [start, end] {
+            let left = (q(b) - q(t)) * q(uv.weights[i - 1]);
+            let right = (q(t) - q(a)) * q(uv.weights[i]);
+            let weight = &left + &right;
+            if weight <= Q::from_integer(0.into()) {
+                return false;
+            }
+            for (k, bounds) in domain.iter().enumerate() {
+                let value = &left * q(uv.control_points[i - 1][k])
+                    + &right * q(uv.control_points[i][k]);
+                if value < q(bounds[0]) * &weight || value > q(bounds[1]) * &weight {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
 pub(super) fn verify(
     world: &Curve,
     uv: &Curve,
@@ -59,11 +114,7 @@ pub(super) fn verify_ranges(
         [affine.knots_u[1], affine.knots_u[2]],
         [affine.knots_v[1], affine.knots_v[2]],
     ];
-    if uv
-        .control_points
-        .iter()
-        .any(|p| (0..2).any(|k| p[k] < domain[k][0] || p[k] > domain[k][1]))
-    {
+    if !uv_inside_chart(uv, uv_range, domain) {
         return Ok(None);
     }
     let q = |v| Q::from_float(v).unwrap();

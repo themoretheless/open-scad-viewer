@@ -3,7 +3,12 @@ import { gunzipSync } from 'node:zlib'
 import { expect, it, vi } from 'vitest'
 const native = vi.hoisted(() => vi.fn())
 vi.mock('../src/kernel/geometry/nurbs', () => ({ callNurbsRust: native }))
-import { restoreFrozenGraphBody, frozenGraphExpectation, validFrozenGraphBody } from '../src/kernel/frozenGraphBody'
+import {
+  exportFrozenGraphStep,
+  restoreFrozenGraphBody,
+  frozenGraphExpectation,
+  validFrozenGraphBody,
+} from '../src/kernel/frozenGraphBody'
 const artifact = JSON.parse(gunzipSync(readFileSync('tests/fixtures/frozen-graph-body.json.gz')).toString())
 type Receipt = ReturnType<typeof receipt>
 function receipt() {
@@ -93,6 +98,30 @@ it('routes the exact body through worker result validation', async () => {
   const r = receipt()
   r.artifact.geometry.identityLinks.faces[0][0] = 'changed'
   expect(mainSolidResult(expected, r)).toBe(false)
+})
+it('rejects a truncated exact-body STEP response before the download', async () => {
+  const { mainSolidExpectation, mainSolidResult } = await import('../src/kernel/mainSolidProtocol')
+  const options = { maxPairs: 100 }
+  const expected = mainSolidExpectation({ kind: 'frozenGraphBodyExportStep', artifact, options })
+  const complete = 'ISO-10303-21;\nEND-ISO-10303-21;\n'
+  const truncated = 'ISO-10303-21;\n'
+  native.mockReturnValue(complete)
+  expect(exportFrozenGraphStep(artifact, options)).toBe(complete)
+  expect(mainSolidResult(expected, complete)).toBe(true)
+  native.mockReturnValue(truncated)
+  expect(() => exportFrozenGraphStep(artifact, options)).toThrow('Invalid exact body STEP result')
+  expect(mainSolidResult(expected, truncated)).toBe(false)
+})
+it('refuses malformed saved exact bodies at the document worker boundary', async () => {
+  const { mainSolidResult } = await import('../src/kernel/mainSolidProtocol')
+  const document = { version: 1, sketches: [], bodies: [] }
+  const record = { id: 'exact-body', name: 'Exact body', artifact }
+  const check = (frozenGraphBodies: unknown) =>
+    mainSolidResult({ kind: 'restoreDocument' }, { ...document, frozenGraphBodies })
+  expect(check([record])).toBe(true)
+  expect(check([null])).toBe(false)
+  expect(check([{ ...record, artifact: { ...artifact, recipe: [] } }])).toBe(false)
+  expect(check([{ ...record, artifact: { ...artifact, geometry: [] } }])).toBe(false)
 })
 it('binds versioned natural-cut artifacts to the requested format through worker validation', async () => {
   const v2 = structuredClone(artifact)

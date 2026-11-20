@@ -24,8 +24,16 @@ const inlineScripts = findInlineScripts(builtIndex)
 if (inlineScripts.length) throw new Error(`dist/index.html has inline scripts, which the CSP blocks: ${inlineScripts.join(' ')}`)
 if (!/http-equiv="Content-Security-Policy"/.test(builtIndex)) throw new Error('dist/index.html has no Content-Security-Policy meta tag')
 if (readFileSync(join(root, 'sw.js'), 'utf8').includes(CACHE_VERSION_PLACEHOLDER)) throw new Error('dist/sw.js CACHE_VERSION was not stamped')
-const geometryDelivery=selectGeometryDeliveryBudget(createHash('sha256')
-  .update(readFileSync(new URL('../src/generated/geometry-kernels/kernel_bg.wasm',import.meta.url))).digest('hex'))
+const generatedGeometryPath = new URL('../src/generated/geometry-kernels/kernel_bg.wasm', import.meta.url)
+const geometrySha256 = createHash('sha256').update(readFileSync(generatedGeometryPath)).digest('hex')
+const shippedGeometrySha256 = createHash('sha256')
+  .update(readFileSync(new URL('wasm/geometry-kernel.wasm', rootUrl))).digest('hex')
+if (geometrySha256 !== shippedGeometrySha256) {
+  throw new Error(
+    `Geometry WASM identity mismatch between generated and shipped artifacts (${geometrySha256} vs ${shippedGeometrySha256})`,
+  )
+}
+const geometryDelivery = selectGeometryDeliveryBudget(geometrySha256)
 
 const limits = new Map([
   ['.html', 10_000],

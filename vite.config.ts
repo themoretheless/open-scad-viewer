@@ -22,7 +22,9 @@ export default defineConfig({
   plugins: [compactWgslPlugin(),svetPlugin(),compactRuntimeChunks(),pwaBuildPlugin(),localEditorBridge()],
   worker: { plugins:()=>[compactRuntimeChunks()], format: 'es', rollupOptions: { output: { chunkFileNames: runtimeChunkFileName, manualChunks(id) {
     // Share decoder code on disk; each worker still owns its runtime state.
-    if (/src[\\/]services[\\/](wasmPacking|wasmBase91|wasmBrotliPacking)\.ts$/.test(id)) return 'worker-wasm-packing'
+    if (/src[\\/]kernel[\\/](wasmPacking|wasmBase91|wasmBrotliPacking)\.ts$/.test(id)) return 'worker-wasm-packing'
+    if (/src[\\/]language[\\/]semantic[\\/](semanticProgramValidator(?:[\\/]|\.ts$)|semanticProgramV1\.ts$)/.test(id))
+      return 'semantic-worker-validation'
     if (id.includes('/src/generated/geometry-kernels/bytes')) return 'geometry-kernel-bytes'
     if (id.includes('/src/generated/language-kernel/bytes')) return 'language-kernel-bytes'
     if (id.includes('/src/generated/harfbuzz/bytes')) return 'harfbuzz-bytes'
@@ -58,13 +60,13 @@ export default defineConfig({
             // Shared by the entry graph (photogrammetry loader) and lazy language
             // chunks; without its own chunk it drags the geometry kernel into
             // the entry preload list.
-            { name: 'binary-codec', test: /(src[\\/]core[\\/]sha256\.ts|src[\\/]services[\\/](wasmPacking|wasmBase91|valueBinaryCodec)\.ts)$/ },
+            { name: 'binary-codec', test: /(src[\\/]core[\\/](sha256|valueBinaryCodec)\.ts|src[\\/]kernel[\\/](wasmPacking|wasmBase91)\.ts)$/ },
             // The entry graph needs only this regex; keep it out of the lazy
             // compiler chunk so the geometry kernel is not preloaded.
-            { name: 'detect', test: /src[\\/]services[\\/]rushFrontendDetect\.ts$/ },
+            { name: 'detect', test: /src[\\/]language[\\/]rushFrontendDetect\.ts$/ },
             // WASM host plumbing is shared by every kernel. Grouped with the
             // compiler it would pull the language kernel into the entry preload.
-            { name: 'wasm-host', test: /src[\\/]services[\\/](wasmHost|wasmBrotliPacking)\.ts$/ },
+            { name: 'wasm-host', test: /src[\\/]kernel[\\/](wasmHost|wasmBrotliPacking)\.ts$/ },
             // Keep the two worker result protocols as separate shared contracts.
             { name: 'cad-result-protocol', test: /src[\\/](?:services|kernel)[\\/](mainSolidProtocol(?:[\\/]|\.ts$)|mainSolidWorker(Client|Transport)\.ts$)/, includeDependenciesRecursively: false },
             { name: 'geometry-result-protocol', test: /src[\\/](?:services|kernel)[\\/]geometryWorkerProtocol(?:[\\/]|\.ts$)/, includeDependenciesRecursively: false },
@@ -72,21 +74,24 @@ export default defineConfig({
             // Their dependencies keep their existing kernel/runtime groups.
             { name: 'direct-viewport', test: /src[\\/]features[\\/]directModeler[\\/](useViewportLayerAndPolygons(?:[\\/]|\.ts$)|helpers\.ts$)/, includeDependenciesRecursively: false },
             { name: 'direct-commands', test: /src[\\/]features[\\/]directModeler[\\/]use(CommandPalette|Primitives)\.ts$/, includeDependenciesRecursively: false },
+            { name: 'direct-inspection', test: /src[\\/]features[\\/]directModeler[\\/]use(Measurements|Diagnostics|SourceBodyTools)\.ts$/, includeDependenciesRecursively: false },
+            { name: 'direct-document', test: /src[\\/]features[\\/]directModeler[\\/]use(DraftPersistence|FileExchange|DisplayAndSnapQueues)\.ts$/, includeDependenciesRecursively: false },
+            { name: 'sweep-viewport', test: /src[\\/](kernel[\\/]sweep[\\/]viewport[\\/]|components[\\/]SweepEvidenceStatus\.svt(?:\?|$))/, includeDependenciesRecursively: false },
             { name: 'runout-controls', test: /src[\\/]components[\\/]RunoutControls\.svt(?:\?|$)/, includeDependenciesRecursively: false },
-            { name: 'round-solid-options', test: /src[\\/](components[\\/]RoundSolidOptions\.svt(?:\?|$)|services[\\/]primitiveCreationError\.ts$)/, includeDependenciesRecursively: false },
-            { name: 'sweep-viewport-evidence', test: /src[\\/]services[\\/]sweepViewportEvidence\.ts$/, includeDependenciesRecursively: false },
-            { name: 'rush-frontend', test: /src[\\/]services[\\/]rushFrontend\.ts$/ },
+            { name: 'round-solid-options', test: /src[\\/](components[\\/]RoundSolidOptions\.svt(?:\?|$)|app[\\/]primitiveCreationError\.ts$)/, includeDependenciesRecursively: false },
+            { name: 'sweep-viewport-evidence', test: /src[\\/]kernel[\\/]sweepViewportEvidence\.ts$/, includeDependenciesRecursively: false },
+            { name: 'rush-frontend', test: /src[\\/]language[\\/]rushFrontend\.ts$/ },
             // The declarative command inventory is shared by the entry and help panels.
             // Result validation is shared by the CAD client and worker adapters.
             // Keep its dependencies independently cacheable instead of merging
             // the full validator into the client lifecycle chunk.
             { name: 'main-solid-protocol', test: /src[\\/](?:services|kernel)[\\/]mainSolidProtocol\.ts$/, includeDependenciesRecursively: false },
             { name: 'main-solid-results', test: /src[\\/](?:services|kernel)[\\/]mainSolidProtocol[\\/]mainSolidResult\.ts$/, includeDependenciesRecursively: false },
-            { name: 'cad-validators', test: /src[\\/]services[\\/](solid(Distance|SelfIntersection|FaceContacts|BoundaryAgreement|WholeWall|MaterialVolume|MaterialWall)|nurbs(OffsetContactQualification|OffsetEnvelopeFit|OffsetDeviation|ProfileBridgeChords)|expressionShell(Inspection)?|sourceBody(Archive)?)\.ts$/, includeDependenciesRecursively: false },
-            { name: 'command-registry', test: /src[\\/]services[\\/]commandRegistry\.ts$/, includeDependenciesRecursively: false },
-            { name: 'solid-draft-storage', test: /src[\\/]services[\\/]solidDraft(Head)?Store\.ts$/ },
-            { name: 'directBodies', test: /src[\\/]services[\\/]directBodiesScad\.ts$/ },
-            { name: 'editor-controls', test: /src[\\/](composables[\\/]useEditor(Formatting|Resize)|services[\\/](codeFormat|editorBlocks))\.ts$/ },
+            { name: 'cad-validators', test: /src[\\/]kernel[\\/](solid(Distance|SelfIntersection|FaceContacts|BoundaryAgreement|WholeWall|MaterialVolume|MaterialWall)|nurbs(OffsetContactQualification|OffsetEnvelopeFit|OffsetDeviation|ProfileBridgeChords)|expressionShell(Inspection)?|sourceBody(Archive)?)\.ts$/, includeDependenciesRecursively: false },
+            { name: 'command-registry', test: /src[\\/]app[\\/]commandRegistry(?:[\\/]|\.ts$)/, includeDependenciesRecursively: false },
+            { name: 'solid-draft-storage', test: /src[\\/]kernel[\\/]solidDraft(Head)?Store\.ts$/ },
+            { name: 'directBodies', test: /src[\\/]app[\\/]directBodiesScad\.ts$/ },
+            { name: 'editor-controls', test: /src[\\/](composables[\\/]useEditor(Formatting|Resize)|language[\\/](codeFormat|editorBlocks))\.ts$/ },
             // Keep the Vue facade and its script/template submodules together.
             // Splitting only the facade creates a cyclic, uninitialized export.
             { name: 'main-sketch-tools', test: /src[\\/]features[\\/]MainSketchTools\.svt(?:\?|$)/, includeDependenciesRecursively: false },
@@ -94,7 +99,7 @@ export default defineConfig({
               // Direct-modeling helpers are shared by lazy CAD panels; they must
               // not capture the geometry kernel they reference.
               name: 'direct-modeling',
-              test: /src[\\/]services[\\/]direct(Modeling|SolidTools|ProfileTools|SketchGeometry|ModelingTools)\.ts$/,
+              test: /src[\\/]app[\\/]direct(Modeling|SolidTools|ProfileTools|SketchGeometry|ModelingTools)\.ts$/,
               includeDependenciesRecursively: false,
             },
             { name: 'solid-gpu-view', test: /src[\\/]services[\\/]solidGpuView/ },
@@ -103,9 +108,9 @@ export default defineConfig({
             // Live CSG preview lowering is loaded on first edit; keep it with its compiler, not in the renderer.
             { name: 'csg-preview-parse', test: /src[\\/]services[\\/](gpuCsgParse|openscadCompiler)\.ts$/ },
             // Keep independent GPU preview and compute passes out of renderer control code.
-            { name: 'renderer-gpu-passes', test: /src[\\/]services[\\/](gpu[A-Z][A-Za-z]*|webgpuRenderer[\\/]gpuPasses)\.ts$|crates[\\/]compute-core[\\/]shaders[\\/]/, includeDependenciesRecursively: false },
-            { name: 'renderer-resources', test: /src[\\/]services[\\/](pipelineFactory|textureResources|uniformFill)\.ts$/, includeDependenciesRecursively: false },
-            { name: 'renderer', test: /src[\\/]services[\\/]webgpuRenderer|src[\\/]renderer[\\/]/ },
+            { name: 'renderer-gpu-passes', test: /src[\\/]render[\\/](gpu[A-Z][A-Za-z]*\.ts$|framePassEncoder[\\/])|crates[\\/]compute-core[\\/]shaders[\\/]/, includeDependenciesRecursively: false },
+            { name: 'renderer-resources', test: /src[\\/]render[\\/]((pipelineFactory|textureResources|uniformFill)\.ts$|shaders[\\/])/, includeDependenciesRecursively: false },
+            { name: 'renderer', test: /src[\\/]render[\\/]webgpuRenderer\.ts$/, includeDependenciesRecursively: false },
             { name: 'zod', test: /node_modules[\\/]zod/ },
             { name: 'svet', test: /src[\\/]forma[\\/]svet/ },
           ],

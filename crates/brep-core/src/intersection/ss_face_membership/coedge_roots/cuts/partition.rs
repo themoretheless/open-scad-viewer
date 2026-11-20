@@ -7,7 +7,7 @@ pub use open::{
     OpenPathStep, OpenSSFaceLimits, OpenSSBooleanEdgeUse, OpenSSNetworkCut, OpenSSNetworkPort, OpenSSPairSide,
     OpenSSPathLimits, OpenSSPathRequest, OpenSSRootGuard, OpenSSSegment, QualifiedOpenSSFace,
     QualifiedOpenSSNetwork, QualifiedOpenSSPair, QualifiedOpenSSPath, partition_open_ss_network,
-    partition_open_ss_pair, partition_open_ss_path, assemble_exact_patch_solid, OpenSSIntersectionCompletionLimits, discover_open_ss_network, discover_open_ss_path, discover_open_ss_paths, qualify_open_ss_path,
+    partition_open_ss_pair, partition_open_ss_path, assemble_exact_patch_shells, assemble_exact_patch_solid, OpenSSIntersectionCompletionLimits, discover_open_ss_network, discover_open_ss_path, discover_open_ss_paths, qualify_open_ss_path,
 };
 mod proof;
 use proof::*;
@@ -153,6 +153,51 @@ fn jobs(
     }
     Ok(jobs)
 }
+
+fn verify_active_descendants(
+    original: &Model,
+    model: &Model,
+    original_edge: usize,
+    original_window: [f64; 2],
+    edges: &[usize],
+    windows: &[Option<[f64; 2]>],
+) -> Result<()> {
+    // Descending cuts leave the head in place and append tails in reverse order.
+    let mut end = original_window[0];
+    for &edge in edges.iter().take(1).chain(edges.iter().skip(1).rev()) {
+        let [start, next] = windows[edge]
+            .ok_or_else(|| unproven("Active descendant lost its world window"))?;
+        if start != end || model.edges[edge].curve != original.edges[original_edge].curve {
+            return Err(unproven("Active descendants changed the world carrier or partition"));
+        }
+        end = next;
+    }
+    if end != original_window[1] {
+        return Err(unproven("Active descendants do not cover the original edge"));
+    }
+    for (wire, source_loop) in original.loops.iter().enumerate() {
+        let Some(old) = source_loop.coedges.iter().find(|c| c.edge == original_edge) else {
+            continue;
+        };
+        let original_uv = old.trim().unwrap().pcurve_parameter;
+        let mut end = original_uv[0];
+        let mut count = 0;
+        for c in model.loops[wire].coedges.iter().filter(|c| edges.contains(&c.edge)) {
+            let trim = c.trim().ok_or_else(|| unproven("Active descendant lost its UV window"))?;
+            if trim.pcurve_parameter[0] != end || c.pcurve != old.pcurve || c.reversed != old.reversed
+                || trim.periodic_lift != old.trim().unwrap().periodic_lift
+            {
+                return Err(unproven("Active descendants changed the UV carrier or partition"));
+            }
+            end = trim.pcurve_parameter[1];
+            count += 1;
+        }
+        if count != edges.len() || end != original_uv[1] {
+            return Err(unproven("Active descendants do not cover the original pcurve"));
+        }
+    }
+    Ok(())
+}
 /// Update all actual uses for every retained source event, in descending source
 /// parameter order. Final world and UV descendants are independently compared
 /// with their immutable originals, preventing accumulation across earlier cuts.
@@ -183,6 +228,8 @@ pub fn partition_cut_representatives<'p, 'r, 'a>(
     };
     let side_model = if same { [0, 0] } else { [0, 1] };
     let mut models: Vec<_> = originals.iter().map(|m| (*m).clone()).collect();
+    let original_windows = originals.iter().map(|m| m.0.edge_intervals())
+        .collect::<std::result::Result<Vec<_>, _>>()?;
     let jobs = jobs(input, side_model, &mut operations, limits)?;
     let mut vertices = Vec::new();
     let mut descendants = std::collections::BTreeMap::<(usize, usize), Vec<usize>>::new();
@@ -190,9 +237,11 @@ pub fn partition_cut_representatives<'p, 'r, 'a>(
         let source = originals[job.model];
         let current = &models[job.model];
         let original_edge = &source.edges[job.edge].curve;
+        let window = original_windows[job.model][job.edge];
+        let edge_domain = window.unwrap_or_else(|| original_edge.domain());
         let t = representative(
             job.band,
-            original_edge.domain(),
+            edge_domain,
             &mut operations,
             limits.operations,
         )?;
@@ -220,20 +269,26 @@ pub fn partition_cut_representatives<'p, 'r, 'a>(
                             "Shared cut requires nonperiodic original pcurve clocks",
                         ));
                     }
-                    agreement(
-                        original_edge,
-                        &old.pcurve,
-                        &source.faces[face].surface,
-                        old.reversed,
-                        job.tolerance,
-                        &mut cells,
-                        limits.cells,
-                    )?;
+                    // The active subdivision proves both child lifts against
+                    // the retained original carriers at the requested tolerance.
+                    if window.is_none() {
+                        agreement(
+                            original_edge,
+                            &old.pcurve,
+                            &source.faces[face].surface,
+                            old.reversed,
+                            job.tolerance,
+                            &mut cells,
+                            limits.cells,
+                        )?;
+                    }
+                    let uv = old.trim().map_or_else(|| old.pcurve.domain(), |trim| trim.pcurve_parameter);
+                    let current_uv = c.trim().map_or_else(|| c.pcurve.domain(), |trim| trim.pcurve_parameter);
                     spend(&mut operations, limits.operations, 16)?;
                     let mut band = edge_parameter(
-                        old.pcurve.domain(),
-                        unit_clock(original_edge.domain(), job.band, old.reversed)?,
-                        false,
+                        [uv[0].min(uv[1]), uv[0].max(uv[1])],
+                        unit_clock(edge_domain, job.band, old.reversed)?,
+                        uv[0] > uv[1],
                     )?;
                     // For selected supports, use their own certified UV query
                     // band, rather than an affine world-clock reconstruction.
@@ -250,7 +305,7 @@ pub fn partition_cut_representatives<'p, 'r, 'a>(
                     }
                     let pt = representative(
                         band,
-                        c.pcurve.domain(),
+                        [current_uv[0].min(current_uv[1]), current_uv[0].max(current_uv[1])],
                         &mut operations,
                         limits.operations,
                     )?;
@@ -265,14 +320,15 @@ pub fn partition_cut_representatives<'p, 'r, 'a>(
         if cells == limits.cells {
             return Err(unproven("Actual edge partition cell budget exhausted"));
         }
-        let split = crate::edge_partition::partition_with_position(
+        let split = crate::edge_partition::partition_with_original_carriers(
             current,
+            source,
             job.edge,
             t,
             &cuts,
-            input.nodes[job.node].position,
-            job.tolerance,
+            (input.nodes[job.node].position, job.tolerance),
             limits.cells - cells,
+            None,
         )?;
         spend(&mut cells, limits.cells, split.cells)?;
         let descendants = descendants
@@ -288,9 +344,15 @@ pub fn partition_cut_representatives<'p, 'r, 'a>(
         });
         models[job.model] = split.model;
     }
+    let final_windows = models.iter().map(|m| m.0.edge_intervals())
+        .collect::<std::result::Result<Vec<_>, _>>()?;
     for (&(slot, original_edge), edges) in &descendants {
         let original = originals[slot];
         let model = &models[slot];
+        if let Some(window) = original_windows[slot][original_edge] {
+            verify_active_descendants(original, model, original_edge, window, edges, &final_windows[slot])?;
+            continue;
+        }
         let tolerance = jobs
             .iter()
             .filter(|j| j.model == slot && j.edge == original_edge)
@@ -355,8 +417,7 @@ pub fn partition_cut_representatives<'p, 'r, 'a>(
             }
         }
     }
-    // Direct checks against original root UV boxes use actual final endpoint
-    // poles, not a sum of independent proposal and subdivision error estimates.
+    // Compare the actual final endpoint directly with the original root box.
     for cut in &input.cuts {
         let r = &roots.records[cut.record];
         let e = &r.events[cut.event];
@@ -379,13 +440,20 @@ pub fn partition_cut_representatives<'p, 'r, 'a>(
                 continue;
             }
             let start = (edge.vertices[0] == v.vertex) != c.reversed;
-            let p = if start {
-                &c.pcurve.control_points[0]
-            } else {
-                c.pcurve.control_points.last().unwrap()
-            };
+            let root_uv = &source_root.native_uv[r.address.side];
             spend(&mut operations, limits.operations, 8)?;
-            if distance(p, &source_root.native_uv[r.address.side])? > input.limits.uv_tolerance {
+            let uv_error = if c.edge_interval().is_some() {
+                let t = c.trim().unwrap().pcurve_parameter[usize::from(!start)];
+                box_distance(&evaluate(&c.pcurve, t, &mut curve_spans, limits.curve_spans)?, root_uv)?
+            } else {
+                let pole = if start {
+                    &c.pcurve.control_points[0]
+                } else {
+                    c.pcurve.control_points.last().unwrap()
+                };
+                distance(pole, root_uv)?
+            };
+            if uv_error > input.limits.uv_tolerance {
                 return Err(unproven(
                     "Final actual pcurve endpoint exceeds original root UV tolerance",
                 ));
@@ -402,7 +470,11 @@ pub fn partition_cut_representatives<'p, 'r, 'a>(
         }
     }
     for model in &models {
-        model.validate()?;
+        if model.has_active_edge_intervals() {
+            model.validate_active_edge_geometry()?;
+        } else {
+            model.validate()?;
+        }
         if !model.persistent_naming_complete() {
             return Err(unproven("Actual partition lost topology identity"));
         }

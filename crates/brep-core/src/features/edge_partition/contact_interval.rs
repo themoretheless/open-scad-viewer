@@ -48,6 +48,9 @@ pub struct ContactInterval {
 }
 impl ContactInterval {
     pub fn model(&self) -> &Model { self.split.model() }
+    pub(crate) fn refinement_limits(&self) -> Limits { self.limits }
+    pub(crate) fn tolerance_uv(&self) -> f64 { self.tolerance_uv }
+    pub fn requested_radius_mm(&self) -> f64 { self.request.radius_mm }
     /// Original complete contact curves, in original support-face order.
     pub fn contacts(&self) -> &[Contact; 2] { &self.contacts }
     pub fn middle_edge(&self) -> usize { self.split.edges()[1] }
@@ -125,7 +128,7 @@ pub fn between_contacts(
     let bands = branch.common_source_clock
         .ok_or_else(|| refuse("Fresh contact branch has no common source-clock interval"))?;
     let original = &source.edges[request.edge].curve;
-    let domain = original.domain();
+    let domain = source.0.edge_intervals()?[request.edge].unwrap_or_else(|| original.domain());
     if !(domain[0] < bands[0][0] && bands[0][1] < bands[1][0] && bands[1][1] < domain[1]) {
         return Err(refuse("Need two separated strictly interior contact-clock roots"));
     }
@@ -137,7 +140,8 @@ pub fn between_contacts(
             return Err(refuse("Original root enclosure budget exhausted"));
         }
         cells += cost;
-        let b = interval_eval::evaluate_interval(original, I::new(bands[i][0], bands[i][1])?)?;
+        let b = interval_eval::evaluate_interval(original, I::new(bands[i][0], bands[i][1])?)
+            .map_err(|e| refuse(&format!("Original contact root {i} enclosure: {e:?}")))?;
         bounds[i] = std::array::from_fn(|k| [b[k].lo, b[k].hi]);
     }
     let parameters = bands.map(|band| super::root_representative(band, domain));

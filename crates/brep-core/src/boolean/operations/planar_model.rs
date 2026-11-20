@@ -157,14 +157,19 @@ const MAX_RESULT_FACES: usize = 256;
 /// Vertex welding distance, as a multiple of the model tolerance.
 const VERTEX_WELD_FACTOR: f64 = 4.;
 
-pub(crate) fn model_from_trimmed_polygons(mut polygons: Vec<PlanarBoundary>, tolerance: f64) -> Result<Model> {
-    normalize_all_rings(&mut polygons, tolerance);
-    if polygons.len() > MAX_RESULT_FACES {
+pub(super) fn check_result_face_count(count: usize) -> Result<()> {
+    if count > MAX_RESULT_FACES {
         return Err(Error::new(
             "BREP_RESOURCE_LIMIT",
             "Result exceeds 256 faces",
         ));
     }
+    Ok(())
+}
+
+pub(crate) fn model_from_trimmed_polygons(mut polygons: Vec<PlanarBoundary>, tolerance: f64) -> Result<Model> {
+    check_result_face_count(polygons.len())?;
+    normalize_all_rings(&mut polygons, tolerance);
     let mut builder = PolygonModelBuilder {
         model: empty_model(tolerance),
         edge_map: BTreeMap::new(),

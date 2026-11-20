@@ -16,7 +16,9 @@ export class SolidDisplayCache {
   private maxWeight: number
   private budget: () => number
   constructor(
-    private maxEntries = 1200,
+    // A small mesh can retain both revisions of a source and its 1000 links.
+    // Heavier meshes still evict under the adaptive byte budget.
+    private maxEntries = 2048,
     maxWeight?: number,
     budget?: () => number,
   ) {

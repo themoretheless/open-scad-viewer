@@ -40,20 +40,23 @@ export interface FrozenGraphBody {
     applicationAdmitted: false
   }
 }
+export function isFrozenGraphArtifact(value: unknown): value is FrozenGraphBody['artifact'] {
+  if (!value || typeof value !== 'object') return false
+  const artifact = value as Partial<FrozenGraphBody['artifact']>
+  return (
+    (artifact.format === 'native-convex-graph-volume/1' || artifact.format === 'native-convex-graph-volume/2') &&
+    !!artifact.recipe && typeof artifact.recipe === 'object' && !Array.isArray(artifact.recipe) &&
+    !!artifact.geometry && typeof artifact.geometry === 'object' && !Array.isArray(artifact.geometry)
+  )
+}
 export function frozenGraphExpectation(
   artifact: unknown,
   options: FrozenGraphRestoreOptions = {},
 ): FrozenGraphExpectation {
-  const a = artifact as FrozenGraphBody['artifact']
-  if (
-    (a?.format !== 'native-convex-graph-volume/1' && a?.format !== 'native-convex-graph-volume/2') ||
-    !a.geometry ||
-    typeof a.geometry !== 'object'
-  )
-    throw Error('Invalid frozen graph body artifact')
+  if (!isFrozenGraphArtifact(artifact)) throw Error('Invalid frozen graph body artifact')
   return {
-    format: a.format,
-    geometryText: JSON.stringify(a.geometry),
+    format: artifact.format,
+    geometryText: JSON.stringify(artifact.geometry),
     maxBytes: options.maxBytes ?? 4 * 1024 * 1024,
     maxWork: options.maxWork ?? 10_000_000,
     maxPairs: options.maxPairs ?? 10000,
@@ -245,4 +248,15 @@ export function validFrozenGraphDisplay(
   } catch {
     return false
   }
+}
+
+export function validFrozenGraphStep(value:unknown):value is string {
+ return typeof value==='string'&&value.length<=16*1024*1024
+  &&value.startsWith('ISO-10303-21;')&&value.trimEnd().endsWith('END-ISO-10303-21;')
+}
+export function exportFrozenGraphStep(artifact:unknown,options:FrozenGraphRestoreOptions={}):string {
+ const {maxBytes,maxWork,maxPairs}=frozenGraphExpectation(artifact,options)
+ const result=callNurbsRust<unknown>('brep_frozen_graph_body_export_step',{artifact,maxBytes,maxWork,maxPairs})
+ if(!validFrozenGraphStep(result))throw Error('Invalid exact body STEP result')
+ return result
 }

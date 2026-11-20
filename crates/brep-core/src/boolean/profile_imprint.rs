@@ -4,11 +4,15 @@
 //! spans are intersected in the planar arrangement and extruded exactly.
 //! Unsupported frames or profiles return `None` and remain fail-closed.
 
+mod oblique;
 use crate::{Model, planar_trim, prism};
 use nurbs_core::{Error, Result};
 
 pub(crate) fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Model>> {
     if let Some(result) = local_boolean(a, b, operation)? {
+        return Ok(Some(result));
+    }
+    if operation == "difference" && let Some(result) = oblique::subtract(a, b)? {
         return Ok(Some(result));
     }
     if let Some(result) = crate::stepped_prism::boolean(a, b, operation)? {
@@ -63,13 +67,66 @@ fn interval_result(
     )
 }
 
+/// Arrange the original profile span by span when all cuts have exact stored
+/// restrictions. Commit the partition only as a whole, so an unrepresentable
+/// homogeneous knot insertion preserves the existing whole-curve path.
+fn partition_profile_knots(loops: &mut Vec<Vec<nurbs_core::curve::Curve>>) -> Result<()> {
+    use nurbs_core::editing::exact_knot_insertion;
+    let mut remaining = 1_000_000;
+    let mut total = 0;
+    let mut partition = Vec::with_capacity(loops.len());
+    for wire in loops.iter() {
+        let mut pieces = Vec::new();
+        for source in wire {
+            let [a, b] = source.domain();
+            let mut breaks = source
+                .knots
+                .iter()
+                .copied()
+                .filter(|&t| a < t && t < b)
+                .collect::<Vec<_>>();
+            breaks.dedup();
+            total += 1 + breaks.len();
+            if total > prism::MAX_PROFILE_CURVES || source.periodic {
+                return Ok(());
+            }
+            let mut tail = source.clone();
+            for knot in breaks {
+                if remaining == 0 || tail.knots.iter().filter(|&&k| k == knot).count() > tail.degree
+                {
+                    return Ok(());
+                }
+                let split = exact_knot_insertion::split(&tail, knot, remaining)?;
+                let Some([left, right]) = split.pieces else {
+                    return Ok(());
+                };
+                remaining -= split.work_used;
+                pieces.push(left);
+                tail = right;
+            }
+            pieces.push(tail);
+        }
+        partition.push(pieces);
+    }
+    *loops = partition;
+    Ok(())
+}
+
 fn local_boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Model>> {
-    let Some(pa) = prism::recognize(a)? else {
+    let Some(mut pa) = prism::recognize(a)? else {
         return Ok(None);
     };
-    let Some(pb) = prism::recognize(b)? else {
+    let Some(mut pb) = prism::recognize(b)? else {
         return Ok(None);
     };
+    let multispan = pa.loops.iter().chain(&pb.loops).flatten().any(|c| {
+        let [a,b] = c.domain();
+        c.knots.iter().any(|&k| a < k && k < b)
+    });
+    if multispan {
+        partition_profile_knots(&mut pa.loops)?;
+        partition_profile_knots(&mut pb.loops)?;
+    }
     let tolerance = a.tolerance_mm.max(b.tolerance_mm);
     let construct = |(loops, exact): (Vec<Vec<nurbs_core::curve::Curve>>, bool), lo, hi| -> Result<Model> {
         if loops.is_empty() {
@@ -88,7 +145,7 @@ fn local_boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Model>>
     let periodic = a.faces.iter().chain(&b.faces)
         .any(|face| face.surface.periodic_u || face.surface.periodic_v);
     let planar = |operation| {
-        if periodic {
+        if periodic || multispan {
             let sources = [&pa.loops[..], &pb.loops[..]];
             let exact = match operation {
                 "intersection" => Some(crate::boolean::operations::intersect_planar_pcurves(sources, 4096)),

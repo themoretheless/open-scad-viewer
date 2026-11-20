@@ -51,13 +51,15 @@ pub(super) fn exact_prism_fillet(
             "Fillet source must pass the global solid audit",
         )
     })?;
+    let perforated = !require_convex && model.faces.iter().any(|face| !face.holes.is_empty());
     if edges.is_empty()
         || !(radius.is_finite() && radius > 0.)
-        || model.edges.iter().any(|edge| edge.curve.degree != 1)
-        || model
-            .faces
-            .iter()
-            .any(|face| face.surface.degree_u != 1 || face.surface.degree_v != 1)
+        || !perforated
+            && (model.edges.iter().any(|edge| edge.curve.degree != 1)
+                || model
+                    .faces
+                    .iter()
+                    .any(|face| face.surface.degree_u != 1 || face.surface.degree_v != 1))
     {
         return Err(refuse(
             EXACT_FILLET_REFUSED,
@@ -72,23 +74,27 @@ pub(super) fn exact_prism_fillet(
         ));
     }
     let frame = prism_frame(model, edges[0])?;
-    let profile = matched_prism_profile(model, &frame, require_convex)?;
-    let rounded = rounded_longitudinal_edges(model, &frame, &profile, &selected)?;
     let local_source = crate::transform::affine(model, frame.to_local())?;
-    let local_result = crate::imprint_pipeline::rounded_convex_prism_edges(
-        &local_source,
-        &profile,
-        &rounded,
-        radius,
-        frame.z0,
-        frame.z1,
-    )
-    .map_err(|error| {
-        refuse(
-            EXACT_FILLET_REFUSED,
-            &format!("Exact prism fillet feasibility refused: {}", error.message),
+    let local_result = if perforated {
+        rounded_perforated_prism(&local_source, &selected, radius)?
+    } else {
+        let profile = matched_prism_profile(model, &frame, require_convex)?;
+        let rounded = rounded_longitudinal_edges(model, &frame, &profile, &selected)?;
+        crate::imprint_pipeline::rounded_convex_prism_edges(
+            &local_source,
+            &profile,
+            &rounded,
+            radius,
+            frame.z0,
+            frame.z1,
         )
-    })?;
+        .map_err(|error| {
+            refuse(
+                EXACT_FILLET_REFUSED,
+                &format!("Exact prism fillet feasibility refused: {}", error.message),
+            )
+        })?
+    };
     let result = crate::transform::affine(&local_result, frame.to_world())?;
     certify_blend_result(
         result,
@@ -107,6 +113,81 @@ pub(super) fn exact_prism_fillet(
         radius,
         EXACT_FILLET_REFUSED,
     )
+}
+
+/// Keep all through-hole wires from the recognized extrusion. Reclassify the
+/// complete rounded region so an arc crossing a hole cannot close the solid.
+fn rounded_perforated_prism(
+    source: &Model,
+    selected: &std::collections::BTreeSet<usize>,
+    radius: f64,
+) -> Result<Model> {
+    let denied = || {
+        refuse(
+            EXACT_FILLET_REFUSED,
+            "Expected one straight outer prism boundary with separate through holes",
+        )
+    };
+    let prism = crate::prism::recognize(source)?.ok_or_else(denied)?;
+    let mut loops = prism.loops;
+    let valid_region = |rings: &[Vec<crate::Curve>]| -> Result<bool> {
+        let regions = crate::profile_region::components(rings, source.tolerance_mm)?;
+        Ok(regions.len() == 1 && regions[0].0 == 0 && regions[0].1.len() + 1 == rings.len())
+    };
+    if loops.len() < 2
+        || !valid_region(&loops)?
+        || loops[0]
+            .iter()
+            .any(|c| c.degree != 1 || c.control_points.len() != 2)
+    {
+        return Err(denied());
+    }
+    let profile: Vec<_> = loops[0]
+        .iter()
+        .map(|c| [c.control_points[0][0], c.control_points[0][1]])
+        .collect();
+    let mut rounded = vec![false; profile.len()];
+    for &index in selected {
+        let edge = &source.edges[index];
+        let [a, b] = edge.vertices.map(|v| source.vertices[v].point);
+        let matches: Vec<_> = profile
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                [a, b]
+                    .iter()
+                    .all(|v| (v[0] - p[0]).hypot(v[1] - p[1]) <= source.tolerance_mm)
+            })
+            .collect();
+        if edge.curve.degree != 1
+            || a[2].min(b[2]) != prism.z_min
+            || a[2].max(b[2]) != prism.z_max
+            || matches.len() != 1
+            || rounded[matches[0].0]
+        {
+            return Err(denied());
+        }
+        rounded[matches[0].0] = true;
+    }
+    let mut curves = crate::imprint_pipeline::rounded_profile_curves(
+        source,
+        &profile,
+        &rounded,
+        radius,
+        prism.z_min,
+    )?;
+    for curve in &mut curves {
+        for p in &mut curve.control_points {
+            p.pop();
+        }
+    }
+    loops[0] = curves;
+    if !valid_region(&loops)? {
+        return Err(denied());
+    }
+    let mut result = crate::prism::extrude(&loops, prism.z_min, prism.z_max)?;
+    result.inherit_topology_ids(&[source]);
+    Ok(result)
 }
 
 /// Frame along the first selected edge; every vertex must lie on one of two caps.

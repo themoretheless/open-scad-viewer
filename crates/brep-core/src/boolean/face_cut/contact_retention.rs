@@ -39,6 +39,14 @@ impl ContactRetention {
     pub fn roots(&self) -> &contact_interval::ContactInterval { &self.roots }
     pub fn plan(&self) -> &RetentionNetwork { &self.plan }
     pub fn cells(&self) -> usize { self.cells }
+    /// Certify the actual shared middle edge preserved in the material plan.
+    /// Root enclosures and displacement bounds remain available on `roots()`.
+    pub fn exact_middle_world_restriction(
+        &self,
+        max_work: u64,
+    ) -> Result<Option<nurbs_core::curve_partition_agreement::ExactBsplineRootPartition>> {
+        self.roots.partition().exact_world_root_range(1..2, max_work)
+    }
     pub fn reverify(&self) -> Result<()> {
         self.roots.reverify()?;
         let actual = plan_cuts(&self.roots, &self.cuts, self.tolerance_uv, self.limits)?;
@@ -83,8 +91,13 @@ fn plan_cuts(
     }).collect::<Vec<_>>();
     let remaining = limits.roots.refinement.max_cells.saturating_sub(roots.cells());
     if remaining == 0 { return Err(refuse("Contact roots exhausted the material-cut cell ledger")); }
-    let mut plan = super::plan_retention_network(original, &requests, tolerance_uv,
-        remaining, limits.cut_exact_work, limits.domain_cells)?;
+    let contacts = roots.contacts().iter().zip(&roots.branch().contacts).map(|(c,o)| {
+        let face = original.1.faces.iter().position(|id| *id == o.face)
+            .ok_or_else(|| refuse("Missing contact support"))?;
+        Ok((face, &c.curve, &c.support_pcurve))
+    }).collect::<Result<Vec<_>>>()?;
+    let mut plan = super::retention_network::plan_retention_network_with_contacts(original, &requests, tolerance_uv,
+        remaining, limits.cut_exact_work, limits.domain_cells, &contacts)?;
     for region in &plan.regions {
         if region.discard_faces.len() != 1 || region.retained_faces.is_empty()
             || !incident(&plan.model, region.discard_faces[0], roots.middle_edge())
@@ -106,6 +119,20 @@ fn plan_cuts(
         }
     }
     plan.model.refresh_change_set(&[roots.partition().source()]);
+    for &edge in roots.partition().edges() {
+        if plan.model.edges.get(edge) != original.edges.get(edge)
+            || plan.model.1.edges.get(edge) != original.1.edges.get(edge)
+        {
+            return Err(refuse("Material cuts changed a shared original edge fragment"));
+        }
+    }
+    for vertex in roots.endpoints() {
+        if plan.model.vertices.get(vertex) != original.vertices.get(vertex)
+            || plan.model.1.vertices.get(vertex) != original.1.vertices.get(vertex)
+        {
+            return Err(refuse("Material cuts changed a shared original root endpoint"));
+        }
+    }
     Ok(plan)
 }
 /// Root ownership is recomputed first. The constructor receives read-only
@@ -128,17 +155,76 @@ where F: FnOnce(&contact_interval::ContactInterval) -> Result<Vec<ContactFaceCut
         return Err(refuse("Need bounded contact material planning work"));
     }
     let roots = contact_interval::between_contacts(edge, key, tolerance_uv, limits.roots)?;
+    finish_contact_retention(roots, tolerance_uv, limits, construct)
+}
+
+fn finish_contact_retention<F>(
+    roots: contact_interval::ContactInterval, tolerance_uv: f64,
+    limits: ContactRetentionLimits, construct: F,
+) -> Result<ContactRetention>
+where F: FnOnce(&contact_interval::ContactInterval) -> Result<Vec<ContactFaceCut>> {
     let cuts = construct(&roots)?;
     for (side, ownership) in roots.branch().contacts.iter().enumerate() {
         let Some(cut) = cuts.iter().find(|c|
             roots.model().1.faces.get(c.face) == Some(&ownership.face)) else {
             return Err(refuse("A root-owned support contact is missing from the proposed cuts"));
         };
-        if !cut.curves.iter().any(|c| c == &edge.contacts[side].curve) {
+        if !cut.curves.iter().any(|c| c == &roots.contacts()[side].curve) {
             return Err(refuse("Actual complete contact curve is missing or was refitted"));
         }
     }
     let plan = plan_cuts(&roots, &cuts, tolerance_uv, limits)?;
     let cells = roots.cells() + plan.cells;
     Ok(ContactRetention { roots, plan, cuts, tolerance_uv, limits, cells })
+}
+
+/// Propose straight end connectors on both owned supports. The existing material
+/// planner verifies their lifts, orientation and retained sectors before return.
+pub fn plan_straight_contact_retention(
+    edge: contact_interval::EdgeContacts<'_>,
+    key: &str,
+    tolerance_uv: f64,
+    limits: ContactRetentionLimits,
+    keep_uv: [&[[f64; 2]]; 2],
+) -> Result<ContactRetention> {
+    plan_contact_retention(edge, key, tolerance_uv, limits, |roots| straight_cuts(roots, keep_uv))
+}
+
+/// Cut both supports using the exact root transaction produced by the selected-edge builder.
+/// Consuming it preserves the original contact order, root vertices and remaining cell ledger.
+pub fn retain_selected_contact_interval(
+    roots: contact_interval::ContactInterval, keep_uv: [&[[f64; 2]]; 2],
+    cut_exact_work: u64, domain_cells: usize,
+) -> Result<ContactRetention> {
+    if cut_exact_work > 1_000_000 || !(1..=100_000).contains(&domain_cells) {
+        return Err(refuse("Need bounded contact material planning work"));
+    }
+    let limits = ContactRetentionLimits { roots: roots.refinement_limits(), cut_exact_work, domain_cells };
+    let tolerance_uv = roots.tolerance_uv();
+    finish_contact_retention(roots, tolerance_uv, limits, |roots| straight_cuts(roots, keep_uv))
+}
+
+fn straight_cuts(roots: &contact_interval::ContactInterval, keep_uv: [&[[f64; 2]]; 2]) -> Result<Vec<ContactFaceCut>> {
+        let model = roots.model();
+        roots.branch().contacts.iter().enumerate().map(|(side, ownership)| {
+            let face = model.1.faces.iter().position(|id| *id == ownership.face)
+                .ok_or_else(|| refuse("Missing original support face identity"))?;
+            let mut ends = roots.endpoints().map(|i| model.vertices[i].point.to_vec());
+            if ownership.contact_reversed {
+                ends.reverse();
+            }
+            let curve = &roots.contacts()[side].curve;
+            let [a,b] = curve.domain();
+            let mut curves = Vec::with_capacity(3);
+            let start = curve.evaluate(a)?.point;
+            if ends[0] != start {
+                curves.push(Curve::from_polyline(vec![ends[0].clone(),start])?);
+            }
+            curves.push(curve.clone());
+            let end = curve.evaluate(b)?.point;
+            if end != ends[1] {
+                curves.push(Curve::from_polyline(vec![end,ends[1].clone()])?);
+            }
+            Ok(ContactFaceCut { face, curves, keep_uv: keep_uv[side].to_vec() })
+        }).collect()
 }

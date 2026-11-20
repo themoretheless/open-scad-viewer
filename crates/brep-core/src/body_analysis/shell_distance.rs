@@ -63,8 +63,10 @@ pub fn distance_between_face_sets(
         max_cells,
         max_domain_cells,
     } = limits;
-    a.validate()?;
-    b.validate()?;
+    // The bounds come from the original surfaces and their authored UV
+    // domains, so a carrier may extend beyond its active edge interval.
+    a.validate_active_edge_geometry()?;
+    b.validate_active_edge_geometry()?;
     if !tolerance_mm.is_finite()
         || tolerance_mm <= 0.
         || !(1..=1000000).contains(&max_cells)

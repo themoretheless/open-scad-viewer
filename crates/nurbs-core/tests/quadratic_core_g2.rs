@@ -80,3 +80,24 @@ fn quartic_comparison_still_exposes_the_original_two_thirds_radius() {
     let radius = r.witness_radius_mm.unwrap();
     assert!(radius[0] <= 2. / 3. && 2. / 3. <= radius[1]);
 }
+
+#[test]
+fn flatter_convex_profile_keeps_exact_jets_and_a_wide_central_radius() {
+    let s = sources();
+    let mut b = Budget::new(10_000_000).unwrap();
+    let p = graph::build_flat_core_g2([&s[0], &s[1]], &width(), &mut b).unwrap();
+    assert_eq!(p.contact_jets(), [true; 2]);
+    assert_eq!(p.profile_coefficients().len(), 19);
+    let radius = p
+        .inspect_normal_radius(1., 0.001, [[0., 1.], [0.25, 0.75]], 1000, &mut b)
+        .unwrap();
+    assert_eq!(radius.decision, NormalRadiusDecision::Within, "{}", radius.reason);
+    let wider = p
+        .inspect_normal_radius(1., 0.001, [[0., 1.], [0.2, 0.8]], 1000, &mut b)
+        .unwrap();
+    assert_eq!(wider.decision, NormalRadiusDecision::Exceeds, "{}", wider.reason);
+    assert_eq!(wider.witness_uv.unwrap()[1], [0.2; 2]);
+    let curvature = p.inspect_curvature(10., 10_000, &mut b).unwrap();
+    assert_eq!(curvature.decision, CurvatureDecision::Within);
+    assert!(curvature.absolute_curvature_upper.unwrap() <= 10.);
+}

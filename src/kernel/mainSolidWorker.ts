@@ -1,3 +1,4 @@
+import type { SixArmRequest } from './sixArmPreview'
 import type { IsolatedSsContactRequest } from './isolatedSsContact'
 import type { PeriodicBandRequest, PeriodicStockIntersectionRequest } from './periodicBand'
 import type { ClosedSsBooleanRequest } from './closedSsBoolean'
@@ -33,6 +34,10 @@ const shared = new MainSolidWorkerClient(
 )
 export function cancelMainSolid() {
   shared.cancel()
+}
+
+export function computeSixArmPreview(request: SixArmRequest, options: MainSolidRunOptions = {}) {
+  return shared.run({ kind: 'sixArmPreview', request }, options)
 }
 
 export function computeIsolatedSsContact(request: IsolatedSsContactRequest, options: MainSolidRunOptions = {}) {

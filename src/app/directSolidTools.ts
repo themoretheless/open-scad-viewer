@@ -134,6 +134,7 @@ export function transformSelection(
   axis: Vec3,
   angle: number,
   scale: number,
+  options?: { shareUnchanged: boolean },
 ): import('./directModeling').DirectDocument {
   const selected = new Set(ids)
   const source = {
@@ -180,8 +181,8 @@ export function transformSelection(
       )
     }
   result.bodies.forEach(typedBody)
-  // Keep an independent result without encoding unchanged scene geometry through WASM.
-  const next = structuredClone(document),
+  // The worker serializes this intermediate before publishing. Other callers own an independent result.
+  const next = options?.shareUnchanged ? { ...document } : structuredClone(document),
     bodies = new Map(result.bodies.map(body => [body.id, body])),
     sketches = new Map(result.sketches.map(sketch => [sketch.id, sketch]))
   next.bodies = next.bodies.map(body => bodies.get(body.id) ?? body)

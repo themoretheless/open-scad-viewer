@@ -3,26 +3,26 @@ import {createServer} from 'node:http'
 import {readFile,mkdir,writeFile} from 'node:fs/promises'
 import path from 'node:path'
 import {loadQualificationPlaywrightPackage} from './qualificationPlaywrightPackage.mjs'
-const root=path.resolve('dist'),directory=path.resolve(process.argv[2]??'/tmp/solid-profile-offset')
+const root=path.resolve(process.env.SOLID_QUALIFICATION_DIST??'dist'),directory=path.resolve(process.argv[2]??'/tmp/solid-profile-offset')
 const keyboard=process.argv.includes('--keyboard'),theme=process.argv.find(a=>a.startsWith('--theme='))?.slice(8)??'system'
 assert.ok(['system','dark','light','nord','solarized'].includes(theme))
 await mkdir(directory,{recursive:true})
 const server=createServer(async(req,res)=>{
  try {
-  const url=new URL(req.url,'http://localhost');if(url.pathname==='/favicon.ico'){res.writeHead(204).end();return}
+  const url=new URL(req.url,'http://localhost');if(url.pathname==='/favicon.ico'||url.pathname==='/__openscada/mcp-editor'){res.writeHead(204).end();return}
   const file=path.resolve(root,'.'+(url.pathname==='/'?'/index.html':decodeURIComponent(url.pathname)))
   if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return}
   res.setHeader('Content-Type',file.endsWith('.html')?'text/html':file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.wasm')?'application/wasm':'application/octet-stream')
   res.end(await readFile(file))
- }catch{res.writeHead(404).end()}
+ }catch{console.error('Missing test resource:',req.url);res.writeHead(404).end()}
 })
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
 let browser,page
 const errors=[]
 try {
  const {playwright}=await loadQualificationPlaywrightPackage()
- browser=await playwright.chromium.launch({headless:true,args:['--enable-unsafe-webgpu'],...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})})
- page=await browser.newPage({acceptDownloads:true});page.on('pageerror',e=>{errors.push(e.stack??String(e));console.error(e.stack??String(e))});page.on('console',message=>{if(message.type()==='error')errors.push(message.text())})
+ browser=await playwright.chromium.launch({headless:true,args:process.argv.includes('--require-gpu')?['--enable-unsafe-webgpu']:[],...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})})
+ page=await browser.newPage({acceptDownloads:true,viewport:{width:1440,height:1000}});page.on('pageerror',e=>{errors.push(e.stack??String(e));console.error(e.stack??String(e))});page.on('console',message=>{if(message.type()==='error')errors.push(message.text())})
  await page.addInitScript(()=>{
   const NativeWorker=window.Worker;window.__workerRoundTrips=[];const awaitingDom=[]
   new MutationObserver(()=>{for(let i=awaitingDom.length-1;i>=0;i--){const entry=awaitingDom[i],selector=entry.kind==='measureVertices'?'[data-measurement="distance"]':'[data-measurement="curvature"]';if(!document.querySelector(selector))continue;awaitingDom.splice(i,1);entry.domPublicationMs=performance.now()-entry.receivedAt;requestAnimationFrame(()=>entry.nextAnimationFrameMs=performance.now()-entry.receivedAt)}}).observe(document,{subtree:true,childList:true,characterData:true,attributes:true})
@@ -39,7 +39,14 @@ try {
     if(['measureVertices','measureEdge'].includes(message?.job?.kind)){
      window.__measurementRequests++
      if(window.__failMeasurement===message.job.kind){window.__failMeasurement=null;queueMicrotask(()=>this.onmessage?.({data:{version:1,id:message.id,kind:message.job.kind,ok:false,error:{name:'Error',code:'CAD_TRANSPORT',message:'Private measurement transport failure'}}}));return}
-     if(window.__holdMeasurement&&message.job.kind==='measureVertices'){this.__held=true;window.__measurementHeld=true;return}
+     if(window.__holdMeasurement&&message.job.kind==='measureVertices'){
+      this.__held=true
+      const publish=this.onmessage
+      this.onmessage=event=>{
+       if(event.data?.id!==message.id||event.data.ok===undefined)return publish?.call(this,event)
+       if(event.data.ok)window.__lateMeasurement=()=>publish?.call(this,event)
+      }
+     }
     }
     return super.postMessage(message,...args)
    }
@@ -58,11 +65,12 @@ try {
  async function closeMenu(){if(await menu.evaluate(e=>e.parentElement.open))await activate(menu)}
  async function ready(){await page.waitForFunction(()=>!document.body.innerText.includes('Восстанавливаю геометрию'));await solid.getByRole('status',{name:'history-restore',exact:true}).waitFor({state:'hidden'});await solid.getByRole('status',{name:'primitive-build',exact:true}).waitFor({state:'hidden'});await solid.getByRole('status',{name:'display-refinement',exact:true}).waitFor({state:'hidden'})}
  async function exportDoc(file){await ready();if(await menu.evaluate(e=>!e.parentElement.open))await activate(menu);const pending=page.waitForEvent('download');await activate(solid.getByRole('button',{name:'Скачать проект JSON',exact:true}));const download=await pending;await download.saveAs(path.join(directory,file));await closeMenu();return JSON.parse(await readFile(path.join(directory,file),'utf8'))}
- async function command(name){await closeMenu();await activate(solid.getByRole('button',{name:'Команда… Ctrl K',exact:true}));const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});await input(search,name);await search.press('Enter')}
+ async function command(name){await closeMenu();await activate(page.getByRole('button',{name:'Команды',exact:true}));const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'});await input(search,name);await search.press('Enter')}
  await ready();await command('Cylinder');await ready()
  const before=await exportDoc('before.json'),body=before.bodies.at(-1)
- await command('Measure vertices / edge');await page.waitForFunction(()=>window.__measurementHeld)
+ await command('Measure vertices / edge');await page.waitForFunction(()=>typeof window.__lateMeasurement==='function')
  await page.keyboard.press('Escape');await page.waitForFunction(()=>window.__measurementTerminated)
+ await page.evaluate(()=>window.__lateMeasurement())
  assert.equal(await solid.locator('[data-measurement="distance"]').count(),0)
  assert.deepEqual(await exportDoc('cancelled.json'),before)
  await page.evaluate(()=>window.__holdMeasurement=false);await command('Measure vertices / edge')
@@ -70,7 +78,12 @@ try {
  await solid.locator('[data-measurement="distance"]').waitFor()
  const a=body.brep.vertices[0].point,b=body.brep.vertices[1].point,expected=Math.hypot(...a.map((v,i)=>b[i]-v))
  assert.ok((await solid.locator('output').allTextContents()).some(t=>t.includes(expected.toFixed(6)+' mm')))
- await activate(solid.getByRole('button',{name:'Рёбра',exact:true}))
+ if(keyboard){
+  const current=solid.locator('button:is([data-roving="body"],[data-roving="face"],[data-roving="vertex"],[data-roving="edge"])[aria-pressed="true"]')
+  await tabTo(current)
+  for(let i=0;i<4 && await current.getAttribute('data-roving')!=='edge';i++)await page.keyboard.press('ArrowRight')
+  assert.equal(await solid.getByRole('button',{name:'Рёбра',exact:true}).getAttribute('aria-pressed'),'true')
+ }else await activate(solid.getByRole('button',{name:'Рёбра',exact:true}))
  const edge=body.brep.edges.findIndex(e=>e.curve.degree===2)
  await select(solid.getByRole('combobox',{name:'Выбрать ребро',exact:true}),String(edge))
  await solid.getByRole('status',{name:'edge-measurement',exact:true}).waitFor({state:'hidden'})
@@ -107,7 +120,7 @@ try {
  assert.deepEqual(errors,[])
  const gpuActive=await solid.locator('.gpu-layer').evaluate(canvas=>canvas.style.visibility==='visible')
  if(process.argv.includes('--require-gpu'))assert.equal(gpuActive,true)
- const report={historyUntouched:true,undoRedo:true,reloadExact:true,gpuActive,keyboard,tabPresses,fieldErrors:true,localizedWorkerFailures:true,retryVertex:true,retryCurvature:true,browser:browser.version(),workerRequests:requests,cancelledWorkerTerminated:true,vertexDistanceMm:expected,edgeRadiusMm:10,documentUnchanged:true}
+ const report={lateResultDiscarded:true,historyUntouched:true,undoRedo:true,reloadExact:true,gpuActive,keyboard,tabPresses,fieldErrors:true,localizedWorkerFailures:true,retryVertex:true,retryCurvature:true,browser:browser.version(),workerRequests:requests,cancelledWorkerTerminated:true,vertexDistanceMm:expected,edgeRadiusMm:10,documentUnchanged:true}
  await writeFile(path.join(directory,'measurement-browser.json'),JSON.stringify(report,null,2)+'\n');console.log(report)
 }catch(error){console.error('Page errors:',errors);if(page){await page.screenshot({path:path.join(directory,'failure.png')}).catch(()=>{});await writeFile(path.join(directory,'failure.txt'),await page.locator('body').innerText().catch(()=>''))}throw error}
 finally{await browser?.close();await new Promise(resolve=>server.close(resolve))}

@@ -28,6 +28,7 @@ export interface MainSolidTiming {
   warmupMs: number
   executeMs: number
   prepareMs: number
+  scenePhases?: Record<string, number>
 }
 export interface MainSolidRunOptions {
   signal?: AbortSignal | undefined
@@ -72,7 +73,7 @@ export class MainSolidWorkerClient {
   private active: { fail: (error: Error, discard: boolean) => void } | null = null
   private nextId = 1
   private closed = false
-  private resident: { document: WeakRef<object>; key: string } | null = null
+  private resident: { document: WeakRef<object>; key: string; text: string | undefined } | null = null
   private readonly residentPrefix = crypto.randomUUID()
   private residentSerial = 0
   constructor(private readonly factory: () => MainSolidPort) {}
@@ -108,6 +109,7 @@ export class MainSolidWorkerClient {
     // The previous request is settled (or its worker discarded) by now: choose the wire form.
     let wire: MainSolidJob = job,
       base: DirectDocument | undefined,
+      retainedText: string | undefined,
       retainAs: string | undefined
     const drag = job as MainSolidJob
     if (
@@ -136,14 +138,18 @@ export class MainSolidWorkerClient {
       if (resident && resident.document.deref() === base)
         wire = { ...edit, document: { resident: resident.key }, delta: true }
       else {
-        retainAs = `${this.residentPrefix}:${++this.residentSerial}`
-        let text: string | undefined
         try {
-          text = options.residentDocument.text?.()
+          retainedText = options.residentDocument.text?.()
         } catch {
-          text = undefined
+          retainedText = undefined
         }
-        wire = { ...edit, document: text ?? base, retainAs, delta: true }
+        // Undo can restore the exact persisted base into a new document object.
+        if (resident && retainedText !== undefined && resident.text === retainedText) {
+          wire = { ...edit, document: { resident: resident.key }, delta: true }
+        } else {
+          retainAs = `${this.residentPrefix}:${++this.residentSerial}`
+          wire = { ...edit, document: retainedText ?? base, retainAs, delta: true }
+        }
       }
     }
     const id = this.nextId++
@@ -173,7 +179,7 @@ export class MainSolidWorkerClient {
         }
         // A new base is resident only once the worker answered for it; after a failed first
         // request (or a worker that lost the document) the next request sends the base again.
-        else if (retainAs !== undefined) this.resident = error ? null : { document: new WeakRef(base!), key: retainAs }
+        else if (retainAs !== undefined) this.resident = error ? null : { document: new WeakRef(base!), key: retainAs, text: retainedText }
         else if (error instanceof MainSolidWorkerError && error.code === 'CAD_RESIDENT_MISSING') this.resident = null
         if (error) reject(error)
         else resolve(result!)
@@ -192,6 +198,13 @@ export class MainSolidWorkerClient {
       }
       const fail = (error: Error, discard: boolean) => finish(error, undefined, discard)
       const abort = () => fail(cancelled(), true)
+      const armTimeout = () => {
+        clearTimeout(timer)
+        timer = setTimeout(
+          () => fail(new MainSolidWorkerError('CAD_TIMEOUT', 'CAD operation exceeded its time limit'), true),
+          timeoutMs,
+        )
+      }
       worker.onmessage = event => {
         if (settled) return
         const data = event.data as Partial<MainSolidResponse | MainSolidProgressMessage> | null
@@ -216,6 +229,8 @@ export class MainSolidWorkerClient {
             fail(new MainSolidWorkerError('CAD_PROTOCOL', 'Invalid CAD worker progress'), true)
             return
           }
+          // For cooperative seam audits this bounds the time without a checkpoint.
+          if ((expected.kind === 'circularRimSeamAudit' || expected.kind === 'circularRimApplication') && progress.phase === 'seams') armTimeout()
           if (onProgress)
             try {
               onProgress(progress)
@@ -268,10 +283,7 @@ export class MainSolidWorkerClient {
         fail(new MainSolidWorkerError('CAD_TRANSPORT', 'CAD result could not be received'), true)
       this.active = { fail }
       signal?.addEventListener('abort', abort, { once: true })
-      timer = setTimeout(
-        () => fail(new MainSolidWorkerError('CAD_TIMEOUT', 'CAD operation exceeded its time limit'), true),
-        timeoutMs,
-      )
+      armTimeout()
       countOperation('solidWorkerRequests')
       try {
         worker.postMessage({ version: 1, id, job: wire, ...(onTiming ? { traceTiming: true } : {}) })

@@ -12,7 +12,7 @@ pub use cuts::{
     QualifiedCutPartitions, QualifiedCutRepresentatives, QualifiedOpenSSFace,
     QualifiedOpenSSNetwork, QualifiedOpenSSPair, QualifiedOpenSSPath,
     partition_cut_representatives, partition_open_ss_network, partition_open_ss_pair,
-    partition_open_ss_path, qualify_cut_representatives, assemble_exact_patch_solid, OpenSSIntersectionCompletionLimits, discover_open_ss_network, discover_open_ss_path, discover_open_ss_paths, qualify_open_ss_path,
+    partition_open_ss_path, qualify_cut_representatives, assemble_exact_patch_shells, assemble_exact_patch_solid, OpenSSIntersectionCompletionLimits, discover_open_ss_network, discover_open_ss_path, discover_open_ss_paths, qualify_open_ss_path,
 };
 #[cfg(test)]
 mod tests;
@@ -179,12 +179,41 @@ fn identical_boundary(
     for wire in std::iter::once(f.outer).chain(f.holes.iter().copied()) {
         for (coedge, c) in model.loops[wire].coedges.iter().enumerate() {
             spend(operations, max, 1)?;
-            if query_identity::relation(query, &c.pcurve, operations, max)?.is_some() {
+            let boundary = root_boundary(model, c)?;
+            if query_identity::relation(query, &boundary, operations, max)?.is_some() {
                 return Ok(Some((wire, coedge)));
             }
         }
     }
     Ok(None)
+}
+
+fn root_boundary<'a>(
+    model: &Model,
+    coedge: &'a crate::Coedge,
+) -> Result<std::borrow::Cow<'a, crate::Curve>> {
+    let Some(trim) = coedge.trim() else {
+        return Ok(std::borrow::Cow::Borrowed(&coedge.pcurve));
+    };
+    if trim.periodic_lift != [[0; 2]; 2] {
+        return Err(unproven("Periodic boundary roots need a lifted graph chart"));
+    }
+    if coedge.edge_interval().is_some() {
+        if trim.pcurve_parameter == coedge.pcurve.domain() {
+            return Ok(std::borrow::Cow::Borrowed(&coedge.pcurve));
+        }
+        let mut pieces = crate::profile::pcurve_trim::active_pcurves(coedge)?;
+        if pieces.len() != 1 {
+            return Err(unproven("Active boundary root census requires a single exact Bezier span"));
+        }
+        return Ok(std::borrow::Cow::Owned(pieces.pop().unwrap()));
+    }
+    if trim.curve_parameter != model.edges[coedge.edge].curve.domain()
+        || trim.pcurve_parameter != coedge.pcurve.domain()
+    {
+        return Err(unproven("Partial coedge correspondence must declare its active edge interval"));
+    }
+    Ok(std::borrow::Cow::Borrowed(&coedge.pcurve))
 }
 fn record_equal_surface(
     original: &QualifiedQuadraticGraphSS,
@@ -283,22 +312,16 @@ pub fn qualify_coedge_roots<'a>(
                     ));
                 }
                 let edge = &model.edges[c.edge];
-                if c.trim().is_some_and(|t| {
-                    t.curve_parameter != edge.curve.domain()
-                        || t.pcurve_parameter != c.pcurve.domain()
-                        || t.periodic_lift != [[0; 2]; 2]
-                }) {
-                    return Err(unproven(
-                        "Partial/directed/periodic coedge windows need original window-clock ownership",
-                    ));
-                }
+                let boundary = root_boundary(model, c)?;
+                let active_domain = c.edge_interval().unwrap_or_else(|| edge.curve.domain());
+                let reversed_uv = c.trim().is_some_and(|trim| trim.pcurve_parameter[0] > trim.pcurve_parameter[1]);
                 let remaining = limits.operations - operations;
                 if remaining == 0 {
                     return Err(unproven("No actual boundary root query work remains"));
                 }
                 let census = ss::qualify_graph_boundary_roots(
                     original,
-                    &c.pcurve,
+                    &boundary,
                     side,
                     ss::GraphBoundaryRootLimits {
                         max_operations: remaining,
@@ -337,9 +360,14 @@ pub fn qualify_coedge_roots<'a>(
                     spend(
                         &mut operations,
                         limits.operations,
-                        8 + usize::from(c.reversed),
+                        8 + usize::from(c.reversed) + 5 * usize::from(reversed_uv),
                     )?;
-                    let edge_parameter = edge_parameter(edge.curve.domain(), r.clock, c.reversed)?;
+                    let pcurve_parameter = if reversed_uv {
+                        edge_parameter(boundary.domain(), r.clock, true)?
+                    } else {
+                        r.boundary_parameter
+                    };
+                    let edge_parameter = edge_parameter(active_domain, r.clock, c.reversed)?;
                     let mut actual_edge_world = r.world;
                     for a in 0..3 {
                         let p = I::new(r.world[a][0], r.world[a][1])?
@@ -359,7 +387,7 @@ pub fn qualify_coedge_roots<'a>(
                     let other_boundary =
                         if other_face_location == Location::Unresolved && same_native {
                             identical_boundary(
-                                &c.pcurve,
+                                &boundary,
                                 faces[other].0,
                                 faces[other].1,
                                 &mut operations,
@@ -378,7 +406,7 @@ pub fn qualify_coedge_roots<'a>(
                     }
                     events.push(CoedgeRootEvent {
                         original_root: root,
-                        pcurve_parameter: r.boundary_parameter,
+                        pcurve_parameter,
                         edge_parameter,
                         source_world: r.world,
                         actual_edge_world,

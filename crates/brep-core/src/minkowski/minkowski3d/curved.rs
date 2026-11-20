@@ -734,6 +734,7 @@ mod graph_order_boolean;
 pub use graph_order_boolean::{GraphOrderBooleanCertificate,CertifiedGraphOrderBoolean,certify_graph_order_boolean,verify_graph_order_boolean};
 pub(crate) use graph_order_boolean::try_graph_order_boolean;
 
-pub use atlas::region_brep::{GraphSlab,intersect_graph_slabs};
+pub use atlas::region_brep::{GraphEnvelope,EnvelopeFace,EnvelopeEdge,EnvelopeTopology,GraphSlab,GraphWallInterval,intersect_graph_slabs};
+pub(crate) use atlas::region_brep::intersect_full_graph_slabs;
 
 pub use atlas::region_brep::{SurfaceAlgebraicBranchCertificate,CertifiedSurfaceAlgebraicBranches,certify_surface_algebraic_branches,verify_surface_algebraic_branches};
