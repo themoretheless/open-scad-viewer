@@ -17,7 +17,7 @@
 .compact-workspace .pane-tools{gap:4px;padding:6px;align-items:center}
 .compact-workspace .pane-tools select{max-width:100px}
 .compact-workspace .pane-tools .tool-icon{width:30px;height:30px;flex-shrink:0}
-.workspace-state{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:5px 12px;font-size:11px;color:var(--text-dim);border-bottom:1px solid var(--border)}
+.workspace-state{display:flex;align-items:center;flex-wrap:nowrap;gap:6px;padding:0;font-size:11px;color:var(--text-dim);border-bottom:0}
 .workspace-state button{font-size:11px;padding:3px 7px}.state-legend{margin-left:auto;display:flex;align-items:center;gap:6px}.state-legend i{width:8px;height:8px;border-radius:2px}.state-hover{border:1px solid #89baff}.state-selected{background:#b496ff}.state-preview{background:#77eac5}
 .command-guidance{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:7px 12px;background:var(--surface);border-bottom:1px solid #77eac5;font-size:12px}.command-guidance.failed{border-color:var(--danger);color:var(--danger)}.command-keys{margin-left:auto;display:flex;align-items:center;gap:6px}.command-keys button{padding:3px 6px}.command-guidance kbd{border:1px solid var(--border);border-radius:3px;padding:1px 4px}
 .gizmo-dimension{display:flex;align-items:center;gap:.3em;background:var(--bg, #252520);color:var(--text, #f5f5f0);border:1px solid #77eac5;border-radius:.3em;padding:.2em;box-sizing:border-box;width:100%;height:85%}.gizmo-dimension :deep(.quantity-field){width:100%}.gizmo-dimension :deep(input){font:inherit;min-width:0;width:100%;padding:0;border:0;background:transparent;color:inherit}.gizmo-dimension.failed{border-color:#f87171}.gizmo-dimension:focus-within{outline:2px solid var(--accent)}
@@ -66,7 +66,12 @@
 }
 /* Quiet chrome: the app shell already owns title, search and file actions. */
 .direct-workspace { inset: var(--workspace-top, var(--topbar-h, 40px)) 0 var(--statusbar-h, 24px); font-size: 12px; }
-.direct-workspace .workspace-bar { gap: 6px; padding: 4px 10px; background: var(--surface); border-bottom: 1px solid var(--hairline); }
+.direct-workspace .workspace-bar { gap: 4px; padding: 4px 8px; background: var(--surface); border-bottom: 1px solid var(--hairline); flex-wrap: nowrap; }
+.direct-workspace .workspace-bar > * { flex-shrink: 0; }
+.direct-workspace .workspace-bar .history-tools button { padding: 2px 8px; }
+.direct-workspace .workspace-bar > .workspace-state { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; gap: 4px; padding: 0; border-bottom: 0; background: transparent; white-space: nowrap; }
+.direct-workspace .workspace-bar > .workspace-state::-webkit-scrollbar { display: none; }
+.direct-workspace .workspace-bar > .workspace-state > * { flex-shrink: 0; }
 .direct-workspace .workspace-bar > strong,
 .direct-workspace .workspace-bar > .subtle,
 .direct-workspace .workspace-bar > .command-search { display: none; }
@@ -92,7 +97,7 @@
 .direct-workspace .canvas-viewport :deep(.modeling-grid-controls details > div) { top: auto; bottom: 100%; right: auto; left: 0; }
 /* The grid controls take the bottom-left corner, so the frame-time badge sits above them. */
 .direct-workspace .canvas-viewport .fps-badge { bottom: 52px; }
-.direct-workspace .workspace-state { gap: 6px 10px; padding: 3px 12px; border-bottom: 1px solid var(--hairline); background: var(--surface); }
+.direct-workspace .workspace-state { gap: 6px; padding: 0; border-bottom: 0; background: transparent; }
 .direct-workspace .workspace-state .state-legend { display: none; }
 .direct-workspace .command-guidance {
   position: absolute; z-index: 6; left: 50%; bottom: 44px; transform: translateX(-50%); max-width: calc(100% - 24px);
@@ -101,7 +106,7 @@
 /* The floating guidance sits over the bottom of the command card: keep Apply/Cancel scrollable above it. */
 .direct-workspace .canvas-wrap > .operation-card { padding-bottom: 96px; scroll-padding-bottom: 96px; }
 .direct-workspace .command-guidance.failed { border-color: var(--danger); }
-.direct-workspace .ws-count { color: var(--text-dim); font-size: 11px; white-space: nowrap; }
+.direct-workspace .ws-count { margin-left: auto; color: var(--text-dim); font-size: 11px; white-space: nowrap; }
 @media (max-width: 750px) { .direct-workspace .workspace-bar > .file-menu > div { left: auto; right: 0; } }
 .direct-workspace .splitter { border: 0; background: var(--hairline); }
 .direct-workspace .splitter span { display: none; }

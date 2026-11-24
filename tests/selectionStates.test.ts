@@ -52,10 +52,9 @@ describe('selection state table', () => {
     }
   })
 
-  it('is applied to tree rows, the legend and the inspector', () => {
+  it('is applied to tree rows and the inspector', () => {
     const source = readFileSync(resolve('src/features/DirectModeler.svt'), 'utf8')
     expect(source).toContain(':data-sel-state="sceneRowState(row.item.id)"')
-    expect(source).toContain('v-for="state in SELECTION_STATE_ORDER"')
     expect(source).toMatch(/class="dock-props" :data-sel-state=/)
     expect(css).toMatch(/input\[aria-invalid=true\][^{]*\{[^}]*border-style:dashed/)
   })

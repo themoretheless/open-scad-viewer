@@ -43,6 +43,25 @@ function applyPreset(id: string) {
   error.value = ''
 }
 
+function applyModularWidth(slots: 1 | 2 | 3) {
+  const wall = Number(values.value.wall) || 2.8
+  values.value.width = Number((slots * 80 + 2 * wall).toFixed(2))
+  values.value.hook_count = 0
+  values.value.skadis_spacing_steps = 1
+  values.value.dividers = 0
+  values.value.inner_liner = true
+  if (slots === 1) values.value.liner_layout = '1'
+  else if (slots === 2 && !['1', '1+1'].includes(values.value.liner_layout)) values.value.liner_layout = '1+1'
+  else if (slots === 3 && !['1', '1+1+1', '1+2', '2+1'].includes(values.value.liner_layout)) {
+    values.value.liner_layout = '1+1+1'
+  }
+}
+
+function isModularWidth(slots: 1 | 2 | 3): boolean {
+  const wall = Number(values.value.wall) || 2.8
+  return Math.abs(values.value.width - (slots * 80 + 2 * wall)) < 0.05
+}
+
 function toggleBend(event: Event) {
   const checked = (event.target as HTMLInputElement).checked
   values.value.bend_radius = checked ? Math.max(150, Number(values.value.bend_radius) || 150) : 0
@@ -52,6 +71,18 @@ watch(
   () => values.value.mount_system,
   mount => {
     if (isSkadisMount(mount)) values.value.bend_radius = 0
+  },
+)
+watch(
+  () => values.value.liner_layout,
+  layout => {
+    if (layout !== 'auto' && values.value.dividers > 0) values.value.dividers = 0
+  },
+)
+watch(
+  () => values.value.dividers,
+  div => {
+    if (div > 0 && values.value.liner_layout !== 'auto') values.value.liner_layout = 'auto'
   },
 )
 watch(
@@ -142,10 +173,42 @@ function openEditor(save: boolean) {
             <label><span>{{ ru ? 'Скругление углов, мм' : 'Corner radius, mm' }}</span><input v-model.number="values.corner_radius" type="number" step="any" required></label>
             <label><span>{{ ru ? 'Наклон переда, °' : 'Front tilt, °' }}</span><input v-model.number="values.front_angle" type="number" step="any" required></label>
             <label><span>{{ ru ? 'Перегородки' : 'Dividers' }}</span><input v-model.number="values.dividers" type="number" step="1" required></label>
+            <div class="wide mod-bar" role="group" :aria-label="ru ? 'Модульная ширина (шаг 80 мм = 2×SKÅDIS)' : 'Modular width (80 mm = 2×SKÅDIS pitch)'">
+              <span class="mod-label">{{ ru ? 'Модульная ширина (проём S/M/L = 80/160/240 мм):' : 'Modular width (cavity S/M/L = 80/160/240 mm):' }}</span>
+              <button type="button" class="mod-btn" :class="{ active: isModularWidth(1) }" @click="applyModularWidth(1)">{{ ru ? 'S · 1× (85.6 мм)' : 'S · 1× (85.6 mm)' }}</button>
+              <button type="button" class="mod-btn" :class="{ active: isModularWidth(2) }" @click="applyModularWidth(2)">{{ ru ? 'M · 2× (165.6 мм)' : 'M · 2× (165.6 mm)' }}</button>
+              <button type="button" class="mod-btn" :class="{ active: isModularWidth(3) }" @click="applyModularWidth(3)">{{ ru ? 'L · 3× (245.6 мм)' : 'L · 3× (245.6 mm)' }}</button>
+            </div>
           </div>
           <div class="fields compact">
             <label class="check"><span>{{ ru ? 'Скругление стыка со дном' : 'Bottom inner fillet' }}</span><input v-model="values.bottom_fillet" type="checkbox"></label>
             <label class="check"><span>{{ ru ? 'Перемычки по стенкам и углам (каркас)' : 'Wall & corner frame' }}</span><input v-model="values.edge_frame" type="checkbox"></label>
+            <label class="check wide"><span>{{ ru ? 'Сплошной вкладыш (внутренняя коробка)' : 'Solid inner liner box' }}</span><input v-model="values.inner_liner" type="checkbox"></label>
+            <template v-if="values.inner_liner || (values.mount_system === 'skadis_dovetail' && values.skadis_part === 4)">
+              <label class="wide">
+                <span>{{ ru ? 'Раскладка корзинок-вкладышей' : 'Inner basket layout' }}</span>
+                <select v-model="values.liner_layout">
+                  <option value="auto">{{ ru ? 'auto — по отсекам / перегородкам' : 'auto — follow compartments' }}</option>
+                  <option value="1">{{ ru ? '1 — одна корзинка во всю ширину (S / M / L)' : '1 — single full-width basket (S / M / L)' }}</option>
+                  <option value="1+1">{{ ru ? '1+1 — две малые/половины (в M: S+S)' : '1+1 — two halves (in M: S+S)' }}</option>
+                  <option value="1+1+1">{{ ru ? '1+1+1 — три малые корзинки (в L: S+S+S)' : '1+1+1 — three small baskets (in L: S+S+S)' }}</option>
+                  <option value="1+2">{{ ru ? '1+2 — малая + средняя (в L: S+M)' : '1+2 — small + medium (in L: S+M)' }}</option>
+                  <option value="2+1">{{ ru ? '2+1 — средняя + малая (в L: M+S)' : '2+1 — medium + small (in L: M+S)' }}</option>
+                </select>
+              </label>
+              <label><span>{{ ru ? 'Стенка вкладыша, мм' : 'Liner wall, mm' }}</span><input v-model.number="values.liner_wall" type="number" min="0.6" max="6" step="any" required></label>
+              <label><span>{{ ru ? 'Зазор вкладыша, мм' : 'Liner clearance, mm' }}</span><input v-model.number="values.liner_clearance" type="number" min="0.05" max="3" step="any" required></label>
+              <label class="wide">
+                <span>{{ ru ? 'Захват для извлечения вкладыша' : 'Liner pull grip' }}</span>
+                <select v-model="values.liner_grip">
+                  <option value="lip">{{ ru ? 'Наружный бортик 45° поверх края корпуса (закрывает щель)' : 'Outer 45° rim lip over box edge (covers gap)' }}</option>
+                  <option value="tabs_up">{{ ru ? 'Выступающие вверх ушки +6 мм по бокам' : 'Upward pull tabs (+6 mm on sides)' }}</option>
+                  <option value="tabs_in">{{ ru ? 'Внутренние ушки-упоры под пальцы (вровень с краем)' : 'Inward finger grip tabs (flush outside)' }}</option>
+                  <option value="rim_notch">{{ ru ? 'Выемки под пальцы в ободке внешнего корпуса' : 'Finger cutouts in outer box rim' }}</option>
+                  <option value="none">{{ ru ? 'Без захвата (строго заподлицо)' : 'No grip (strictly flush)' }}</option>
+                </select>
+              </label>
+            </template>
           </div>
           <div v-if="!isSkadis" class="fields compact">
             <label class="check"><span>{{ ru ? 'Изогнуть по дуге' : 'Arc bend' }}</span><input :checked="values.bend_radius > 0" type="checkbox" @change="toggleBend"></label>
@@ -178,30 +241,31 @@ function openEditor(save: boolean) {
                   <option :value="0">{{ ru ? '0 — Сборка (корпус + крючки)' : '0 — Assembly (box + hooks)' }}</option>
                   <option :value="1">{{ ru ? '1 — Только корпус (дном вниз)' : '1 — Box only (upright)' }}</option>
                   <option :value="2">{{ ru ? '2 — Один крючок (лёжа на боку)' : '2 — Single hook (flat for printing)' }}</option>
-                  <option :value="3">{{ ru ? '3 — Полный стол печати (корпус + все крючки)' : '3 — Full print plate (box + all hooks)' }}</option>
+                  <option :value="3">{{ ru ? '3 — Полный стол печати (корпус + крючки)' : '3 — Full print plate (box + hooks)' }}</option>
+                  <option :value="4">{{ ru ? '4 — Только сплошной вкладыш (дном на столе)' : '4 — Solid inner liner only (on bed)' }}</option>
                 </select>
               </label>
               <label><span>{{ ru ? 'Число крючков (0 — авто, 2–8)' : 'Hook count (0 = auto, 2–8)' }}</span><input v-model.number="values.hook_count" type="number" min="0" max="8" step="1" required></label>
               <label><span>{{ ru ? 'Шаг по сетке 40 мм' : '40 mm grid steps' }}</span><input v-model.number="values.skadis_spacing_steps" type="number" step="1" required></label>
               <label><span>{{ ru ? 'Отступ сверху, мм' : 'Top offset, mm' }}</span><input v-model.number="values.skadis_top_offset" type="number" step="any" required></label>
               <label><span>{{ ru ? 'Толщина зоны пазов, мм (≥7)' : 'Slot boss thickness, mm (≥7)' }}</span><input v-model.number="values.skadis_back_thickness" type="number" step="any" required></label>
-              <label><span>{{ ru ? 'Зазор паза, мм' : 'Dovetail fit, mm' }}</span><input v-model.number="values.skadis_fit" type="number" step="any" required></label>
+              <label><span>{{ ru ? 'Зазор паза, мм (меньше — плотнее)' : 'Dovetail fit, mm (smaller = tighter)' }}</span><input v-model.number="values.skadis_fit" type="number" min="0.02" max="0.5" step="any" required></label>
               <label class="check"><span>{{ ru ? 'Удерживающее ребро' : 'Friction ridge' }}</span><input v-model="values.skadis_friction_ridge" type="checkbox"></label>
             </template>
             <template v-else-if="values.mount_system === 'skadis_integral'">
-              <label><span>{{ ru ? 'Число крючков (0 — авто, 1–8)' : 'Hook count (0 = auto, 1–8)' }}</span><input v-model.number="values.hook_count" type="number" min="0" max="8" step="1" required></label>
+              <label><span>{{ ru ? 'Число крючков (0 — авто, 2–8)' : 'Hook count (0 = auto, 2–8)' }}</span><input v-model.number="values.hook_count" type="number" min="0" max="8" step="1" required></label>
               <label><span>{{ ru ? 'Шаг по сетке 40 мм' : '40 mm grid steps' }}</span><input v-model.number="values.skadis_spacing_steps" type="number" step="1" required></label>
               <label><span>{{ ru ? 'Отступ сверху, мм' : 'Top offset, mm' }}</span><input v-model.number="values.skadis_top_offset" type="number" step="any" required></label>
               <label class="check"><span>{{ ru ? 'Косынка 45°' : '45° gusset' }}</span><input v-model="values.hook_chamfer" type="checkbox"></label>
             </template>
             <template v-else-if="values.mount_system !== 'none'">
-              <label><span>{{ ru ? 'Число крючков (0 — авто, 1–8)' : 'Hook count (0 = auto, 1–8)' }}</span><input v-model.number="values.hook_count" type="number" min="0" max="8" step="1" required></label>
+              <label><span>{{ ru ? 'Число крючков (0 — авто, 2–8)' : 'Hook count (0 = auto, 2–8)' }}</span><input v-model.number="values.hook_count" type="number" min="0" max="8" step="1" required></label>
               <label><span>{{ ru ? 'Ширина крючка, мм' : 'Hook width, mm' }}</span><input v-model.number="values.hook_width" type="number" step="any" required></label>
               <label><span>{{ ru ? 'Толщина крючка, мм' : 'Hook thickness, mm' }}</span><input v-model.number="values.hook_thickness" type="number" step="any" required></label>
               <label><span>{{ ru ? 'Зазор под рейку, мм' : 'Rail gap, mm' }}</span><input v-model.number="values.hook_gap" type="number" step="any" required></label>
               <label><span>{{ ru ? 'Длина зацепа, мм' : 'Hook drop, mm' }}</span><input v-model.number="values.hook_drop" type="number" step="any" required></label>
               <label><span>{{ ru ? 'Шаг, мм (0 — авто Бессель)' : 'Spacing, mm (0 = auto Bessel)' }}</span><input v-model.number="values.hook_spacing" type="number" step="any" required></label>
-              <label v-if="values.mount_system !== 'rail_monolithic'"><span>{{ ru ? 'Монтажный зазор, мм' : 'Fit tolerance, mm' }}</span><input v-model.number="values.hook_tolerance" type="number" step="any" required></label>
+              <label v-if="values.mount_system !== 'rail_monolithic'"><span>{{ ru ? 'Монтажный зазор, мм' : 'Fit tolerance, mm' }}</span><input v-model.number="values.hook_tolerance" type="number" min="0.02" max="0.8" step="any" required></label>
               <label class="check"><span>{{ ru ? 'Косынка 45°' : '45° gusset' }}</span><input v-model="values.hook_chamfer" type="checkbox"></label>
             </template>
           </div>
@@ -292,6 +356,10 @@ header button{font-size:24px;border:0;background:none;cursor:pointer;color:inher
 .presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 .preset-chip{font-size:12px;padding:6px 10px;border-radius:999px;border:1px solid var(--border);background:var(--surface-raised);color:inherit;cursor:pointer}
 .preset-chip.active{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--surface-raised))}
+.mod-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:4px}
+.mod-label{font-size:12px;color:var(--text-dim,#888);margin-right:2px}
+.mod-btn{font-size:12px;padding:4px 9px;border-radius:6px;border:1px solid var(--border);background:var(--surface-raised);color:inherit;cursor:pointer}
+.mod-btn.active{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--surface-raised))}
 .summary{margin:0 0 12px;padding:9px 12px;border-radius:8px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--border));background:color-mix(in srgb,var(--accent) 10%,transparent);font-size:12.5px;line-height:1.45}
 .group{margin:14px 0;border:1px solid var(--border);border-radius:8px;padding:12px}.group legend{font-weight:600;padding:0 6px;font-size:13px}
 .fields{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-top:8px}.fields .wide{grid-column:1/-1}.fields.compact{margin-top:10px;padding-top:8px;border-top:1px dashed var(--border)}

@@ -61,7 +61,8 @@ export function computeSkadisLayout(p: SkadisVoronoiBoxParams): SkadisLayoutInfo
           ? 4 * p.wall + 4
           : Math.max(4 * p.wall + 4, hookSpan + p.hook_width + 2 * p.corner_radius)
   const ribLines = Math.floor((p.rib + 1e-6) / p.line_width)
-  const wallsPrintable = p.print_optimized || p.lattice_mode === 'solid'
+  const wallsPrintable =
+    (p.mount_system === 'skadis_dovetail' && p.skadis_part === 4) || p.print_optimized || p.lattice_mode === 'solid'
   const mountPrintable =
     p.mount_system === 'none' ||
     p.mount_system === 'rail_dovetail' ||
@@ -94,6 +95,23 @@ const LATTICE_LABELS: Record<'ru' | 'en', Record<string, string>> = {
 
 const RUST_PATTERNS = new Set(['voronoi', 'honeycomb', 'isogrid', 'triangles', 'grid'])
 
+const LINER_GRIP_LABELS: Record<'ru' | 'en', Record<string, string>> = {
+  ru: {
+    lip: 'бортик 45°',
+    tabs_up: 'ушки вверх',
+    tabs_in: 'ушки внутрь',
+    rim_notch: 'выемки в корпусе',
+    none: 'заподлицо',
+  },
+  en: {
+    lip: '45° lip',
+    tabs_up: 'top tabs',
+    tabs_in: 'inward tabs',
+    rim_notch: 'rim cutouts',
+    none: 'flush',
+  },
+}
+
 export function summarizeSkadisBox(p: SkadisVoronoiBoxParams, locale: 'ru' | 'en'): string {
   const layout = computeSkadisLayout(p)
   const posList = layout.positions.map(x => x.toFixed(1)).join(', ')
@@ -101,6 +119,44 @@ export function summarizeSkadisBox(p: SkadisVoronoiBoxParams, locale: 'ru' | 'en
   const wallName = LATTICE_LABELS[locale][p.lattice_mode] ?? p.lattice_mode
   const floorName = LATTICE_LABELS[locale][p.floor_lattice_mode] ?? p.floor_lattice_mode
   const fillText = ru ? `стены: ${wallName} · дно: ${floorName}` : `walls: ${wallName} · floor: ${floorName}`
+  const hasLiner = p.inner_liner || (p.mount_system === 'skadis_dovetail' && p.skadis_part === 4)
+  const gripLabel = LINER_GRIP_LABELS[locale][p.liner_grip] ?? p.liner_grip
+  const cavW = Math.max(0, p.width - 2 * p.wall)
+  const modUnit = cavW / 3 - 2 * p.liner_clearance
+  const modHalf = cavW / 2 - 2 * p.liner_clearance
+  const modFull = cavW - 2 * p.liner_clearance
+  const modTwo = (cavW * 2) / 3 - 2 * p.liner_clearance
+  const layoutDesc =
+    p.liner_layout === '1+1+1'
+      ? ru
+        ? `3× малые по ${modUnit.toFixed(1)} мм`
+        : `3× small @ ${modUnit.toFixed(1)} mm`
+      : p.liner_layout === '1+1'
+        ? ru
+          ? `2× половины по ${modHalf.toFixed(1)} мм`
+          : `2× halves @ ${modHalf.toFixed(1)} mm`
+        : p.liner_layout === '1+2'
+          ? ru
+            ? `малая ${modUnit.toFixed(1)} + средняя ${modTwo.toFixed(1)} мм`
+            : `small ${modUnit.toFixed(1)} + medium ${modTwo.toFixed(1)} mm`
+          : p.liner_layout === '2+1'
+            ? ru
+              ? `средняя ${modTwo.toFixed(1)} + малая ${modUnit.toFixed(1)} мм`
+              : `medium ${modTwo.toFixed(1)} + small ${modUnit.toFixed(1)} mm`
+            : p.liner_layout === '1'
+              ? ru
+                ? `модульная ${modFull.toFixed(1)} мм`
+                : `modular ${modFull.toFixed(1)} mm`
+              : ''
+  const linerText = hasLiner
+    ? layoutDesc
+      ? ru
+        ? ` · корзинки: ${layoutDesc} (стенка ${p.liner_wall} мм, зазор ${p.liner_clearance} мм, ${gripLabel})`
+        : ` · baskets: ${layoutDesc} (wall ${p.liner_wall} mm, gap ${p.liner_clearance} mm, ${gripLabel})`
+      : ru
+        ? ` · вкладыш ${p.liner_wall} мм (зазор ${p.liner_clearance} мм, ${gripLabel})`
+        : ` · liner ${p.liner_wall} mm (${p.liner_clearance} mm gap, ${gripLabel})`
+    : ''
   if (isSkadisMount(p.mount_system)) {
     const effCount = layout.positions.length
     const autoSuffix = p.hook_count === 0 ? (ru ? ' авто' : ' auto') : ''
@@ -120,21 +176,25 @@ export function summarizeSkadisBox(p: SkadisVoronoiBoxParams, locale: 'ru' | 'en
           : `rib ${p.rib} mm (≈ ${layout.ribLines} lines × ${p.line_width} mm)`
     const printText =
       p.mount_system === 'skadis_dovetail'
-        ? p.skadis_part === 0
+        ? p.skadis_part === 4
           ? ru
-            ? 'режим сборки; для печати выберите деталь 1, 2 или 3'
-            : 'assembly preview; switch part to 1, 2 or 3 for printing'
-          : ru
-            ? 'без поддержек (короткий 5 мм мост горловины паза)'
-            : 'support-free (short ~5 mm throat bridge only)'
+            ? 'только сплошной вкладыш на столе (z = 0, фаска ≤45°)'
+            : 'solid inner liner only on print bed (z = 0, ≤45° bevel)'
+          : p.skadis_part === 0
+            ? ru
+              ? 'режим сборки; для печати выберите деталь 1, 2, 3 или 4'
+              : 'assembly preview; switch part to 1, 2, 3 or 4 for printing'
+            : ru
+              ? 'без поддержек (короткий 5 мм мост горловины паза)'
+              : 'support-free (short ~5 mm throat bridge only)'
         : ru
           ? 'проверьте поддержки под зацепами крючков'
           : 'check slicer supports under integral hook lips'
-    return `${gridText} · ${fillText}${ribText ? ` · ${ribText}` : ''} · ${printText}.`
+    return `${gridText} · ${fillText}${ribText ? ` · ${ribText}` : ''}${linerText} · ${printText}.`
   }
   return ru
-    ? `Универсальная рейка · ${fillText} · перемычка ${p.rib} мм (≈ ${layout.ribLines} линий) · ${layout.supportFree ? 'ориентация под печать без поддержек' : 'проверьте поддержки в слайсере'}.`
-    : `Generic rail · ${fillText} · rib ${p.rib} mm (≈ ${layout.ribLines} lines) · ${layout.supportFree ? 'support-free print orientation' : 'check supports in slicer'}.`
+    ? `Универсальная рейка · ${fillText} · перемычка ${p.rib} мм (≈ ${layout.ribLines} линий)${linerText} · ${layout.supportFree ? 'ориентация под печать без поддержек' : 'проверьте поддержки в слайсере'}.`
+    : `Generic rail · ${fillText} · rib ${p.rib} mm (≈ ${layout.ribLines} lines)${linerText} · ${layout.supportFree ? 'support-free print orientation' : 'check supports in slicer'}.`
 }
 
 function validateCommonGeometry(p: SkadisVoronoiBoxParams): number {
@@ -152,6 +212,36 @@ function validateCommonGeometry(p: SkadisVoronoiBoxParams): number {
     )
   if (2 * p.corner_radius >= Math.min(w, d, topDepth))
     throw Error('Радиус не помещается в габариты коробки / Corner radius does not fit the box dimensions')
+  const hasLiner = p.inner_liner || (p.mount_system === 'skadis_dovetail' && p.skadis_part === 4)
+  if (hasLiner) {
+    if (h - f - p.liner_clearance < p.liner_wall + 4)
+      throw Error('Высота коробки мала для сплошного вкладыша / Box height is too short for the solid inner liner')
+    if (p.liner_layout !== 'auto' && p.dividers > 0)
+      throw Error('Модульная раскладка корзинок требует 0 перегородок / Modular basket layouts require dividers = 0')
+    const cavW = w - 2 * t
+    const compW =
+      p.liner_layout === 'auto'
+        ? p.dividers > 0
+          ? (w - 2 * Math.max(t, p.corner_radius)) / (p.dividers + 1) - t
+          : cavW
+        : p.liner_layout === '1'
+          ? cavW
+          : p.liner_layout === '1+1'
+            ? cavW / 2
+            : cavW / 3
+    if (compW - 2 * (p.liner_clearance + p.liner_wall) < 4)
+      throw Error(
+        'Отсек слишком узок для сплошного вкладыша: уменьшите толщину/зазор вкладыша или число перегородок / Compartment is too narrow for the solid inner liner',
+      )
+    const backIn = p.mount_system === 'skadis_dovetail' ? Math.max(t, p.skadis_back_thickness) : t
+    const effDepth = Math.min(d, topDepth)
+    if (effDepth - backIn - t - 2 * (p.liner_clearance + p.liner_wall) < 4)
+      throw Error('Глубина коробки мала для сплошного вкладыша / Box depth is too shallow for the solid inner liner')
+    if (p.liner_grip === 'rim_notch' && h - f < 24)
+      throw Error(
+        'Высота стенок мала для выемок под пальцы в ободке / Wall height is too short for outer rim finger cutouts',
+      )
+  }
   return topDepth
 }
 
