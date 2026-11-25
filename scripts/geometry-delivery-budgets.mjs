@@ -331,11 +331,11 @@ const profiles=Object.freeze({
   }),
   // Unified SKADIS + Voronoi lattice kernel & generator UI + named/grouped 3MF export: 19,240,497 raw bytes and 6,870,039 packed bytes.
   '2f0e1b7156582268666f0813d1bb689941b4591367d73f5cdd2022e1f521b70a':Object.freeze({
-    version:48,geometryChunkBytes:6_875_000,totalAssetBytes:13_850_000,rawGeometryBytes:19_250_000,
+    version:48,geometryChunkBytes:6_875_000,totalAssetBytes:13_870_000,rawGeometryBytes:19_250_000,
     namedJsChunkBytes:Object.freeze({
-      index:269_800,DirectModeler:498_800,geometryBuildEngine:352_000,wasmStreaming:185_800,
+      index:275_500,DirectModeler:499_500,geometryBuildEngine:352_000,wasmStreaming:185_800,
     }),
-    exactJsChunkBytes:Object.freeze({'assets/DSjI2jWL.js':204_000,'assets/DwdnO0M6.js':175_500,'assets/zgIcvzPr.js':123_000,'assets/mainSolid.worker-3bfKG9UF.js':180_500}),
+    exactJsChunkBytes:Object.freeze({'assets/DSjI2jWL.js':204_000,'assets/DwdnO0M6.js':175_500,'assets/3w0WDN7d.js':130_000,'assets/mainSolid.worker-CwR78fQ9.js':180_500}),
   }),
 })
 

@@ -1826,8 +1826,20 @@ summary:focus-visible,
   padding-left: 8px;
   border-left: 1px solid var(--hairline);
 }
-.solid-topbar-slot:empty {
+.solid-topbar-slot:empty,
+.solid-statusbar-slot:empty,
+.solid-status-hint-slot:empty {
   display: none;
+}
+.solid-statusbar-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--hairline);
+  color: var(--text-dim);
+  font-size: 11px;
+  white-space: nowrap;
 }
 .solid-topbar-slot .history-tools {
   display: inline-flex;

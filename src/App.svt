@@ -45,7 +45,7 @@ import CustomizerPanel from './components/CustomizerPanel.svt'
 const ExampleGallery = defineAsyncComponent(() => import('./components/ExampleGallery.svt'))
 const MechanicalGenerator = defineAsyncComponent(() => import('./features/MechanicalGenerator.svt'))
 const SkadisVoronoiGenerator = defineAsyncComponent(() => import('./features/SkadisVoronoiGenerator.svt'))
-import { BOX_DEFAULTS, generateBox, generateSkadisVoronoiBox, SKADIS_VORONOI_BOX_DEFAULTS } from './app/skadisVoronoiBox'
+import { BOX_DEFAULTS, generateBox, generateSkadisVoronoiBox, SKADIS_VORONOI_BOX_DEFAULTS, SKADIS_VORONOI_PRESETS } from './app/skadisVoronoiBox'
 import { BUSHING_DEFAULTS, generateBushing } from './app/bushingGenerator'
 import { SPINNER_DEFAULTS, SPINNER_SAFE_DEFAULTS, generateSpinner, generateSpinnerSafe } from './app/spinnerGenerator'
 import { translate, type TranslateParams } from './i18n/appStrings'
@@ -334,7 +334,7 @@ const files = useWorkspaceFileActions({
   buildCounters, performanceSamples, markFitNextRender, showNotice, translate: t
 })
 const {
-  fileInputRef, convertInputRef, exportDialogOpen, additionalExportFormat, exportMeshQuality, conversionPending, conversionProgress, conversionOperation,
+  fileInputRef, convertInputRef, exportDialogOpen, additionalExportFormat, exportMeshQuality, exportSplitByGroups, exportElementCount, exportGroups, exportGroupCount, conversionPending, conversionProgress, conversionOperation,
   cancelConversion, openExportDialog, confirmExport, triggerOpen, openSelectedFile, handleDrop, triggerConvert, convertSelectedFile, saveSource, exportStl,
   exportPerformance, exportObj, shareSource
 } = files
@@ -449,7 +449,8 @@ onMounted(async () => {
   if (generatorQuery === 'box' || generatorQuery === 'skadis' || generatorQuery === 'skadis-voronoi' || generatorQuery === 'bushing' || generatorQuery === 'spinner' || generatorQuery === 'spinner_safe' || generatorQuery === 'spinner1' || generatorQuery === 'planetary_spinner' || needsSpinnerSafeLoad || needsBushingLoad) {
     await resolveWorkspaceConflict(true)
     if (generatorQuery === 'skadis' || generatorQuery === 'skadis-voronoi') {
-      await loadMechanicalModel(generateSkadisVoronoiBox(SKADIS_VORONOI_BOX_DEFAULTS, lang.value), 'skadis-voronoi-box.scad')
+      const defaultSkadisParams = SKADIS_VORONOI_PRESETS.find(p => p.id === 'skadis_mod_l_sm')?.params ?? SKADIS_VORONOI_BOX_DEFAULTS
+      await loadMechanicalModel(generateSkadisVoronoiBox(defaultSkadisParams, lang.value), 'skadis-voronoi-box.scad')
       skadisBoxOpen.value = true
     } else if (generatorQuery === 'box') {
       await loadMechanicalModel(generateBox({ ...BOX_DEFAULTS, print_optimized: false, hook_chamfer: false }), 'box.scad')
@@ -462,6 +463,9 @@ onMounted(async () => {
       await loadMechanicalModel(generateSpinnerSafe(SPINNER_SAFE_DEFAULTS), 'spinner.r')
     }
     await resolveWorkspaceConflict(true)
+  } else if (!generatorQuery) {
+    const defaultSkadisParams = SKADIS_VORONOI_PRESETS.find(p => p.id === 'skadis_mod_l_sm')?.params ?? SKADIS_VORONOI_BOX_DEFAULTS
+    await loadMechanicalModel(generateSkadisVoronoiBox(defaultSkadisParams, lang.value), 'skadis-voronoi-box.scad')
   }
 })
 
@@ -972,10 +976,13 @@ const { startResize, moveResize, stopResize, resizeEditorWithKeyboard } = useEdi
       </section>
     </main>
 
-    <FormaRegion :source="statusbarUi" :locale="lang" :state="{ statusAriaLabel: lang === 'ru' ? 'Состояние' : 'Status', gpuDotClass: (directModelerOpen ? solidGpuActive : gpuOk) ? 'ok' : 'off', backendLabel: directModelerOpen ? (solidGpuActive ? t('backendWebGpu') : 'CPU · SVG') : (currentBackendQuality.backend === 'webgpu-interactive' ? t('backendWebGpu') : t('backendHeadless')), showSortedTransparency: currentBackendQuality.transparency === 'object-sorted-alpha', transparencySortedLabel: t('transparencySorted'), showPersistence: !directModelerOpen && !meshModelerOpen, persistenceLabel, conversionPending, conversionLabel: conversionStatus || t(conversionOperation === 'export' ? 'exportTitle' : 'convertFile'), conversionMax: conversionProgress?.total ?? (conversionOperation === 'export' ? 2 : 7), conversionValue: conversionProgress?.completed ?? 0, cancelLabel: t('cancel'), hintLabel: t('hint') }" @action="handleShellAction" />
+    <FormaRegion :source="statusbarUi" :locale="lang" :state="{ statusAriaLabel: lang === 'ru' ? 'Состояние' : 'Status', gpuDotClass: (directModelerOpen ? solidGpuActive : gpuOk) ? 'ok' : 'off', backendLabel: directModelerOpen ? (solidGpuActive ? t('backendWebGpu') : 'CPU · SVG') : (currentBackendQuality.backend === 'webgpu-interactive' ? t('backendWebGpu') : t('backendHeadless')), showSortedTransparency: currentBackendQuality.transparency === 'object-sorted-alpha', transparencySortedLabel: t('transparencySorted'), showPersistence: !directModelerOpen && !meshModelerOpen, persistenceLabel, conversionPending, conversionLabel: conversionStatus || t(conversionOperation === 'export' ? 'exportTitle' : 'convertFile'), conversionMax: conversionProgress?.total ?? (conversionOperation === 'export' ? 2 : 7), conversionValue: conversionProgress?.completed ?? 0, cancelLabel: t('cancel'), showDefaultHint: !directModelerOpen, hintLabel: t('hint') }" @action="handleShellAction">
+      <template #solidStatus><div id="solid-statusbar-slot" class="solid-statusbar-slot" /></template>
+      <template #solidHint><div id="solid-status-hint-slot" class="status-hint solid-status-hint-slot" /></template>
+    </FormaRegion>
 
     <ExportDialog
-      v-model:format="additionalExportFormat" v-model:quality="exportMeshQuality" :open="exportDialogOpen" :t="t" :can-export="canExport" :conversion-pending="conversionPending"
+      v-model:format="additionalExportFormat" v-model:quality="exportMeshQuality" v-model:split-by-groups="exportSplitByGroups" :group-count="exportGroupCount" :element-count="exportElementCount" :groups="exportGroups" :open="exportDialogOpen" :t="t" :can-export="canExport" :conversion-pending="conversionPending"
       :summary="`${fileName} · ${t('meshes')} ${formatNumber(meshCount)} · ${t('triangles')} ${formatNumber(triangleCount)}`"
       @close="exportDialogOpen = false" @convert="triggerConvert" @confirm="confirmExport"
     />

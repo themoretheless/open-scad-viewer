@@ -105,7 +105,8 @@ function emitWallOpeningsHelper(): string {
         else circle(d = hole_diameter);
   }
 }
-module wall_openings_2d(w, h, s, ovh, sd, keep = [], so = 0, sdir = 1, perim = 0, open_l = 0, open_r = 0, open_b = 0, pad_l = 0, pad_r = 0, notches = []) {
+module wall_openings_2d(w, h, s, ovh, sd, keep = [], so = 0, sdir = 1, perim = 0, open_l = 0, open_r = 0, open_b = 0, pad_l = 0, pad_r = 0, notches = [], rib_val = 0) {
+  eff_rib = rib_val > 0 ? rib_val : rib;
   x0_v = open_l > 0 ? 0 : max(pad_l, 0.4);
   x1_v = open_r > 0 ? w : w - max(pad_r, 0.4);
   y0_trab = open_b > 0 ? 0 : wall_bot_pad;
@@ -126,12 +127,12 @@ module wall_openings_2d(w, h, s, ovh, sd, keep = [], so = 0, sdir = 1, perim = 0
   } else if (wall_fill == "trabecular") {
     if (x1_v - x0_v > rib * 1.6 && (h - wall_top_pad) - y0_trab > rib * 1.6) intersection() {
       polygon([[-open_l, y_cut_bot], [w + open_r, y_cut_bot], [w + h*s + open_r, h], [-open_l, h]]);
-      viewer_voronoi(min=[x0_v, y0_trab], max=[x1_v, max(0.5, h - wall_top_pad)], cell=eff_cell, rib=rib, pattern="trabecular", seed=pattern_seed, jitter=voronoi_jitter, overhang=print_optimized ? ovh : 0, gradient=stress_gradient, gradient_mode="vertical", radius=eff_cell_radius, slope=s, frame=0, max_sites=600, keep_out=keep, notches=notches, seam_offset=so_v, seam_dir=sdir, perimeter=perim, open_left=open_l, open_right=open_r, open_bottom=open_b);
+      viewer_voronoi(min=[x0_v, y0_trab], max=[x1_v, max(0.5, h - wall_top_pad)], cell=eff_cell, rib=eff_rib, pattern="trabecular", seed=pattern_seed, jitter=voronoi_jitter, overhang=print_optimized ? ovh : 0, gradient=stress_gradient, gradient_mode="vertical", radius=eff_cell_radius, slope=s, frame=0, max_sites=600, keep_out=keep, notches=notches, seam_offset=so_v, seam_dir=sdir, perimeter=perim, open_left=open_l, open_right=open_r, open_bottom=open_b);
     }
   } else if (wall_fill != "solid") {
     if (x1_v - x0_v > rib * 1.6 && (h - wall_top_pad) - y0_trab > rib * 1.6) intersection() {
       polygon([[-open_l, y_cut_bot], [w + open_r, y_cut_bot], [w + h*s + open_r, h], [-open_l, h]]);
-      viewer_voronoi(min=[x0_v, y0_rust], max=[x1_v, y1_rust], cell=eff_cell, rib=rib, pattern=wall_fill, seed=perim > 0 ? pattern_seed : sd, jitter=voronoi_jitter, overhang=print_optimized ? ovh : 0, gradient=stress_gradient, gradient_mode="vertical", radius=eff_cell_radius, slope=s, frame=0, max_sites=600, keep_out=keep, notches=notches, seam_offset=so_v, seam_dir=sdir, perimeter=perim, open_left=open_l, open_right=open_r, open_bottom=open_b);
+      viewer_voronoi(min=[x0_v, y0_rust], max=[x1_v, y1_rust], cell=eff_cell, rib=eff_rib, pattern=wall_fill, seed=perim > 0 ? pattern_seed : sd, jitter=voronoi_jitter, overhang=print_optimized ? ovh : 0, gradient=stress_gradient, gradient_mode="vertical", radius=eff_cell_radius, slope=s, frame=0, max_sites=600, keep_out=keep, notches=notches, seam_offset=so_v, seam_dir=sdir, perimeter=perim, open_left=open_l, open_right=open_r, open_bottom=open_b);
     }
   }
 }
@@ -154,7 +155,7 @@ module clip_gusset_floor(bx, by, bw, bh) {
     translate([0, 0, -0.1]) linear_extrude(floor + r_bot + 0.3)
       intersection() {
         translate([bx, by]) square([bw, bh]);
-        floor_cutters_2d();
+        offset(r = 0.005, $fn = 4) floor_cutters_2d();
       }
   }
 }
@@ -187,29 +188,74 @@ function emitStrippedBackPanel(useSlotStrip2d: boolean): string {
     so = (x0 >= s_origin_x - 1e-4) ? (x0 - cx - s_shift) : (perim_s + x0 - cx - s_shift);
     open_l = (x0 <= cx + 1e-4) ? open_bl_seam : 0;
     open_r = (x1 >= width - cx - 1e-4) ? open_seam : 0;
-    pad_l = (x0 <= cx + 1e-4) ? wall_side_pad : 0;
-    pad_r = (x1 >= width - cx - 1e-4) ? wall_side_pad : 0;
-    translate([x0, back_wall, 0]) rotate([90, 0, 0]) linear_extrude(back_wall) difference() {
-      square([bay_w, height]);
-      translate([0, floor]) wall_openings_2d(bay_w, wall_height, 0, eff_overhang, pattern_seed + sd, [], so, 1, perim_s, open_l, open_r, couple_floor, pad_l, pad_r);
+    pad_l = (x0 <= cx + 1e-4) ? wall_side_pad : floor_rib / 2;
+    pad_r = (x1 >= width - cx - 1e-4) ? wall_side_pad : floor_rib / 2;
+    if (r_out_bot > 0.2) {
+      translate([x0, back_wall, 0]) rotate([90, 0, 0]) linear_extrude(back_wall) difference() {
+        translate([0, r_out_bot]) square([bay_w, height - r_out_bot]);
+        translate([0, floor]) wall_openings_2d(bay_w, wall_height, 0, eff_overhang, pattern_seed + sd, [], so, 1, perim_s, open_l, open_r, couple_floor, pad_l, pad_r);
+      }
+      intersection() {
+        translate([x0, back_wall, 0]) mirror([0, 1, 0]) wall_outer_fillet_strip(bay_w, back_wall);
+        translate([x0, back_wall, 0]) rotate([90, 0, 0]) linear_extrude(back_wall) difference() {
+          square([bay_w, r_out_bot + 0.05]);
+          translate([0, floor]) wall_openings_2d(bay_w, wall_height, 0, eff_overhang, pattern_seed + sd, [], so, 1, perim_s, open_l, open_r, couple_floor, pad_l, pad_r);
+        }
+      }
+    } else {
+      translate([x0, back_wall, 0]) rotate([90, 0, 0]) linear_extrude(back_wall) difference() {
+        square([bay_w, height]);
+        translate([0, floor]) wall_openings_2d(bay_w, wall_height, 0, eff_overhang, pattern_seed + sd, [], so, 1, perim_s, open_l, open_r, couple_floor, pad_l, pad_r);
+      }
     }
-    if (r_bot > 0.2)
+    if (r_bot > 0.2 && (floor_frame || edge_frame || wall_fill == "solid"))
       clip_gusset_floor(x0 - 0.5, back_wall - 0.5, bay_w + 1, r_bot + 1)
         translate([x0, back_wall, 0])
           wall_gusset_local(bay_w);
   }
 }
+module back_outer_fillet_env(x0, len) {
+  union() {
+    translate([x0, slot_wall, 0]) mirror([0, 1, 0]) wall_outer_fillet_strip(len, slot_wall);
+    translate([x0, 0, r_out_bot]) cube([len, slot_wall + 0.2, height - r_out_bot + 0.2]);
+  }
+}
 module mount_column_merged() {
-  if (last_s1 > first_s0 + 0.05) difference() {
-    ${solidSingle}
-    for (i = [0:eff_hook_count - 1])
-      ${singleCutter}
+  if (last_s1 > first_s0 + 0.05) {
+    if (r_out_bot > 0.2) {
+      intersection() {
+        back_outer_fillet_env(first_s0 - 0.1, last_s1 - first_s0 + 0.2);
+        difference() {
+          ${solidSingle}
+          for (i = [0:eff_hook_count - 1])
+            ${singleCutter}
+        }
+      }
+    } else {
+      difference() {
+        ${solidSingle}
+        for (i = [0:eff_hook_count - 1])
+          ${singleCutter}
+      }
+    }
   }
 }
 module mount_column(s0, s1, px) {
-  if (s1 > s0 + 0.05) difference() {
-    ${solidPerHook}
-    ${perHookCutter}
+  if (s1 > s0 + 0.05) {
+    if (r_out_bot > 0.2) {
+      intersection() {
+        back_outer_fillet_env(s0 - 0.1, s1 - s0 + 0.2);
+        difference() {
+          ${solidPerHook}
+          ${perHookCutter}
+        }
+      }
+    } else {
+      difference() {
+        ${solidPerHook}
+        ${perHookCutter}
+      }
+    }
   }
 }
 module back_panel() {
@@ -284,13 +330,37 @@ function emitPanelsAndCorners(p: SkadisVoronoiBoxParams): string {
       : p.mount_system === 'rail_dovetail'
         ? emitStrippedBackPanel(false)
         : emitGenericBackPanel(p)
-  return `module front_panel() {
+  return `module wall_outer_fillet_strip(len, thick = wall) {
+  translate([0, 0, 0]) rotate([90, 0, 90]) linear_extrude(len) {
+    polygon([[0, 0], [thick - r_out_bot, 0], [thick - r_out_bot, r_out_bot + 0.05], [0, r_out_bot + 0.05]]);
+    translate([thick - r_out_bot, r_out_bot]) intersection() {
+      circle(r = r_out_bot, $fn = 16);
+      translate([0, -r_out_bot]) square([r_out_bot + 0.1, r_out_bot + 0.1]);
+    }
+  }
+}
+module front_panel() {
   span = max(0.5, width - 2*cx);
   if (abs(slope) < 1e-6) {
-    translate([cx, depth, 0]) rotate([90, 0, 0]) linear_extrude(wall) difference() {
-      square([span, height]);
-      translate([0, floor]) wall_openings_2d(span, wall_height, 0, front_overhang, pattern_seed, [], 2*span_x - s_shift + 2*corner_arc + side_span, -1, perim_s, open_seam, open_seam, couple_floor, wall_side_pad, wall_side_pad, front_notches);
-      if (has_rim_notch > 0) front_rim_notches_2d(height);
+    if (r_out_bot > 0.2) {
+      translate([cx, depth, 0]) rotate([90, 0, 0]) linear_extrude(wall) difference() {
+        translate([0, r_out_bot]) square([span, height - r_out_bot]);
+        translate([0, floor]) wall_openings_2d(span, wall_height, 0, front_overhang, pattern_seed, [], 2*span_x - s_shift + 2*corner_arc + side_span, -1, perim_s, open_seam, open_seam, couple_floor, wall_side_pad, wall_side_pad, front_notches);
+        if (has_rim_notch > 0) front_rim_notches_2d(height);
+      }
+      intersection() {
+        translate([cx, depth - wall, 0]) wall_outer_fillet_strip(span);
+        translate([cx, depth, 0]) rotate([90, 0, 0]) linear_extrude(wall) difference() {
+          square([span, r_out_bot + 0.05]);
+          translate([0, floor]) wall_openings_2d(span, wall_height, 0, front_overhang, pattern_seed, [], 2*span_x - s_shift + 2*corner_arc + side_span, -1, perim_s, open_seam, open_seam, couple_floor, wall_side_pad, wall_side_pad, front_notches);
+        }
+      }
+    } else {
+      translate([cx, depth, 0]) rotate([90, 0, 0]) linear_extrude(wall) difference() {
+        square([span, height]);
+        translate([0, floor]) wall_openings_2d(span, wall_height, 0, front_overhang, pattern_seed, [], 2*span_x - s_shift + 2*corner_arc + side_span, -1, perim_s, open_seam, open_seam, couple_floor, wall_side_pad, wall_side_pad, front_notches);
+        if (has_rim_notch > 0) front_rim_notches_2d(height);
+      }
     }
     if (r_bot > 0.2)
       clip_gusset_floor(cx - 0.5, depth - wall - r_bot - 0.5, span + 1, r_bot + 1)
@@ -317,7 +387,22 @@ module side_panel(sd, so = 0, sdir = 1, open_l = 0, open_r = 0, open_b = 0, pad_
 }
 module left_panel() {
   if (side_span > 0.5) {
-    translate([0, cy_back, 0]) rotate([90, 0, 90]) side_panel(pattern_seed + 13, 2*span_x - s_shift + 3*corner_arc + 2*side_span, -1, open_seam, open_seam, couple_floor, wall_side_pad, wall_side_pad);
+    if (r_out_bot > 0.2) {
+      translate([0, cy_back, 0]) rotate([90, 0, 90]) linear_extrude(wall) difference() {
+        translate([0, r_out_bot]) square([side_span, height - r_out_bot]);
+        translate([0, floor]) wall_openings_2d(side_span, wall_height, slope, eff_overhang, pattern_seed + 13, [], 2*span_x - s_shift + 3*corner_arc + 2*side_span, -1, perim_s, open_seam, open_seam, couple_floor, wall_side_pad, wall_side_pad, side_notches);
+        if (has_rim_notch > 0 && top_span_side > nw_side + 4) rim_notch_cut_2d(top_span_side / 2, height, nw_side, nd_side);
+      }
+      intersection() {
+        translate([wall, cy_back, 0]) rotate([0, 0, 90]) wall_outer_fillet_strip(side_span);
+        translate([0, cy_back, 0]) rotate([90, 0, 90]) linear_extrude(wall) difference() {
+          square([side_span, r_out_bot + 0.05]);
+          translate([0, floor]) wall_openings_2d(side_span, wall_height, slope, eff_overhang, pattern_seed + 13, [], 2*span_x - s_shift + 3*corner_arc + 2*side_span, -1, perim_s, open_seam, open_seam, couple_floor, wall_side_pad, wall_side_pad, side_notches);
+        }
+      }
+    } else {
+      translate([0, cy_back, 0]) rotate([90, 0, 90]) side_panel(pattern_seed + 13, 2*span_x - s_shift + 3*corner_arc + 2*side_span, -1, open_seam, open_seam, couple_floor, wall_side_pad, wall_side_pad);
+    }
     if (r_bot > 0.2)
       clip_gusset_floor(wall - 0.5, cy_back - 0.5, r_bot + 1, side_span + 1)
         translate([wall, cy_back, 0]) rotate([0, 0, 90]) mirror([0, 1, 0])
@@ -326,7 +411,22 @@ module left_panel() {
 }
 module right_panel() {
   if (side_span > 0.5) {
-    translate([width - wall, cy_back, 0]) rotate([90, 0, 90]) side_panel(pattern_seed + 29, span_x - s_shift + corner_arc, 1, open_seam, open_seam, couple_floor, wall_side_pad, wall_side_pad);
+    if (r_out_bot > 0.2) {
+      translate([width - wall, cy_back, 0]) rotate([90, 0, 90]) linear_extrude(wall) difference() {
+        translate([0, r_out_bot]) square([side_span, height - r_out_bot]);
+        translate([0, floor]) wall_openings_2d(side_span, wall_height, slope, eff_overhang, pattern_seed + 29, [], span_x - s_shift + corner_arc, 1, perim_s, open_seam, open_seam, couple_floor, wall_side_pad, wall_side_pad, side_notches);
+        if (has_rim_notch > 0 && top_span_side > nw_side + 4) rim_notch_cut_2d(top_span_side / 2, height, nw_side, nd_side);
+      }
+      intersection() {
+        translate([width - wall, cy_back + side_span, 0]) rotate([0, 0, -90]) wall_outer_fillet_strip(side_span);
+        translate([width - wall, cy_back, 0]) rotate([90, 0, 90]) linear_extrude(wall) difference() {
+          square([side_span, r_out_bot + 0.05]);
+          translate([0, floor]) wall_openings_2d(side_span, wall_height, slope, eff_overhang, pattern_seed + 29, [], span_x - s_shift + corner_arc, 1, perim_s, open_seam, open_seam, couple_floor, wall_side_pad, wall_side_pad, side_notches);
+        }
+      }
+    } else {
+      translate([width - wall, cy_back, 0]) rotate([90, 0, 90]) side_panel(pattern_seed + 29, span_x - s_shift + corner_arc, 1, open_seam, open_seam, couple_floor, wall_side_pad, wall_side_pad);
+    }
     if (r_bot > 0.2)
       clip_gusset_floor(width - wall - r_bot - 0.5, cy_back - 0.5, r_bot + 1, side_span + 1)
         translate([width - wall, cy_back, 0]) rotate([0, 0, 90])
@@ -354,11 +454,38 @@ module front_corner_pair(side_x) {
     }
   }
 }
+module corner_outer_fillet_ring() {
+  rotate_extrude(angle = 90, $fn = 24) {
+    polygon([[max(0.1, corner_radius - wall - 0.2), 0], [corner_radius - r_out_bot, 0], [corner_radius - r_out_bot, r_out_bot + 0.05], [max(0.1, corner_radius - wall - 0.2), r_out_bot + 0.05]]);
+    translate([corner_radius - r_out_bot, r_out_bot]) intersection() {
+      circle(r = r_out_bot, $fn = 16);
+      translate([0, -r_out_bot]) square([r_out_bot + 0.1, r_out_bot + 0.1]);
+    }
+  }
+}
 module bent_corner(so, open_l = 1, open_r = 1) {
-  viewer_bend(radius = corner_radius, center = 0, step = corner_arc / 16, reverse = true) {
-    translate([0, wall, 0]) rotate([90, 0, 0]) linear_extrude(wall) difference() {
-      square([corner_arc, height]);
-      translate([0, floor]) wall_openings_2d(corner_arc, wall_height, 0, eff_overhang, pattern_seed, [], so, 1, perim_s, open_l, open_r, couple_floor);
+  if (r_out_bot > 0.2) {
+    viewer_bend(radius = corner_radius, center = 0, step = corner_arc / 16, reverse = true) {
+      translate([0, wall, 0]) rotate([90, 0, 0]) linear_extrude(wall) difference() {
+        translate([0, r_out_bot]) square([corner_arc, height - r_out_bot]);
+        translate([0, floor]) wall_openings_2d(corner_arc, wall_height, 0, eff_overhang, pattern_seed, [], so, 1, perim_s, open_l, open_r, couple_floor);
+      }
+    }
+    intersection() {
+      translate([0, corner_radius, 0]) rotate([0, 0, -90]) corner_outer_fillet_ring();
+      viewer_bend(radius = corner_radius, center = 0, step = corner_arc / 16, reverse = true) {
+        translate([0, wall, 0]) rotate([90, 0, 0]) linear_extrude(wall) difference() {
+          square([corner_arc, r_out_bot + 0.05]);
+          translate([0, floor]) wall_openings_2d(corner_arc, wall_height, 0, eff_overhang, pattern_seed, [], so, 1, perim_s, open_l, open_r, couple_floor);
+        }
+      }
+    }
+  } else {
+    viewer_bend(radius = corner_radius, center = 0, step = corner_arc / 16, reverse = true) {
+      translate([0, wall, 0]) rotate([90, 0, 0]) linear_extrude(wall) difference() {
+        square([corner_arc, height]);
+        translate([0, floor]) wall_openings_2d(corner_arc, wall_height, 0, eff_overhang, pattern_seed, [], so, 1, perim_s, open_l, open_r, couple_floor);
+      }
     }
   }
 }
@@ -590,6 +717,7 @@ export function emitSkadisVoronoiScad(p: SkadisVoronoiBoxParams, locale: 'ru' | 
     `couple_vec = couple_floor > 0 ? [perim_s, s_shift, span_x, side_span, corner_arc, inner_r, cx, cy_back, cy_front, print_optimized ? eff_overhang : 0, eff_cell, rib, voronoi_jitter, pattern_seed, max(0.5, wall_height - wall)] : [];`,
     `raw_r_bot = inner_r > 0 ? min(2.8, inner_r - 0.35) : min(2.8, max(wall, rib));`,
     `r_bot = (bottom_fillet && (couple_floor > 0 || edge_frame || floor_frame || wall_fill == "solid") && abs(slope) < 1e-6 && bend_radius == 0 && raw_r_bot > 0.2) ? raw_r_bot : 0;`,
+    `r_out_bot = (bottom_fillet && abs(slope) < 1e-6 && bend_radius == 0) ? min(0.8, floor * 0.4, wall * 0.3) : 0;`,
     `wall_top_pad = edge_frame ? max(wall, rib) : wall;`,
     `wall_bot_pad = edge_frame ? (r_bot + max(wall, rib)) : ((floor_frame && r_bot > 0.2) ? (r_bot + 0.4) : 0);`,
     `wall_side_pad = edge_frame ? max(rib * 0.5, wall + rib - cx) : 0;`,

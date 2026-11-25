@@ -703,7 +703,7 @@ function postRoundWallCell(
     if (rounded.length < 3 || Math.abs(signedArea(rounded)) <= 0.05) return null
     const bbPost = bboxOfPoly(rounded)
     if (bbPost.maxX <= min[0] + 0.02 || bbPost.minX >= max[0] - 0.02 || bbPost.maxY <= min[1] + 0.02) return null
-    return extendBottomChords(rounded, min[1], 10)
+    return extendBottomChords(rounded, min[1], 10, 0.35)
   }
   rounded = pruneCollinear(sanitizeAndCCW(rounded, 0.02), 1e-3)
   if (rounded.length < 3 || Math.abs(signedArea(rounded)) <= 0.05) return null
@@ -736,14 +736,14 @@ export function deterministicWallMaxSegs(
 ): number {
   const spanEst = perimeter > 0 ? Math.max(perimeter * 0.45, panelWidth) : panelWidth
   const estCorners = Math.ceil(spanEst / Math.max(1, colPitch)) * Math.ceil(height / Math.max(1, rowPitch)) * 6
-  return Math.max(5, Math.min(8, Math.floor(2400 / Math.max(1, estCorners))))
+  return Math.max(6, Math.min(10, Math.floor(3000 / Math.max(1, estCorners))))
 }
 
 export function clampMaxSegsForPanel(polys: readonly Pt[][], baseMaxSegs: number, isTilted = false): number {
   const panelCorners = polys.reduce((sum, p) => sum + p.length, 0)
   if (isTilted && panelCorners > 180) return Math.max(2, Math.min(baseMaxSegs, Math.floor(840 / panelCorners)))
   if (panelCorners > 460) return Math.max(3, Math.min(baseMaxSegs, Math.floor(1650 / panelCorners)))
-  if (panelCorners > 300) return Math.max(4, Math.min(baseMaxSegs, Math.floor(2100 / panelCorners)))
+  if (panelCorners > 300) return Math.max(6, Math.min(baseMaxSegs, Math.floor(2850 / panelCorners)))
   return baseMaxSegs
 }
 
@@ -1561,7 +1561,7 @@ function emitFloorCells(o: TrabecularCellsOptions, jScale: number): Pt[][] {
     }
   }
   if (o.radius <= 1e-4) return preFiltered
-  const maxSegs = clampMaxSegsForPanel(preFiltered, 8)
+  const maxSegs = clampMaxSegsForPanel(preFiltered, 5)
   return preFiltered
     .map(poly => sanitizeAndCCW(roundVoronoiCell(poly, o.radius, 0, maxSegs)))
     .filter(p => p.length >= 3)
@@ -1595,13 +1595,13 @@ function emitSupportFreeWallCells(o: TrabecularCellsOptions, jScale: number): Pt
     const ixMod = periodU > 0 ? wrapMod(ix, periodU) : ix
     const rowIdx = Math.floor(jy / 3)
     const phase = jy - 3 * rowIdx > 1.5 ? 1 : 0.16
-    const sNode = ix * cw * 0.5 + hash(ixMod, jy, o.seed, 17) * cw * 0.17 * jScale
+    const sNode = ix * cw * 0.5 + hash(ixMod, jy, o.seed, 17) * cw * 0.21 * jScale
     const px = ox + (sNode - sOff) * sDir
     const py =
       oy +
       (1.29 * rowIdx + phase) * ch * 0.42 +
-      hash(ixMod, jy, o.seed, 83) * ch * 0.032 * jScale +
-      Math.sin(ixMod * 25 + rowIdx * 103 + o.seed * 53) * ch * 0.04 * jScale
+      hash(ixMod, jy, o.seed, 83) * ch * 0.052 * jScale +
+      Math.sin(ixMod * 1.7 + rowIdx * 2.3 + o.seed * 53) * ch * 0.052 * jScale
     return warpPointUnderNotches(px, py, o.min[1], o.max[1], o.notches)
   }
   const rawPolys: Pt[][] = []
