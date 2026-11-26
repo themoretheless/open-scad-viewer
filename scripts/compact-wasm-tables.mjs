@@ -1,10 +1,10 @@
 // Compact long, smooth runs of 32-bit table entries. Reconstruction uses
 // wrapping integer arithmetic in the original linear memory before any export runs.
 import binaryen from 'binaryen'
-import {Buffer} from 'node:buffer'
-import {appendEntry, readUnsigned, sections, unsigned} from './wasm-compaction/binary-sections.mjs'
+import { Buffer } from 'node:buffer'
+import { appendEntry, readUnsigned, sections, unsigned } from './wasm-compaction/binary-sections.mjs'
 
-export {compactWasmByteFrequencies} from './wasm-compaction/byte-frequencies.mjs'
+export { compactWasmByteFrequencies } from './wasm-compaction/byte-frequencies.mjs'
 
 const words = 64
 const blockBytes = 4 * words
@@ -14,7 +14,9 @@ function compactMatches(bytes, base, extended) {
   const last = new Int32Array(65536).fill(-1)
   const chain = extended ? new Int32Array(65536).fill(-1) : null
   const payload = []
-  let gain = 0, stop = 0, end = 0
+  let gain = 0,
+    stop = 0,
+    end = 0
   let start = 0
   function literal(end) {
     while (start < end) {
@@ -28,10 +30,12 @@ function compactMatches(bytes, base, extended) {
     let previous = last[key]
     if (chain) chain[at & 65535] = previous
     last[key] = at
-    let length = 0, best = previous
+    let length = 0,
+      best = previous
     for (let probe = 0; probe < (chain ? 48 : 1) && previous >= 0 && at - previous <= 65535; probe++) {
       let matched = 0
-      while (matched < 131 && at + matched < bytes.length && bytes[previous + matched] === bytes[at + matched]) matched++
+      while (matched < 131 && at + matched < bytes.length && bytes[previous + matched] === bytes[at + matched])
+        matched++
       if (matched > length) {
         length = matched
         best = previous
@@ -39,7 +43,10 @@ function compactMatches(bytes, base, extended) {
       }
       if (chain) previous = chain[previous & 65535]
     }
-    if (length < 5) { at++; continue }
+    if (length < 5) {
+      at++
+      continue
+    }
     literal(at)
     const offset = at - best
     payload.push(128 + length - 4, offset & 255, offset >>> 8)
@@ -61,16 +68,16 @@ function compactMatches(bytes, base, extended) {
   // Keep the suffix raw from the last point of maximum accumulated saving.
   // Every previous output boundary then falls at or before the unread input.
   if (gain < (extended ? 200 : 1024)) return
-  const data = Buffer.concat([Buffer.from(payload.slice(0,stop)),bytes.subarray(end)])
-  const runs = [{kind:'lz', length:stop, output:end}]
-  if (end < bytes.length) runs.push({kind:'raw',length:bytes.length-end})
-  return {data, runs, offset:base+gain}
+  const data = Buffer.concat([Buffer.from(payload.slice(0, stop)), bytes.subarray(end)])
+  const runs = [{ kind: 'lz', length: stop, output: end }]
+  if (end < bytes.length) runs.push({ kind: 'raw', length: bytes.length - end })
+  return { data, runs, offset: base + gain }
 }
 
-function expandMatches(src,dst,length) {
+function expandMatches(src, dst, length) {
   return `(local.set $src (i32.const ${src}))
     (local.set $dst (i32.const ${dst}))
-    ${expandMatchTokens(`(i32.const ${src+length})`)}`
+    ${expandMatchTokens(`(i32.const ${src + length})`)}`
 }
 
 function expandMatchTokens(limit) {
@@ -103,9 +110,9 @@ function compactTable(bytes, base) {
     if (!data.length) return
     pieces.push(data)
     if (runs.at(-1)?.kind === kind) runs.at(-1).length += data.length
-    else runs.push({kind, length: data.length})
+    else runs.push({ kind, length: data.length })
   }
-  for (let at = (4 - base % 4) % 4; at + blockBytes <= bytes.length; at += blockBytes) {
+  for (let at = (4 - (base % 4)) % 4; at + blockBytes <= bytes.length; at += blockBytes) {
     const residuals = Buffer.allocUnsafe(packedBytes)
     let value = bytes.readUInt32LE(at)
     let delta = (bytes.readUInt32LE(at + 4) - value) | 0
@@ -130,7 +137,7 @@ function compactTable(bytes, base) {
   append('raw', bytes.subarray(rawStart))
   const length = pieces.reduce((n, part) => n + part.length, 0)
   if (bytes.length - length < 1024 + 32 * runs.length) return
-  return {data: Buffer.concat(pieces), runs, offset: base + bytes.length - length}
+  return { data: Buffer.concat(pieces), runs, offset: base + bytes.length - length }
 }
 
 // At each block boundary the unread suffix is no larger than the remaining
@@ -166,7 +173,7 @@ export function compactWasmTables(input) {
   const denser = compact(input, true)
   if (denser.length <= 20 * 1024 * 1024) return denser
   const layered = compact(input, true, true)
-  const best = [standard, denser, layered].reduce((a, b) => a.length <= b.length ? a : b)
+  const best = [standard, denser, layered].reduce((a, b) => (a.length <= b.length ? a : b))
   if (best.length <= 20 * 1024 * 1024) return best
   const shared = compact(input, true, true, true)
   return shared.length < best.length ? shared : best
@@ -178,36 +185,50 @@ function compact(input, extended, layerTables = false, shareDecoders = false) {
   const section = id => list.find(s => s.id === id)
   // This packer targets the standalone geometry kernel's single owned memory
   // and constant active data segments. Other valid module layouts pass through.
-  if (section(2) || section(8) || !section(1) || !section(3) || !section(10) ||
-      !section(11) || section(5)?.data[0] !== 1) return original
+  if (
+    section(2) ||
+    section(8) ||
+    !section(1) ||
+    !section(3) ||
+    !section(10) ||
+    !section(11) ||
+    section(5)?.data[0] !== 1
+  )
+    return original
   const data = section(11).data
-  const cursor = {at: 0}
+  const cursor = { at: 0 }
   const count = readUnsigned(data, cursor)
   let previousEnd = 0
-  const encoded = [unsigned(count)], init = []
+  const encoded = [unsigned(count)],
+    init = []
   const calls = []
   const emitLz = (src, dst, length) => {
-    if (shareDecoders) calls.push({op:'lz', args:[src,dst,src+length]})
-    else init.push(expandMatches(src,dst,length))
+    if (shareDecoders) calls.push({ op: 'lz', args: [src, dst, src + length] })
+    else init.push(expandMatches(src, dst, length))
   }
   for (let segment = 0; segment < count; segment++) {
     const start = cursor.at
     if (readUnsigned(data, cursor) !== 0 || data[cursor.at++] !== 0x41) return original
     const base = readUnsigned(data, cursor)
-    if ((data[cursor.at - 1] & 64) || data[cursor.at++] !== 11 || base < previousEnd) return original
-    const length = readUnsigned(data, cursor), end = cursor.at + length
+    if (data[cursor.at - 1] & 64 || data[cursor.at++] !== 11 || base < previousEnd) return original
+    const length = readUnsigned(data, cursor),
+      end = cursor.at + length
     if (end > data.length || base + length >= 0x40000000) return original
     previousEnd = base + length
-    const segmentBytes = data.subarray(cursor.at,end)
-    let compact = length >= 2048 && compactTable(segmentBytes,base)
+    const segmentBytes = data.subarray(cursor.at, end)
+    let compact = length >= 2048 && compactTable(segmentBytes, base)
     const matches = length >= (extended ? 256 : 2048) && compactMatches(segmentBytes, base, extended)
     // First reconstruct the compact delta table at its original staging offset.
     // Any raw suffix is already in place at the end of the segment.
     if (compact && layerTables) {
       const table = compactMatches(compact.data, compact.offset, true)
       if (table) {
-        compact = {...compact, data: table.data, encodedOffset: table.offset,
-          prefix: [table.offset, compact.offset, table.runs[0].length]}
+        compact = {
+          ...compact,
+          data: table.data,
+          encodedOffset: table.offset,
+          prefix: [table.offset, compact.offset, table.runs[0].length],
+        }
       }
     }
     if (matches && (!compact || matches.data.length + 128 < compact.data.length)) compact = matches
@@ -224,49 +245,63 @@ function compact(input, extended, layerTables = false, shareDecoders = false) {
     }
     encoded.push(Buffer.from([0, 0x41]), offset, Buffer.from([11]), unsigned(compact.data.length), compact.data)
     if (compact.prefix) emitLz(...compact.prefix)
-    let src = compact.offset, dst = base
+    let src = compact.offset,
+      dst = base
     for (const run of compact.runs) {
       if (run.kind === 'lz') {
-        emitLz(src,dst,run.length)
+        emitLz(src, dst, run.length)
         dst += run.output
       } else if (run.kind === 'raw') {
-        if (src !== dst && shareDecoders) calls.push({op:'copy',args:[dst,src,run.length]})
+        if (src !== dst && shareDecoders) calls.push({ op: 'copy', args: [dst, src, run.length] })
         else if (src !== dst) init.push(`(memory.copy (i32.const ${dst}) (i32.const ${src}) (i32.const ${run.length}))`)
         dst += run.length
       } else {
-        if (shareDecoders) calls.push({op:'blocks',args:[src,dst,run.length / packedBytes]})
-        else init.push(`(local.set $src (i32.const ${src})) (local.set $dst (i32.const ${dst}))`, expandBlocks(run.length / packedBytes))
-        dst += run.length / packedBytes * blockBytes
+        if (shareDecoders) calls.push({ op: 'blocks', args: [src, dst, run.length / packedBytes] })
+        else
+          init.push(
+            `(local.set $src (i32.const ${src})) (local.set $dst (i32.const ${dst}))`,
+            expandBlocks(run.length / packedBytes),
+          )
+        dst += (run.length / packedBytes) * blockBytes
       }
       src += run.length
     }
   }
   if ((!init.length && !calls.length) || cursor.at !== data.length) return original
-  const index = readUnsigned(section(3).data, {at: 0})
-  const type = readUnsigned(section(1).data, {at: 0})
+  const index = readUnsigned(section(3).data, { at: 0 })
+  const type = readUnsigned(section(1).data, { at: 0 })
   let startIndex = index
   if (shareDecoders) {
     startIndex = index + 2
     installSharedDecoders(section, type, index, calls)
   } else {
-  const helper = binaryen.parseText(`(module (memory 1) (func (export "init")
+    const helper = binaryen.parseText(`(module (memory 1) (func (export "init")
     (local $src i32) (local $dst i32) (local $value i32) (local $delta i32)
     (local $blocks i32) (local $left i32) ${init.join('\n')}))`)
-  let body
-  try {
-    helper.setFeatures(binaryen.Features.BulkMemory | binaryen.Features.MVP)
-    if (!helper.validate()) throw new Error('Invalid static table initializer')
-    const code = sections(Buffer.from(helper.emitBinary())).find(s => s.id === 10).data
-    if (code[0] !== 1) throw new Error('Expected a single table initializer')
-    body = code.subarray(1)
-  } finally { helper.dispose() }
-  section(1).data = appendEntry(section(1).data, Buffer.from([0x60, 0, 0]))
-  section(3).data = appendEntry(section(3).data, unsigned(type))
-  section(10).data = appendEntry(section(10).data, body)
+    let body
+    try {
+      helper.setFeatures(binaryen.Features.BulkMemory | binaryen.Features.MVP)
+      if (!helper.validate()) throw new Error('Invalid static table initializer')
+      const code = sections(Buffer.from(helper.emitBinary())).find(s => s.id === 10).data
+      if (code[0] !== 1) throw new Error('Expected a single table initializer')
+      body = code.subarray(1)
+    } finally {
+      helper.dispose()
+    }
+    section(1).data = appendEntry(section(1).data, Buffer.from([0x60, 0, 0]))
+    section(3).data = appendEntry(section(3).data, unsigned(type))
+    section(10).data = appendEntry(section(10).data, body)
   }
   section(11).data = Buffer.concat(encoded)
-  list.splice(list.findIndex(s => [9,12,10].includes(s.id)), 0, {id: 8, data: unsigned(startIndex)})
-  const result = Buffer.concat([original.subarray(0,8), ...list.flatMap(s => [Buffer.from([s.id]), unsigned(s.data.length), s.data])])
+  list.splice(
+    list.findIndex(s => [9, 12, 10].includes(s.id)),
+    0,
+    { id: 8, data: unsigned(startIndex) },
+  )
+  const result = Buffer.concat([
+    original.subarray(0, 8),
+    ...list.flatMap(s => [Buffer.from([s.id]), unsigned(s.data.length), s.data]),
+  ])
   if (result.length >= original.length) return original
   const reference = new WebAssembly.Module(original)
   if (!WebAssembly.Module.exports(reference).some(e => e.kind === 'memory' && e.name === 'memory')) return original
@@ -290,31 +325,36 @@ function installSharedDecoders(section, type, index, calls) {
     helper.setFeatures(binaryen.Features.BulkMemory | binaryen.Features.MVP)
     if (!helper.validate()) throw new Error('Invalid shared geometry initializer')
     const code = sections(Buffer.from(helper.emitBinary())).find(s => s.id === 10).data
-    const cursor = {at:0}
-    if (readUnsigned(code,cursor)!==2) throw new Error('Expected two geometry decoders')
-    section(1).data = appendEntry(section(1).data,Buffer.from([0x60,3,0x7f,0x7f,0x7f,0]))
-    for(let n=0;n<2;n++) {
-      const pos=cursor.at
-      const size=readUnsigned(code,cursor)
-      cursor.at+=size
-      section(3).data=appendEntry(section(3).data,unsigned(type))
-      section(10).data=appendEntry(section(10).data,code.subarray(pos,cursor.at))
+    const cursor = { at: 0 }
+    if (readUnsigned(code, cursor) !== 2) throw new Error('Expected two geometry decoders')
+    section(1).data = appendEntry(section(1).data, Buffer.from([0x60, 3, 0x7f, 0x7f, 0x7f, 0]))
+    for (let n = 0; n < 2; n++) {
+      const pos = cursor.at
+      const size = readUnsigned(code, cursor)
+      cursor.at += size
+      section(3).data = appendEntry(section(3).data, unsigned(type))
+      section(10).data = appendEntry(section(10).data, code.subarray(pos, cursor.at))
     }
-    const start=[0] // No locals in the start function.
-    for(const {op,args} of calls) {
-      for(const arg of args) {
-        const bytes=[...unsigned(arg)]
-        if(bytes.at(-1)&64){bytes[bytes.length-1]|=128; bytes.push(0)}
-        start.push(0x41,...bytes)
+    const start = [0] // No locals in the start function.
+    for (const { op, args } of calls) {
+      for (const arg of args) {
+        const bytes = [...unsigned(arg)]
+        if (bytes.at(-1) & 64) {
+          bytes[bytes.length - 1] |= 128
+          bytes.push(0)
+        }
+        start.push(0x41, ...bytes)
       }
-      if(op==='copy') start.push(0xfc,10,0,0)
-      else start.push(0x10,...unsigned(index+(op==='blocks'?1:0)))
+      if (op === 'copy') start.push(0xfc, 10, 0, 0)
+      else start.push(0x10, ...unsigned(index + (op === 'blocks' ? 1 : 0)))
     }
     start.push(11)
-    section(1).data=appendEntry(section(1).data,Buffer.from([0x60,0,0]))
-    section(3).data=appendEntry(section(3).data,unsigned(type+1))
-    section(10).data=appendEntry(section(10).data,Buffer.concat([unsigned(start.length),Buffer.from(start)]))
-  } finally { helper.dispose() }
+    section(1).data = appendEntry(section(1).data, Buffer.from([0x60, 0, 0]))
+    section(3).data = appendEntry(section(3).data, unsigned(type + 1))
+    section(10).data = appendEntry(section(10).data, Buffer.concat([unsigned(start.length), Buffer.from(start)]))
+  } finally {
+    helper.dispose()
+  }
 }
 
 // All source segments must be ordered, active initializers of owned memory.
@@ -336,32 +376,50 @@ export function compactAdjacentWasmTables(input) {
 function coalesceStaticSegments(input, maxGap) {
   const bytes = input
   const list = sections(bytes)
-  if(list.some(s=>[2,8].includes(s.id)) || list.find(s=>s.id===5)?.data[0]!==1) return bytes
-  const data = list.find(s=>s.id===11)
-  if(!data) return bytes
-  const cursor={at:0}, groups=[]
-  const count=readUnsigned(data.data,cursor)
-  let end=0
-  for(let i=0;i<count;i++){
-    if(readUnsigned(data.data,cursor)!==0 || data.data[cursor.at++]!==65) return bytes
-    const base=readUnsigned(data.data,cursor)
-    if((data.data[cursor.at-1]&64) || data.data[cursor.at++]!==11 || base<end) return bytes
-    const length=readUnsigned(data.data,cursor), group=groups.at(-1),gap=base-end
-    if(cursor.at+length>data.data.length || base+length>=0x40000000) return bytes
-    if(!group || gap>maxGap) groups.push({base,parts:[]})
-    else if(gap) group.parts.push(Buffer.alloc(gap))
-    groups.at(-1).parts.push(data.data.subarray(cursor.at,cursor.at+length))
-    cursor.at+=length
-    end=base+length
+  if (list.some(s => [2, 8].includes(s.id)) || list.find(s => s.id === 5)?.data[0] !== 1) return bytes
+  const data = list.find(s => s.id === 11)
+  if (!data) return bytes
+  const cursor = { at: 0 },
+    groups = []
+  const count = readUnsigned(data.data, cursor)
+  let end = 0
+  for (let i = 0; i < count; i++) {
+    if (readUnsigned(data.data, cursor) !== 0 || data.data[cursor.at++] !== 65) return bytes
+    const base = readUnsigned(data.data, cursor)
+    if (data.data[cursor.at - 1] & 64 || data.data[cursor.at++] !== 11 || base < end) return bytes
+    const length = readUnsigned(data.data, cursor),
+      group = groups.at(-1),
+      gap = base - end
+    if (cursor.at + length > data.data.length || base + length >= 0x40000000) return bytes
+    if (!group || gap > maxGap) groups.push({ base, parts: [] })
+    else if (gap) group.parts.push(Buffer.alloc(gap))
+    groups.at(-1).parts.push(data.data.subarray(cursor.at, cursor.at + length))
+    cursor.at += length
+    end = base + length
   }
-  if(groups.length===count || cursor.at!==data.data.length) return bytes
-  data.data=Buffer.concat([unsigned(count),Buffer.from(Array(count-groups.length).fill([0,65,0,11,0]).flat()),...groups.flatMap(g=>{
-    const addr=unsigned(g.base), payload=Buffer.concat(g.parts)
-    let offset=addr
-    if(addr.at(-1)&64){addr[addr.length-1]|=128;offset=Buffer.concat([addr,Buffer.from([0])])}
-    return [Buffer.from([0,65]),offset,Buffer.from([11]),unsigned(payload.length),payload]
-  })])
-  const result=Buffer.concat([bytes.subarray(0,8),...list.flatMap(s=>[Buffer.from([s.id]),unsigned(s.data.length),s.data])])
+  if (groups.length === count || cursor.at !== data.data.length) return bytes
+  data.data = Buffer.concat([
+    unsigned(count),
+    Buffer.from(
+      Array(count - groups.length)
+        .fill([0, 65, 0, 11, 0])
+        .flat(),
+    ),
+    ...groups.flatMap(g => {
+      const addr = unsigned(g.base),
+        payload = Buffer.concat(g.parts)
+      let offset = addr
+      if (addr.at(-1) & 64) {
+        addr[addr.length - 1] |= 128
+        offset = Buffer.concat([addr, Buffer.from([0])])
+      }
+      return [Buffer.from([0, 65]), offset, Buffer.from([11]), unsigned(payload.length), payload]
+    }),
+  ])
+  const result = Buffer.concat([
+    bytes.subarray(0, 8),
+    ...list.flatMap(s => [Buffer.from([s.id]), unsigned(s.data.length), s.data]),
+  ])
   return WebAssembly.validate(result) ? result : bytes
 }
 
@@ -375,25 +433,29 @@ export function pruneEmptyWasmSegments(input) {
   if (!section) return original
   const indexed = list.some(s => s.id === 12)
   let changed = false
-  const cursor = {at:0}, kept = []
-  const count = readUnsigned(section.data,cursor)
-  for (let i=0;i<count;i++) {
-    const start=cursor.at
-    if (readUnsigned(section.data,cursor)!==0 || section.data[cursor.at++]!==65) return original
-    const offset=readUnsigned(section.data,cursor)
-    if (section.data[cursor.at++]!==11) return original
-    const length=readUnsigned(section.data,cursor)
-    cursor.at+=length
-    if (cursor.at>section.data.length) return original
-    if (length || offset!==0) kept.push(section.data.subarray(start,cursor.at))
+  const cursor = { at: 0 },
+    kept = []
+  const count = readUnsigned(section.data, cursor)
+  for (let i = 0; i < count; i++) {
+    const start = cursor.at
+    if (readUnsigned(section.data, cursor) !== 0 || section.data[cursor.at++] !== 65) return original
+    const offset = readUnsigned(section.data, cursor)
+    if (section.data[cursor.at++] !== 11) return original
+    const length = readUnsigned(section.data, cursor)
+    cursor.at += length
+    if (cursor.at > section.data.length) return original
+    if (length || offset !== 0) kept.push(section.data.subarray(start, cursor.at))
     else {
       changed = true
-      if (indexed) kept.push(Buffer.from([1,0]))
+      if (indexed) kept.push(Buffer.from([1, 0]))
     }
   }
-  if (cursor.at!==section.data.length || !changed) return original
-  section.data=Buffer.concat([unsigned(kept.length),...kept])
-  const result=Buffer.concat([original.subarray(0,8),...list.flatMap(s=>[Buffer.from([s.id]),unsigned(s.data.length),s.data])])
+  if (cursor.at !== section.data.length || !changed) return original
+  section.data = Buffer.concat([unsigned(kept.length), ...kept])
+  const result = Buffer.concat([
+    original.subarray(0, 8),
+    ...list.flatMap(s => [Buffer.from([s.id]), unsigned(s.data.length), s.data]),
+  ])
   if (!WebAssembly.validate(result)) throw new Error('Invalid compact geometry data section')
   return result
 }

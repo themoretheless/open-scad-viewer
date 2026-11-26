@@ -1,4 +1,4 @@
-import {Buffer} from 'node:buffer'
+import { Buffer } from 'node:buffer'
 
 export function unsigned(n) {
   const bytes = []
@@ -22,20 +22,20 @@ export function readUnsigned(bytes, cursor) {
 
 export function sections(bytes) {
   const list = []
-  const cursor = {at: 8}
+  const cursor = { at: 8 }
   while (cursor.at < bytes.length) {
     const id = bytes[cursor.at++]
     const size = readUnsigned(bytes, cursor)
     const stop = cursor.at + size
     if (stop > bytes.length) throw new Error('Truncated WASM section')
-    list.push({id, data: bytes.subarray(cursor.at, stop)})
+    list.push({ id, data: bytes.subarray(cursor.at, stop) })
     cursor.at = stop
   }
   return list
 }
 
 export function appendEntry(data, entry) {
-  const cursor = {at: 0}
+  const cursor = { at: 0 }
   const count = readUnsigned(data, cursor)
   return Buffer.concat([unsigned(count + 1), data.subarray(cursor.at), entry])
 }

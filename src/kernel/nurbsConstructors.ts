@@ -1096,29 +1096,60 @@ export const approximateCatenaryNurbsCurve = (
   callNurbsRust('curve_catenary', { center, scale, start_x: startX, end_x: endX, max_deviation: maxDeviation })
 
 export const superellipsoidPatches = (
-  center: [number, number, number], radii: [number, number, number], exponents: [number, number],
-  tolerance: number, maxCells: number,
-): { patches: NurbsSurface[], report: {
-  cells: number, subdivisions: number, analyticInterpolationEstimateMm: number,
-  roundingCertified: false, continuousBound: false, stop: 'analyticEstimateReached' | 'cellBudget',
-  domains: { signs: number[], domain: number[][] }[],
-} } => callNurbsRust('superellipsoid_patches', { center, radii, exponents, tolerance, max_cells: maxCells })
+  center: [number, number, number],
+  radii: [number, number, number],
+  exponents: [number, number],
+  tolerance: number,
+  maxCells: number,
+): {
+  patches: NurbsSurface[]
+  report: {
+    cells: number
+    subdivisions: number
+    analyticInterpolationEstimateMm: number
+    roundingCertified: false
+    continuousBound: false
+    stop: 'analyticEstimateReached' | 'cellBudget'
+    domains: { signs: number[]; domain: number[][] }[]
+  }
+} => callNurbsRust('superellipsoid_patches', { center, radii, exponents, tolerance, max_cells: maxCells })
 
 export const corrugatedBellows = (
-  center: [number, number, number], meanRadius: number, amplitude: number, height: number,
-  radialThickness: number, periods: number,
-): NurbsSurface[] => callNurbsRust('corrugated_bellows', {
-  center, mean_radius: meanRadius, amplitude, height, radial_thickness: radialThickness, periods,
-})
+  center: [number, number, number],
+  meanRadius: number,
+  amplitude: number,
+  height: number,
+  radialThickness: number,
+  periods: number,
+): NurbsSurface[] =>
+  callNurbsRust('corrugated_bellows', {
+    center,
+    mean_radius: meanRadius,
+    amplitude,
+    height,
+    radial_thickness: radialThickness,
+    periods,
+  })
 
-export const opticalDome = (center: [number, number, number], baseAxes: [number, number], height: number): NurbsSurface =>
-  callNurbsRust('optical_dome', { center, base_axes: baseAxes, height })
+export const opticalDome = (
+  center: [number, number, number],
+  baseAxes: [number, number],
+  height: number,
+): NurbsSurface => callNurbsRust('optical_dome', { center, base_axes: baseAxes, height })
 export const opticalLens = (
-  center: [number, number, number], baseAxes: [number, number], sags: [number, number], vertexThickness: number,
-): NurbsSurface[] => callNurbsRust('optical_lens', { center, base_axes: baseAxes, sags, vertex_thickness: vertexThickness })
+  center: [number, number, number],
+  baseAxes: [number, number],
+  sags: [number, number],
+  vertexThickness: number,
+): NurbsSurface[] =>
+  callNurbsRust('optical_lens', { center, base_axes: baseAxes, sags, vertex_thickness: vertexThickness })
 
 export const cubicWaveNurbsSurface = (
-  origin: [number, number, number], width: number, length: number, amplitude: number, periods: number,
+  origin: [number, number, number],
+  width: number,
+  length: number,
+  amplitude: number,
+  periods: number,
 ): NurbsSurface => callNurbsRust('cubic_wave_surface', { origin, width, length, amplitude, periods })
 
 export interface NurbsCatenoidApproximation {

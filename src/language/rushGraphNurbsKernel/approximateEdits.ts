@@ -1,8 +1,12 @@
 import {
-  rebuildNurbsCurveCertified, rebuildNurbsSurfaceCertified,
-  reduceNurbsCurveDegreeCertified, reduceNurbsSurfaceDegreeCertified,
-  removeNurbsCurveKnotCertified, removeNurbsSurfaceKnotCertified,
-  type CertifiedNurbsCurveEdit, type CertifiedNurbsSurfaceEdit,
+  rebuildNurbsCurveCertified,
+  rebuildNurbsSurfaceCertified,
+  reduceNurbsCurveDegreeCertified,
+  reduceNurbsSurfaceDegreeCertified,
+  removeNurbsCurveKnotCertified,
+  removeNurbsSurfaceKnotCertified,
+  type CertifiedNurbsCurveEdit,
+  type CertifiedNurbsSurfaceEdit,
 } from '../../kernel/nurbsFoundation'
 import type { NurbsCurve } from '../../kernel/nurbsCurve'
 import type { NurbsSurface } from '../../kernel/nurbsSurface'
@@ -45,6 +49,7 @@ export function approximateSurfaceEdit(surface: NurbsSurface, edit: SurfaceEdit)
     case 'surface_reduce_degree':
       return accepted(reduceNurbsSurfaceDegreeCertified(surface, direction, edit.degree, max_deviation)).surface
     case 'surface_rebuild':
-      return accepted(rebuildNurbsSurfaceCertified(surface, direction, edit.degree, edit.control_count, max_deviation)).surface
+      return accepted(rebuildNurbsSurfaceCertified(surface, direction, edit.degree, edit.control_count, max_deviation))
+        .surface
   }
 }

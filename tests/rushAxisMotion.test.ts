@@ -16,12 +16,12 @@ it('classifies limits, uniform slowdown, duration and deadline under two indepen
   for (const pair of [one.slowdownBounds, many.slowdownBounds, duration.durationBounds, many.axisBounds[0]]) {
     expect(pair[0]).toBeLessThanOrEqual(2)
     expect(pair[1]).toBeGreaterThanOrEqual(2)
-    expect(pair[1]-pair[0]).toBeLessThan(1e-8)
+    expect(pair[1] - pair[0]).toBeLessThan(1e-8)
   }
-  expect(many.axisBounds[1]).toEqual([1,1])
-  expect(deadline.axisStatuses).toEqual(['exceeds','within'])
+  expect(many.axisBounds[1]).toEqual([1, 1])
+  expect(deadline.axisStatuses).toEqual(['exceeds', 'within'])
   expect(deadline.status).toBe('exceeds')
-  expect((await reports(program.replace('deadline:1.5','deadline:3'))).at(-1).status).toBe('within')
+  expect((await reports(program.replace('deadline:1.5', 'deadline:3'))).at(-1).status).toBe('within')
 })
 
 it('keeps an unbounded slowdown explicit when positive speed has a zero limit', async () => {
@@ -31,9 +31,9 @@ it('keeps an unbounded slowdown explicit when positive speed has a zero limit', 
 })
 
 it.each([
-  ['directions:[[1,0,0],[0,1,0]]','directions:[[1,0,0]]'],
-  ['deadline:1.5','deadline:0'],
-  ['tolerances:[0.001,0.001,0.001]','tolerances:[-1,0.001,0.001]'],
+  ['directions:[[1,0,0],[0,1,0]]', 'directions:[[1,0,0]]'],
+  ['deadline:1.5', 'deadline:0'],
+  ['tolerances:[0.001,0.001,0.001]', 'tolerances:[-1,0.001,0.001]'],
 ])('refuses inconsistent or invalid motion requests %s', async (from, to) => {
   await expect(reports(program.replace(from, to))).rejects.toThrow()
 })

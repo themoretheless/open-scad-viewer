@@ -11,7 +11,9 @@ it('tessellates the authored Hermite wave through packaged Rush and WASM', () =>
   expect(mesh.indices.length).toBeGreaterThan(0)
   const heights: number[] = []
   for (let i = 0; i < mesh.positions.length; i += 3) {
-    const x = mesh.positions[i]!, y = mesh.positions[i + 1]!, z = mesh.positions[i + 2]!
+    const x = mesh.positions[i]!,
+      y = mesh.positions[i + 1]!,
+      z = mesh.positions[i + 2]!
     const half = Math.min(3, Math.floor(x / 6))
     const t = x / 6 - half
     expect(y).toBeGreaterThanOrEqual(0)

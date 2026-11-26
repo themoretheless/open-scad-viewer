@@ -12,9 +12,11 @@ it('preserves the major cap and its elliptic spherical profile in the rendered m
   expect(mesh.indices.length).toBeGreaterThan(0)
   let top = -Infinity
   for (let i = 0; i < mesh.positions.length; i += 3) {
-    const x = mesh.positions[i]!, y = mesh.positions[i + 1]!, z = mesh.positions[i + 2]!
+    const x = mesh.positions[i]!,
+      y = mesh.positions[i + 1]!,
+      z = mesh.positions[i + 2]!
     // R=(a²+h²)/(2h)=4.1 and the sphere center lies 0.9 mm above the rim.
-    expect(x*x + (4*y/3)**2 + (z-0.9)**2).toBeCloseTo(4.1**2, 4)
+    expect(x * x + ((4 * y) / 3) ** 2 + (z - 0.9) ** 2).toBeCloseTo(4.1 ** 2, 4)
     top = Math.max(top, z)
   }
   expect(top).toBeCloseTo(5)

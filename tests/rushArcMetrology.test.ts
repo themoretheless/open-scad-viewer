@@ -24,14 +24,14 @@ it('measures the original diagonal, half-length station, equal divisions and ext
   expect(station.pointMm[1]).toBeCloseTo(4, 3)
   const division = reports.get('curve_divide_by_length')
   expect(division.points).toHaveLength(5)
-  for (let i=0; i<=4; i++) encloses(division.points[i].parameterBounds, i/4)
+  for (let i = 0; i <= 4; i++) encloses(division.points[i].parameterBounds, i / 4)
   const area = reports.get('surface_area_bounds')
   encloses(area.boundsMm2, 20)
   expect(area.errorUpperMm2).toBeLessThanOrEqual(0.001)
 })
 
 it('refuses incompatible length and area units and stations outside the source curve', async () => {
-  expect(() => compileRushFrontend(source.replace('0.001mm*1mm','0.001mm'))).toThrow()
-  expect(() => compileRushFrontend(source.replace('distance_mm:5mm','distance_mm:5deg'))).toThrow()
+  expect(() => compileRushFrontend(source.replace('0.001mm*1mm', '0.001mm'))).toThrow()
+  expect(() => compileRushFrontend(source.replace('distance_mm:5mm', 'distance_mm:5deg'))).toThrow()
   await expect(run(source.replace('distance_mm:5mm', 'distance_mm:15mm'))).rejects.toThrow()
 })

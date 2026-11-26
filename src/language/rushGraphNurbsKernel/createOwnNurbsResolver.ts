@@ -221,13 +221,13 @@ export function createOwnNurbsResolver(
     if (v.kind !== 'sdf') throw new Error('Expected SDF field')
     return v.data
   }
-  const measuredGearSources = new Map<string,string>()
-  const igesFiles = new Map<string,string>()
-  const sharedStepFiles = new Map<string,string>()
-  function requireStepFile(key:string):string {
+  const measuredGearSources = new Map<string, string>()
+  const igesFiles = new Map<string, string>()
+  const sharedStepFiles = new Map<string, string>()
+  function requireStepFile(key: string): string {
     needBrep(key)
-    const step=sharedStepFiles.get(key)
-    if (!step) throw new Error('Expected a shared STEP assembly at '+key)
+    const step = sharedStepFiles.get(key)
+    if (!step) throw new Error('Expected a shared STEP assembly at ' + key)
     return step
   }
   const reconstructionReports: Record<string, unknown> = {}
@@ -292,7 +292,10 @@ export function createOwnNurbsResolver(
             result = { kind: 'surface', data: approximateSurfaceEdit(needSurface(n.input), n) }
             break
           case 'surface_split':
-            result = { kind: 'surface', data: splitNurbsSurface(needSurface(n.input), n.direction, n.parameter)[n.part] }
+            result = {
+              kind: 'surface',
+              data: splitNurbsSurface(needSurface(n.input), n.direction, n.parameter)[n.part],
+            }
             break
           case 'surface_transpose':
             result = { kind: 'surface', data: transposeNurbsSurface(needSurface(n.input)) }
@@ -307,13 +310,25 @@ export function createOwnNurbsResolver(
             result = { kind: 'curve', data: editNurbsCurveWeights(needCurve(n.input), n.edits) }
             break
           case 'curve_relocate_seam':
-            result = { kind: 'curve', data: relocateNurbsCurveSeam(needCurve(n.input), n.parameter, n.max_deviation, n.max_cells) }
+            result = {
+              kind: 'curve',
+              data: relocateNurbsCurveSeam(needCurve(n.input), n.parameter, n.max_deviation, n.max_cells),
+            }
             break
           case 'surface_edit_weights':
             result = { kind: 'surface', data: editNurbsSurfaceWeights(needSurface(n.input), n.edits) }
             break
           case 'surface_relocate_seam':
-            result = { kind: 'surface', data: relocateNurbsSurfaceSeam(needSurface(n.input), n.direction, n.parameter, n.max_deviation, n.max_cells) }
+            result = {
+              kind: 'surface',
+              data: relocateNurbsSurfaceSeam(
+                needSurface(n.input),
+                n.direction,
+                n.parameter,
+                n.max_deviation,
+                n.max_cells,
+              ),
+            }
             break
           case 'curve_exact_insert_knot':
             result = { kind: 'curve', data: curveExactInsertKnot(needCurve(n.input), n.parameter, n.count, n.max_work) }
@@ -325,10 +340,16 @@ export function createOwnNurbsResolver(
             result = { kind: 'curve', data: curveExactReduceDegree(needCurve(n.input), n.max_work) }
             break
           case 'surface_exact_insert_knot':
-            result = { kind: 'surface', data: surfaceExactInsertKnot(needSurface(n.input), n.direction, n.parameter, n.count, n.max_work) }
+            result = {
+              kind: 'surface',
+              data: surfaceExactInsertKnot(needSurface(n.input), n.direction, n.parameter, n.count, n.max_work),
+            }
             break
           case 'surface_exact_remove_knot':
-            result = { kind: 'surface', data: surfaceExactRemoveKnot(needSurface(n.input), n.direction, n.parameter, n.max_work) }
+            result = {
+              kind: 'surface',
+              data: surfaceExactRemoveKnot(needSurface(n.input), n.direction, n.parameter, n.max_work),
+            }
             break
           case 'surface_exact_reduce_degree':
             result = { kind: 'surface', data: surfaceExactReduceDegree(needSurface(n.input), n.direction, n.max_work) }
@@ -360,14 +381,18 @@ export function createOwnNurbsResolver(
           case 'assemble_periodic_surface_axis_with_exact_basis_matching':
           case 'assemble_periodic_surface_axis_with_exact_degree_matching':
           case 'assemble_exact_doubly_periodic_surface':
-          case 'assemble_doubly_periodic_surface_with_exact_weight_scaling':
-            {
-              const layout = 'direction' in n ? { axis: n.direction } : { columns: n.columns }
-              result = { kind: 'surface', data: callGeometryRust<NurbsSurface>(n.op, {
-                inputs: n.inputs.map(needSurface), max_work: n.max_work, ...layout,
-              }) }
-              break
+          case 'assemble_doubly_periodic_surface_with_exact_weight_scaling': {
+            const layout = 'direction' in n ? { axis: n.direction } : { columns: n.columns }
+            result = {
+              kind: 'surface',
+              data: callGeometryRust<NurbsSurface>(n.op, {
+                inputs: n.inputs.map(needSurface),
+                max_work: n.max_work,
+                ...layout,
+              }),
             }
+            break
+          }
           case 'rotate_periodic_surface_at_exact_knot':
           case 'insert_and_rotate_periodic_surface_seam':
           case 'open_exact_periodic_surface_axis':
@@ -384,14 +409,14 @@ export function createOwnNurbsResolver(
           case 'remove_exact_periodic_surface_seam_knot':
           case 'simplify_exact_doubly_periodic_surface':
           case 'reduce_exact_periodic_surface_period':
-          case 'repeat_exact_periodic_surface_period':
-            {
-              const { id: _id, op, input, ...parameters } = n
-              const { direction, ...rest } = 'direction' in parameters ? parameters : { ...parameters, direction: undefined }
-              const data = callGeometryRust<NurbsSurface>(op, { surface: needSurface(input), ...rest, axis: direction })
-              result = { kind: 'surface', data }
-              break
-            }
+          case 'repeat_exact_periodic_surface_period': {
+            const { id: _id, op, input, ...parameters } = n
+            const { direction, ...rest } =
+              'direction' in parameters ? parameters : { ...parameters, direction: undefined }
+            const data = callGeometryRust<NurbsSurface>(op, { surface: needSurface(input), ...rest, axis: direction })
+            result = { kind: 'surface', data }
+            break
+          }
           case 'curve_axis_motion_partition_speed':
           case 'curve_axis_motion_partition_motion':
           case 'curve_axis_motion_partition_axes':
@@ -403,13 +428,19 @@ export function createOwnNurbsResolver(
             const curve = needCurve(n.input)
             const mode = n.op.slice('curve_axis_motion_'.length)
             const report = callGeometryRust<object>('nurbs_curve_axis_motion', {
-              curve, mode: mode === 'multi_slowdown' ? 'multiSlowdown' : mode,
-              parameterInterval: n.interval, directions: 'axis_vector' in n ? [n.axis_vector] : n.directions, limits: 'speed_limit' in n ? [[n.speed_limit, 0, 0]] : n.limits,
-              ...('parameter_tolerance' in n ? { parameterTolerance:n.parameter_tolerance } : { tolerances:n.tolerances }),
-              maxCells: n.max_cells, ...('deadline' in n ? { deadline:n.deadline } : {}),
+              curve,
+              mode: mode === 'multi_slowdown' ? 'multiSlowdown' : mode,
+              parameterInterval: n.interval,
+              directions: 'axis_vector' in n ? [n.axis_vector] : n.directions,
+              limits: 'speed_limit' in n ? [[n.speed_limit, 0, 0]] : n.limits,
+              ...('parameter_tolerance' in n
+                ? { parameterTolerance: n.parameter_tolerance }
+                : { tolerances: n.tolerances }),
+              maxCells: n.max_cells,
+              ...('deadline' in n ? { deadline: n.deadline } : {}),
             })
             constructionReports[key] = { measurement: { operation: n.op, report } }
-            result = { kind:'curve', data:curve }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'curve_directional_travel_full':
@@ -417,11 +448,16 @@ export function createOwnNurbsResolver(
           case 'curve_check_backtracking': {
             const curve = needCurve(n.input)
             const report = callGeometryRust<object>('nurbs_' + n.op, {
-              curve, direction: n.axis_vector, toleranceMm:n.tolerance_mm,maxCells:n.max_cells,
-              ...(n.op === 'curve_check_backtracking' ? { parameterInterval:n.interval, reverseLimitMm:n.reverse_limit } : {}),
+              curve,
+              direction: n.axis_vector,
+              toleranceMm: n.tolerance_mm,
+              maxCells: n.max_cells,
+              ...(n.op === 'curve_check_backtracking'
+                ? { parameterInterval: n.interval, reverseLimitMm: n.reverse_limit }
+                : {}),
             })
-            constructionReports[key] = { measurement:{operation:n.op,report} }
-            result = { kind:'curve',data:curve }
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'surface_trim_contour_audit':
@@ -432,41 +468,49 @@ export function createOwnNurbsResolver(
           case 'surface_trim_patch_projected_area': {
             const surface = needSurface(n.input)
             const operation = {
-              surface_trim_contour_audit:'brep_audit_exact_periodic_trim_contour',
-              surface_trim_contour_station:'brep_locate_exact_periodic_trim_contour_station',
-              surface_trim_contour_station_box:'brep_enclose_exact_periodic_trim_contour_station',
-              surface_trim_contour_divide:'brep_divide_exact_periodic_trim_contour_by_length',
-              surface_trim_patch_area_vector:'brep_bound_exact_periodic_trim_patch_area',
-              surface_trim_patch_projected_area:'brep_bound_exact_periodic_trim_directional_area',
+              surface_trim_contour_audit: 'brep_audit_exact_periodic_trim_contour',
+              surface_trim_contour_station: 'brep_locate_exact_periodic_trim_contour_station',
+              surface_trim_contour_station_box: 'brep_enclose_exact_periodic_trim_contour_station',
+              surface_trim_contour_divide: 'brep_divide_exact_periodic_trim_contour_by_length',
+              surface_trim_patch_area_vector: 'brep_bound_exact_periodic_trim_patch_area',
+              surface_trim_patch_projected_area: 'brep_bound_exact_periodic_trim_directional_area',
             }[n.op]
             const report = callGeometryRust<object>(operation, {
-              surface,contours:n.contours,maxWork:n.max_work,
-              ...('contour' in n ? {contour:n.contour} : {}),
-              ...('outer_contour' in n ? {outerContour:n.outer_contour} : {}),
-              ...('distance_mm' in n ? {distanceMm:n.distance_mm} : {}),
-              ...('divisions' in n ? {divisions:n.divisions} : {}),
-              ...('tolerance_mm' in n ? {toleranceMm:n.tolerance_mm} : {}),
-              ...('parameter_tolerance' in n ? {parameterTolerance:n.parameter_tolerance} : {}),
-              ...('max_cells' in n ? {maxCells:n.max_cells} : {}),
-              ...('tolerance_mm2' in n ? {toleranceMm2:n.tolerance_mm2} : {}),
-              ...('normal' in n ? {normal:n.normal} : {}),
+              surface,
+              contours: n.contours,
+              maxWork: n.max_work,
+              ...('contour' in n ? { contour: n.contour } : {}),
+              ...('outer_contour' in n ? { outerContour: n.outer_contour } : {}),
+              ...('distance_mm' in n ? { distanceMm: n.distance_mm } : {}),
+              ...('divisions' in n ? { divisions: n.divisions } : {}),
+              ...('tolerance_mm' in n ? { toleranceMm: n.tolerance_mm } : {}),
+              ...('parameter_tolerance' in n ? { parameterTolerance: n.parameter_tolerance } : {}),
+              ...('max_cells' in n ? { maxCells: n.max_cells } : {}),
+              ...('tolerance_mm2' in n ? { toleranceMm2: n.tolerance_mm2 } : {}),
+              ...('normal' in n ? { normal: n.normal } : {}),
             })
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'surface',data:surface}
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'surface_trim_range_length': {
-            const surface=needSurface(n.input)
-            const range=[n.range_start,n.range_end].map(pair=>{
-              const [numerator,denominator]=pair.split('/')
-              return {numerator,denominator}
+            const surface = needSurface(n.input)
+            const range = [n.range_start, n.range_end].map(pair => {
+              const [numerator, denominator] = pair.split('/')
+              return { numerator, denominator }
             })
-            const report=callGeometryRust<object>('brep_measure_exact_periodic_trim_range',{
-              surface,contours:n.contours,contour:n.contour,segment:n.segment,range,
-              toleranceMm:n.tolerance_mm,maxWork:n.max_work,maxCells:n.max_cells,
+            const report = callGeometryRust<object>('brep_measure_exact_periodic_trim_range', {
+              surface,
+              contours: n.contours,
+              contour: n.contour,
+              segment: n.segment,
+              range,
+              toleranceMm: n.tolerance_mm,
+              maxWork: n.max_work,
+              maxCells: n.max_cells,
             })
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'surface',data:surface}
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'evaluate_exact_wrapped_surface_point':
@@ -476,12 +520,14 @@ export function createOwnNurbsResolver(
           case 'exact_periodic_surface_path_signed_area':
           case 'exact_periodic_surface_path_centroid':
           case 'exact_periodic_surface_path_inertia': {
-            const surface=needSurface(n.input)
-            const report=callGeometryRust<object>(n.op,{
-              surface,max_work:n.max_work,...('uv' in n ? {uv:n.uv} : {parameters:n.uv_points}),
+            const surface = needSurface(n.input)
+            const report = callGeometryRust<object>(n.op, {
+              surface,
+              max_work: n.max_work,
+              ...('uv' in n ? { uv: n.uv } : { parameters: n.uv_points }),
             })
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'surface',data:surface}
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'classify_exact_periodic_surface_path_point':
@@ -494,19 +540,19 @@ export function createOwnNurbsResolver(
           case 'exact_periodic_surface_region_area':
           case 'exact_periodic_surface_region_component_centroids':
           case 'exact_periodic_surface_region_component_inertia': {
-            const {id:_id,op,input,...parameters}=n
-            const surface=needSurface(input)
-            const report=callGeometryRust<object>(op,{surface,...parameters})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { id: _id, op, input, ...parameters } = n
+            const surface = needSurface(input)
+            const report = callGeometryRust<object>(op, { surface, ...parameters })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'build_parallel_sweep_overlap':
           case 'build_profile_boolean_solid': {
-            const {op,id:_id,...settings}=n
-            const {model,report}=callGeometryRust<{model:NurbsBrep;report:object}>(op,settings)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            const { op, id: _id, ...settings } = n
+            const { model, report } = callGeometryRust<{ model: NurbsBrep; report: object }>(op, settings)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'triangulate_planar_path':
@@ -546,20 +592,20 @@ export function createOwnNurbsResolver(
           case 'find_path_self_intersections':
           case 'measure_spatial_path_distance':
           case 'simplify_path_with_tolerance': {
-            const {op,id:_id,...settings}=n
-            const {curve,report}=callGeometryRust<{curve:NurbsCurve;report:object}>(op,settings)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            const { op, id: _id, ...settings } = n
+            const { curve, report } = callGeometryRust<{ curve: NurbsCurve; report: object }>(op, settings)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'fit_cst_sides':
           case 'naca_five_digit_profile':
           case 'cst_spline_profile':
           case 'cst_section_integrals': {
-            const {op,id:_id,...settings}=n
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve;chordMm:number}>(op,settings)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            const { op, id: _id, ...settings } = n
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; chordMm: number }>(op, settings)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'fit_sphere_cloud':
@@ -567,162 +613,205 @@ export function createOwnNurbsResolver(
           case 'fit_cone_cloud':
           case 'fit_torus_cloud':
           case 'fit_plane_cloud': {
-            const {id:_id,op,...settings}=n
-            const {surface,...report}=callGeometryRust<{surface:NurbsSurface;rmsMm:number;maxDeviationMm:number}>(op,settings)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { id: _id, op, ...settings } = n
+            const { surface, ...report } = callGeometryRust<{
+              surface: NurbsSurface
+              rmsMm: number
+              maxDeviationMm: number
+            }>(op, settings)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'detect_cloud_primitives':
           case 'orient_cloud_normals':
           case 'segment_point_cloud': {
-            const {op,id:_id,input,...options}=n
-            const surface=needSurface(input)
-            const report=callGeometryRust<object>(op,options)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { op, id: _id, input, ...options } = n
+            const surface = needSurface(input)
+            const report = callGeometryRust<object>(op, options)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'fit_surface_cloud': {
-            const {op,points,controls_u,controls_v}=n
-            const {surface,...report}=callGeometryRust<{surface:NurbsSurface}>('surface_fit_cloud_certified',{
-              points,controlsU:controls_u,controlsV:controls_v,
+            const { op, points, controls_u, controls_v } = n
+            const { surface, ...report } = callGeometryRust<{ surface: NurbsSurface }>('surface_fit_cloud_certified', {
+              points,
+              controlsU: controls_u,
+              controlsV: controls_v,
             })
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'surface_highlight_lines':
           case 'surface_reflection_lines':
           case 'surface_isophote_analysis':
           case 'surface_dent_detection': {
-            const {id:_id,input,op,...options}=n
-            const surface=needSurface(input)
-            const report=callGeometryRust<object>(op,{surface,...options})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { id: _id, input, op, ...options } = n
+            const surface = needSurface(input)
+            const report = callGeometryRust<object>(op, { surface, ...options })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'curve_from_curvature_samples': {
-            const {id:_id,op,...options}=n
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve;fitConverged:boolean}>(op,options)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            const { id: _id, op, ...options } = n
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; fitConverged: boolean }>(op, options)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'fit_biarc_piece': {
-            const {id:_id,input,op,...options}=n
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve;pieces:number}>(op,{curve:needCurve(input),...options})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            const { id: _id, input, op, ...options } = n
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; pieces: number }>(op, {
+              curve: needCurve(input),
+              ...options,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'simplify_linear_curve':
           case 'extend_terminal_curve': {
-            const {op,id:_id,input,...options}=n
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve;complete?:boolean;stable?:boolean}>(op,{curve:needCurve(input),...options})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            const { op, id: _id, input, ...options } = n
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; complete?: boolean; stable?: boolean }>(
+              op,
+              { curve: needCurve(input), ...options },
+            )
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'extend_surface_boundary': {
-            const {op,id:_id,input,...options}=n
-            const {surface,...report}=callGeometryRust<{surface:NurbsSurface;stable:boolean}>(op,{surface:needSurface(input),...options})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { op, id: _id, input, ...options } = n
+            const { surface, ...report } = callGeometryRust<{ surface: NurbsSurface; stable: boolean }>(op, {
+              surface: needSurface(input),
+              ...options,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'affine_control_support': {
-            const source=get(n.input)
-            if(source.kind!=='curve' && source.kind!=='surface') throw new Error('Affine support needs a curve or surface')
-            const report=callGeometryRust<object>(n.op,{[source.kind]:source.data,max_work:n.max_work})
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result=source
+            const source = get(n.input)
+            if (source.kind !== 'curve' && source.kind !== 'surface')
+              throw new Error('Affine support needs a curve or surface')
+            const report = callGeometryRust<object>(n.op, { [source.kind]: source.data, max_work: n.max_work })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = source
             break
           }
           case 'surface_trace_agreement': {
-            const {id:_id,input,inputs,op,...settings}=n
-            const surface=needSurface(input)
-            const report=callGeometryRust<object>(op,{surface,curve:needCurve(inputs[0]),pcurve:needCurve(inputs[1]),...settings})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { id: _id, input, inputs, op, ...settings } = n
+            const surface = needSurface(input)
+            const report = callGeometryRust<object>(op, {
+              surface,
+              curve: needCurve(inputs[0]),
+              pcurve: needCurve(inputs[1]),
+              ...settings,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'signed_shell_volume': {
-            const {input,inputs,id:_id,op,...settings}=n
-            const surfaces=[input,...inputs].map(ref=>needSurface(ref))
-            const report=callGeometryRust<object>(op,{surfaces,...settings})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surfaces[0]!}
+            const { input, inputs, id: _id, op, ...settings } = n
+            const surfaces = [input, ...inputs].map(ref => needSurface(ref))
+            const report = callGeometryRust<object>(op, { surfaces, ...settings })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surfaces[0]! }
             break
           }
           case 'geometry_bounds_union':
           case 'geometry_conditioning':
           case 'coordinate_frame_local':
           case 'coordinate_frame_world': {
-            const source=get(n.input)
-            if (source.kind!=='curve' && source.kind!=='surface') throw new Error('Expected a curve or surface')
-            if(n.op==='geometry_bounds_union'){
-              const items=[n.input,...n.inputs].map(ref=>{
-                const geometry=get(ref)
-                if(geometry.kind!=='curve' && geometry.kind!=='surface') throw new Error('Bounds require curves or surfaces')
-                return {[geometry.kind]:geometry.data}
+            const source = get(n.input)
+            if (source.kind !== 'curve' && source.kind !== 'surface') throw new Error('Expected a curve or surface')
+            if (n.op === 'geometry_bounds_union') {
+              const items = [n.input, ...n.inputs].map(ref => {
+                const geometry = get(ref)
+                if (geometry.kind !== 'curve' && geometry.kind !== 'surface')
+                  throw new Error('Bounds require curves or surfaces')
+                return { [geometry.kind]: geometry.data }
               })
-              const report=callGeometryRust<object>(n.op,{items})
-              constructionReports[key]={measurement:{operation:n.op,report}}
-              result=source
-            } else if(n.op==='geometry_conditioning'){
-              const report=callGeometryRust<object>(n.op,{[source.kind]:source.data})
-              constructionReports[key]={measurement:{operation:n.op,report}}
-              result=source
+              const report = callGeometryRust<object>(n.op, { items })
+              constructionReports[key] = { measurement: { operation: n.op, report } }
+              result = source
+            } else if (n.op === 'geometry_conditioning') {
+              const report = callGeometryRust<object>(n.op, { [source.kind]: source.data })
+              constructionReports[key] = { measurement: { operation: n.op, report } }
+              result = source
             } else {
-              const frame={origin:n.origin,frame_scale:n.frame_scale}
-              result=source.kind==='curve'
-                ? {kind:'curve',data:callGeometryRust<NurbsCurve>(n.op,{curve:source.data,...frame})}
-                : {kind:'surface',data:callGeometryRust<NurbsSurface>(n.op,{surface:source.data,...frame})}
+              const frame = { origin: n.origin, frame_scale: n.frame_scale }
+              result =
+                source.kind === 'curve'
+                  ? { kind: 'curve', data: callGeometryRust<NurbsCurve>(n.op, { curve: source.data, ...frame }) }
+                  : { kind: 'surface', data: callGeometryRust<NurbsSurface>(n.op, { surface: source.data, ...frame }) }
             }
             break
           }
           case 'shared_patch_mesh': {
-            const {id:_id,input,inputs,op,...options}=n
-            const {positions,indices,faceIds,...report}=callGeometryRust<{positions:number[];indices:number[];faceIds:number[];errorUpperMm:number}>(op,{surfaces:[input,...inputs].map(needSurface),...options})
-            const mesh=normalizePolygonMesh({positions,indices,faceIds,sharedPatchVertices:true as const})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'mesh',data:{...mesh,report:inspectPolygonMesh(mesh)}}
+            const { id: _id, input, inputs, op, ...options } = n
+            const { positions, indices, faceIds, ...report } = callGeometryRust<{
+              positions: number[]
+              indices: number[]
+              faceIds: number[]
+              errorUpperMm: number
+            }>(op, { surfaces: [input, ...inputs].map(needSurface), ...options })
+            const mesh = normalizePolygonMesh({ positions, indices, faceIds, sharedPatchVertices: true as const })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'mesh', data: { ...mesh, report: inspectPolygonMesh(mesh) } }
             break
           }
           case 'bounded_curve_chord': {
-            const {id:_id,input,op,...options}=n
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve;errorUpperMm:number;cells:number}>(op,{curve:needCurve(input),...options})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            const { id: _id, input, op, ...options } = n
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; errorUpperMm: number; cells: number }>(
+              op,
+              { curve: needCurve(input), ...options },
+            )
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'bounded_surface_mesh': {
-            const {id:_id,input,op,...options}=n
-            const {positions,indices,uv,...report}=callGeometryRust<{positions:number[];indices:number[];uv:number[];errorUpperMm:number;cells:number}>(op,{surface:needSurface(input),...options})
-            const mesh=normalizePolygonMesh({positions,indices,uv})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'mesh',data:{...mesh,report:inspectPolygonMesh(mesh)}}
+            const { id: _id, input, op, ...options } = n
+            const { positions, indices, uv, ...report } = callGeometryRust<{
+              positions: number[]
+              indices: number[]
+              uv: number[]
+              errorUpperMm: number
+              cells: number
+            }>(op, { surface: needSurface(input), ...options })
+            const mesh = normalizePolygonMesh({ positions, indices, uv })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'mesh', data: { ...mesh, report: inspectPolygonMesh(mesh) } }
             break
           }
           case 'split_periodic_plane_strip':
           case 'split_cell_by_plane': {
-            const {id:_id,op,input,...settings}=n
-            const surface=needSurface(input)
-            const report=callGeometryRust<{trimLoops:NurbsCurve[][];workUsed:number}>(op,{surface,...settings})
-            transferredTrimLoops.set(key,report.trimLoops)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { id: _id, op, input, ...settings } = n
+            const surface = needSurface(input)
+            const report = callGeometryRust<{ trimLoops: NurbsCurve[][]; workUsed: number }>(op, {
+              surface,
+              ...settings,
+            })
+            transferredTrimLoops.set(key, report.trimLoops)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'store_plane_branch':
           case 'store_closed_plane_piece':
           case 'pair_plane_branch': {
-            const {id:_id,op,input,...settings}=n
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve;workUsed:number}>(op,{surface:needSurface(input),...settings})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            const { id: _id, op, input, ...settings } = n
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; workUsed: number }>(op, {
+              surface: needSurface(input),
+              ...settings,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'close_plane_strip':
@@ -734,126 +823,162 @@ export function createOwnNurbsResolver(
           case 'audit_plane_side':
           case 'refine_plane_side':
           case 'audit_plane_graphs': {
-            const {id:_id,op,input,...settings}=n
-            const surface=needSurface(input)
-            const report=callGeometryRust<object>(op,{surface,...settings})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { id: _id, op, input, ...settings } = n
+            const surface = needSurface(input)
+            const report = callGeometryRust<object>(op, { surface, ...settings })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'parallel_plane_sections':
           case 'parallel_section_piece': {
-            const {id:_id,op,input,...settings}=n
-            const surface=needSurface(input)
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve|null;complete:boolean;sections:object[]}>(op,{surface,...settings})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result=curve ? {kind:'curve',data:curve} : {kind:'surface',data:surface}
+            const { id: _id, op, input, ...settings } = n
+            const surface = needSurface(input)
+            const { curve, ...report } = callGeometryRust<{
+              curve: NurbsCurve | null
+              complete: boolean
+              sections: object[]
+            }>(op, { surface, ...settings })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = curve ? { kind: 'curve', data: curve } : { kind: 'surface', data: surface }
             break
           }
           case 'clean_offset_boundary':
           case 'planar_toolpath_edge': {
-            const {input,inputs,id:_id,op,...settings}=n
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve|null;stop:string}>(op,{curves:[input,...inputs].map(needCurve),...settings})
-            if (!curve) throw new Error(op+': '+report.stop)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            const { input, inputs, id: _id, op, ...settings } = n
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve | null; stop: string }>(op, {
+              curves: [input, ...inputs].map(needCurve),
+              ...settings,
+            })
+            if (!curve) throw new Error(op + ': ' + report.stop)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'orient_fill_contour': {
-            const {id:_id,op,input,inputs,...parameters}=n
-            const delivery=callGeometryRust<{curve:NurbsCurve;report:object}>(op,{
-              curves:[input,...inputs].map(id=>needCurve(id)),...parameters,
+            const { id: _id, op, input, inputs, ...parameters } = n
+            const delivery = callGeometryRust<{ curve: NurbsCurve; report: object }>(op, {
+              curves: [input, ...inputs].map(id => needCurve(id)),
+              ...parameters,
             })
-            constructionReports[key]={measurement:{operation:op,report:delivery.report}}
-            result={kind:'curve',data:delivery.curve}
+            constructionReports[key] = { measurement: { operation: op, report: delivery.report } }
+            result = { kind: 'curve', data: delivery.curve }
             break
           }
           case 'embed_xy_curve': {
-            result={kind:'curve',data:callGeometryRust<NurbsCurve>(n.op,{curve:needCurve(n.input),height:n.height})}
+            result = {
+              kind: 'curve',
+              data: callGeometryRust<NurbsCurve>(n.op, { curve: needCurve(n.input), height: n.height }),
+            }
             break
           }
           case 'planar_offset_piece': {
-            const {curves,report}=callGeometryRust<{curves:NurbsCurve[];report:object}>('curve_offset_bounded',{
-              curve:needCurve(n.input),distance:n.distance_mm,toleranceMm:n.tolerance_mm,maxCells:n.max_cells,
-            })
-            const curve=curves[n.piece]
+            const { curves, report } = callGeometryRust<{ curves: NurbsCurve[]; report: object }>(
+              'curve_offset_bounded',
+              {
+                curve: needCurve(n.input),
+                distance: n.distance_mm,
+                toleranceMm: n.tolerance_mm,
+                maxCells: n.max_cells,
+              },
+            )
+            const curve = curves[n.piece]
             if (!curve) throw new Error('Selected offset piece is outside the constructed curve list')
-            constructionReports[key]={measurement:{operation:n.op,report:{...report,pieces:curves.length}}}
-            result={kind:'curve',data:curve}
+            constructionReports[key] = {
+              measurement: { operation: n.op, report: { ...report, pieces: curves.length } },
+            }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'planar_knot_miter': {
-            const {input,id:_id,op,...args}=n
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve;points:number[][];errorUpperMm:number}>(op,{curve:needCurve(input),...args})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            const { input, id: _id, op, ...args } = n
+            const { curve, ...report } = callGeometryRust<{
+              curve: NurbsCurve
+              points: number[][]
+              errorUpperMm: number
+            }>(op, { curve: needCurve(input), ...args })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'phase_aligned_section': {
-            const {id:_id,op,input,inputs,...options}=n
-            const {curve,phases}=callGeometryRust<{curve:NurbsCurve|null;phases:{status:string}[]}>(op,{
-              curves:[input,...inputs].map(needCurve),...options,
+            const { id: _id, op, input, inputs, ...options } = n
+            const { curve, phases } = callGeometryRust<{ curve: NurbsCurve | null; phases: { status: string }[] }>(op, {
+              curves: [input, ...inputs].map(needCurve),
+              ...options,
             })
-            if (!curve) throw new Error('Section phase alignment unresolved: '+phases.map(p=>p.status).join(', '))
-            constructionReports[key]={measurement:{operation:op,report:{phases}}}
-            result={kind:'curve',data:curve}
+            if (!curve) throw new Error('Section phase alignment unresolved: ' + phases.map(p => p.status).join(', '))
+            constructionReports[key] = { measurement: { operation: op, report: { phases } } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'compatible_section':
           case 'oriented_section': {
-            const {id:_id,op,input,inputs,...options}=n
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve;degree:number;knots:number[];orientation?:string}>(op,{
-              curves:[input,...inputs].map(needCurve),...options,
+            const { id: _id, op, input, inputs, ...options } = n
+            const { curve, ...report } = callGeometryRust<{
+              curve: NurbsCurve
+              degree: number
+              knots: number[]
+              orientation?: string
+            }>(op, {
+              curves: [input, ...inputs].map(needCurve),
+              ...options,
             })
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'curve_patch_clearance':
           case 'patch_pair_clearance':
           case 'trimmed_face_clearance':
           case 'curve_trimmed_face_distance':
-          case 'swept_ball_face_clearance':
-          {
-            const {id:_id,op,input,inputs,...settings}=n
-            const surface=needSurface(input)
-            const target=inputs[0]
-            const pair=op==='patch_pair_clearance'||op==='trimmed_face_clearance'
-            const geometry=pair?{other_surface:needSurface(target)}:{curve:needCurve(target)}
-            const loops='loops' in settings?settings.loops.map(loop=>loop.map(needCurve)):[]
-            const split='first_count' in settings?settings.first_count:loops.length
-            if(op==='trimmed_face_clearance' && split>=loops.length) throw new Error('Each trimmed face needs a boundary')
-            const report=callGeometryRust<object>(op,{...settings,surface,...geometry,loops:loops.slice(0,split),other_loops:loops.slice(split)})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+          case 'swept_ball_face_clearance': {
+            const { id: _id, op, input, inputs, ...settings } = n
+            const surface = needSurface(input)
+            const target = inputs[0]
+            const pair = op === 'patch_pair_clearance' || op === 'trimmed_face_clearance'
+            const geometry = pair ? { other_surface: needSurface(target) } : { curve: needCurve(target) }
+            const loops = 'loops' in settings ? settings.loops.map(loop => loop.map(needCurve)) : []
+            const split = 'first_count' in settings ? settings.first_count : loops.length
+            if (op === 'trimmed_face_clearance' && split >= loops.length)
+              throw new Error('Each trimmed face needs a boundary')
+            const report = callGeometryRust<object>(op, {
+              ...settings,
+              surface,
+              ...geometry,
+              loops: loops.slice(0, split),
+              other_loops: loops.slice(split),
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'routed_tube_pair':
           case 'routed_tube_bundle': {
-            const {id:_id,op,input,inputs,...settings}=n
-            const curve=needCurve(input)
-            const report=callGeometryRust<object>(op,{...settings,curves:[curve,...inputs.map(needCurve)]})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            const { id: _id, op, input, inputs, ...settings } = n
+            const curve = needCurve(input)
+            const report = callGeometryRust<object>(op, { ...settings, curves: [curve, ...inputs.map(needCurve)] })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'uv_loop_closure':
           case 'uv_loop_simplicity':
           case 'uv_trim_location': {
-            const {id:_id,input,op,loops,...options}=n
-            const surface=needSurface(input)
-            const report=callGeometryRust<object>(op,{loops:loops.map(loop=>loop.map(needCurve)),...options})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { id: _id, input, op, loops, ...options } = n
+            const surface = needSurface(input)
+            const report = callGeometryRust<object>(op, { loops: loops.map(loop => loop.map(needCurve)), ...options })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'combine_surface_measures':
           case 'combine_surface_densities': {
-            const {id:_id,input,inputs,op,...parameters}=n
-            const surfaces=[input,...inputs].map(id=>needSurface(id))
-            const report=callGeometryRust<object>(op,{surfaces,...parameters})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surfaces[0]!}
+            const { id: _id, input, inputs, op, ...parameters } = n
+            const surfaces = [input, ...inputs].map(id => needSurface(id))
+            const report = callGeometryRust<object>(op, { surfaces, ...parameters })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surfaces[0]! }
             break
           }
           case 'mass_weighted_centroid':
@@ -867,39 +992,48 @@ export function createOwnNurbsResolver(
           case 'trim_set_axis_bounds':
           case 'periodic_trim_set_area':
           case 'periodic_trim_set_centroid': {
-            const {id:_id,input,op,...parameters}=n
-            const surface=needSurface(input)
-            const report=callGeometryRust<object>(op,{surface,...parameters})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { id: _id, input, op, ...parameters } = n
+            const surface = needSurface(input)
+            const report = callGeometryRust<object>(op, { surface, ...parameters })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'trimmed_surface_area_in_window':
           case 'trimmed_surface_centroid':
           case 'trimmed_surface_area_inertia': {
-            const {id:_id, input, op, loops, ...args}=n
-            const surface=needSurface(input)
-            if (loops && (args.outer_contour !== undefined || args.max_work !== undefined)) throw new Error('Outer contour and construction budget apply only to periodic contour construction.')
-            const report=callGeometryRust<object>(op,{surface,...args,...(loops ? {loops:loops.map(loop=>loop.map(needCurve))} : {})})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { id: _id, input, op, loops, ...args } = n
+            const surface = needSurface(input)
+            if (loops && (args.outer_contour !== undefined || args.max_work !== undefined))
+              throw new Error('Outer contour and construction budget apply only to periodic contour construction.')
+            const report = callGeometryRust<object>(op, {
+              surface,
+              ...args,
+              ...(loops ? { loops: loops.map(loop => loop.map(needCurve)) } : {}),
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'extract_input_range_curves':
           case 'extract_input_range_curve_pairs': {
-            const {id: _id, op, input, piece, ...args} = n
+            const { id: _id, op, input, piece, ...args } = n
             const surface = needSurface(input)
             const usePcurve = 'use_pcurve' in args && args.use_pcurve
-            if (usePcurve && piece === undefined) throw new Error('Selecting a face-local curve requires a piece index.')
-            const report = callGeometryRust<{result: {curve: NurbsCurve; pcurve?: NurbsCurve}[] | null; refusal: string | null}>(op, {surface, ...args})
-            constructionReports[key] = {measurement: {operation: op, report}}
+            if (usePcurve && piece === undefined)
+              throw new Error('Selecting a face-local curve requires a piece index.')
+            const report = callGeometryRust<{
+              result: { curve: NurbsCurve; pcurve?: NurbsCurve }[] | null
+              refusal: string | null
+            }>(op, { surface, ...args })
+            constructionReports[key] = { measurement: { operation: op, report } }
             if (piece === undefined) {
-              result = {kind: 'surface', data: surface}
+              result = { kind: 'surface', data: surface }
             } else {
               const selected = report.result?.[piece]
               const curve = usePcurve ? selected?.pcurve : selected?.curve
               if (!curve) throw new Error(report.refusal ?? 'Trim curve piece index is outside the extracted range.')
-              result = {kind: 'curve', data: curve}
+              result = { kind: 'curve', data: curve }
             }
             break
           }
@@ -926,25 +1060,37 @@ export function createOwnNurbsResolver(
           case 'bound_input_contour_projected_area':
           case 'bound_input_patch_max_projected_area':
           case 'bound_input_patch_max_projection_direction': {
-            const {id:_id,op,input,...parameters}=n
-            const surface=needSurface(input)
-            const report=callGeometryRust<object>(op,{surface,...parameters})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { id: _id, op, input, ...parameters } = n
+            const surface = needSurface(input)
+            const report = callGeometryRust<object>(op, { surface, ...parameters })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'surface_trim_sheet_display':
           case 'surface_trim_sheet_step': {
-            const {id: _id, input, op, ...args} = n
-            const delivery = callGeometryRust<{model: NurbsBrep | null; step: string | null; mesh: ReturnType<typeof tessellateNurbsBrep> | null; refusal: string | null; workUsed: number}>(op, {surface:needSurface(input), ...args})
+            const { id: _id, input, op, ...args } = n
+            const delivery = callGeometryRust<{
+              model: NurbsBrep | null
+              step: string | null
+              mesh: ReturnType<typeof tessellateNurbsBrep> | null
+              refusal: string | null
+              workUsed: number
+            }>(op, { surface: needSurface(input), ...args })
             if (!delivery.model) throw new Error('Periodic sheet delivery refused: ' + delivery.refusal)
-            constructionReports[key] = {measurement: {operation:op, report:{workUsed:delivery.workUsed, refusal:delivery.refusal}}}
+            constructionReports[key] = {
+              measurement: { operation: op, report: { workUsed: delivery.workUsed, refusal: delivery.refusal } },
+            }
             if (n.op === 'surface_trim_sheet_step') {
               if (!delivery.step) throw new Error('Missing periodic sheet STEP output')
-              result = {kind:'brep', data:delivery.model, stepText:delivery.step}
+              result = { kind: 'brep', data: delivery.model, stepText: delivery.step }
             } else {
               if (!delivery.mesh) throw new Error('Missing periodic sheet display mesh')
-              result = {kind:'brep', data:delivery.model, displayMesh:{segments:n.segments,mesh:normalizePolygonMesh(delivery.mesh)}}
+              result = {
+                kind: 'brep',
+                data: delivery.model,
+                displayMesh: { segments: n.segments, mesh: normalizePolygonMesh(delivery.mesh) },
+              }
             }
             break
           }
@@ -952,16 +1098,31 @@ export function createOwnNurbsResolver(
           case 'surface_trim_sheet_edge_bindings':
           case 'surface_trim_sheet_input_bindings': {
             const operation = {
-              surface_trim_sheet:'brep_build_exact_periodic_trim_sheet',
-              surface_trim_sheet_edge_bindings:'brep_build_exact_periodic_trim_sheet_with_bindings',
-              surface_trim_sheet_input_bindings:'brep_build_exact_periodic_trim_sheet_with_input_bindings',
+              surface_trim_sheet: 'brep_build_exact_periodic_trim_sheet',
+              surface_trim_sheet_edge_bindings: 'brep_build_exact_periodic_trim_sheet_with_bindings',
+              surface_trim_sheet_input_bindings: 'brep_build_exact_periodic_trim_sheet_with_input_bindings',
             }[n.op]
-            const {model,...report}=callGeometryRust<{model:NurbsBrep|null;workUsed:number;refusalStage:string|null;edgeBindings?:unknown[]}>(operation,{
-              surface:needSurface(n.input),contours:n.contours,toleranceMm:n.tolerance_mm,maxWork:n.max_work,
+            const { model, ...report } = callGeometryRust<{
+              model: NurbsBrep | null
+              workUsed: number
+              refusalStage: string | null
+              edgeBindings?: unknown[]
+            }>(operation, {
+              surface: needSurface(n.input),
+              contours: n.contours,
+              toleranceMm: n.tolerance_mm,
+              maxWork: n.max_work,
             })
-            if(!model) throw new Error('Trimmed sheet construction refused at ' + report.refusalStage + ' after ' + report.workUsed + ' work units.')
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'brep',data:model}
+            if (!model)
+              throw new Error(
+                'Trimmed sheet construction refused at ' +
+                  report.refusalStage +
+                  ' after ' +
+                  report.workUsed +
+                  ' work units.',
+              )
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'surface_trim_area':
@@ -973,23 +1134,30 @@ export function createOwnNurbsResolver(
               throw new Error('The inertia axis needs both its point and direction.')
             }
             const operation = {
-              surface_trim_area:'brep_measure_exact_periodic_trim_surface_area',
-              surface_trim_mass_properties:'brep_measure_exact_periodic_trim_surface_mass_properties',
-              surface_trim_window_properties:'brep_measure_exact_periodic_trim_window_mass_properties',
-              surface_trim_set_properties:'brep_measure_exact_periodic_trim_patch_set_mass_properties',
+              surface_trim_area: 'brep_measure_exact_periodic_trim_surface_area',
+              surface_trim_mass_properties: 'brep_measure_exact_periodic_trim_surface_mass_properties',
+              surface_trim_window_properties: 'brep_measure_exact_periodic_trim_window_mass_properties',
+              surface_trim_set_properties: 'brep_measure_exact_periodic_trim_patch_set_mass_properties',
             }[n.op]
-            const report = callGeometryRust<object>(operation,{
-              surface,contours:n.contours,toleranceMm2:n.tolerance_mm2,toleranceUv:n.tolerance_uv,maxWork:n.max_work,
-              maxSurfaceCells:n.max_surface_cells,maxTrimCells:n.max_trim_cells,
-              ...('outer_contour' in n ? {outerContour:n.outer_contour} : {}),
-              ...('uv_window' in n ? {uvWindow:n.uv_window} : {}),
-              ...('moment_tolerance' in n ? {momentToleranceMm4:n.moment_tolerance} : {}),
-              ...('axis_point' in n && n.axis_point ? {inertiaAxis:{pointMm:n.axis_point,direction:n.axis_vector}} : {}),
-              ...('reference_point' in n ? {inertiaReferencePointMm:n.reference_point} : {}),
-              ...('radius_of_gyration' in n ? {includeAxisRadiusOfGyration:n.radius_of_gyration} : {}),
+            const report = callGeometryRust<object>(operation, {
+              surface,
+              contours: n.contours,
+              toleranceMm2: n.tolerance_mm2,
+              toleranceUv: n.tolerance_uv,
+              maxWork: n.max_work,
+              maxSurfaceCells: n.max_surface_cells,
+              maxTrimCells: n.max_trim_cells,
+              ...('outer_contour' in n ? { outerContour: n.outer_contour } : {}),
+              ...('uv_window' in n ? { uvWindow: n.uv_window } : {}),
+              ...('moment_tolerance' in n ? { momentToleranceMm4: n.moment_tolerance } : {}),
+              ...('axis_point' in n && n.axis_point
+                ? { inertiaAxis: { pointMm: n.axis_point, direction: n.axis_vector } }
+                : {}),
+              ...('reference_point' in n ? { inertiaReferencePointMm: n.reference_point } : {}),
+              ...('radius_of_gyration' in n ? { includeAxisRadiusOfGyration: n.radius_of_gyration } : {}),
             })
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'surface',data:surface}
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'surface_measure_trimmed_mass': {
@@ -998,34 +1166,54 @@ export function createOwnNurbsResolver(
               throw new Error('A measurement plane or axis needs both its point and its direction.')
             }
             const report = callGeometryRust<object>('brep_measure_exact_periodic_trim_patch_set_density', {
-              ...(n.principal_axes === undefined ? {} : {includePrincipalAxes:n.principal_axes}),
-              ...(n.probe_point ? {principalAxisProbePointMm:n.probe_point} : {}),
-              ...(n.probe_direction ? {principalAxisProbeDirection:n.probe_direction} : {}),
-              ...(n.balance_tolerance === undefined ? {} : {axisBalanceToleranceMm:n.balance_tolerance}),
-              ...(n.static_unbalance === undefined ? {} : {includeStaticUnbalance:n.static_unbalance}),
-              ...(n.couple_unbalance === undefined ? {} : {includeCoupleUnbalance:n.couple_unbalance}),
-              ...(n.plane_offsets ? {balancePlaneOffsetsMm:n.plane_offsets} : {}),
-              ...(n.plane_tolerances ? {balancePlaneTolerancesKgMm:n.plane_tolerances} : {}),
-              ...(n.weight_radii ? {counterweightRadiiMm:n.weight_radii} : {}),
-              ...(n.weight_mass_limits ? {counterweightMassLimitsKg:n.weight_mass_limits} : {}),
-              ...(n.installed_weights ? {installedCounterweights:n.installed_weights.map(([massBoundsKg,...radialOffsetBoundsMm])=>({massBoundsKg,radialOffsetBoundsMm}))} : {}),
-              surface, includeAxisRadiusOfGyration:n.radius_of_gyration ?? false, contours:n.contours, toleranceMm2:n.tolerance_mm2, toleranceUv:n.tolerance_uv, maxWork:n.max_work,
-              maxSurfaceCells:n.max_surface_cells,maxTrimCells:n.max_trim_cells,
-              componentDensities:n.component_densities.map(([outerContour,lo,hi])=>({outerContour,densityBoundsKgPerMm2:[lo,hi]})),
-              ...(n.plane_point ? {centerOfMassPlane:{pointMm:n.plane_point,normal:n.plane_normal}} : {}),
-              ...(n.axis_point ? {inertiaAxis:{pointMm:n.axis_point,direction:n.axis_vector}} : {}),
-              ...(n.reference_point ? {inertiaReferencePointMm:n.reference_point} : {}),
-              ...(n.moment_tolerance === undefined ? {} : {momentToleranceKgMm2:n.moment_tolerance}),
+              ...(n.principal_axes === undefined ? {} : { includePrincipalAxes: n.principal_axes }),
+              ...(n.probe_point ? { principalAxisProbePointMm: n.probe_point } : {}),
+              ...(n.probe_direction ? { principalAxisProbeDirection: n.probe_direction } : {}),
+              ...(n.balance_tolerance === undefined ? {} : { axisBalanceToleranceMm: n.balance_tolerance }),
+              ...(n.static_unbalance === undefined ? {} : { includeStaticUnbalance: n.static_unbalance }),
+              ...(n.couple_unbalance === undefined ? {} : { includeCoupleUnbalance: n.couple_unbalance }),
+              ...(n.plane_offsets ? { balancePlaneOffsetsMm: n.plane_offsets } : {}),
+              ...(n.plane_tolerances ? { balancePlaneTolerancesKgMm: n.plane_tolerances } : {}),
+              ...(n.weight_radii ? { counterweightRadiiMm: n.weight_radii } : {}),
+              ...(n.weight_mass_limits ? { counterweightMassLimitsKg: n.weight_mass_limits } : {}),
+              ...(n.installed_weights
+                ? {
+                    installedCounterweights: n.installed_weights.map(([massBoundsKg, ...radialOffsetBoundsMm]) => ({
+                      massBoundsKg,
+                      radialOffsetBoundsMm,
+                    })),
+                  }
+                : {}),
+              surface,
+              includeAxisRadiusOfGyration: n.radius_of_gyration ?? false,
+              contours: n.contours,
+              toleranceMm2: n.tolerance_mm2,
+              toleranceUv: n.tolerance_uv,
+              maxWork: n.max_work,
+              maxSurfaceCells: n.max_surface_cells,
+              maxTrimCells: n.max_trim_cells,
+              componentDensities: n.component_densities.map(([outerContour, lo, hi]) => ({
+                outerContour,
+                densityBoundsKgPerMm2: [lo, hi],
+              })),
+              ...(n.plane_point ? { centerOfMassPlane: { pointMm: n.plane_point, normal: n.plane_normal } } : {}),
+              ...(n.axis_point ? { inertiaAxis: { pointMm: n.axis_point, direction: n.axis_vector } } : {}),
+              ...(n.reference_point ? { inertiaReferencePointMm: n.reference_point } : {}),
+              ...(n.moment_tolerance === undefined ? {} : { momentToleranceKgMm2: n.moment_tolerance }),
             })
-            constructionReports[key] = {measurement:{operation:n.op,report}}
-            result = {kind:'surface',data:surface}
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'curve_axial_derivative_peak': {
             const curve = needCurve(n.input)
             const report = callGeometryRust<object>('nurbs_measure_curve_axial_derivative_peak', {
-              curve, direction: n.axis_vector, parameterInterval: n.interval, order: n.order,
-              tolerance: n.tolerance_mm, maxCells: n.max_cells,
+              curve,
+              direction: n.axis_vector,
+              parameterInterval: n.interval,
+              order: n.order,
+              tolerance: n.tolerance_mm,
+              maxCells: n.max_cells,
               ...(n.parameter_tolerance === undefined ? {} : { parameterTolerance: n.parameter_tolerance }),
             })
             constructionReports[key] = { measurement: { operation: n.op, report } }
@@ -1036,28 +1224,28 @@ export function createOwnNurbsResolver(
           case 'surface_seam_g0':
           case 'surface_seam_g1':
           case 'surface_seam_g2': {
-            const {id:_id,op,input,target_geometry,...options} = n
+            const { id: _id, op, input, target_geometry, ...options } = n
             const surface = needSurface(input)
-            const report = callGeometryRust<object>(op,{surface,target:needSurface(target_geometry),...options})
-            constructionReports[key] = {measurement:{operation:op,report}}
-            result = {kind:'surface',data:surface}
+            const report = callGeometryRust<object>(op, { surface, target: needSurface(target_geometry), ...options })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'curve_edit_deviation':
           case 'curve_join_continuity': {
-            const {id:_id,op,input,target_geometry,...options} = n
+            const { id: _id, op, input, target_geometry, ...options } = n
             const curve = needCurve(input)
-            const report = callGeometryRust<object>(op,{curve,target:needCurve(target_geometry),...options})
-            constructionReports[key] = {measurement:{operation:op,report}}
-            result = {kind:'curve',data:curve}
+            const report = callGeometryRust<object>(op, { curve, target: needCurve(target_geometry), ...options })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'curve_self_contacts': {
-            const { id:_id, op, input, ...options } = n
+            const { id: _id, op, input, ...options } = n
             const curve = needCurve(input)
-            const report = callGeometryRust<object>(op,{curve,...options})
-            constructionReports[key] = {measurement:{operation:op,report}}
-            result = {kind:'curve',data:curve}
+            const report = callGeometryRust<object>(op, { curve, ...options })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'bounded_surface_partial_field':
@@ -1074,11 +1262,14 @@ export function createOwnNurbsResolver(
           case 'surface_metric_field':
           case 'bounded_surface_mixed_partial_field':
           case 'surface_mixed_partial_field': {
-            const {id:_id,op,input,return_field,...settings} = n
+            const { id: _id, op, input, return_field, ...settings } = n
             const source = needSurface(input)
-            const {surface,...report} = callGeometryRust<{surface:NurbsSurface;patchCount:number}>(op,{source,...settings})
-            constructionReports[key] = {measurement:{operation:op,report}}
-            result = {kind:'surface',data:return_field ? surface : source}
+            const { surface, ...report } = callGeometryRust<{ surface: NurbsSurface; patchCount: number }>(op, {
+              source,
+              ...settings,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: return_field ? surface : source }
             break
           }
           case 'bounded_curve_derivative_field':
@@ -1091,78 +1282,104 @@ export function createOwnNurbsResolver(
           case 'curve_binormal_field':
           case 'bounded_curve_curvature_squared_field':
           case 'curve_curvature_squared_field': {
-            const {id:_id,op,input,return_field,...settings} = n
+            const { id: _id, op, input, return_field, ...settings } = n
             const source = needCurve(input)
-            const {curve,...report} = callGeometryRust<{curve:NurbsCurve;spanCount:number}>(op,{source,...settings})
-            constructionReports[key] = {measurement:{operation:op,report}}
-            result = {kind:'curve',data:return_field ? curve : source}
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; spanCount: number }>(op, {
+              source,
+              ...settings,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: return_field ? curve : source }
             break
           }
           case 'projective_curve_exact': {
             const source = needCurve(n.input)
-            const {curve,...report} = callGeometryRust<{curve:NurbsCurve;workUsed:number}>(n.op,{source,coefficients:n.coefficients,max_work:n.max_work})
-            constructionReports[key] = {measurement:{operation:n.op,report}}
-            result = {kind:'curve',data:curve}
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; workUsed: number }>(n.op, {
+              source,
+              coefficients: n.coefficients,
+              max_work: n.max_work,
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'projective_surface_exact': {
             const source = needSurface(n.input)
-            const {surface,...report} = callGeometryRust<{surface:NurbsSurface;workUsed:number}>(n.op,{source,coefficients:n.coefficients,max_work:n.max_work})
-            constructionReports[key] = {measurement:{operation:n.op,report}}
-            result = {kind:'surface',data:surface}
+            const { surface, ...report } = callGeometryRust<{ surface: NurbsSurface; workUsed: number }>(n.op, {
+              source,
+              coefficients: n.coefficients,
+              max_work: n.max_work,
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'merge_patch_strip':
           case 'merge_patch_grid':
           case 'inspect_patch_grid': {
-            const {input, inputs, op, id: _id, ...settings} = n
+            const { input, inputs, op, id: _id, ...settings } = n
             const surfaces = [input, ...inputs].map(needSurface)
-            const {surface, ...report} = callGeometryRust<{surface?: NurbsSurface; workUsed: number}>(
-              op, {surfaces, ...settings},
-            )
-            constructionReports[key] = {measurement: {operation: op, report}}
-            result = {kind: 'surface', data: surface ?? surfaces[0]!}
+            const { surface, ...report } = callGeometryRust<{ surface?: NurbsSurface; workUsed: number }>(op, {
+              surfaces,
+              ...settings,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface ?? surfaces[0]! }
             break
           }
           case 'split_tensor_surface':
           case 'tile_tensor_surface': {
-            const {input, op, id: _id, ...settings} = n
-            const {surface, ...report} = callGeometryRust<{surface: NurbsSurface; workUsed: number}>(
-              op, {source: needSurface(input), ...settings},
-            )
-            constructionReports[key] = {measurement: {operation: op, report}}
-            result = {kind: 'surface', data: surface}
+            const { input, op, id: _id, ...settings } = n
+            const { surface, ...report } = callGeometryRust<{ surface: NurbsSurface; workUsed: number }>(op, {
+              source: needSurface(input),
+              ...settings,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'pullback_curve_to_uv': {
-            const {op,id:_id,input,target_geometry,...args}=n
-            const {pcurve,...report}=callGeometryRust<{pcurve:NurbsCurve|null;status:string}>(op,{
-              curve:needCurve(input),surface:needSurface(target_geometry),...args,
+            const { op, id: _id, input, target_geometry, ...args } = n
+            const { pcurve, ...report } = callGeometryRust<{ pcurve: NurbsCurve | null; status: string }>(op, {
+              curve: needCurve(input),
+              surface: needSurface(target_geometry),
+              ...args,
             })
-            constructionReports[key]={measurement:{operation:op,report}}
-            if(!pcurve) throw new Error('Curve lift is unproven: '+report.status)
-            result={kind:'curve',data:pcurve}
+            constructionReports[key] = { measurement: { operation: op, report } }
+            if (!pcurve) throw new Error('Curve lift is unproven: ' + report.status)
+            result = { kind: 'curve', data: pcurve }
             break
           }
           case 'bevel_offset_wire': {
-            const {op,input,distance_mm,tolerance_mm,max_cells,piece}=n
-            const {curves,report}=callGeometryRust<{curves:NurbsCurve[];report:object}>('curve_offset_bevel_wire',{
-              curve:needCurve(input),distance:distance_mm,toleranceMm:tolerance_mm,maxCells:max_cells,
-            })
-            const curve=curves[piece]
-            if(!curve) throw new Error('Offset wire piece index is outside the returned wire')
-            constructionReports[key]={measurement:{operation:op,report:{...report,piece,pieceCount:curves.length}}}
-            result={kind:'curve',data:curve}
+            const { op, input, distance_mm, tolerance_mm, max_cells, piece } = n
+            const { curves, report } = callGeometryRust<{ curves: NurbsCurve[]; report: object }>(
+              'curve_offset_bevel_wire',
+              {
+                curve: needCurve(input),
+                distance: distance_mm,
+                toleranceMm: tolerance_mm,
+                maxCells: max_cells,
+              },
+            )
+            const curve = curves[piece]
+            if (!curve) throw new Error('Offset wire piece index is outside the returned wire')
+            constructionReports[key] = {
+              measurement: { operation: op, report: { ...report, piece, pieceCount: curves.length } },
+            }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'lift_uv_edge': {
             const surface = needSurface(n.target_geometry)
             const source = needCurve(n.input)
-            const {curve, ...report} = callGeometryRust<{curve:NurbsCurve; workUsed:number}>(
-              n.op, {surface, source, piece:n.piece, max_work:n.max_work},
-            )
-            constructionReports[key] = {measurement:{operation:n.op,report}}
-            result = {kind:'curve', data:curve}
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; workUsed: number }>(n.op, {
+              surface,
+              source,
+              piece: n.piece,
+              max_work: n.max_work,
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'check_seam_gap':
@@ -1174,17 +1391,21 @@ export function createOwnNurbsResolver(
           case 'compare_uv_traces':
           case 'compare_uv_tangents': {
             const surface = needSurface(n.input)
-            const args = n.op === 'verify_uv_edge'
-              ? {edge:needCurve(n.target_geometry)}
-              : {right:needSurface(n.target_geometry),right_trace:needCurve(n.inputs[1])}
-            const report=callGeometryRust<object>(n.op,{
-              surface,trace:needCurve(n.inputs[0]),max_work:n.max_work,...args,
-              ...('tolerance_mm' in n ? {tolerance_mm:n.tolerance_mm} : {}),
-              ...('min_cosine_squared' in n ? {min_cosine_squared:n.min_cosine_squared} : {}),
-              ...('parameter_width' in n ? {parameter_width:n.parameter_width} : {}),
+            const args =
+              n.op === 'verify_uv_edge'
+                ? { edge: needCurve(n.target_geometry) }
+                : { right: needSurface(n.target_geometry), right_trace: needCurve(n.inputs[1]) }
+            const report = callGeometryRust<object>(n.op, {
+              surface,
+              trace: needCurve(n.inputs[0]),
+              max_work: n.max_work,
+              ...args,
+              ...('tolerance_mm' in n ? { tolerance_mm: n.tolerance_mm } : {}),
+              ...('min_cosine_squared' in n ? { min_cosine_squared: n.min_cosine_squared } : {}),
+              ...('parameter_width' in n ? { parameter_width: n.parameter_width } : {}),
             })
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'surface',data:surface}
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'affine_clock_curve':
@@ -1200,12 +1421,13 @@ export function createOwnNurbsResolver(
           case 'mobius_bezier_curve':
           case 'mobius_spline_curve':
           case 'fit_mobius_curve': {
-            const {op, input, id: _id, ...settings} = n
-            const {curve, ...report} = callGeometryRust<{curve: NurbsCurve; workUsed: number}>(
-              op, {source: needCurve(input), ...settings},
-            )
-            constructionReports[key] = {measurement: {operation: op, report}}
-            result = {kind: 'curve', data: curve}
+            const { op, input, id: _id, ...settings } = n
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; workUsed: number }>(op, {
+              source: needCurve(input),
+              ...settings,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'affine_clock_surface':
@@ -1214,12 +1436,13 @@ export function createOwnNurbsResolver(
           case 'mobius_bezier_surface':
           case 'mobius_spline_surface':
           case 'fit_mobius_surface': {
-            const {op, input, id: _id, ...settings} = n
-            const {surface, ...report} = callGeometryRust<{surface: NurbsSurface; workUsed: number}>(
-              op, {source: needSurface(input), ...settings},
-            )
-            constructionReports[key] = {measurement: {operation: op, report}}
-            result = {kind: 'surface', data: surface}
+            const { op, input, id: _id, ...settings } = n
+            const { surface, ...report } = callGeometryRust<{ surface: NurbsSurface; workUsed: number }>(op, {
+              source: needSurface(input),
+              ...settings,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'relayout_trim_surface':
@@ -1232,17 +1455,27 @@ export function createOwnNurbsResolver(
           case 'transpose_trim_piece':
           case 'remap_trim_piece':
           case 'reclock_trim_piece': {
-            const {input, loops, op, id: _id, ...settings} = n
-            const args = {source: needSurface(input), loops: loops.map(loop => loop.map(needCurve)), ...settings}
-            if (op === 'reclock_trim_piece' || op === 'relayout_trim_piece' || op === 'affine_trim_piece' || op === 'transpose_trim_piece' || op === 'remap_trim_piece') {
-              const {curve, ...report} = callGeometryRust<{curve: NurbsCurve; workUsed: number}>(op,args)
-              constructionReports[key] = {measurement:{operation:op,report}}
-              result = {kind:'curve',data:curve}
+            const { input, loops, op, id: _id, ...settings } = n
+            const args = { source: needSurface(input), loops: loops.map(loop => loop.map(needCurve)), ...settings }
+            if (
+              op === 'reclock_trim_piece' ||
+              op === 'relayout_trim_piece' ||
+              op === 'affine_trim_piece' ||
+              op === 'transpose_trim_piece' ||
+              op === 'remap_trim_piece'
+            ) {
+              const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; workUsed: number }>(op, args)
+              constructionReports[key] = { measurement: { operation: op, report } }
+              result = { kind: 'curve', data: curve }
             } else {
-              const {surface, ...report} = callGeometryRust<{surface: NurbsSurface; trimLoops?: NurbsCurve[][]; workUsed: number}>(op,args)
-              if (report.trimLoops) transferredTrimLoops.set(key,report.trimLoops)
-              constructionReports[key] = {measurement:{operation:op,report}}
-              result = {kind:'surface',data:surface}
+              const { surface, ...report } = callGeometryRust<{
+                surface: NurbsSurface
+                trimLoops?: NurbsCurve[][]
+                workUsed: number
+              }>(op, args)
+              if (report.trimLoops) transferredTrimLoops.set(key, report.trimLoops)
+              constructionReports[key] = { measurement: { operation: op, report } }
+              result = { kind: 'surface', data: surface }
             }
             break
           }
@@ -1252,10 +1485,14 @@ export function createOwnNurbsResolver(
           case 'classify_path_membership':
           case 'bound_overlap_lengths':
           case 'recover_overlap_paths': {
-            const {id:_id,op,input,inputs,...settings}=n
-            const {model,...report}=callGeometryRust<{model:NurbsBrep;workUsed:number}>(op,{source:needBrep(input),others:inputs.map(needBrep),...settings})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            const { id: _id, op, input, inputs, ...settings } = n
+            const { model, ...report } = callGeometryRust<{ model: NurbsBrep; workUsed: number }>(op, {
+              source: needBrep(input),
+              others: inputs.map(needBrep),
+              ...settings,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'build_expanded_plane_solid':
@@ -1320,43 +1557,58 @@ export function createOwnNurbsResolver(
           case 'discover_section_rims':
           case 'attach_bounded_rims':
           case 'discover_bounded_rims': {
-            const {id:_id,op,input,...settings}=n
-            const {model,...report}=callGeometryRust<{model:NurbsBrep;workUsed:number}>(op,{source:needBrep(input),...settings,...(n.op==='measure_polyhedral_axis_gap'?{target:needBrep(n.target_geometry)}:{})})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            const { id: _id, op, input, ...settings } = n
+            const { model, ...report } = callGeometryRust<{ model: NurbsBrep; workUsed: number }>(op, {
+              source: needBrep(input),
+              ...settings,
+              ...(n.op === 'measure_polyhedral_axis_gap' ? { target: needBrep(n.target_geometry) } : {}),
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'expanded_section_sheets':
           case 'section_brep_sheets':
           case 'bounded_section_brep_sheets': {
-            const {id:_id,op,input,inputs,loops,...settings}=n
-            const rings=[[input,...inputs],...loops].map(r=>r.map(needCurve))
-            const {model,...report}=callGeometryRust<{model:NurbsBrep;workUsed:number}>(op,{rings,...settings})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            const { id: _id, op, input, inputs, loops, ...settings } = n
+            const rings = [[input, ...inputs], ...loops].map(r => r.map(needCurve))
+            const { model, ...report } = callGeometryRust<{ model: NurbsBrep; workUsed: number }>(op, {
+              rings,
+              ...settings,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'cap_section_wire':
           case 'cap_section_holes':
           case 'arrange_section_caps': {
-            const {id:_id,op,input,inputs,...settings}=n
-            const rings=[[input,...inputs],...('loops' in n?n.loops:[])].map(r=>r.map(needCurve))
-            const {surface,...report}=callGeometryRust<{surface:NurbsSurface;trimLoops:NurbsCurve[][];workUsed:number}>(op,{...settings,rings})
-            transferredTrimLoops.set(key,report.trimLoops)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { id: _id, op, input, inputs, ...settings } = n
+            const rings = [[input, ...inputs], ...('loops' in n ? n.loops : [])].map(r => r.map(needCurve))
+            const { surface, ...report } = callGeometryRust<{
+              surface: NurbsSurface
+              trimLoops: NurbsCurve[][]
+              workUsed: number
+            }>(op, { ...settings, rings })
+            transferredTrimLoops.set(key, report.trimLoops)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'exact_wire_area':
           case 'bound_wire_moments':
           case 'exact_wire_mass':
           case 'exact_wire_inertia': {
-            const curve=needCurve(n.input)
-            const report=callGeometryRust<object>(n.op,{outer:[curve,...n.inputs.map(needCurve)],
-              holes:'loops' in n ? n.loops.map(r=>r.map(needCurve)) : [],
-              ...(n.op==='bound_wire_moments'?{chart_origin:n.chart_origin,moment_tolerances:n.moment_tolerances,max_cells:n.max_cells}:{max_work:n.max_work})})
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'curve',data:curve}
+            const curve = needCurve(n.input)
+            const report = callGeometryRust<object>(n.op, {
+              outer: [curve, ...n.inputs.map(needCurve)],
+              holes: 'loops' in n ? n.loops.map(r => r.map(needCurve)) : [],
+              ...(n.op === 'bound_wire_moments'
+                ? { chart_origin: n.chart_origin, moment_tolerances: n.moment_tolerances, max_cells: n.max_cells }
+                : { max_work: n.max_work }),
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'bound_world_face_mass':
@@ -1372,42 +1624,69 @@ export function createOwnNurbsResolver(
           case 'planar_boundary_distance':
           case 'planar_material_distance':
           case 'signed_planar_face_area': {
-            const surface=needSurface(n.input)
-            const report=callGeometryRust<object>(n.op,{source:surface,loops:n.loops.map(r=>r.map(needCurve)),
-              ...('tolerance_mm' in n ? {tolerance_mm:n.tolerance_mm,max_cells:n.max_cells} : {}),
-              ...('parameter_width' in n ? {parameter_width:n.parameter_width} : {}),
-              ...('ray_direction' in n ? {ray_direction:n.ray_direction} : {}),
-              ...('query_point' in n ? {query_point:n.query_point} : {}),
-              ...('max_winding_cells' in n ? {tolerance_uv:n.tolerance_uv,max_winding_cells:n.max_winding_cells} : {}),
-              ...('moment_tolerances' in n ? {chart_origin:n.chart_origin,moment_tolerances:n.moment_tolerances,max_cells:n.max_cells} : {}),
-              ...(n.op === 'signed_planar_face_area' ? {tolerance_mm2:n.tolerance_mm2,max_cells:n.max_cells} : {}),max_work:n.max_work})
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'surface',data:surface}
+            const surface = needSurface(n.input)
+            const report = callGeometryRust<object>(n.op, {
+              source: surface,
+              loops: n.loops.map(r => r.map(needCurve)),
+              ...('tolerance_mm' in n ? { tolerance_mm: n.tolerance_mm, max_cells: n.max_cells } : {}),
+              ...('parameter_width' in n ? { parameter_width: n.parameter_width } : {}),
+              ...('ray_direction' in n ? { ray_direction: n.ray_direction } : {}),
+              ...('query_point' in n ? { query_point: n.query_point } : {}),
+              ...('max_winding_cells' in n
+                ? { tolerance_uv: n.tolerance_uv, max_winding_cells: n.max_winding_cells }
+                : {}),
+              ...('moment_tolerances' in n
+                ? { chart_origin: n.chart_origin, moment_tolerances: n.moment_tolerances, max_cells: n.max_cells }
+                : {}),
+              ...(n.op === 'signed_planar_face_area' ? { tolerance_mm2: n.tolerance_mm2, max_cells: n.max_cells } : {}),
+              max_work: n.max_work,
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'project_planar_wire':
           case 'lift_planar_wire': {
-            const grouping=n.op === 'project_planar_wire' ? {
-              others:n.inputs.map(needSurface), contour_counts:n.contour_counts,patch_index:n.patch_index,
-            } : {}
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve;workUsed:number}>(n.op,{
-              source:needSurface(n.input),loops:n.loops.map(r=>r.map(needCurve)),
-              loop_index:n.loop_index,piece:n.piece,max_work:n.max_work,...grouping,
+            const grouping =
+              n.op === 'project_planar_wire'
+                ? {
+                    others: n.inputs.map(needSurface),
+                    contour_counts: n.contour_counts,
+                    patch_index: n.patch_index,
+                  }
+                : {}
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; workUsed: number }>(n.op, {
+              source: needSurface(n.input),
+              loops: n.loops.map(r => r.map(needCurve)),
+              loop_index: n.loop_index,
+              piece: n.piece,
+              max_work: n.max_work,
+              ...grouping,
             })
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'curve',data:curve}
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'material_segment_curve':
           case 'store_section_edge':
           case 'optimize_section_edge':
           case 'store_section_edges': {
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve;workUsed:number}>(n.op,{
-              source:needSurface(n.input),right:needSurface(n.target_geometry),loops:n.loops.map(r=>r.map(needCurve)),
-              left_loop_count:n.left_loop_count,...('endpoint_tolerance' in n ? {endpoint_tolerance:n.endpoint_tolerance} : {parameter_width:n.parameter_width}),tolerance_uv:n.tolerance_uv,
-              max_winding_cells:n.max_winding_cells,edge_index:n.edge_index,tolerance_mm:n.tolerance_mm,max_work:n.max_work})
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'curve',data:curve}
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; workUsed: number }>(n.op, {
+              source: needSurface(n.input),
+              right: needSurface(n.target_geometry),
+              loops: n.loops.map(r => r.map(needCurve)),
+              left_loop_count: n.left_loop_count,
+              ...('endpoint_tolerance' in n
+                ? { endpoint_tolerance: n.endpoint_tolerance }
+                : { parameter_width: n.parameter_width }),
+              tolerance_uv: n.tolerance_uv,
+              max_winding_cells: n.max_winding_cells,
+              edge_index: n.edge_index,
+              tolerance_mm: n.tolerance_mm,
+              max_work: n.max_work,
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'classify_section_gaps':
@@ -1422,140 +1701,198 @@ export function createOwnNurbsResolver(
           case 'refine_boundary_section':
           case 'resolve_boundary_section':
           case 'bound_boundary_section': {
-            const surface=needSurface(n.input)
-            const report=callGeometryRust<object>(n.op,{source:surface,right:needSurface(n.target_geometry),
-              loops:n.loops.map(r=>r.map(needCurve)),left_loop_count:n.left_loop_count,max_work:n.max_work,
-              ...('max_winding_cells' in n ? {tolerance_uv:n.tolerance_uv,max_winding_cells:n.max_winding_cells} : {}),
-              ...('endpoint_tolerance' in n ? {endpoint_tolerance:n.endpoint_tolerance} : {}),
-              ...('max_passes' in n ? {max_passes:n.max_passes} : {}),
-              ...('xyz_tolerance' in n ? {xyz_tolerance:n.xyz_tolerance} : {}),
-              ...('parameter_width' in n ? {parameter_width:n.parameter_width} : {})})
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'surface',data:surface}
+            const surface = needSurface(n.input)
+            const report = callGeometryRust<object>(n.op, {
+              source: surface,
+              right: needSurface(n.target_geometry),
+              loops: n.loops.map(r => r.map(needCurve)),
+              left_loop_count: n.left_loop_count,
+              max_work: n.max_work,
+              ...('max_winding_cells' in n
+                ? { tolerance_uv: n.tolerance_uv, max_winding_cells: n.max_winding_cells }
+                : {}),
+              ...('endpoint_tolerance' in n ? { endpoint_tolerance: n.endpoint_tolerance } : {}),
+              ...('max_passes' in n ? { max_passes: n.max_passes } : {}),
+              ...('xyz_tolerance' in n ? { xyz_tolerance: n.xyz_tolerance } : {}),
+              ...('parameter_width' in n ? { parameter_width: n.parameter_width } : {}),
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'classify_face_section':
           case 'clip_plane_section':
           case 'build_plane_section_segments': {
-            const surface=needSurface(n.input)
-            const report=callGeometryRust<object>(n.op,{source:surface,right:needSurface(n.target_geometry),
-              loops:n.loops.map(r=>r.map(needCurve)),left_loop_count:n.left_loop_count,parameter_width:n.parameter_width,
-              tolerance_uv:n.tolerance_uv,max_winding_cells:n.max_winding_cells,max_work:n.max_work})
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'surface',data:surface}
+            const surface = needSurface(n.input)
+            const report = callGeometryRust<object>(n.op, {
+              source: surface,
+              right: needSurface(n.target_geometry),
+              loops: n.loops.map(r => r.map(needCurve)),
+              left_loop_count: n.left_loop_count,
+              parameter_width: n.parameter_width,
+              tolerance_uv: n.tolerance_uv,
+              max_winding_cells: n.max_winding_cells,
+              max_work: n.max_work,
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'intersect_support_planes': {
-            const surface=needSurface(n.input)
-            const report=callGeometryRust<object>(n.op,{source:surface,right:needSurface(n.target_geometry),max_work:n.max_work})
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'surface',data:surface}
+            const surface = needSurface(n.input)
+            const report = callGeometryRust<object>(n.op, {
+              source: surface,
+              right: needSurface(n.target_geometry),
+              max_work: n.max_work,
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'active_surface_hull':
           case 'project_plane_chart':
           case 'lift_plane_chart':
           case 'shared_plane_chart': {
-            const args = n.op === 'shared_plane_chart' ? {others:n.inputs.map(needSurface),patch_index:n.patch_index}
-              : n.op === 'lift_plane_chart' ? {edited:needSurface(n.target_geometry)} : {}
-            const {surface,...report} = callGeometryRust<{surface:NurbsSurface;workUsed:number}>(n.op,{
-              source:needSurface(n.input),max_work:n.max_work,...args,
+            const args =
+              n.op === 'shared_plane_chart'
+                ? { others: n.inputs.map(needSurface), patch_index: n.patch_index }
+                : n.op === 'lift_plane_chart'
+                  ? { edited: needSurface(n.target_geometry) }
+                  : {}
+            const { surface, ...report } = callGeometryRust<{ surface: NurbsSurface; workUsed: number }>(n.op, {
+              source: needSurface(n.input),
+              max_work: n.max_work,
+              ...args,
             })
-            constructionReports[key] = {measurement:{operation:n.op,report}}
-            result = {kind:'surface',data:surface}
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'compress_tensor_surface':
           case 'compress_tensor_surface_batch': {
-            const settings = n.op === 'compress_tensor_surface'
-              ? {source: needSurface(n.input)}
-              : {surfaces: [n.input, ...n.inputs].map(needSurface), patch_index: n.patch_index}
-            const {surface, ...report} = callGeometryRust<{surface: NurbsSurface; workUsed: number}>(
-              n.op, {...settings, max_work: n.max_work},
-            )
-            constructionReports[key] = {measurement: {operation: n.op, report}}
-            result = {kind: 'surface', data: surface}
+            const settings =
+              n.op === 'compress_tensor_surface'
+                ? { source: needSurface(n.input) }
+                : { surfaces: [n.input, ...n.inputs].map(needSurface), patch_index: n.patch_index }
+            const { surface, ...report } = callGeometryRust<{ surface: NurbsSurface; workUsed: number }>(n.op, {
+              ...settings,
+              max_work: n.max_work,
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'surface_gap_pair_distance': {
-            const {op, id: _id, input, target_geometry, ...settings} = n
+            const { op, id: _id, input, target_geometry, ...settings } = n
             const surface = needSurface(input)
             const target = needSurface(target_geometry)
-            const report = callGeometryRust<object>(op, {surface, target, ...settings})
-            constructionReports[key] = {measurement: {operation: op, report}}
-            result = {kind: 'surface', data: surface}
+            const report = callGeometryRust<object>(op, { surface, target, ...settings })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'rolling_ball_fillet_surface':
           case 'variable_radius_fillet_surface': {
-            const {op,id:_id,input,target_geometry,...settings}=n
-            const {surface,...report}=callGeometryRust<{surface:NurbsSurface|null;failure:{detail:string}|null}>(
-              op,{surface:needSurface(input),target:needSurface(target_geometry),...settings})
+            const { op, id: _id, input, target_geometry, ...settings } = n
+            const { surface, ...report } = callGeometryRust<{
+              surface: NurbsSurface | null
+              failure: { detail: string } | null
+            }>(op, { surface: needSurface(input), target: needSurface(target_geometry), ...settings })
             if (!surface) throw new Error(report.failure?.detail ?? 'Could not construct the rolling-ball surface')
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'profile_spring_surface':
           case 'sphere_envelope_surface': {
-            const {op,id:_id,input}=n
-            const args = n.op === 'profile_spring_surface'
-              ? {profile:needCurve(input),center:n.center,radius:n.radius,height:n.height,turns:n.turns,
-                 phase_degrees:n.phase_degrees,tolerance_mm:n.tolerance_mm,max_spans:n.max_spans}
-              : {path:needCurve(input),radius_curve:needCurve(n.target_geometry),normal:n.normal,
-                 tolerance_mm:n.tolerance_mm,max_patches:n.max_patches,max_domain_cells:n.max_domain_cells}
-            const {patches,...report}=callGeometryRust<{patches:NurbsSurface[]}>(op,args)
-            if (!patches.length) throw new Error('Could not prove the sphere envelope domain: '+JSON.stringify(report))
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'patches',data:{patches,faceIds:patches.map((_,i)=>i)}}
+            const { op, id: _id, input } = n
+            const args =
+              n.op === 'profile_spring_surface'
+                ? {
+                    profile: needCurve(input),
+                    center: n.center,
+                    radius: n.radius,
+                    height: n.height,
+                    turns: n.turns,
+                    phase_degrees: n.phase_degrees,
+                    tolerance_mm: n.tolerance_mm,
+                    max_spans: n.max_spans,
+                  }
+                : {
+                    path: needCurve(input),
+                    radius_curve: needCurve(n.target_geometry),
+                    normal: n.normal,
+                    tolerance_mm: n.tolerance_mm,
+                    max_patches: n.max_patches,
+                    max_domain_cells: n.max_domain_cells,
+                  }
+            const { patches, ...report } = callGeometryRust<{ patches: NurbsSurface[] }>(op, args)
+            if (!patches.length)
+              throw new Error('Could not prove the sphere envelope domain: ' + JSON.stringify(report))
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'patches', data: { patches, faceIds: patches.map((_, i) => i) } }
             break
           }
           case 'blend_surface_boundaries': {
-            const {op,id:_id,input,target_geometry,...settings}=n
-            const {patches,...report}=callGeometryRust<{patches:NurbsSurface[]}>(op,{surface:needSurface(input),target:needSurface(target_geometry),...settings})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'patches',data:{patches,faceIds:patches.map((_,i)=>i)}}
+            const { op, id: _id, input, target_geometry, ...settings } = n
+            const { patches, ...report } = callGeometryRust<{ patches: NurbsSurface[] }>(op, {
+              surface: needSurface(input),
+              target: needSurface(target_geometry),
+              ...settings,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'patches', data: { patches, faceIds: patches.map((_, i) => i) } }
             break
           }
           case 'offset_nurbs_surface': {
-            const {op,id:_id,input,...settings}=n
-            const {surface,...report}=callGeometryRust<{surface:NurbsSurface}>(op,{surface:needSurface(input),...settings})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { op, id: _id, input, ...settings } = n
+            const { surface, ...report } = callGeometryRust<{ surface: NurbsSurface }>(op, {
+              surface: needSurface(input),
+              ...settings,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'order_boundary_contacts': {
-            const {op,input,clocks,isolate,max_work}=n
-            const surface=needSurface(input)
-            const report=callGeometryRust<object>(op,{clocks,isolate,max_work})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { op, input, clocks, isolate, max_work } = n
+            const surface = needSurface(input)
+            const report = callGeometryRust<object>(op, { clocks, isolate, max_work })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'inspect_surface_intersection': {
-            const {op,input,target_geometry}=n
-            const surface=needSurface(input)
-            const report=callGeometryRust<object>(op,{surface,target:needSurface(target_geometry)})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { op, input, target_geometry } = n
+            const surface = needSurface(input)
+            const report = callGeometryRust<object>(op, { surface, target: needSurface(target_geometry) })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'trace_geodesic': {
-            const {op,id:_id,input,return_field,...settings}=n
-            const surface=needSurface(input)
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve|null;stop:string}>(op,{surface,...settings,return_field})
-            constructionReports[key]={measurement:{operation:op,report}}
-            if(return_field && !curve) throw new Error('Geodesic has no usable path: '+report.stop)
-            result=curve ? {kind:'curve',data:curve} : {kind:'surface',data:surface}
+            const { op, id: _id, input, return_field, ...settings } = n
+            const surface = needSurface(input)
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve | null; stop: string }>(op, {
+              surface,
+              ...settings,
+              return_field,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            if (return_field && !curve) throw new Error('Geodesic has no usable path: ' + report.stop)
+            result = curve ? { kind: 'curve', data: curve } : { kind: 'surface', data: surface }
             break
           }
           case 'surface_gap_world_polyline': {
-            const {op,id:_id,input,return_field,...settings}=n
-            const surface=needSurface(input)
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve|null;worldErrorUpperMm:number[]|null}>(op,{surface,...settings,return_field})
-            constructionReports[key]={measurement:{operation:op,report}}
-            if(return_field && !curve) throw new Error('The selected cell has no certified world polyline')
-            result=return_field && curve ? {kind:'curve',data:curve} : {kind:'surface',data:surface}
+            const { op, id: _id, input, return_field, ...settings } = n
+            const surface = needSurface(input)
+            const { curve, ...report } = callGeometryRust<{
+              curve: NurbsCurve | null
+              worldErrorUpperMm: number[] | null
+            }>(op, { surface, ...settings, return_field })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            if (return_field && !curve) throw new Error('The selected cell has no certified world polyline')
+            result = return_field && curve ? { kind: 'curve', data: curve } : { kind: 'surface', data: surface }
             break
           }
           case 'surface_umbilic_cells':
@@ -1578,48 +1915,63 @@ export function createOwnNurbsResolver(
           case 'surface_cell_interpolation_error':
           case 'surface_triangle_interpolation_error':
           case 'surface_grid_interpolation_error': {
-            const {op,input,id:_id,...settings}=n
-            const surface=needSurface(input)
-            const report=callGeometryRust<object>(op,{surface,...settings})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { op, input, id: _id, ...settings } = n
+            const surface = needSurface(input)
+            const report = callGeometryRust<object>(op, { surface, ...settings })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'surface_quadric_support': {
             const surface = needSurface(n.input)
-            const report = callGeometryRust<object>(n.op,{surface,quadric:n.quadric,max_work:n.max_work,max_cells:n.max_cells})
-            constructionReports[key] = {measurement:{operation:n.op,report}}
-            result = {kind:'surface',data:surface}
+            const report = callGeometryRust<object>(n.op, {
+              surface,
+              quadric: n.quadric,
+              max_work: n.max_work,
+              max_cells: n.max_cells,
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'surface_self_contacts':
           case 'surface_span_regularity': {
             const surface = needSurface(n.input)
-            const report = n.op === 'surface_self_contacts'
-              ? callGeometryRust<object>('nurbs_surface_self_intersection_audit',{surface,maxSpans:n.max_spans})
-              : callGeometryRust<object>(n.op,{surface,max_cells:n.max_cells})
-            constructionReports[key] = {measurement:{operation:n.op,report}}
-            result = {kind:'surface',data:surface}
+            const report =
+              n.op === 'surface_self_contacts'
+                ? callGeometryRust<object>('nurbs_surface_self_intersection_audit', { surface, maxSpans: n.max_spans })
+                : callGeometryRust<object>(n.op, { surface, max_cells: n.max_cells })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'surface_ray_hits': {
-            const {id:_id,op,input,...parameters} = n
+            const { id: _id, op, input, ...parameters } = n
             const surface = needSurface(input)
-            const report = callGeometryRust<object>(op, {surface,...parameters})
-            constructionReports[key] = {measurement:{operation:op,report}}
-            result = {kind:'surface',data:surface}
+            const report = callGeometryRust<object>(op, { surface, ...parameters })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'curve_plane_roots':
           case 'curve_pair_crossings':
           case 'curve_plane_chart_crossings': {
             const curve = needCurve(n.input)
-            const parameters = n.op === 'curve_plane_roots'
-              ? {plane_normal:n.plane_normal, plane_offset_mm:n.plane_offset_mm, parameter_tolerance:n.parameter_tolerance}
-              : {target:n.op==='curve_pair_crossings' ? needCurve(n.target_geometry) : needSurface(n.target_geometry), tolerance_mm:n.tolerance_mm}
-            const report = callGeometryRust<object>(n.op,{curve,...parameters,max_cells:n.max_cells})
-            constructionReports[key] = {measurement:{operation:n.op,report}}
-            result = {kind:'curve',data:curve}
+            const parameters =
+              n.op === 'curve_plane_roots'
+                ? {
+                    plane_normal: n.plane_normal,
+                    plane_offset_mm: n.plane_offset_mm,
+                    parameter_tolerance: n.parameter_tolerance,
+                  }
+                : {
+                    target:
+                      n.op === 'curve_pair_crossings' ? needCurve(n.target_geometry) : needSurface(n.target_geometry),
+                    tolerance_mm: n.tolerance_mm,
+                  }
+            const report = callGeometryRust<object>(n.op, { curve, ...parameters, max_cells: n.max_cells })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'minimum_variable_scene_gap':
@@ -1742,31 +2094,43 @@ export function createOwnNurbsResolver(
           case 'inspect_timed_knot_jumps':
           case 'inspect_motion_join':
           case 'inspect_motion_chain': {
-            const curve=needCurve(n.input)
-            let report:object
-            if('inputs' in n){
-              const {id:_id,input:_input,inputs,op,...parameters}=n
-              report=callGeometryRust<object>(op,{curves:[curve,...inputs.map(id=>needCurve(id))],...parameters})
-            }else{
-              const {id:_id,input:_input,op,...parameters}=n
-              report=callGeometryRust<object>(op,{curve,...parameters})
+            const curve = needCurve(n.input)
+            let report: object
+            if ('inputs' in n) {
+              const { id: _id, input: _input, inputs, op, ...parameters } = n
+              report = callGeometryRust<object>(op, {
+                curves: [curve, ...inputs.map(id => needCurve(id))],
+                ...parameters,
+              })
+            } else {
+              const { id: _id, input: _input, op, ...parameters } = n
+              report = callGeometryRust<object>(op, { curve, ...parameters })
             }
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'curve',data:curve}
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'curve_curvature_torsion': {
             const curve = needCurve(n.input)
-            const report = callGeometryRust<object>(n.op, {curve, parameter:n.parameter, query_side:n.query_side ?? 'automatic'})
-            constructionReports[key] = { measurement:{operation:n.op,report} }
-            result = {kind:'curve',data:curve}
+            const report = callGeometryRust<object>(n.op, {
+              curve,
+              parameter: n.parameter,
+              query_side: n.query_side ?? 'automatic',
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'surface_principal_curvatures': {
             const surface = needSurface(n.input)
-            const report = callGeometryRust<object>(n.op, {surface, uv:n.uv, u_side:n.u_side ?? 'automatic', v_side:n.v_side ?? 'automatic'})
-            constructionReports[key] = { measurement:{operation:n.op,report} }
-            result = {kind:'surface',data:surface}
+            const report = callGeometryRust<object>(n.op, {
+              surface,
+              uv: n.uv,
+              u_side: n.u_side ?? 'automatic',
+              v_side: n.v_side ?? 'automatic',
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'store_periodic_curve':
@@ -1776,10 +2140,13 @@ export function createOwnNurbsResolver(
           case 'trim_periodic_curve':
           case 'trim_periodic_turns':
           case 'partition_periodic_curve': {
-            const {id:_id,op,input,...parameters}=n
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve;domain:number[];workUsed:number}>(op,{source:needCurve(input),...parameters})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            const { id: _id, op, input, ...parameters } = n
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; domain: number[]; workUsed: number }>(
+              op,
+              { source: needCurve(input), ...parameters },
+            )
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'join_affine_c1':
@@ -1790,10 +2157,14 @@ export function createOwnNurbsResolver(
           case 'compact_join_seam':
           case 'compare_parametric_seam':
           case 'compare_geometric_seam': {
-            const left=needCurve(n.input)
-            const {curve,...report}=callGeometryRust<{curve?:NurbsCurve;workUsed:number}>(n.op,{left,right:needCurve(n.target_geometry),max_work:n.max_work})
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'curve',data:curve??left}
+            const left = needCurve(n.input)
+            const { curve, ...report } = callGeometryRust<{ curve?: NurbsCurve; workUsed: number }>(n.op, {
+              left,
+              right: needCurve(n.target_geometry),
+              max_work: n.max_work,
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'curve', data: curve ?? left }
             break
           }
           case 'join_projective_chain':
@@ -1801,22 +2172,32 @@ export function createOwnNurbsResolver(
           case 'close_projective_chain':
           case 'merge_weighted_curves':
           case 'merge_weighted_chain': {
-            const ids = n.op === 'merge_weighted_curves' ? [n.input,n.target_geometry] : [n.input,...n.inputs]
-            const {curve,...report} = callGeometryRust<{curve:NurbsCurve;domain:number[];workUsed:number}>(n.op,{curves:ids.map(id=>needCurve(id)),max_work:n.max_work})
-            constructionReports[key] = {measurement:{operation:n.op,report}}
-            result = {kind:'curve',data:curve}
+            const ids = n.op === 'merge_weighted_curves' ? [n.input, n.target_geometry] : [n.input, ...n.inputs]
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; domain: number[]; workUsed: number }>(
+              n.op,
+              { curves: ids.map(id => needCurve(id)), max_work: n.max_work },
+            )
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'merge_curve_exact': {
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve;seam:number}>(n.op,{left:needCurve(n.input),right:needCurve(n.target_geometry)})
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'curve',data:curve}
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve; seam: number }>(n.op, {
+              left: needCurve(n.input),
+              right: needCurve(n.target_geometry),
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'merge_surface_exact': {
-            const {surface,...report}=callGeometryRust<{surface:NurbsSurface;seam:number}>(n.op,{left:needSurface(n.input),right:needSurface(n.target_geometry),direction:n.direction})
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'surface',data:surface}
+            const { surface, ...report } = callGeometryRust<{ surface: NurbsSurface; seam: number }>(n.op, {
+              left: needSurface(n.input),
+              right: needSurface(n.target_geometry),
+              direction: n.direction,
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'curve_nearest_point':
@@ -1826,24 +2207,37 @@ export function createOwnNurbsResolver(
           case 'surface_pair_distance': {
             const surfaceInput = n.op === 'surface_nearest_point' || n.op === 'surface_pair_distance'
             const source = surfaceInput
-              ? { kind:'surface' as const, data:needSurface(n.input) }
-              : { kind:'curve' as const, data:needCurve(n.input) }
-            const options = { toleranceMm:n.tolerance_mm, maxCells:n.max_cells }
-            const report = 'probe_point' in n
-              ? callGeometryRust<object>(n.op, { geometry:source.data, point:n.probe_point, ...options })
-              : callGeometryRust<object>(n.op === 'curve_pair_distance' ? 'curve_distance' :
-                  n.op === 'surface_pair_distance' ? 'surface_distance' : n.op, {
-                    a:source.data, b:n.op === 'curve_pair_distance' ? needCurve(n.target_geometry) : needSurface(n.target_geometry), ...options,
-                  })
-            constructionReports[key] = { measurement:{operation:n.op,report} }
+              ? { kind: 'surface' as const, data: needSurface(n.input) }
+              : { kind: 'curve' as const, data: needCurve(n.input) }
+            const options = { toleranceMm: n.tolerance_mm, maxCells: n.max_cells }
+            const report =
+              'probe_point' in n
+                ? callGeometryRust<object>(n.op, { geometry: source.data, point: n.probe_point, ...options })
+                : callGeometryRust<object>(
+                    n.op === 'curve_pair_distance'
+                      ? 'curve_distance'
+                      : n.op === 'surface_pair_distance'
+                        ? 'surface_distance'
+                        : n.op,
+                    {
+                      a: source.data,
+                      b: n.op === 'curve_pair_distance' ? needCurve(n.target_geometry) : needSurface(n.target_geometry),
+                      ...options,
+                    },
+                  )
+            constructionReports[key] = { measurement: { operation: n.op, report } }
             result = source
             break
           }
           case 'surface_area_bounds': {
             const surface = needSurface(n.input)
-            const report = callGeometryRust<object>(n.op, { surface, tolerance_mm2:n.tolerance_mm2, max_cells:n.max_cells })
-            constructionReports[key] = { measurement: { operation:n.op, report } }
-            result = { kind:'surface', data:surface }
+            const report = callGeometryRust<object>(n.op, {
+              surface,
+              tolerance_mm2: n.tolerance_mm2,
+              max_cells: n.max_cells,
+            })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'curve_length_bounds':
@@ -1851,9 +2245,9 @@ export function createOwnNurbsResolver(
           case 'curve_divide_by_length': {
             const { id: _id, op, input, ...options } = n
             const curve = needCurve(input)
-            const report = callGeometryRust<object>(op, {curve, ...options})
-            constructionReports[key] = { measurement: { operation:op, report } }
-            result = { kind:'curve', data:curve }
+            const report = callGeometryRust<object>(op, { curve, ...options })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'curve_measure_directional_travel':
@@ -1863,7 +2257,10 @@ export function createOwnNurbsResolver(
             const report = callGeometryRust<object>(
               batch ? 'nurbs_measure_curve_directional_travel_batch' : 'nurbs_measure_curve_directional_travel',
               {
-                curve, direction: n.axis_vector, maxCells: n.max_cells, toleranceMm: n.tolerance_mm,
+                curve,
+                direction: n.axis_vector,
+                maxCells: n.max_cells,
+                toleranceMm: n.tolerance_mm,
                 ...(batch ? { parameterIntervals: n.intervals } : { parameterInterval: n.interval }),
                 ...(n.reverse_limit === undefined ? {} : { reverseLimitMm: n.reverse_limit }),
               },
@@ -2050,7 +2447,14 @@ export function createOwnNurbsResolver(
             break
           }
           case 'corrugated_bellows': {
-            const patches = corrugatedBellows(n.center, n.mean_radius, n.amplitude, n.height, n.radial_thickness, n.periods)
+            const patches = corrugatedBellows(
+              n.center,
+              n.mean_radius,
+              n.amplitude,
+              n.height,
+              n.radial_thickness,
+              n.periods,
+            )
             result = { kind: 'patches', data: { patches, faceIds: patches.map((_, i) => i) } }
             break
           }
@@ -2063,7 +2467,10 @@ export function createOwnNurbsResolver(
             break
           }
           case 'cubic_wave_surface':
-            result = { kind: 'surface', data: cubicWaveNurbsSurface(n.origin, n.width, n.length, n.amplitude, n.periods) }
+            result = {
+              kind: 'surface',
+              data: cubicWaveNurbsSurface(n.origin, n.width, n.length, n.amplitude, n.periods),
+            }
             break
           case 'catenoid_surface': {
             const approximation = approximateCatenoidNurbsSurface(
@@ -2241,24 +2648,27 @@ export function createOwnNurbsResolver(
             break
           }
           case 'brep_section_blade': {
-            const {op,blade_stations}=n
-            const {model,...report}=callGeometryRust<{model:NurbsBrep}>(op,{blade_stations})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            const { op, blade_stations } = n
+            const { model, ...report } = callGeometryRust<{ model: NurbsBrep }>(op, { blade_stations })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'wing_loft_surface': {
-            const {op,id:_id,inputs,...args}=n
-            const {surface,...report}=callGeometryRust<{surface:NurbsSurface}>(op,{profiles:inputs.map(needCurve),...args})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { op, id: _id, inputs, ...args } = n
+            const { surface, ...report } = callGeometryRust<{ surface: NurbsSurface }>(op, {
+              profiles: inputs.map(needCurve),
+              ...args,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'approximate_function_surface': {
-            const {op,id:_id,...args}=n
-            const {surface,...report}=callGeometryRust<{surface:NurbsSurface}>(op,args)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { op, id: _id, ...args } = n
+            const { surface, ...report } = callGeometryRust<{ surface: NurbsSurface }>(op, args)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'formula_surface':
@@ -2645,8 +3055,10 @@ export function createOwnNurbsResolver(
             break
           }
           case 'brep_rational_loft':
-            result = { kind: 'brep', data: createRationalBrepSectionLoft(n.sections.map(section =>
-              section.map(loop => loop.map(needCurve)))) }
+            result = {
+              kind: 'brep',
+              data: createRationalBrepSectionLoft(n.sections.map(section => section.map(loop => loop.map(needCurve)))),
+            }
             break
           case 'brep_natural_loft':
             result = {
@@ -2933,47 +3345,71 @@ export function createOwnNurbsResolver(
             break
           case 'radial_cam_profile':
           case 'radial_cam_walls': {
-            const {id:_id,op,...args}=n
-            const {curves,...report}=callGeometryRust<{curves:NurbsCurve[];spans:number;stop:string;maxSampledErrorMm:number;maxSampledPressureAngleRadians:number;sampledUndercut:boolean}>('radial_cam_profile',args)
-            constructionReports[key]={measurement:{operation:op,report:{...report,pieces:curves.length}}}
-            if (n.op==='radial_cam_profile') {
-              const curve=curves[n.piece]
+            const { id: _id, op, ...args } = n
+            const { curves, ...report } = callGeometryRust<{
+              curves: NurbsCurve[]
+              spans: number
+              stop: string
+              maxSampledErrorMm: number
+              maxSampledPressureAngleRadians: number
+              sampledUndercut: boolean
+            }>('radial_cam_profile', args)
+            constructionReports[key] = { measurement: { operation: op, report: { ...report, pieces: curves.length } } }
+            if (n.op === 'radial_cam_profile') {
+              const curve = curves[n.piece]
               if (!curve) throw new Error('Cam profile piece outside the generated range')
-              result={kind:'curve',data:curve}
+              result = { kind: 'curve', data: curve }
             } else {
-              const patches=curves.map(curve=>extrudeNurbsCurve(curve,n.vector))
-              result={kind:'patches',data:{patches,faceIds:patches.map((_,i)=>i)}}
+              const patches = curves.map(curve => extrudeNurbsCurve(curve, n.vector))
+              result = { kind: 'patches', data: { patches, faceIds: patches.map((_, i) => i) } }
             }
             break
           }
           case 'rack_profile':
           case 'brep_rack': {
-            const {id:_id,op,...spec}=n
-            const {model,curve,...report}=callGeometryRust<{model:NurbsBrep|null;curve:NurbsCurve;pitchMm:number;widthMm:number;toothThicknessAtPitchMm:number;toothCentersMm:number[]}>(op,spec)
-            constructionReports[key]={measurement:{operation:op,report}}
-            if (op==='rack_profile') result={kind:'curve',data:curve}
+            const { id: _id, op, ...spec } = n
+            const { model, curve, ...report } = callGeometryRust<{
+              model: NurbsBrep | null
+              curve: NurbsCurve
+              pitchMm: number
+              widthMm: number
+              toothThicknessAtPitchMm: number
+              toothCentersMm: number[]
+            }>(op, spec)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            if (op === 'rack_profile') result = { kind: 'curve', data: curve }
             else {
               if (!model) throw new Error('Missing extruded rack body')
-              result={kind:'brep',data:model}
+              result = { kind: 'brep', data: model }
             }
             break
           }
           case 'finite_za_worm':
           case 'finite_za_wheel': {
-            const {id:_id,op,...spec}=n
-            const {model,...report} = op === 'finite_za_wheel' && resolveWheel
-              ? resolveWheel(key, spec)
-              : callGeometryRust<{model:NurbsBrep;wallErrorUpperMm:number;solidGeometryCertified:boolean}>(op, spec)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            const { id: _id, op, ...spec } = n
+            const { model, ...report } =
+              op === 'finite_za_wheel' && resolveWheel
+                ? resolveWheel(key, spec)
+                : callGeometryRust<{ model: NurbsBrep; wallErrorUpperMm: number; solidGeometryCertified: boolean }>(
+                    op,
+                    spec,
+                  )
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'finite_external_thread':
           case 'finite_internal_thread': {
-            const {id:_id,op,...spec}=n
-            const {model,...report}=callGeometryRust<{model:NurbsBrep;patchErrorUpperMm:number;axialErrorBandUpperMm:number;boundaryAgreement:boolean;originalWallCount:number}>(op,spec)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            const { id: _id, op, ...spec } = n
+            const { model, ...report } = callGeometryRust<{
+              model: NurbsBrep
+              patchErrorUpperMm: number
+              axialErrorBandUpperMm: number
+              boundaryAgreement: boolean
+              originalWallCount: number
+            }>(op, spec)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'step_ray_crossings':
@@ -2990,12 +3426,12 @@ export function createOwnNurbsResolver(
           case 'step_clearance_checks':
           case 'step_minimum_clearance':
           case 'step_polyhedral_sections': {
-            const {id:_id,input,op,...parameters}=n
-            const step=requireStepFile(input)
-            const {model,...report}=callGeometryRust<{model:NurbsBrep}>(op,{...parameters,step})
-            sharedStepFiles.set(key,step)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            const { id: _id, input, op, ...parameters } = n
+            const step = requireStepFile(input)
+            const { model, ...report } = callGeometryRust<{ model: NurbsBrep }>(op, { ...parameters, step })
+            sharedStepFiles.set(key, step)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'step_cut_stock':
@@ -3010,12 +3446,12 @@ export function createOwnNurbsResolver(
           case 'step_interference_material':
           case 'step_interference_groups':
           case 'step_group_interferences': {
-            const {id:_id,input,op,...parameters}=n
-            const step=requireStepFile(input)
-            const {model,...report}=callGeometryRust<{model:NurbsBrep}>(op,{...parameters,step})
-            if(op==='step_interference_groups')sharedStepFiles.set(key,step)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            const { id: _id, input, op, ...parameters } = n
+            const step = requireStepFile(input)
+            const { model, ...report } = callGeometryRust<{ model: NurbsBrep }>(op, { ...parameters, step })
+            if (op === 'step_interference_groups') sharedStepFiles.set(key, step)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'eccentric_bore_stock':
@@ -3034,20 +3470,31 @@ export function createOwnNurbsResolver(
           case 'spur_mounting_window':
           case 'planet_tip_separation':
           case 'spinner_layout_counts': {
-            const {id:_id,input,op,...options}=n
-            const body=needBrep(input)
-            const sourceKey=measuredGearSources.get(input) ?? input
-            const gearSpec=(id:string)=>{
-              const gear=nodes.get(measuredGearSources.get(id) ?? id)
-              if(gear?.op!=='brep_gear')throw new Error('Spur gear inspection requires a brep_gear definition')
-              return {module:gear.module,teeth:gear.teeth,pressure:gear.pressure_angle,
-                helix:gear.helix_angle,herringbone:gear.herringbone,internal:gear.internal,clearance:gear.clearance,backlash:gear.backlash}
+            const { id: _id, input, op, ...options } = n
+            const body = needBrep(input)
+            const sourceKey = measuredGearSources.get(input) ?? input
+            const gearSpec = (id: string) => {
+              const gear = nodes.get(measuredGearSources.get(id) ?? id)
+              if (gear?.op !== 'brep_gear') throw new Error('Spur gear inspection requires a brep_gear definition')
+              return {
+                module: gear.module,
+                teeth: gear.teeth,
+                pressure: gear.pressure_angle,
+                helix: gear.helix_angle,
+                herringbone: gear.herringbone,
+                internal: gear.internal,
+                clearance: gear.clearance,
+                backlash: gear.backlash,
+              }
             }
-            const report=callGeometryRust<object>(op,{...options,gear:gearSpec(sourceKey),
-              ...('target_geometry' in options && {mate:gearSpec(options.target_geometry)})})
-            measuredGearSources.set(key,sourceKey)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:body}
+            const report = callGeometryRust<object>(op, {
+              ...options,
+              gear: gearSpec(sourceKey),
+              ...('target_geometry' in options && { mate: gearSpec(options.target_geometry) }),
+            })
+            measuredGearSources.set(key, sourceKey)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: body }
             break
           }
           case 'compress_profile_curve':
@@ -3062,22 +3509,28 @@ export function createOwnNurbsResolver(
           case 'assemble_projected_profile':
           case 'assemble_oblique_profile':
           case 'assemble_spatial_profile': {
-            const {id:_id,op,input,...parameters}=n
-            const curves=[needCurve(input),...('inputs' in parameters?parameters.inputs.map(id=>needCurve(id)):[])]
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve}>(op,{...parameters,curves})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            const { id: _id, op, input, ...parameters } = n
+            const curves = [
+              needCurve(input),
+              ...('inputs' in parameters ? parameters.inputs.map(id => needCurve(id)) : []),
+            ]
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve }>(op, { ...parameters, curves })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'spatial_contour_sets_distance':
           case 'closest_spatial_contours':
           case 'inspect_spatial_clearances':
           case 'prove_spatial_clearance_along': {
-            const {id:_id,op,input,...parameters}=n
-            const curves=[needCurve(input),...('inputs' in parameters?parameters.inputs.map(id=>needCurve(id)):[])]
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve}>(op,{...parameters,curves})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            const { id: _id, op, input, ...parameters } = n
+            const curves = [
+              needCurve(input),
+              ...('inputs' in parameters ? parameters.inputs.map(id => needCurve(id)) : []),
+            ]
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve }>(op, { ...parameters, curves })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'edit_profile_sector':
@@ -3089,11 +3542,14 @@ export function createOwnNurbsResolver(
           case 'discover_profile_sectors':
           case 'restore_lossless_sector':
           case 'restore_bidirectional_sector': {
-            const {id:_id,op,input,...parameters}=n
-            const curves=[needCurve(input),...('inputs' in parameters?parameters.inputs.map(id=>needCurve(id)):[])]
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve}>(op,{...parameters,curves})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            const { id: _id, op, input, ...parameters } = n
+            const curves = [
+              needCurve(input),
+              ...('inputs' in parameters ? parameters.inputs.map(id => needCurve(id)) : []),
+            ]
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve }>(op, { ...parameters, curves })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'make_step_assembly':
@@ -3109,14 +3565,20 @@ export function createOwnNurbsResolver(
           case 'step_material_area':
           case 'step_principal_inertia':
           case 'step_mass_properties': {
-            const {id:_id,input,op,...parameters}=n
-            const source='inputs' in parameters
-              ? {models:[input,...parameters.inputs].map(id=>needBrep(id))}
-              : {step:requireStepFile(input)}
-            const {model,step,...report}=callGeometryRust<{model:NurbsBrep;step:string|null;definitionCount:number;occurrenceCount:number}>(op,{...parameters,...source})
-            if(step)sharedStepFiles.set(key,step)
-            constructionReports[key]={measurement:{operation:op,report:{...report,...(step && {step})}}}
-            result={kind:'brep',data:model}
+            const { id: _id, input, op, ...parameters } = n
+            const source =
+              'inputs' in parameters
+                ? { models: [input, ...parameters.inputs].map(id => needBrep(id)) }
+                : { step: requireStepFile(input) }
+            const { model, step, ...report } = callGeometryRust<{
+              model: NurbsBrep
+              step: string | null
+              definitionCount: number
+              occurrenceCount: number
+            }>(op, { ...parameters, ...source })
+            if (step) sharedStepFiles.set(key, step)
+            constructionReports[key] = { measurement: { operation: op, report: { ...report, ...(step && { step }) } } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'move_step_group':
@@ -3133,34 +3595,59 @@ export function createOwnNurbsResolver(
           case 'append_step_assembly':
           case 'deduplicate_step_parts':
           case 'extract_step_instances': {
-            const {id:_id,op,...parameters}=n
-            const step='step_text' in parameters ? parameters.step_text : requireStepFile(parameters.input)
-            const target='target_geometry' in parameters ? parameters.target_geometry : undefined
-            const additional=target ? (op==='append_step_assembly' ? {otherStep:requireStepFile(target)} : {model:needBrep(target)}) : {}
-            const {model,step:output,...report}=callGeometryRust<{model:NurbsBrep;step:string;definitionCount:number;occurrenceCount:number}>(op==='open_step_file'?'read_shared_step':op,{...Object.fromEntries(Object.entries(parameters).filter(([k])=>k!=='step_text')),...additional,step})
-            const attachment=op==='open_step_file'?step:output
-            sharedStepFiles.set(key,attachment)
-            constructionReports[key]={measurement:{operation:op,report:{...report,step:attachment}}}
-            result={kind:'brep',data:model}
+            const { id: _id, op, ...parameters } = n
+            const step = 'step_text' in parameters ? parameters.step_text : requireStepFile(parameters.input)
+            const target = 'target_geometry' in parameters ? parameters.target_geometry : undefined
+            const additional = target
+              ? op === 'append_step_assembly'
+                ? { otherStep: requireStepFile(target) }
+                : { model: needBrep(target) }
+              : {}
+            const {
+              model,
+              step: output,
+              ...report
+            } = callGeometryRust<{ model: NurbsBrep; step: string; definitionCount: number; occurrenceCount: number }>(
+              op === 'open_step_file' ? 'read_shared_step' : op,
+              {
+                ...Object.fromEntries(Object.entries(parameters).filter(([k]) => k !== 'step_text')),
+                ...additional,
+                step,
+              },
+            )
+            const attachment = op === 'open_step_file' ? step : output
+            sharedStepFiles.set(key, attachment)
+            constructionReports[key] = { measurement: { operation: op, report: { ...report, step: attachment } } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'planet_gear_occurrences':
           case 'planet_occurrences_step':
           case 'planetary_gear_set_step': {
-            const {id:_id,op,pressure_angle,helix_angle,...spec}=n
-            const {model,...report}=callGeometryRust<{model:NurbsBrep;step:string|null;placements:number[][][]}>(op,{
-              ...spec,pressureAngle:pressure_angle,helixAngle:helix_angle,
+            const { id: _id, op, pressure_angle, helix_angle, ...spec } = n
+            const { model, ...report } = callGeometryRust<{
+              model: NurbsBrep
+              step: string | null
+              placements: number[][][]
+            }>(op, {
+              ...spec,
+              pressureAngle: pressure_angle,
+              helixAngle: helix_angle,
             })
-            if(report.step)sharedStepFiles.set(key,report.step)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            if (report.step) sharedStepFiles.set(key, report.step)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'verified_bevel_gear': {
-            const {id:_id,op,...spec}=n
-            const {model,...report}=callGeometryRust<{model:NurbsBrep;worldErrorUpperMm:number;solidGeometryCertified:boolean}>(op,spec)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            const { id: _id, op, ...spec } = n
+            const { model, ...report } = callGeometryRust<{
+              model: NurbsBrep
+              worldErrorUpperMm: number
+              solidGeometryCertified: boolean
+            }>(op, spec)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'name_step_parts':
@@ -3172,15 +3659,22 @@ export function createOwnNurbsResolver(
           case 'name_step_variant':
           case 'append_named_parts':
           case 'consolidate_named_parts':
-          case 'compare_parts_lists':
-          {
-            const {id:_id,input,op,...args}=n
-            const target='target_geometry' in args?args.target_geometry:undefined
-            const extra=target?(op==='name_step_variant'?{model:needBrep(target)}:{otherStep:requireStepFile(target)}):{}
-            const {model,...report}=callGeometryRust<{model:NurbsBrep;step:string}>(op,{...args,step:requireStepFile(input),...extra})
-            sharedStepFiles.set(key,report.step)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+          case 'compare_parts_lists': {
+            const { id: _id, input, op, ...args } = n
+            const target = 'target_geometry' in args ? args.target_geometry : undefined
+            const extra = target
+              ? op === 'name_step_variant'
+                ? { model: needBrep(target) }
+                : { otherStep: requireStepFile(target) }
+              : {}
+            const { model, ...report } = callGeometryRust<{ model: NurbsBrep; step: string }>(op, {
+              ...args,
+              step: requireStepFile(input),
+              ...extra,
+            })
+            sharedStepFiles.set(key, report.step)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'measure_bearing_inertia':
@@ -3191,18 +3685,18 @@ export function createOwnNurbsResolver(
           case 'affine_assembly_mass':
           case 'subtract_assembly_mass':
           case 'add_assembly_point_mass': {
-            const {id:_id,input,op,...args}=n
-            const model=needBrep(input)
-            const massProperties=(node:string)=>{
+            const { id: _id, input, op, ...args } = n
+            const model = needBrep(input)
+            const massProperties = (node: string) => {
               get(node)
-              const upstream=constructionReports[node]
-              if(!upstream || !('measurement' in upstream)) throw new Error('Select a STEP branch mass measurement')
-              return (upstream.measurement as {report:object}).report
+              const upstream = constructionReports[node]
+              if (!upstream || !('measurement' in upstream)) throw new Error('Select a STEP branch mass measurement')
+              return (upstream.measurement as { report: object }).report
             }
-            const other='target_geometry' in args?{component:massProperties(args.target_geometry)}:{}
-            const report=callGeometryRust<object>(op,{...args,...other,properties:massProperties(input)})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            const other = 'target_geometry' in args ? { component: massProperties(args.target_geometry) } : {}
+            const report = callGeometryRust<object>(op, { ...args, ...other, properties: massProperties(input) })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'group_step_parts':
@@ -3213,189 +3707,245 @@ export function createOwnNurbsResolver(
           case 'move_step_branch':
           case 'step_branch_parts':
           case 'step_branch_bounds':
-          case 'step_branch_mass':
-          {
-            const {id:_id,input,op,...args}=n
-            const target='target_geometry' in args ? {model:needBrep(args.target_geometry)} : {}
-            const {model,...report}=callGeometryRust<{model:NurbsBrep;step:string}>(op,{...args,...target,step:requireStepFile(input)})
-            sharedStepFiles.set(key,report.step)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+          case 'step_branch_mass': {
+            const { id: _id, input, op, ...args } = n
+            const target = 'target_geometry' in args ? { model: needBrep(args.target_geometry) } : {}
+            const { model, ...report } = callGeometryRust<{ model: NurbsBrep; step: string }>(op, {
+              ...args,
+              ...target,
+              step: requireStepFile(input),
+            })
+            sharedStepFiles.set(key, report.step)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'export_iges_body': {
-            const model=needBrep(n.input)
-            const {text,...report}=callGeometryRust<{text:string}>('brep_nurbs_export_iges_v2',{model})
-            igesFiles.set(key,text)
-            constructionReports[key]={measurement:{operation:n.op,report:{...report,iges:text}}}
-            result={kind:'brep',data:model}
+            const model = needBrep(n.input)
+            const { text, ...report } = callGeometryRust<{ text: string }>('brep_nurbs_export_iges_v2', { model })
+            igesFiles.set(key, text)
+            constructionReports[key] = { measurement: { operation: n.op, report: { ...report, iges: text } } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'open_iges_curve': {
-            const curve=callGeometryRust<NurbsCurve>('import_iges_curve',{
-              text:n.iges_text,directory_entry:n.directory_entry,
+            const curve = callGeometryRust<NurbsCurve>('import_iges_curve', {
+              text: n.iges_text,
+              directory_entry: n.directory_entry,
             })
-            constructionReports[key]={measurement:{operation:n.op,report:{
-              domain:[curve.knots[curve.degree],curve.knots[curve.controlPoints.length]],
-              periodic:curve.periodic ?? false,
-              weights:curve.weights,
-            }}}
-            result={kind:'curve',data:curve}
+            constructionReports[key] = {
+              measurement: {
+                operation: n.op,
+                report: {
+                  domain: [curve.knots[curve.degree], curve.knots[curve.controlPoints.length]],
+                  periodic: curve.periodic ?? false,
+                  weights: curve.weights,
+                },
+              },
+            }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'open_iges_surface': {
-            const surface=callGeometryRust<NurbsSurface>('import_iges_surface',{
-              text:n.iges_text,directory_entry:n.directory_entry,
+            const surface = callGeometryRust<NurbsSurface>('import_iges_surface', {
+              text: n.iges_text,
+              directory_entry: n.directory_entry,
             })
-            constructionReports[key]={measurement:{operation:n.op,report:{
-              domainU:[surface.knotsU[surface.degreeU],surface.knotsU[surface.controlPoints.length]],
-              domainV:[surface.knotsV[surface.degreeV],surface.knotsV[surface.controlPoints[0]!.length]],
-              periodicU:surface.periodicU ?? false,periodicV:surface.periodicV ?? false,
-              weights:surface.weights,
-            }}}
-            result={kind:'surface',data:surface}
+            constructionReports[key] = {
+              measurement: {
+                operation: n.op,
+                report: {
+                  domainU: [surface.knotsU[surface.degreeU], surface.knotsU[surface.controlPoints.length]],
+                  domainV: [surface.knotsV[surface.degreeV], surface.knotsV[surface.controlPoints[0]!.length]],
+                  periodicU: surface.periodicU ?? false,
+                  periodicV: surface.periodicV ?? false,
+                  weights: surface.weights,
+                },
+              },
+            }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'open_iges_file':
           case 'reopen_iges_body': {
-            if(n.op==='reopen_iges_body') get(n.input)
-            const text=n.op==='open_iges_file'?n.iges_text:igesFiles.get(n.input)
-            if(text===undefined) throw new Error('Select an exported IGES body')
-            const {model,...report}=callGeometryRust<{model:NurbsBrep}>('brep_nurbs_import_iges_v2',{text})
-            constructionReports[key]={measurement:{operation:n.op,report}}
-            result={kind:'brep',data:model}
+            if (n.op === 'reopen_iges_body') get(n.input)
+            const text = n.op === 'open_iges_file' ? n.iges_text : igesFiles.get(n.input)
+            if (text === undefined) throw new Error('Select an exported IGES body')
+            const { model, ...report } = callGeometryRust<{ model: NurbsBrep }>('brep_nurbs_import_iges_v2', { text })
+            constructionReports[key] = { measurement: { operation: n.op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'inspect_patch_closure': {
-            const {op,id:_id,input,inputs,...options}=n
-            const model=needBrep(input)
-            const report=callGeometryRust<object>(op,{models:[model,...inputs.map(needBrep)],...options})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            const { op, id: _id, input, inputs, ...options } = n
+            const model = needBrep(input)
+            const report = callGeometryRust<object>(op, { models: [model, ...inputs.map(needBrep)], ...options })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'sew_periodic_source_face': {
-            const {op,id:_id,input,loops,...options}=n
-            const surface=needSurface(input)
-            const report=callGeometryRust<object>(op,{surface,loops:loops.map(wire=>wire.map(needCurve)),...options})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { op, id: _id, input, loops, ...options } = n
+            const surface = needSurface(input)
+            const report = callGeometryRust<object>(op, {
+              surface,
+              loops: loops.map(wire => wire.map(needCurve)),
+              ...options,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'assemble_owned_trimmed_shell': {
-            const {op,id:_id,input,...options}=n
-            const {model,...report}=callGeometryRust<{model:NurbsBrep|null;closure:string}>(
-              op,{model:needBrep(input),...options})
-            if (!model) throw new Error('Could not admit the authored trimmed shell: '+JSON.stringify(report))
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            const { op, id: _id, input, ...options } = n
+            const { model, ...report } = callGeometryRust<{ model: NurbsBrep | null; closure: string }>(op, {
+              model: needBrep(input),
+              ...options,
+            })
+            if (!model) throw new Error('Could not admit the authored trimmed shell: ' + JSON.stringify(report))
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'thicken_nurbs_patch': {
-            const {op,id:_id,input,...options}=n
-            const {model,...report}=callGeometryRust<{model:NurbsBrep|null;stop:string}>(op,{surface:needSurface(input),...options})
-            constructionReports[key]={measurement:{operation:op,report}}
-            if(!model) throw new Error('NURBS patch thickening unresolved: '+report.stop)
-            result={kind:'brep',data:model}
+            const { op, id: _id, input, ...options } = n
+            const { model, ...report } = callGeometryRust<{ model: NurbsBrep | null; stop: string }>(op, {
+              surface: needSurface(input),
+              ...options,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            if (!model) throw new Error('NURBS patch thickening unresolved: ' + report.stop)
+            result = { kind: 'brep', data: model }
             break
           }
           case 'inspect_shell_orientation': {
-            const {op,id:_id,input,...options}=n
-            const model=needBrep(input)
-            const report=callGeometryRust<object>(op,{model,...options})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            const { op, id: _id, input, ...options } = n
+            const model = needBrep(input)
+            const report = callGeometryRust<object>(op, { model, ...options })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'compress_brep_faces':
           case 'compress_brep_edge': {
-            const {id:_id,input,op,...args}=n
-            const {model,...report}=callGeometryRust<{model:NurbsBrep}>(op,{...args,model:needBrep(input)})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model}
+            const { id: _id, input, op, ...args } = n
+            const { model, ...report } = callGeometryRust<{ model: NurbsBrep }>(op, { ...args, model: needBrep(input) })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model }
             break
           }
           case 'compact_body_step':
           case 'compact_product_step': {
-            const {id:_id,input,op,...settings}=n
-            const model=needBrep(input)
-            const report=callGeometryRust<{step:string}>(op,{model,...settings})
-            sharedStepFiles.set(key,report.step)
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model,stepText:report.step}
+            const { id: _id, input, op, ...settings } = n
+            const model = needBrep(input)
+            const report = callGeometryRust<{ step: string }>(op, { model, ...settings })
+            sharedStepFiles.set(key, report.step)
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model, stepText: report.step }
             break
           }
           case 'piecewise_axis_radius':
           case 'cap_edge_pcurve': {
-            const {id:_id,input,op,...args}=n
-            const surface=needSurface(input)
-            const edge='target_geometry' in args?{edge:needCurve(args.target_geometry)}:{}
-            const report=callGeometryRust<object>(op,{...args,surface,...edge})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'surface',data:surface}
+            const { id: _id, input, op, ...args } = n
+            const surface = needSurface(input)
+            const edge = 'target_geometry' in args ? { edge: needCurve(args.target_geometry) } : {}
+            const report = callGeometryRust<object>(op, { ...args, surface, ...edge })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'surface', data: surface }
             break
           }
           case 'bore_wall_faces':
           case 'transfer_cap_loop':
           case 'replace_bore_wall':
           case 'cut_bore_cylinder': {
-            const {id:_id,input,op,...args}=n
-            const source=needBrep(input)
-            const surface='target_geometry' in args?{surface:needSurface(args.target_geometry)}:{}
-            const {model,...report}=callGeometryRust<{model?:NurbsBrep}>(op,{...args,model:source,...surface})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'brep',data:model??source}
+            const { id: _id, input, op, ...args } = n
+            const source = needBrep(input)
+            const surface = 'target_geometry' in args ? { surface: needSurface(args.target_geometry) } : {}
+            const { model, ...report } = callGeometryRust<{ model?: NurbsBrep }>(op, {
+              ...args,
+              model: source,
+              ...surface,
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'brep', data: model ?? source }
             break
           }
           case 'certified_profile_edit': {
-            const {id:_id,input,inputs,loops,op,...options}=n
-            const {curve,...report}=callGeometryRust<{curve:NurbsCurve}>(op,{
-              ...options,curves:[needCurve(input),...inputs.map(needCurve)],loops:loops.map(wire=>wire.map(needCurve))})
-            constructionReports[key]={measurement:{operation:op,report}}
-            result={kind:'curve',data:curve}
+            const { id: _id, input, inputs, loops, op, ...options } = n
+            const { curve, ...report } = callGeometryRust<{ curve: NurbsCurve }>(op, {
+              ...options,
+              curves: [needCurve(input), ...inputs.map(needCurve)],
+              loops: loops.map(wire => wire.map(needCurve)),
+            })
+            constructionReports[key] = { measurement: { operation: op, report } }
+            result = { kind: 'curve', data: curve }
             break
           }
           case 'verified_gear_edit':
           case 'edited_gear_step': {
-            const {id:_id,op,input,...options}=n
-            const gear=nodes.get(input)
-            if(gear?.op!=='brep_gear') throw new Error('Select a gear definition for tooth editing')
-            const {model,step,...report}=callGeometryRust<{model:NurbsBrep;step:string|null}>(op,{
-              ...options,module:gear.module,teeth:gear.teeth,height:gear.height,
-              pressureAngle:gear.pressure_angle,helixAngle:gear.helix_angle,herringbone:gear.herringbone,
-              bore:gear.bore,internal:gear.internal,rimWidth:gear.rim_width,clearance:gear.clearance,backlash:gear.backlash})
-            if(step) sharedStepFiles.set(key,step)
-            constructionReports[key]={measurement:{operation:op,report:step?{...report,step}:report}}
-            result={kind:'brep',data:model,...(step?{stepText:step}:{})}
+            const { id: _id, op, input, ...options } = n
+            const gear = nodes.get(input)
+            if (gear?.op !== 'brep_gear') throw new Error('Select a gear definition for tooth editing')
+            const { model, step, ...report } = callGeometryRust<{ model: NurbsBrep; step: string | null }>(op, {
+              ...options,
+              module: gear.module,
+              teeth: gear.teeth,
+              height: gear.height,
+              pressureAngle: gear.pressure_angle,
+              helixAngle: gear.helix_angle,
+              herringbone: gear.herringbone,
+              bore: gear.bore,
+              internal: gear.internal,
+              rimWidth: gear.rim_width,
+              clearance: gear.clearance,
+              backlash: gear.backlash,
+            })
+            if (step) sharedStepFiles.set(key, step)
+            constructionReports[key] = { measurement: { operation: op, report: step ? { ...report, step } : report } }
+            result = { kind: 'brep', data: model, ...(step ? { stepText: step } : {}) }
             break
           }
           case 'brep_gear': {
             const spec = {
-                module: n.module,
-                teeth: n.teeth,
-                height: n.height,
-                pressureAngle: n.pressure_angle,
-                helixAngle: n.helix_angle,
-                herringbone: n.herringbone,
-                bore: n.bore,
-                internal: n.internal,
-                rimWidth: n.rim_width,
-                clearance: n.clearance,
-                backlash: n.backlash,
+              module: n.module,
+              teeth: n.teeth,
+              height: n.height,
+              pressureAngle: n.pressure_angle,
+              helixAngle: n.helix_angle,
+              herringbone: n.herringbone,
+              bore: n.bore,
+              internal: n.internal,
+              rimWidth: n.rim_width,
+              clearance: n.clearance,
+              backlash: n.backlash,
             }
             const inspect = n.inspect_spans || n.span_count !== undefined || n.measured_span_mm !== undefined
-            const span = inspect ? callGeometryRust<{counts:number[]; nominalWidthMm:[number,number]|null; inferredThinningMm:[number,number]|null}>('brep_nurbs_gear_span', {
-              ...spec,
-              ...(n.span_count !== undefined && {spanCount:n.span_count}),
-              ...(n.measured_span_mm && {measuredSpanMm:n.measured_span_mm}),
-            }) : undefined
+            const span = inspect
+              ? callGeometryRust<{
+                  counts: number[]
+                  nominalWidthMm: [number, number] | null
+                  inferredThinningMm: [number, number] | null
+                }>('brep_nurbs_gear_span', {
+                  ...spec,
+                  ...(n.span_count !== undefined && { spanCount: n.span_count }),
+                  ...(n.measured_span_mm && { measuredSpanMm: n.measured_span_mm }),
+                })
+              : undefined
             if (n.verified_profile) {
-              const {model,...report}=callGeometryRust<{model:NurbsBrep;profileErrorUpperMm:number;idealWallErrorUpperMm:number;profileWinding:number[];solidGeometryCertified:boolean}>('brep_nurbs_verified_gear',spec)
-              result={kind:'brep',data:model}
-              constructionReports[key]={measurement:{operation:'brep_nurbs_verified_gear',report:{...report,...span}}}
+              const { model, ...report } = callGeometryRust<{
+                model: NurbsBrep
+                profileErrorUpperMm: number
+                idealWallErrorUpperMm: number
+                profileWinding: number[]
+                solidGeometryCertified: boolean
+              }>('brep_nurbs_verified_gear', spec)
+              result = { kind: 'brep', data: model }
+              constructionReports[key] = {
+                measurement: { operation: 'brep_nurbs_verified_gear', report: { ...report, ...span } },
+              }
             } else {
-              result={kind:'brep',data:createBrepGear(spec)}
-              if (span) constructionReports[key]={measurement:{operation:'brep_nurbs_gear_span',report:span}}
+              result = { kind: 'brep', data: createBrepGear(spec) }
+              if (span) constructionReports[key] = { measurement: { operation: 'brep_nurbs_gear_span', report: span } }
             }
             break
           }
@@ -3561,7 +4111,13 @@ export function createOwnNurbsResolver(
           case 'brep_tessellate': {
             const input = get(n.input)
             if (input.kind !== 'brep') throw new Error('Expected a B-rep model')
-            result = { kind: 'mesh', data: input.displayMesh?.segments === n.segments ? input.displayMesh.mesh : tessellateNurbsBrep(input.data, n.segments) }
+            result = {
+              kind: 'mesh',
+              data:
+                input.displayMesh?.segments === n.segments
+                  ? input.displayMesh.mesh
+                  : tessellateNurbsBrep(input.data, n.segments),
+            }
             break
           }
           case 'surface_extrude':
@@ -3616,22 +4172,28 @@ export function createOwnNurbsResolver(
             }
             const surface = needSurface(n.input)
             const rings = transferredTrimLoops.get(n.input)
-            const sampleRing = (ring: NurbsCurve[]) => ring.flatMap(curve => {
-              const start = curve.knots[curve.degree]!
-              const end = curve.knots[curve.controlPoints.length]!
-              const spans = curve.knots.slice(curve.degree, curve.controlPoints.length)
-                .filter(t => t >= start && t < end)
-              const parameters = new Set(spans)
-              if (curve.degree > 1) {
-                for (let i = 0; i < n.trim_segments; i++) {
-                  parameters.add(start + (end - start) * i / n.trim_segments)
+            const sampleRing = (ring: NurbsCurve[]) =>
+              ring.flatMap(curve => {
+                const start = curve.knots[curve.degree]!
+                const end = curve.knots[curve.controlPoints.length]!
+                const spans = curve.knots
+                  .slice(curve.degree, curve.controlPoints.length)
+                  .filter(t => t >= start && t < end)
+                const parameters = new Set(spans)
+                if (curve.degree > 1) {
+                  for (let i = 0; i < n.trim_segments; i++) {
+                    parameters.add(start + ((end - start) * i) / n.trim_segments)
+                  }
                 }
-              }
-              return evaluateNurbsCurvePoints(curve, [...parameters].sort((a,b) => a-b))
-            })
+                return evaluateNurbsCurvePoints(
+                  curve,
+                  [...parameters].sort((a, b) => a - b),
+                )
+              })
             const trim = n.trim_curves
               ? { outer: sample(n.trim_curves.outer), holes: n.trim_curves.holes.map(sample) }
-              : n.trim ?? (rings ? {outer:sampleRing(rings[0]!),holes:rings.slice(1).map(sampleRing)} : undefined)
+              : (n.trim ??
+                (rings ? { outer: sampleRing(rings[0]!), holes: rings.slice(1).map(sampleRing) } : undefined))
             result = {
               kind: 'mesh',
               data: tessellateNurbsSurface(surface, {

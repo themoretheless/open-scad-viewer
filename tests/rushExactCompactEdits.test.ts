@@ -14,17 +14,19 @@ it('preserves the strip and materializes the requested knot and degree edits', a
   })
   expect(result.evaluations[0]!.point).toEqual([3, 0, 2.5])
   const definitions = result.report.definitions
-  expect(definitions[id('curve_exact_insert_knot')]).toMatchObject({ knots: [0,0,0,0.5,1,1,1] })
-  expect(definitions[id('curve_exact_remove_knot')]).toMatchObject({ knots: [0,0,0,1,1,1] })
+  expect(definitions[id('curve_exact_insert_knot')]).toMatchObject({ knots: [0, 0, 0, 0.5, 1, 1, 1] })
+  expect(definitions[id('curve_exact_remove_knot')]).toMatchObject({ knots: [0, 0, 0, 1, 1, 1] })
   expect(definitions[id('curve_exact_reduce_degree')]).toMatchObject({ degree: 1 })
-  expect(definitions[id('surface_exact_insert_knot')]).toMatchObject({ knotsU: [0,0,0.5,1,1] })
-  expect(definitions[id('surface_exact_remove_knot')]).toMatchObject({ knotsU: [0,0,1,1] })
+  expect(definitions[id('surface_exact_insert_knot')]).toMatchObject({ knotsU: [0, 0, 0.5, 1, 1] })
+  expect(definitions[id('surface_exact_remove_knot')]).toMatchObject({ knotsU: [0, 0, 1, 1] })
   expect(definitions[id('surface_exact_reduce_degree')]).toMatchObject({ degreeV: 1 })
 })
 
-it.each(['curve', 'surface'].flatMap(kind =>
-  ['insert_knot', 'remove_knot', 'reduce_degree'].map(edit => kind + '_exact_' + edit),
-))('propagates the native work limit for %s', async op => {
+it.each(
+  ['curve', 'surface'].flatMap(kind =>
+    ['insert_knot', 'remove_knot', 'reduce_degree'].map(edit => kind + '_exact_' + edit),
+  ),
+)('propagates the native work limit for %s', async op => {
   const start = source.indexOf(op + '(')
   expect(start).toBeGreaterThan(0)
   const limited = source.slice(0, start) + source.slice(start).replace('max_work:1000000', 'max_work:1')

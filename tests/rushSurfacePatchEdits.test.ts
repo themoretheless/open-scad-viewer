@@ -11,7 +11,8 @@ it.each([
   ['v', 0, 0.625, 0.625],
   ['v', 1, 0.625, 0.875],
 ] as const)('retains the original coordinates on %s side %i', async (direction, part, u, v) => {
-  const program = source.replace('part:1', 'part:' + part)
+  const program = source
+    .replace('part:1', 'part:' + part)
     .replace('direction:"u"', 'direction:"' + direction + '"')
     .replace('parameter:0.25', direction === 'v' ? 'parameter:0.75' : 'parameter:0.25')
   const { document } = compileRushFrontend(program)

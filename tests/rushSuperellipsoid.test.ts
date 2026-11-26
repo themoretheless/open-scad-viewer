@@ -10,8 +10,13 @@ const build = (code: string) => buildOwnNurbs(compileRushFrontend(code).document
 it('renders every signed octant with the requested center and semiaxes', () => {
   const positions = build(source).mesh!.positions
   expect(positions.length).toBeGreaterThan(0)
-  for (const [axis, center, radius] of [[0,1,4],[1,2,3],[2,3,2]] as const) {
-    let lo = Infinity, hi = -Infinity
+  for (const [axis, center, radius] of [
+    [0, 1, 4],
+    [1, 2, 3],
+    [2, 3, 2],
+  ] as const) {
+    let lo = Infinity,
+      hi = -Infinity
     for (let i = axis as number; i < positions.length; i += 3) {
       lo = Math.min(lo, positions[i]!)
       hi = Math.max(hi, positions[i]!)
@@ -22,12 +27,18 @@ it('renders every signed octant with the requested center and semiaxes', () => {
 })
 
 it('reports the exhausted cell budget and preserves geometry in all eight octants', () => {
-  const limited = superellipsoidPatches([1,2,3],[4,3,2],[0.8,1.25],1e-9,8)
-  expect(limited.report).toMatchObject({stop:'cellBudget', cells:8, subdivisions:1, roundingCertified:false, continuousBound:false})
+  const limited = superellipsoidPatches([1, 2, 3], [4, 3, 2], [0.8, 1.25], 1e-9, 8)
+  expect(limited.report).toMatchObject({
+    stop: 'cellBudget',
+    cells: 8,
+    subdivisions: 1,
+    roundingCertified: false,
+    continuousBound: false,
+  })
   expect(limited.report.analyticInterpolationEstimateMm).toBeGreaterThan(1e-9)
   expect(new Set(limited.report.domains.map(p => p.signs.join(','))).size).toBe(8)
   expect(limited.patches).toHaveLength(8)
-  const coarse = superellipsoidPatches([1,2,3],[4,3,2],[1,1],100,8)
+  const coarse = superellipsoidPatches([1, 2, 3], [4, 3, 2], [1, 1], 100, 8)
   expect(coarse.report.stop).toBe('analyticEstimateReached')
-  expect(() => build(source.replace('0.8,1.25','0.8mm,1.25'))).toThrow()
+  expect(() => build(source.replace('0.8,1.25', '0.8mm,1.25'))).toThrow()
 })

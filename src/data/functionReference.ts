@@ -1,9 +1,22 @@
-import { text, type ReferenceCategory, type ReferenceEntry, type ReferenceLanguage, type ReferenceText } from './functionReference/entry'
+import {
+  text,
+  type ReferenceCategory,
+  type ReferenceEntry,
+  type ReferenceLanguage,
+  type ReferenceText,
+} from './functionReference/entry'
 import { language } from './functionReference/language'
 import { shapes } from './functionReference/shapes'
 import { operations } from './functionReference/operations'
 import { expressions } from './functionReference/expressions'
-export type { ReferenceLanguage, ReferenceLocale, ReferenceCategory, ReferenceText, ReferenceVariant, ReferenceEntry } from './functionReference/entry'
+export type {
+  ReferenceLanguage,
+  ReferenceLocale,
+  ReferenceCategory,
+  ReferenceText,
+  ReferenceVariant,
+  ReferenceEntry,
+} from './functionReference/entry'
 
 export const REFERENCE_CATEGORIES: readonly { readonly id: ReferenceCategory; readonly label: ReferenceText }[] = [
   { id: 'transforms', label: text('Преобразования', 'Transforms') },
@@ -17,9 +30,7 @@ export const REFERENCE_CATEGORIES: readonly { readonly id: ReferenceCategory; re
 ]
 
 /** Browser-supported operations. Text/1 and OpenSCAD intentionally have distinct signatures. */
-export const FUNCTION_REFERENCE: readonly ReferenceEntry[] = [
-  ...language, ...shapes, ...operations, ...expressions,
-]
+export const FUNCTION_REFERENCE: readonly ReferenceEntry[] = [...language, ...shapes, ...operations, ...expressions]
 
 const normalizeSearch = (value: string) => value.normalize('NFKC').toLocaleLowerCase().replaceAll('ё', 'е')
 

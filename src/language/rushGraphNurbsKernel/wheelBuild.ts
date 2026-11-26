@@ -10,7 +10,10 @@ export interface WheelResult {
 export type WheelResolver = (nodeId: string, spec: object) => WheelResult
 
 export class PendingWheel {
-  constructor(readonly nodeId: string, readonly spec: object) {}
+  constructor(
+    readonly nodeId: string,
+    readonly spec: object,
+  ) {}
 }
 
 export async function buildWheel(spec: object, control: OwnNurbsBuildControl): Promise<WheelResult> {
@@ -20,7 +23,7 @@ export async function buildWheel(spec: object, control: OwnNurbsBuildControl): P
       control.onYield?.()
       await new Promise<void>(resolve => setTimeout(resolve, 0))
       if (control.shouldAbort?.()) throw new DOMException('Build cancelled', 'AbortError')
-      const result = callGeometryRust<WheelResult | null>('za_wheel_step', {job})
+      const result = callGeometryRust<WheelResult | null>('za_wheel_step', { job })
       if (result) return result
     }
   } finally {

@@ -97,9 +97,14 @@ describe('exact solids from source', () => {
       const before = await evaluate(source.replace('show sun.subtract(cylinder(diameter / 2, 10mm))', 'show sun'))
       const original = before.exactSolids!
       const stock = buildExactSolidBodies(original.nodes, original.roots)
-      writeFileSync(join(fixtureDirectory, 'before.step'), await exportSolidStepAssembly({
-        version: 1, sketches: [], bodies: stock,
-      }))
+      writeFileSync(
+        join(fixtureDirectory, 'before.step'),
+        await exportSolidStepAssembly({
+          version: 1,
+          sketches: [],
+          bodies: stock,
+        }),
+      )
     }
   }, 60000)
 
@@ -148,7 +153,8 @@ describe('exact solids from source', () => {
     expect(grouped).toContain("PRODUCT('group:Planets','Planets'")
     expect(grouped).toContain("PRODUCT('group:Central gears','Central gears'")
     const styled = await exportSolidStepAssembly({
-      version: 1, sketches: [],
+      version: 1,
+      sketches: [],
       bodies: bodies.map((body, i) => ({
         ...body,
         group: i < 2 ? 'Central gears' : 'Planets',
@@ -165,7 +171,10 @@ describe('exact solids from source', () => {
       mkdirSync(fixtureDirectory, { recursive: true })
       writeFileSync(join(fixtureDirectory, 'spinner.step'), styled)
       const manifest = bodies.map((body, i) => ({
-        id: body.id, name: body.name, colour: i % 2 ? 'red' : 'blue', xyz: body.brep!.vertices[0].point,
+        id: body.id,
+        name: body.name,
+        colour: i % 2 ? 'red' : 'blue',
+        xyz: body.brep!.vertices[0].point,
       }))
       writeFileSync(join(fixtureDirectory, 'bodies.json'), JSON.stringify(manifest))
     }

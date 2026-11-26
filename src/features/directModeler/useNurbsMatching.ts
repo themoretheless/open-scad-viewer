@@ -48,7 +48,15 @@ export interface NurbsMatchingOptions {
       distance: number
       radius: number
       endRadius: number
-      filletMode: 'constant' | 'variable' | 'corner' | 'open-rim-g2-body' | 'open-rim-g2-preview' | 'rounded-rim-g2-preview' | 'rounded-rim-g2-body' | 'partial-preview'
+      filletMode:
+        | 'constant'
+        | 'variable'
+        | 'corner'
+        | 'open-rim-g2-body'
+        | 'open-rim-g2-preview'
+        | 'rounded-rim-g2-preview'
+        | 'rounded-rim-g2-body'
+        | 'partial-preview'
       axis: 'x' | 'y' | 'z'
       x: number
       y: number
@@ -89,7 +97,15 @@ export interface NurbsMatchingOptions {
         distance: number
         radius: number
         endRadius: number
-        filletMode: 'constant' | 'variable' | 'corner' | 'open-rim-g2-body' | 'open-rim-g2-preview' | 'rounded-rim-g2-preview' | 'rounded-rim-g2-body' | 'partial-preview'
+        filletMode:
+          | 'constant'
+          | 'variable'
+          | 'corner'
+          | 'open-rim-g2-body'
+          | 'open-rim-g2-preview'
+          | 'rounded-rim-g2-preview'
+          | 'rounded-rim-g2-body'
+          | 'partial-preview'
         axis: 'x' | 'y' | 'z'
         x: number
         y: number
@@ -130,7 +146,15 @@ export interface NurbsMatchingOptions {
         distance: number
         radius: number
         endRadius: number
-        filletMode: 'constant' | 'variable' | 'corner' | 'open-rim-g2-body' | 'open-rim-g2-preview' | 'rounded-rim-g2-preview' | 'rounded-rim-g2-body' | 'partial-preview'
+        filletMode:
+          | 'constant'
+          | 'variable'
+          | 'corner'
+          | 'open-rim-g2-body'
+          | 'open-rim-g2-preview'
+          | 'rounded-rim-g2-preview'
+          | 'rounded-rim-g2-body'
+          | 'partial-preview'
         axis: 'x' | 'y' | 'z'
         x: number
         y: number
@@ -507,25 +531,49 @@ export function useNurbsMatching(options: NurbsMatchingOptions) {
   }
   function bodyCalculationFailure(error: unknown, hasRetryButton = true): string {
     const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
-    if (advancedOp.value === 'edge-fillet' && ['rounded-rim-g2-preview', 'rounded-rim-g2-body'].includes(advanced.value.filletMode)) {
+    if (
+      advancedOp.value === 'edge-fillet' &&
+      ['rounded-rim-g2-preview', 'rounded-rim-g2-body'].includes(advanced.value.filletMode)
+    ) {
       const message = error instanceof Error ? error.message : String(error)
       if (message.includes('curvature limit'))
-        return label('Предел кривизны 10 мм⁻¹ не подтверждён. Выберите обод с более широким переходом.', 'The curvature bound of 10 mm⁻¹ is unproven. Select a rim with a wider transition.')
+        return label(
+          'Предел кривизны 10 мм⁻¹ не подтверждён. Выберите обод с более широким переходом.',
+          'The curvature bound of 10 mm⁻¹ is unproven. Select a rim with a wider transition.',
+        )
       if (message.includes('G2 jets'))
-        return label('Шов не проходит проверку G2. Проверьте сопряжение соседних граней.', 'The seam failed the G2 check. Inspect the adjacent faces.')
+        return label(
+          'Шов не проходит проверку G2. Проверьте сопряжение соседних граней.',
+          'The seam failed the G2 check. Inspect the adjacent faces.',
+        )
       if (message.includes('Rounded rim closure'))
-        return label('После перестроения не подтверждены замкнутость или границы граней. Проверьте исходное тело.', 'Closure or trim boundaries remain unproven after rebuilding. Inspect the source body.')
+        return label(
+          'После перестроения не подтверждены замкнутость или границы граней. Проверьте исходное тело.',
+          'Closure or trim boundaries remain unproven after rebuilding. Inspect the source body.',
+        )
       if (/rounded rim|Rounded rim|four-quarter|quadratic boundary meridian/.test(message))
-        return label('Выберите дугу на границе существующего скругления обода.', 'Select a contact arc of the existing rounded rim.')
+        return label(
+          'Выберите дугу на границе существующего скругления обода.',
+          'Select a contact arc of the existing rounded rim.',
+        )
     }
-    if (advancedOp.value === 'edge-fillet' && ['open-rim-g2-body', 'open-rim-g2-preview'].includes(advanced.value.filletMode)) {
+    if (
+      advancedOp.value === 'edge-fillet' &&
+      ['open-rim-g2-body', 'open-rim-g2-preview'].includes(advanced.value.filletMode)
+    ) {
       const message = error instanceof Error ? error.message : String(error)
       if (message.includes('Setback reaches adjacent vertex'))
-        return label('Отступ достигает соседней вершины. Уменьшите отступ.', 'The setback reaches an adjacent vertex. Reduce the setback.')
+        return label(
+          'Отступ достигает соседней вершины. Уменьшите отступ.',
+          'The setback reaches an adjacent vertex. Reduce the setback.',
+        )
       if (message.includes('Select one open') || message.includes('Expected an open edge'))
         return label('Выберите одно открытое ребро тела.', 'Select one open body edge.')
       if (message.includes('end edges') || message.includes('End setbacks disagree'))
-        return label('Для этого перехода нужны параллельные прямые участки на концах ребра.', 'The edge needs parallel straight sections at its ends.')
+        return label(
+          'Для этого перехода нужны параллельные прямые участки на концах ребра.',
+          'The edge needs parallel straight sections at its ends.',
+        )
     }
     if (
       code === 'BREP_LAYERED_FILLET_REFUSED' ||
@@ -625,11 +673,15 @@ export function useNurbsMatching(options: NurbsMatchingOptions) {
   function surfaceConstructionError(error: unknown): string {
     const message = error instanceof Error ? error.message : String(error)
     if (message === 'AXIAL_RUNOUT_INPUTS')
-      return label('Выберите четыре разные поверхности: две опоры и две стенки по порядку обхода.',
-        'Choose four distinct surfaces: two supports, then two walls in boundary order.')
+      return label(
+        'Выберите четыре разные поверхности: две опоры и две стенки по порядку обхода.',
+        'Choose four distinct surfaces: two supports, then two walls in boundary order.',
+      )
     if (message.includes('Cap boundary or runout seam remains unproven'))
-      return label('Не удалось замкнуть торец. Проверьте порядок стенок и положение швов на опорах.',
-        'The cap could not be closed. Check the wall order and seam positions on both supports.')
+      return label(
+        'Не удалось замкнуть торец. Проверьте порядок стенок и положение швов на опорах.',
+        'The cap could not be closed. Check the wall order and seam positions on both supports.',
+      )
     if (advancedOp.value === 'nurbs-point-trim') {
       if (message.includes('ambiguous or unresolved'))
         return pointTrimPick.value

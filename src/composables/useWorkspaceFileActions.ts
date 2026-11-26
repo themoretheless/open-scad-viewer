@@ -277,16 +277,15 @@ export function useWorkspaceFileActions(options: UseWorkspaceFileActionsOptions)
           }
           if (packAsZip && !batchExportCancelled && archiveEntries.length > 0) {
             const zipBytes = buildZipArchive(archiveEntries)
-            downloadBlob(
-              new Blob([zipBytes.buffer as ArrayBuffer], { type: 'application/zip' }),
-              `${stem}.zip`,
-            )
+            downloadBlob(new Blob([zipBytes.buffer as ArrayBuffer], { type: 'application/zip' }), `${stem}.zip`)
           }
         } finally {
           batchExportProgress.value = null
         }
         if (exportedCount > 0 && !batchExportCancelled) {
-          showNotice(packAsZip ? `${translate('exported')} (${stem}.zip)` : `${translate('exported')} (${exportedCount})`)
+          showNotice(
+            packAsZip ? `${translate('exported')} (${stem}.zip)` : `${translate('exported')} (${exportedCount})`,
+          )
         }
         return
       }

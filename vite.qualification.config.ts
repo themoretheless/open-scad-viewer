@@ -2,12 +2,8 @@ import { qualificationKernelModuleDeliveryPlugin } from './scripts/qualification
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 
-const qualificationEntry = fileURLToPath(
-  new URL('./tests/fixtures/browser-qualification.html', import.meta.url),
-)
-const memoryEntry = fileURLToPath(
-  new URL('./tests/fixtures/browser-memory-qualification.html', import.meta.url),
-)
+const qualificationEntry = fileURLToPath(new URL('./tests/fixtures/browser-qualification.html', import.meta.url))
+const memoryEntry = fileURLToPath(new URL('./tests/fixtures/browser-memory-qualification.html', import.meta.url))
 
 /**
  * Isolated G1 evidence bundle. It is intentionally separate from vite.config.ts

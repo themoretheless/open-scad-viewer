@@ -237,10 +237,10 @@ it.each(['bracket', 'flange', 'enclosure'])(
 it('matches native cap edits through the public WASM selection path', () => {
   // Exact meshes from the native refresh-cap-contract example replaying the archived requests.
   const nativeMeshHashes: Record<string, string> = {
-    "bracket": "0e074ffa3f08ce96f49b5a96e21626efe88b414149fff312922d11c295646fa7",
-    "enclosure": "c9433a436fff8ae061fa7195d0af0680ebd93a02d419da218cd533f7413743a7",
-    "flange": "c0f0c033fbb0436bd681c2ae6ed4d2d9e01e89d81e86e1c6eb77e38cd43161ad"
-}
+    bracket: '0e074ffa3f08ce96f49b5a96e21626efe88b414149fff312922d11c295646fa7',
+    enclosure: 'c9433a436fff8ae061fa7195d0af0680ebd93a02d419da218cd533f7413743a7',
+    flange: 'c0f0c033fbb0436bd681c2ae6ed4d2d9e01e89d81e86e1c6eb77e38cd43161ad',
+  }
   const fixtures = JSON.parse(
     readFileSync(
       new URL('../docs/qualification/cad-roadmap-2026-09-28/parts-history/cap-api-fixtures.json', import.meta.url),
@@ -254,7 +254,9 @@ it('matches native cap edits through the public WASM selection path', () => {
     const edited = pushPullFace(source, request.faces[0], request.amount)
     expect(brepSourceSnapshot(edited.brep!)).toBe(brepSourceSnapshot(fixture.response.value.brep))
     expect(edited.id).toBe(source.id)
-    expect(createHash('sha256').update(stringifyMeshJson(edited.mesh)).digest('hex')).toBe(nativeMeshHashes[fixture.name])
+    expect(createHash('sha256').update(stringifyMeshJson(edited.mesh)).digest('hex')).toBe(
+      nativeMeshHashes[fixture.name],
+    )
     expect(stringifyMeshJson(source)).toBe(before)
     expect(() => pushPullFace(source, request.faces[0], -20)).toThrow()
   }
@@ -649,9 +651,9 @@ it('preserves the enclosure through 20 mixed face, hole-Boolean, transform and l
   )
   // A Boolean can merge coplanar walls. The selected chain must still cover
   // the entire height exactly once, whether one or several edges represent it.
-  const intervals = edges.map(i =>
-    source.brep!.edges[i].vertices.map(v => source.brep!.vertices[v].point[2]).sort((a, b) => a - b),
-  ).sort((a, b) => a[0] - b[0])
+  const intervals = edges
+    .map(i => source.brep!.edges[i].vertices.map(v => source.brep!.vertices[v].point[2]).sort((a, b) => a - b))
+    .sort((a, b) => a[0] - b[0])
   let end = 0
   for (const [lo, hi] of intervals) {
     expect(lo).toBeCloseTo(end, 8)

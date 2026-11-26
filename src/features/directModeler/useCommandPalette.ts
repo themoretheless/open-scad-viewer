@@ -50,7 +50,15 @@ export interface CommandPaletteOptions {
       distance: number
       radius: number
       endRadius: number
-      filletMode: 'constant' | 'variable' | 'corner' | 'open-rim-g2-body' | 'open-rim-g2-preview' | 'rounded-rim-g2-preview' | 'rounded-rim-g2-body' | 'partial-preview'
+      filletMode:
+        | 'constant'
+        | 'variable'
+        | 'corner'
+        | 'open-rim-g2-body'
+        | 'open-rim-g2-preview'
+        | 'rounded-rim-g2-preview'
+        | 'rounded-rim-g2-body'
+        | 'partial-preview'
       axis: 'x' | 'y' | 'z'
       x: number
       y: number
@@ -94,7 +102,15 @@ export interface CommandPaletteOptions {
         distance: number
         radius: number
         endRadius: number
-        filletMode: 'constant' | 'variable' | 'corner' | 'open-rim-g2-body' | 'open-rim-g2-preview' | 'rounded-rim-g2-preview' | 'rounded-rim-g2-body' | 'partial-preview'
+        filletMode:
+          | 'constant'
+          | 'variable'
+          | 'corner'
+          | 'open-rim-g2-body'
+          | 'open-rim-g2-preview'
+          | 'rounded-rim-g2-preview'
+          | 'rounded-rim-g2-body'
+          | 'partial-preview'
         axis: 'x' | 'y' | 'z'
         x: number
         y: number
@@ -138,7 +154,15 @@ export interface CommandPaletteOptions {
         distance: number
         radius: number
         endRadius: number
-        filletMode: 'constant' | 'variable' | 'corner' | 'open-rim-g2-body' | 'open-rim-g2-preview' | 'rounded-rim-g2-preview' | 'rounded-rim-g2-body' | 'partial-preview'
+        filletMode:
+          | 'constant'
+          | 'variable'
+          | 'corner'
+          | 'open-rim-g2-body'
+          | 'open-rim-g2-preview'
+          | 'rounded-rim-g2-preview'
+          | 'rounded-rim-g2-body'
+          | 'partial-preview'
         axis: 'x' | 'y' | 'z'
         x: number
         y: number
@@ -640,10 +664,10 @@ export function useCommandPalette(options: CommandPaletteOptions) {
         enabled:
           (document.value.surfaces?.length ?? 0) >= 4 ||
           (selectedIds.value.length === 3 &&
-          selectedIds.value.filter(id => document.value.surfaces?.some(s => s.id === id)).length === 2 &&
-          selectedIds.value.filter(id =>
-            document.value.curves?.some(c => c.id === id && c.curve.controlPoints[0]?.length === 3),
-          ).length === 1),
+            selectedIds.value.filter(id => document.value.surfaces?.some(s => s.id === id)).length === 2 &&
+            selectedIds.value.filter(id =>
+              document.value.curves?.some(c => c.id === id && c.curve.controlPoints[0]?.length === 3),
+            ).length === 1),
         disabledReason: label(
           'Выберите две поверхности и пространственную кривую на торце или создайте четыре поверхности для замкнутого тела',
           'Select two surfaces and a spatial end curve, or create four surfaces for a closed body',

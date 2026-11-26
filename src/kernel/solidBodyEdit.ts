@@ -1,6 +1,12 @@
 import { parseDirectDocument, type DirectDocument } from '../app/directModeling'
 import { pushPullFace, bevelBrepBody, shellSolid, splitSolid } from '../app/directSolidTools'
-import { openRimG2Body, openRimG2Strip, roundedRimG2Body, roundedRimG2Candidate, tessellateNurbsBrep } from './geometry/brep'
+import {
+  openRimG2Body,
+  openRimG2Strip,
+  roundedRimG2Body,
+  roundedRimG2Candidate,
+  tessellateNurbsBrep,
+} from './geometry/brep'
 import { solidExactEdgeFeature } from './solidExactEdgeFeature'
 import { stringifyMeshJson } from '../exchange/meshJson'
 import type { SolidBodyEditOperation } from './solidBodyEditOperation'
@@ -16,7 +22,14 @@ export interface SolidBodyEditOptions {
   radius: number
   endRadius: number
   previewSurfaceId?: string
-  filletMode: 'constant' | 'variable' | 'corner' | 'open-rim-g2-preview' | 'open-rim-g2-body' | 'rounded-rim-g2-preview' | 'rounded-rim-g2-body'
+  filletMode:
+    | 'constant'
+    | 'variable'
+    | 'corner'
+    | 'open-rim-g2-preview'
+    | 'open-rim-g2-body'
+    | 'rounded-rim-g2-preview'
+    | 'rounded-rim-g2-body'
   axis: 'x' | 'y' | 'z'
 }
 /** Worker-owned snapshot; the source document and its body identities are preserved. */
@@ -50,7 +63,10 @@ export function applySolidBodyEdit(document: DirectDocument, p: SolidBodyEditOpt
         if (p.operation !== 'edge-fillet' || !b.brep || p.edges.length !== 1 || !p.previewSurfaceId)
           throw Error('Select one open B-rep edge for the G2 preview.')
         const surface = openRimG2Strip(b.brep, p.edges[0]!, p.radius)
-        d.surfaces = [...(d.surfaces ?? []), { id: p.previewSurfaceId, name: 'G2', surface, segmentsU: 12, segmentsV: 32 }]
+        d.surfaces = [
+          ...(d.surfaces ?? []),
+          { id: p.previewSurfaceId, name: 'G2', surface, segmentsU: 12, segmentsV: 32 },
+        ]
         break
       }
       const kind = p.operation === 'chamfer' ? 'chamfer' : 'fillet'

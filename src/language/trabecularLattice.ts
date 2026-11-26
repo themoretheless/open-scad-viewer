@@ -334,11 +334,7 @@ function buildGothicRoofArch(
   const halfSegs = Math.max(2, Math.min(3, Math.round(maxSegs * 0.5)))
   const maxCapByCtrl = (0.45 * (crX - clX)) / Math.cos(alphaMax)
   const rCap =
-    overhangDeg >= 40
-      ? maxSegs >= 4
-        ? Math.min(radius * 0.78, 2.5, maxCapByCtrl)
-        : Math.min(0.75, maxCapByCtrl)
-      : 0
+    overhangDeg >= 40 ? (maxSegs >= 4 ? Math.min(radius * 0.78, 2.5, maxCapByCtrl) : Math.min(0.75, maxCapByCtrl)) : 0
   const capShift = rCap > 0.15 ? rCap / Math.tan(alphaMax) : 0
   const mRx = xM + capShift * Math.sin(alphaMax)
   const mRy = yM - capShift * Math.cos(alphaMax)
@@ -463,7 +459,20 @@ export function roundVoronoiCell(
     if (safe) {
       out.push(...arc)
     } else {
-      const gothic = buildGothicRoofArch(curr, udx, udy, lu, vdx, vdy, lv, tanHalf, radius, overhangDeg, sinLimit, maxSegs)
+      const gothic = buildGothicRoofArch(
+        curr,
+        udx,
+        udy,
+        lu,
+        vdx,
+        vdy,
+        lv,
+        tanHalf,
+        radius,
+        overhangDeg,
+        sinLimit,
+        maxSegs,
+      )
       if (gothic) out.push(...gothic)
       else out.push([curr[0], curr[1]])
     }
@@ -645,7 +654,9 @@ function preFilterWallCells(
   if (poly.length < 3) return []
   const roofLimitDeg = overhang > 0 ? overhang : 45
   const notchPieces: NotchClippedPiece[] =
-    notches && notches.length > 0 ? clipCellsAroundNotches(poly, notches, rib, roofLimitDeg) : [{ poly, touchedNotch: false }]
+    notches && notches.length > 0
+      ? clipCellsAroundNotches(poly, notches, rib, roofLimitDeg)
+      : [{ poly, touchedNotch: false }]
   const out: Array<{ poly: Pt[]; effOverhang: number }> = []
   for (const item of notchPieces) {
     let piece = item.poly

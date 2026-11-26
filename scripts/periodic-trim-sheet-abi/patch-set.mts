@@ -249,7 +249,8 @@ console.log('WASM ABI enclosed the probe distance to a certified principal axis.
 
 assert.equal(certifiedAxes[0].angleSineBounds, undefined)
 const alignmentAxes = call(request.maxWork, densityOp, {
-  ...axisCertificateOptions, principalAxisProbeDirection: [1, 0, 1],
+  ...axisCertificateOptions,
+  principalAxisProbeDirection: [1, 0, 1],
 }).principalAxes
 const axisAlignment = alignmentAxes?.[0]?.angleSineBounds
 assert.ok(axisAlignment && axisAlignment[0] <= Math.SQRT1_2 && Math.SQRT1_2 <= axisAlignment[1])
@@ -260,8 +261,11 @@ assert.equal(weightedAxis.axisBalance, undefined)
 const balanceOptions = { ...weightedAxisOptions, axisBalanceToleranceMm: 0.5 }
 const balance = call(request.maxWork, densityOp, balanceOptions).axisBalance
 const expectedEccentricity = Math.hypot(1 - expectedCenterX, expectedCenterY)
-assert.ok(balance && balance.eccentricityBoundsMm[0] <= expectedEccentricity
-  && expectedEccentricity <= balance.eccentricityBoundsMm[1])
+assert.ok(
+  balance &&
+    balance.eccentricityBoundsMm[0] <= expectedEccentricity &&
+    expectedEccentricity <= balance.eccentricityBoundsMm[1],
+)
 assert.equal(balance.status, 'outside')
 assert.equal(call(request.maxWork, densityOp, { ...balanceOptions, maxSurfaceCells: 2 }).axisBalance, null)
 console.log('WASM ABI classified certified eccentricity against the balance tolerance.')
@@ -307,7 +311,10 @@ const twoPlaneOptions = {
 }
 const twoPlane = call(request.maxWork, densityOp, twoPlaneOptions).twoPlaneUnbalance
 assert.ok(twoPlane)
-assert.deepEqual(twoPlane.map(plane => plane.offsetMm), [0, 2])
+assert.deepEqual(
+  twoPlane.map(plane => plane.offsetMm),
+  [0, 2],
+)
 for (const plane of twoPlane) {
   for (const [i, exact] of [-1.265625, 0.1875, 0].entries()) {
     const [lo, hi] = plane.vectorBoundsKgMm[i]
@@ -323,14 +330,26 @@ assert.deepEqual(planeBalanceResult.twoPlaneUnbalance, twoPlane)
 const planeBalance = planeBalanceResult.twoPlaneBalance
 assert.ok(planeBalance)
 assert.equal(planeBalance.status, 'outside')
-assert.deepEqual(planeBalance.planes.map(plane => [plane.offsetMm, plane.status]), [[0, 'within'], [2, 'outside']])
+assert.deepEqual(
+  planeBalance.planes.map(plane => [plane.offsetMm, plane.status]),
+  [
+    [0, 'within'],
+    [2, 'outside'],
+  ],
+)
 assert.equal(call(request.maxWork, densityOp, { ...planeLimits, maxSurfaceCells: 2 }).twoPlaneBalance, null)
 console.log('WASM ABI classified independent correction-plane tolerances.')
 
 const counterweightOptions = { ...twoPlaneOptions, counterweightRadiiMm: [2, 4] }
 const counterweights = call(request.maxWork, densityOp, counterweightOptions).twoPlaneCounterweights
 assert.ok(counterweights)
-assert.deepEqual(counterweights.map(plane => [plane.offsetMm, plane.radiusMm]), [[0, 2], [2, 4]])
+assert.deepEqual(
+  counterweights.map(plane => [plane.offsetMm, plane.radiusMm]),
+  [
+    [0, 2],
+    [2, 4],
+  ],
+)
 const expectedPlaneMagnitude = Math.hypot(1.265625, 0.1875)
 for (const plane of counterweights) {
   const mass = expectedPlaneMagnitude / plane.radiusMm
@@ -338,25 +357,36 @@ for (const plane of counterweights) {
   const radial = plane.radialOffsetBoundsMm
   assert.ok(radial)
   for (const [i, component] of [1.265625, -0.1875, 0].entries()) {
-    const exact = component * plane.radiusMm / expectedPlaneMagnitude
+    const exact = (component * plane.radiusMm) / expectedPlaneMagnitude
     assert.ok(radial[i][0] <= exact && exact <= radial[i][1])
   }
 }
-assert.equal(call(request.maxWork, densityOp, { ...counterweightOptions, maxSurfaceCells: 2 }).twoPlaneCounterweights, null)
+assert.equal(
+  call(request.maxWork, densityOp, { ...counterweightOptions, maxSurfaceCells: 2 }).twoPlaneCounterweights,
+  null,
+)
 console.log('WASM ABI enclosed counterweights at both designated radii.')
 
 const installedWeight = {
   massBoundsKg: [1, 1],
-  radialOffsetBoundsMm: [[1.265625, 1.265625], [-0.1875, -0.1875], [0, 0]],
+  radialOffsetBoundsMm: [
+    [1.265625, 1.265625],
+    [-0.1875, -0.1875],
+    [0, 0],
+  ],
 }
 const residualOptions = {
-  ...twoPlaneOptions, balancePlaneTolerancesKgMm: [5, 5],
+  ...twoPlaneOptions,
+  balancePlaneTolerancesKgMm: [5, 5],
   installedCounterweights: [installedWeight, installedWeight],
 }
 const residualBalance = call(request.maxWork, densityOp, residualOptions).twoPlaneResidualBalance
 assert.ok(residualBalance)
 assert.equal(residualBalance.status, 'within')
-assert.deepEqual(residualBalance.planes.map(plane => plane.offsetMm), [0, 2])
+assert.deepEqual(
+  residualBalance.planes.map(plane => plane.offsetMm),
+  [0, 2],
+)
 for (const plane of residualBalance.planes) {
   assert.equal(plane.status, 'within')
   assert.ok(plane.vectorBoundsKgMm.every(([lo, hi]) => lo <= 0 && 0 <= hi))
@@ -370,11 +400,20 @@ assert.deepEqual(capacityResult.twoPlaneCounterweights, counterweights)
 const capacity = capacityResult.twoPlaneCounterweightCapacity
 assert.ok(capacity)
 assert.equal(capacity.status, 'outside')
-assert.deepEqual(capacity.planes.map(plane => [plane.offsetMm, plane.status]), [[0, 'within'], [2, 'outside']])
+assert.deepEqual(
+  capacity.planes.map(plane => [plane.offsetMm, plane.status]),
+  [
+    [0, 'within'],
+    [2, 'outside'],
+  ],
+)
 for (const [index, weightLimit] of [5, 0.01].entries()) {
   const [lo, hi] = capacity.planes[index].minimumRadiusBoundsMm
   const radius = expectedPlaneMagnitude / weightLimit
   assert.ok(lo <= radius && radius <= hi)
 }
-assert.equal(call(request.maxWork, densityOp, { ...capacityOptions, maxSurfaceCells: 2 }).twoPlaneCounterweightCapacity, null)
+assert.equal(
+  call(request.maxWork, densityOp, { ...capacityOptions, maxSurfaceCells: 2 }).twoPlaneCounterweightCapacity,
+  null,
+)
 console.log('WASM ABI classified mounting radius capacity under counterweight mass limits.')

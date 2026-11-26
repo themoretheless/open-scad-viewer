@@ -117,17 +117,32 @@ export function buildSolidSurface(
   try {
     if (p.kind === 'nurbs-runout') {
       if (p.axialBody) {
-        if (p.ids.length !== 4 || !Array.from(p.ids).every(Boolean) || new Set(p.ids).size !== 4) throw Error('AXIAL_RUNOUT_INPUTS')
+        if (p.ids.length !== 4 || !Array.from(p.ids).every(Boolean) || new Set(p.ids).size !== 4)
+          throw Error('AXIAL_RUNOUT_INPUTS')
         const surfaces = p.ids.map(id => {
           const item = document.surfaces?.find(s => s.id === id)
           if (!item) throw Error('AXIAL_RUNOUT_INPUTS')
           return item.surface
         })
-        if ([...document.bodies, ...(document.surfaces ?? []), ...(document.curves ?? []), ...document.sketches]
-          .some(item => item.id === p.id)) throw Error('RUNOUT_ID_EXISTS')
-        const brep = axialG2Body({ ...p.axialBody, supports: [surfaces[0]!, surfaces[1]!], walls: [surfaces[2]!, surfaces[3]!] })
+        if (
+          [...document.bodies, ...(document.surfaces ?? []), ...(document.curves ?? []), ...document.sketches].some(
+            item => item.id === p.id,
+          )
+        )
+          throw Error('RUNOUT_ID_EXISTS')
+        const brep = axialG2Body({
+          ...p.axialBody,
+          supports: [surfaces[0]!, surfaces[1]!],
+          walls: [surfaces[2]!, surfaces[3]!],
+        })
         const { positions, indices } = tessellateNurbsBrep(brep, 24)
-        const body = { id: p.id, name: 'G2', brep, mesh: { positions, indices }, ...(p.group ? { group: p.group } : {}) }
+        const body = {
+          id: p.id,
+          name: 'G2',
+          brep,
+          mesh: { positions, indices },
+          ...(p.group ? { group: p.group } : {}),
+        }
         return { document: { ...document, bodies: [...document.bodies, body] }, report: null, error: '' }
       }
       const [sourceId, planeId, curveId] = p.ids

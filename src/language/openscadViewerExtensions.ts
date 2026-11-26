@@ -664,7 +664,11 @@ export function evalViewerVoronoi(node: CallNode, ctx: EvalContext, color: RGBA)
                   const bb = bboxOfPoly(p)
                   const minFactor = item.touchedNotch ? 1.2 : 1.35
                   const areaFactor = item.touchedNotch ? 0.8 : 0.9
-                  if (bb.width < rib * minFactor || bb.height < rib * minFactor || Math.abs(signedArea(p)) < rib * rib * areaFactor) {
+                  if (
+                    bb.width < rib * minFactor ||
+                    bb.height < rib * minFactor ||
+                    Math.abs(signedArea(p)) < rib * rib * areaFactor
+                  ) {
                     continue
                   }
                   out.push({ poly: p, effOverhang })

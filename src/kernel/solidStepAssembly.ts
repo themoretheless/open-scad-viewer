@@ -62,14 +62,21 @@ export async function exportSolidStepAssembly(document: DirectDocument): Promise
   if (missing.length) throw Error(`STEP assembly requires exact B-rep geometry: ${missing.map(b => b.name).join(', ')}`)
   await warmGeometryKernel()
   const { exportDirectStepV9, exportSharedStepAssembly } = await import('./cadNurbsStep')
-  const groupNames = [...new Set([
-    ...(snapshot.groups ?? []).map(group => group.name),
-    ...snapshot.bodies.flatMap(body => body.group ? [body.group] : []),
-  ])]
+  const groupNames = [
+    ...new Set([
+      ...(snapshot.groups ?? []).map(group => group.name),
+      ...snapshot.bodies.flatMap(body => (body.group ? [body.group] : [])),
+    ]),
+  ]
   if (snapshot.bodies.some(body => body.instance)) {
     const definitions = snapshot.bodies.filter(body => !body.instance)
     const indices = new Map(definitions.map((body, i) => [body.id, i]))
-    const identity = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+    const identity = [
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1],
+    ]
     const placements = snapshot.bodies.map(body => ({
       definition: indices.get(body.instance?.sourceId ?? body.id) ?? -1,
       transform: body.instance?.matrix ?? identity,
@@ -77,17 +84,30 @@ export async function exportSolidStepAssembly(document: DirectDocument): Promise
     let shared: string | undefined
     try {
       const materialCount = snapshot.bodies.filter(body => body.material).length
-      const hierarchy = groupNames.length || materialCount ? {
-        groups: groupNames,
-        ...(materialCount > 0 && { colours: snapshot.bodies.map(({ material }) => material
-          ? { name: material.name, rgb: solidMaterialRgb(material.color) }
-          : null) }),
-        parents: snapshot.bodies.map(body => body.group ? groupNames.indexOf(body.group) : null),
-      } : undefined
-      const text = exportSharedStepAssembly(definitions.map(body => body.brep!), placements, hierarchy)
+      const hierarchy =
+        groupNames.length || materialCount
+          ? {
+              groups: groupNames,
+              ...(materialCount > 0 && {
+                colours: snapshot.bodies.map(({ material }) =>
+                  material ? { name: material.name, rgb: solidMaterialRgb(material.color) } : null,
+                ),
+              }),
+              parents: snapshot.bodies.map(body => (body.group ? groupNames.indexOf(body.group) : null)),
+            }
+          : undefined
+      const text = exportSharedStepAssembly(
+        definitions.map(body => body.brep!),
+        placements,
+        hierarchy,
+      )
       // Older kernels accept unknown request fields and can return a flat assembly.
-      const retainsColours = !materialCount || (text.match(/^#\d+=PRESENTATION_STYLE_BY_CONTEXT\(/gm)?.length ?? 0) === materialCount
-      if (retainsColours && (!hierarchy || (text.match(/^#\d+=PRODUCT\('group-\d+',/gm)?.length ?? 0) === groupNames.length))
+      const retainsColours =
+        !materialCount || (text.match(/^#\d+=PRESENTATION_STYLE_BY_CONTEXT\(/gm)?.length ?? 0) === materialCount
+      if (
+        retainsColours &&
+        (!hierarchy || (text.match(/^#\d+=PRODUCT\('group-\d+',/gm)?.length ?? 0) === groupNames.length)
+      )
         shared = text
     } catch {
       // Open shells, shear and other unsupported placements can still export

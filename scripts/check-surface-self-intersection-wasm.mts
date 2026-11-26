@@ -22,7 +22,16 @@ import {
   isoTargetFixture,
   offCenterSpatialSurface,
 } from '../tools/browser-qualification/surface-self-fixtures.ts'
-import { bytes, cases, directory, reject, request, sourceCommit, wasmPath, type Wire } from './surface-self-intersection-abi/abi.mts'
+import {
+  bytes,
+  cases,
+  directory,
+  reject,
+  request,
+  sourceCommit,
+  wasmPath,
+  type Wire,
+} from './surface-self-intersection-abi/abi.mts'
 
 const op = 'nurbs_surface_self_intersection_audit'
 function run(name: string, surface: object, status: string, extra: object = {}): Wire {

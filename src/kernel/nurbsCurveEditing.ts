@@ -5,11 +5,21 @@ export function editNurbsCurveWeights(curve: NurbsCurve, edits: [number, number]
   return callNurbsRust('curve_edit_weights', { curve, edits: edits.map(([index, weight]) => ({ index, weight })) })
 }
 
-export function relocateNurbsCurveSeam(curve: NurbsCurve, parameter: number, tolerance: number, maxCells: number): NurbsCurve {
+export function relocateNurbsCurveSeam(
+  curve: NurbsCurve,
+  parameter: number,
+  tolerance: number,
+  maxCells: number,
+): NurbsCurve {
   return callNurbsRust('curve_relocate_seam', { curve, parameter, tolerance, maxCells })
 }
 
-export function curveExactInsertKnot(curve: NurbsCurve, parameter: number, count: number, max_work: number): NurbsCurve {
+export function curveExactInsertKnot(
+  curve: NurbsCurve,
+  parameter: number,
+  count: number,
+  max_work: number,
+): NurbsCurve {
   return callNurbsRust('curve_exact_insert_knot', { curve, parameter, count, max_work })
 }
 

@@ -748,16 +748,12 @@ export function emitSkadisVoronoiScad(p: SkadisVoronoiBoxParams, locale: 'ru' | 
     `stack_fit = min(0.4, max(0.1, liner_clearance * 0.85));`,
     `stack_s_in = can_stack_profile > 0 ? min(liner_wall + stack_fit, liner_max_bevel - 0.25) : 0;`,
     `raw_fillet_bevel = (r_bot > 0.2 && r_bot > liner_clearance - 0.1) ? min(liner_max_bevel, max(0, r_bot - liner_clearance + 0.1)) : 0;`,
-    `stack_b_lead = can_stack_profile > 0 ? min(max(0.6, raw_fillet_bevel - stack_s_in), max(0, liner_max_bevel - stack_s_in)) : 0;`,
-    `stack_dz_lead = 1.15 * stack_b_lead;`,
-    `stack_h_vert = can_stack_profile > 0 ? min(0.85, max(0.4, (est_tier_h - liner_wall) * 0.08)) : 0;`,
-    `stack_h_foot = stack_dz_lead + stack_h_vert;`,
-    `stack_dz_ramp = 1.15 * stack_s_in;`,
-    `stack_z_perim = stack_h_foot + stack_dz_ramp;`,
-    `stack_c_seat = can_stack_profile > 0 ? min(0.4 * liner_wall, 0.55) : 0;`,
+    `stack_c_seat = can_stack_profile > 0 ? min(0.25 * liner_wall, 0.35) : 0;`,
     `stack_dz_seat = 1.15 * stack_c_seat;`,
+    `stack_c_bot = can_stack_profile > 0 ? min(max(0, liner_max_bevel - 0.2), max(raw_fillet_bevel, stack_s_in + 2.15)) : 0;`,
+    `stack_z_perim = 1.15 * stack_c_bot;`,
     `stack_z_gap = 0.2 * 1;`,
-    `liner_nest_depth = can_stack_profile > 0 ? (stack_h_foot + 1.15 * max(0, stack_s_in - liner_wall + stack_c_seat)) : 0;`,
+    `liner_nest_depth = can_stack_profile > 0 ? (1.15 * max(0, stack_c_bot - stack_s_in + stack_c_seat) + stack_z_gap) : 0;`,
     `liner_base_h = (eff_liner_tiers > 1) ? max(liner_wall + 2, (liner_total_h + (eff_liner_tiers - 1) * max(0, liner_nest_depth - stack_z_gap)) / eff_liner_tiers) : liner_total_h;`,
     `liner_tier_step = max(liner_wall + 1, liner_base_h - max(0, liner_nest_depth - stack_z_gap));`,
     `liner_lip_out = min(wall + 0.6, 3.4);`,
@@ -844,32 +840,25 @@ module inner_cavity_2d() {
   translate([sx0 - pad, -4 - pad])
     if (br > 0.1)
       hull() for (x = [br, max(br + 0.05, w_p - br)]) for (y = [br, max(br + 0.05, d_p - br)])
-        translate([x, y]) circle(r = br, $fn = 12);
+        translate([x, y]) circle(r = br, $fn = 28);
     else square([w_p, d_p]);
 }
 module liner_strip_cut_one(s0, s1) {
   if (can_stack_profile > 0) {
-    b_strip = min(stack_b_lead, 0.75);
-    z1 = 1.15 * b_strip + 0.03;
-    z2 = stack_h_foot + 0.03;
-    z3 = stack_z_perim + 0.03;
+    c_ext = 0.20 * 1;
+    dz_ext = 1.15 * c_ext;
     union() {
       hull() {
-        translate([0, 0, -0.5])
-          linear_extrude(0.53)
-            liner_strip_box_2d(s0, s1, liner_clearance + stack_s_in + b_strip);
-        translate([0, 0, z1])
-          linear_extrude(max(0.2, z2 - z1))
-            liner_strip_box_2d(s0, s1, liner_clearance + stack_s_in);
-      }
-      hull() {
-        translate([0, 0, z2 - 0.12])
-          linear_extrude(0.12)
-            liner_strip_box_2d(s0, s1, liner_clearance + stack_s_in);
-        translate([0, 0, z3])
-          linear_extrude(max(0.5, liner_height + 3 - z3))
+        translate([0, 0, -dz_ext])
+          linear_extrude(0.02)
+            liner_strip_box_2d(s0, s1, liner_clearance + stack_c_bot + c_ext);
+        translate([0, 0, stack_z_perim])
+          linear_extrude(0.02)
             liner_strip_box_2d(s0, s1, liner_clearance);
       }
+      translate([0, 0, stack_z_perim])
+        linear_extrude(max(0.5, liner_height + 3 - stack_z_perim))
+          liner_strip_box_2d(s0, s1, liner_clearance);
     }
   } else {
     translate([0, 0, -1])
@@ -892,48 +881,23 @@ module liner_strips_outer_cut() {
   }
 }
 module liner_strip_keep_one(s0, s1, eff_grip = liner_grip) {
-  if (can_stack_profile > 0) {
-    b_strip = min(stack_b_lead, 0.75);
-    dz_k = 0.38 * liner_wall;
-    zk1 = 1.15 * b_strip + 0.03 + dz_k;
-    zk2 = stack_h_foot + 0.03 + dz_k;
-    zk3 = stack_z_perim + 0.03 + dz_k;
-    z_seat_lo = liner_base_h - stack_dz_seat - 0.03;
+  z_in_floor = max(liner_wall + 0.2, stack_z_perim + 0.03 + 0.40 * liner_wall);
+  z_seat_lo = liner_base_h - stack_dz_seat - 0.03;
+  if (can_stack_profile > 0 && eff_grip != "lip" && stack_c_seat > 0.02 && z_seat_lo > z_in_floor + 0.6) {
     union() {
+      linear_extrude(z_seat_lo)
+        liner_strip_box_2d(s0, s1, liner_clearance + liner_wall);
       hull() {
-        linear_extrude(0.06)
-          liner_strip_box_2d(s0, s1, liner_clearance + liner_wall + stack_s_in + b_strip);
-        translate([0, 0, zk1])
-          linear_extrude(max(0.2, zk2 - zk1))
-            liner_strip_box_2d(s0, s1, liner_clearance + liner_wall + stack_s_in);
+        translate([0, 0, z_seat_lo - 0.15])
+          linear_extrude(0.15)
+            liner_strip_box_2d(s0, s1, liner_clearance + liner_wall);
+        translate([0, 0, liner_base_h + stack_dz_seat + 0.03])
+          linear_extrude(0.15)
+            liner_strip_box_2d(s0, s1, max(0.05, liner_clearance + liner_wall - 2 * stack_c_seat));
       }
-      if (eff_grip != "lip" && stack_c_seat > 0.02 && z_seat_lo > zk3 + 0.6) {
-        hull() {
-          translate([0, 0, zk2 - 0.12])
-            linear_extrude(0.12)
-              liner_strip_box_2d(s0, s1, liner_clearance + liner_wall + stack_s_in);
-          translate([0, 0, zk3])
-            linear_extrude(z_seat_lo - zk3)
-              liner_strip_box_2d(s0, s1, liner_clearance + liner_wall);
-        }
-        hull() {
-          translate([0, 0, z_seat_lo - 0.15])
-            linear_extrude(0.15)
-              liner_strip_box_2d(s0, s1, liner_clearance + liner_wall);
-          translate([0, 0, liner_base_h + stack_dz_seat + 0.03])
-            linear_extrude(liner_tab_up_h + 4)
-              liner_strip_box_2d(s0, s1, max(0.05, liner_clearance + liner_wall - 2 * stack_c_seat));
-        }
-      } else {
-        hull() {
-          translate([0, 0, zk2 - 0.12])
-            linear_extrude(0.12)
-              liner_strip_box_2d(s0, s1, liner_clearance + liner_wall + stack_s_in);
-          translate([0, 0, zk3])
-            linear_extrude(max(0.5, liner_height + 4 - zk3))
-              liner_strip_box_2d(s0, s1, liner_clearance + liner_wall);
-        }
-      }
+      translate([0, 0, liner_base_h + stack_dz_seat + 0.03])
+        linear_extrude(liner_tab_up_h + 4)
+          liner_strip_box_2d(s0, s1, max(0.05, liner_clearance + liner_wall - 2 * stack_c_seat));
     }
   } else {
     linear_extrude(liner_height + 4)
@@ -1038,38 +1002,30 @@ module liner_strips_inner_keep(eff_grip = liner_grip) {
     }
   }
 }
-module liner_mod_split_prism(x_split, md, mcr, g_half, b_lead, dz_lead, h_foot, z_lift) {
+module liner_mod_split_prism(x_split, md, mcr, g_base, d_eng, z_lift) {
   y_front = wall + md;
-  dz_l = max(0.05, dz_lead - 0.03);
-  hf = max(dz_l + 0.2, h_foot);
-  z_mid_top = hf + 1.15 * g_half + z_lift;
+  c_ext = 0.20 * 1;
+  dz_ext = 1.15 * c_ext;
+  z_mid_top = 1.15 * g_base + z_lift;
   d_ext = 1.08 * mcr;
-  r_dia = g_half + d_ext;
+  r_dia_eng = max(0.2, g_base - d_eng / 1.15) + d_ext;
+  r_dia = r_dia_eng + d_eng / 0.88;
   y_off = 1.6 * 1;
-  z_dia_top = hf + 0.85 * r_dia + z_lift;
+  z_dia_top = 0.88 * r_dia + z_lift;
   union() {
     translate([0, depth + 2, 0]) rotate([90, 0, 0]) linear_extrude(depth + 4)
       polygon([
-        [x_split - g_half - b_lead, -1],
-        [x_split + g_half + b_lead, -1],
-        [x_split + g_half + b_lead, -0.03],
-        [x_split + g_half, dz_l],
-        [x_split + g_half, hf + z_lift],
-        [x_split, z_mid_top],
-        [x_split - g_half, hf + z_lift],
-        [x_split - g_half, dz_l],
-        [x_split - g_half - b_lead, -0.03]
+        [x_split - g_base - c_ext, -dz_ext],
+        [x_split + g_base + c_ext, -dz_ext],
+        [x_split, z_mid_top]
       ]);
     if (mcr > 0.5) {
       for (yc = [wall - y_off, y_front + y_off])
         translate([x_split, yc, 0])
           rotate_extrude($fn = 4)
             polygon([
-              [0, -1],
-              [r_dia + b_lead, -1],
-              [r_dia + b_lead, -0.03],
-              [r_dia, dz_l],
-              [r_dia, hf + z_lift],
+              [0, -dz_ext],
+              [r_dia + c_ext, -dz_ext],
               [0, z_dia_top]
             ]);
     }
@@ -1127,8 +1083,10 @@ module liner_hull_outer(k = 0, lay = liner_layout, eff_grip = liner_grip) {
   md = max(0.2, depth - 2*wall - liner_front_inset);
   raw_u = (lay != "auto") ? ((lay == "1+2") ? (k == 1 ? 2 : 1) : ((lay == "2+1") ? (k == 0 ? 2 : 1) : ((lay == "1") ? ((cav_w >= 210) ? 3 : ((cav_w >= 135) ? 2 : 1)) : 1))) : 1;
   mcr_cand = min(max(inner_r, 2.2), (mw / raw_u)/2 - 0.05, md/2 - 0.05);
-  hf_split = liner_nest_depth + 0.15;
-  z_split_top = hf_split + 0.85 * (1.08 * mcr_cand + liner_clearance + stack_s_in + 1.4142 * liner_wall) + 0.35 * liner_wall;
+  d_eng_split = max(0, liner_nest_depth - stack_z_gap) + 0.12;
+  g_split_out = liner_clearance + stack_c_bot;
+  r_dia_cand = max(0.2, g_split_out - d_eng_split / 1.15) + 1.08 * mcr_cand + d_eng_split / 0.88 + 1.45 * liner_wall;
+  z_split_top = 0.88 * r_dia_cand + 0.35 * liner_wall;
   u_cnt = (can_stack_profile > 0 && raw_u > 1 && z_body > z_split_top + stack_dz_seat + 1.0) ? raw_u : 1;
   unit_w = mw / u_cnt;
   mcr = min(max(inner_r, 2.2), unit_w/2 - 0.05, md/2 - 0.05);
@@ -1137,38 +1095,20 @@ module liner_hull_outer(k = 0, lay = liner_layout, eff_grip = liner_grip) {
     if (can_stack_profile > 0) {
       if (u_cnt > 1) {
         difference() {
-          union() {
-            hull() {
-              linear_extrude(0.05)
-                offset(r = -(liner_clearance + stack_s_in + stack_b_lead), $fn = fn_dom) liner_convex_domain_2d(k, lay);
-              translate([0, 0, stack_dz_lead])
-                linear_extrude(max(0.2, stack_h_foot - stack_dz_lead + 0.15))
-                  offset(r = -(liner_clearance + stack_s_in), $fn = fn_dom) liner_convex_domain_2d(k, lay);
-            }
-            hull() {
-              translate([0, 0, stack_h_foot])
-                linear_extrude(0.05)
-                  offset(r = -(liner_clearance + stack_s_in), $fn = fn_dom) liner_convex_domain_2d(k, lay);
-              translate([0, 0, stack_z_perim])
-                linear_extrude(max(0.5, z_body - stack_z_perim))
-                  offset(r = -liner_clearance, $fn = fn_dom) liner_convex_domain_2d(k, lay);
-            }
+          hull() {
+            linear_extrude(0.02)
+              offset(r = -(liner_clearance + stack_c_bot), $fn = fn_dom) liner_convex_domain_2d(k, lay);
+            translate([0, 0, stack_z_perim])
+              linear_extrude(max(0.5, z_body - stack_z_perim))
+                offset(r = -liner_clearance, $fn = fn_dom) liner_convex_domain_2d(k, lay);
           }
           for (u = [1 : u_cnt - 1])
-            liner_mod_split_prism(xm0 + u * unit_w, md, mcr, liner_clearance + stack_s_in, stack_b_lead, stack_dz_lead, hf_split, 0);
+            liner_mod_split_prism(xm0 + u * unit_w, md, mcr, g_split_out, d_eng_split, 0);
         }
       } else {
         hull() {
-          linear_extrude(0.05)
-            offset(r = -(liner_clearance + stack_s_in + stack_b_lead), $fn = fn_dom) liner_convex_domain_2d(k, lay);
-          translate([0, 0, stack_dz_lead])
-            linear_extrude(max(0.2, stack_h_foot - stack_dz_lead + 0.15))
-              offset(r = -(liner_clearance + stack_s_in), $fn = fn_dom) liner_convex_domain_2d(k, lay);
-        }
-        hull() {
-          translate([0, 0, stack_h_foot])
-            linear_extrude(0.05)
-              offset(r = -(liner_clearance + stack_s_in), $fn = fn_dom) liner_convex_domain_2d(k, lay);
+          linear_extrude(0.02)
+            offset(r = -(liner_clearance + stack_c_bot), $fn = fn_dom) liner_convex_domain_2d(k, lay);
           translate([0, 0, stack_z_perim])
             linear_extrude(max(0.5, z_body - stack_z_perim))
               offset(r = -liner_clearance, $fn = fn_dom) liner_convex_domain_2d(k, lay);
@@ -1221,41 +1161,30 @@ module liner_hull_inner(k = 0, lay = liner_layout, eff_grip = liner_grip) {
   md = max(0.2, depth - 2*wall - liner_front_inset);
   raw_u = (lay != "auto") ? ((lay == "1+2") ? (k == 1 ? 2 : 1) : ((lay == "2+1") ? (k == 0 ? 2 : 1) : ((lay == "1") ? ((cav_w >= 210) ? 3 : ((cav_w >= 135) ? 2 : 1)) : 1))) : 1;
   mcr_cand = min(max(inner_r, 2.2), (mw / raw_u)/2 - 0.05, md/2 - 0.05);
-  hf_split = liner_nest_depth + 0.15;
-  z_split_top = hf_split + 0.85 * (1.08 * mcr_cand + liner_clearance + stack_s_in + 1.4142 * liner_wall) + 0.35 * liner_wall;
+  d_eng_split = max(0, liner_nest_depth - stack_z_gap) + 0.12;
+  g_split_in = liner_clearance + stack_c_bot + 1.45 * liner_wall;
+  r_dia_cand = max(0.2, g_split_in - d_eng_split / 1.15) + 1.08 * mcr_cand + d_eng_split / 0.88;
+  z_split_top = 0.88 * r_dia_cand + 0.35 * liner_wall;
   z_body_ref = (eff_grip == "lip") ? liner_lip_z0 : eff_h;
   u_cnt = (can_stack_profile > 0 && raw_u > 1 && z_body_ref > z_split_top + stack_dz_seat + 1.0) ? raw_u : 1;
   unit_w = mw / u_cnt;
   mcr = min(max(inner_r, 2.2), unit_w/2 - 0.05, md/2 - 0.05);
-  z_in_perim = max(liner_wall + 0.2, stack_z_perim + 0.35 * liner_wall);
-  ins_in_bot = (liner_wall <= stack_h_foot)
-    ? min(liner_max_bevel, stack_s_in + (stack_h_foot - liner_wall) / 1.15)
-    : max(0, stack_s_in * (z_in_perim - liner_wall) / max(0.2, z_in_perim - stack_h_foot));
+  z_in_perim = max(liner_wall + 0.2, stack_z_perim + 0.03 + 0.40 * liner_wall);
   fn_dom = (lay != "auto") ? 24 : 16;
   union() {
     if (can_stack_profile > 0) {
       if (u_cnt > 1) {
         difference() {
-          hull() {
-            translate([0, 0, liner_wall])
-              linear_extrude(0.05)
-                offset(r = -(liner_clearance + liner_wall + ins_in_bot), $fn = fn_dom) liner_convex_domain_2d(k, lay);
-            translate([0, 0, z_in_perim])
-              linear_extrude(max(0.5, z_in_top - z_in_perim))
-                offset(r = -(liner_clearance + liner_wall), $fn = fn_dom) liner_convex_domain_2d(k, lay);
-          }
-          for (u = [1 : u_cnt - 1])
-            liner_mod_split_prism(xm0 + u * unit_w, md, mcr, liner_clearance + stack_s_in + 1.4142 * liner_wall, stack_b_lead, stack_dz_lead, hf_split, 0.35 * liner_wall);
-        }
-      } else {
-        hull() {
-          translate([0, 0, liner_wall])
-            linear_extrude(0.05)
-              offset(r = -(liner_clearance + liner_wall + ins_in_bot), $fn = fn_dom) liner_convex_domain_2d(k, lay);
           translate([0, 0, z_in_perim])
             linear_extrude(max(0.5, z_in_top - z_in_perim))
               offset(r = -(liner_clearance + liner_wall), $fn = fn_dom) liner_convex_domain_2d(k, lay);
+          for (u = [1 : u_cnt - 1])
+            liner_mod_split_prism(xm0 + u * unit_w, md, mcr, g_split_in, d_eng_split, 0.35 * liner_wall);
         }
+      } else {
+        translate([0, 0, z_in_perim])
+          linear_extrude(max(0.5, z_in_top - z_in_perim))
+            offset(r = -(liner_clearance + liner_wall), $fn = fn_dom) liner_convex_domain_2d(k, lay);
       }
       if (eff_grip != "lip" && stack_c_seat > 0.02 && liner_base_h > (u_cnt > 1 ? z_split_top : z_in_perim) + stack_dz_seat + 0.5) {
         hull() {

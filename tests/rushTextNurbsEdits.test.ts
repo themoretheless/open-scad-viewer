@@ -10,11 +10,18 @@ it('evaluates the trimmed and reversed profile and surface from editable Rush te
   const curve = document.nodes.find(n => n.op === 'curve_edit')!
   const surface = document.nodes.find(n => n.op === 'surface_edit')!
   const result = await buildOwnNurbsAsync(document, {
-    action: 'evaluate', evaluations: [{ node: curve.id, u: 0.1 }, { node: surface.id, u: 0.2, v: 0.25 }],
+    action: 'evaluate',
+    evaluations: [
+      { node: curve.id, u: 0.1 },
+      { node: surface.id, u: 0.2, v: 0.25 },
+    ],
   })
   expect(result.report.definitions[curve.id]).toMatchObject({ degree: 2, knots: expect.arrayContaining([0.5]) })
   expect(result.report.definitions[surface.id]).toMatchObject({ degreeV: 2, knotsV: expect.arrayContaining([0.5]) })
-  for (const [i, expected] of [[9, 0, 0], [8, 6, 0]].entries()) {
+  for (const [i, expected] of [
+    [9, 0, 0],
+    [8, 6, 0],
+  ].entries()) {
     expected.forEach((value, axis) => expect(result.evaluations[i]!.point[axis]).toBeCloseTo(value, 10))
   }
   const built = await buildOwnNurbsAsync(document, { action: 'build' })
@@ -22,7 +29,8 @@ it('evaluates the trimmed and reversed profile and surface from editable Rush te
 })
 
 it('rejects a dimensioned knot and an out-of-domain trim', async () => {
-  expect(() => compileRushFrontend(source.replace('value:0.5','value:0.5mm'))).toThrow()
-  await expect(buildOwnNurbsAsync(compileRushFrontend(source.replace('0.1,0.9','0.1,2')).document,
-    { action: 'build' })).rejects.toThrow()
+  expect(() => compileRushFrontend(source.replace('value:0.5', 'value:0.5mm'))).toThrow()
+  await expect(
+    buildOwnNurbsAsync(compileRushFrontend(source.replace('0.1,0.9', '0.1,2')).document, { action: 'build' }),
+  ).rejects.toThrow()
 })

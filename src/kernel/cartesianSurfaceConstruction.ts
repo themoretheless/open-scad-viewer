@@ -1,5 +1,6 @@
 import { callNurbsRust } from './geometry/nurbs'
 import type { NurbsCurve } from './nurbsCurve'
+import type { RationalReparameterization } from './nurbsFoundation'
 import type { NurbsSurface } from './nurbsSurface'
 
 export interface CartesianGordonResult {

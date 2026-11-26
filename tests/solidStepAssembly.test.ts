@@ -62,7 +62,12 @@ it('shares a linked Solid body across named placements and separates a detached 
   const source = scene().bodies[0]
   delete source.group
   delete source.material
-  const matrix = [[1,0,0,17],[0,1,0,0],[0,0,1,0],[0,0,0,1]]
+  const matrix = [
+    [1, 0, 0, 17],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ]
   const doc = createSolidInstance({ version: 1, sketches: [], bodies: [source] }, source.id, 'copy', matrix)
   doc.bodies[1].name = "Copy 'A'"
   const shared = await exportSolidStepAssembly(doc)
@@ -77,10 +82,15 @@ it('retains grouped shared placements, empty groups and group identities in STEP
   const { importDirectStepV9 } = await import('../src/kernel/cadNurbsStep')
   const source = scene().bodies[0]
   delete source.material
-  const matrix = [[1,0,0,17],[0,1,0,0],[0,0,1,0],[0,0,0,1]]
+  const matrix = [
+    [1, 0, 0, 17],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ]
   const doc = createSolidInstance({ version: 1, sketches: [], bodies: [source] }, source.id, 'copy', matrix)
   doc.bodies[1].group = "Rotor's"
-  doc.groups = [{name: 'Spare', source: 'test'}]
+  doc.groups = [{ name: 'Spare', source: 'test' }]
   const text = await exportSolidStepAssembly(doc)
   expect(text.match(/=MANIFOLD_SOLID_BREP\(/g)).toHaveLength(1)
   expect(text.match(/=NEXT_ASSEMBLY_USAGE_OCCURRENCE\(/g)).toHaveLength(5)
@@ -98,7 +108,12 @@ it('preserves groups when an older shared writer ignores hierarchy fields', asyn
   vi.spyOn(step, 'exportSharedStepAssembly').mockImplementation((defs, placements) => writeFlat(defs, placements))
   const source = scene().bodies[0]
   delete source.material
-  const matrix = [[1,0,0,17],[0,1,0,0],[0,0,1,0],[0,0,0,1]]
+  const matrix = [
+    [1, 0, 0, 17],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ]
   const doc = createSolidInstance({ version: 1, sketches: [], bodies: [source] }, source.id, 'copy', matrix)
   const text = await exportSolidStepAssembly(doc)
   expect(step.exportSharedStepAssembly).toHaveBeenCalledOnce()

@@ -9,7 +9,7 @@ import profiles199 from './geometry-delivery-profiles/profiles-199-226.mjs'
 
 // Packaging policy, not geometry tolerances, proof work, memory or WASM limits.
 // A new artifact cannot inherit a larger budget without a reviewed exact pin.
-const profiles=Object.freeze({
+const profiles = Object.freeze({
   ...profiles229,
   ...profiles228,
   ...profiles227,
@@ -20,8 +20,8 @@ const profiles=Object.freeze({
   ...profiles199,
 })
 
-export function selectGeometryDeliveryBudget(wasmSha256){
-  if(typeof wasmSha256!=='string'||!Object.hasOwn(profiles,wasmSha256))
+export function selectGeometryDeliveryBudget(wasmSha256) {
+  if (typeof wasmSha256 !== 'string' || !Object.hasOwn(profiles, wasmSha256))
     throw new Error('Geometry artifact has no reviewed delivery budget profile')
   return profiles[wasmSha256]
 }

@@ -7,7 +7,8 @@ import { compileRushFrontend } from '../src/language/rushFrontend'
 import { buildTextNurbsScene } from '../src/language/rushFrontendScene'
 
 async function openIges(text: string) {
-  const source = '// @rush/1\nbody = open_iges_file(iges_text:' + JSON.stringify(text) + ')\nshow body.brep_tessellate(8)\n'
+  const source =
+    '// @rush/1\nbody = open_iges_file(iges_text:' + JSON.stringify(text) + ')\nshow body.brep_tessellate(8)\n'
   const scene = await buildTextNurbsScene(compileRushFrontend(source).document)
   return readNativeGeometryData(scene.meshes[0]!.nativeGeometry!).geometry
 }
@@ -41,8 +42,11 @@ it('opens the independently qualified OCCT exchange fixture in the Rush editor',
 
 it('imports a composite circular rim with rational spline edges', async () => {
   const text = readFileSync('crates/cad-step/tests/fixtures/iges/legacy-spinner-rim.igs', 'utf8')
-  const directoryTypes = text.split(/\r?\n/).filter(line => line[72] === 'D')
-    .filter((_, index) => index % 2 === 0).map(line => Number(line.slice(0, 8)))
+  const directoryTypes = text
+    .split(/\r?\n/)
+    .filter(line => line[72] === 'D')
+    .filter((_, index) => index % 2 === 0)
+    .map(line => Number(line.slice(0, 8)))
   expect(directoryTypes).toEqual(expect.arrayContaining([100, 102, 126, 128]))
   const model = await openIges(text)
   expect(model.bodies).toHaveLength(1)
@@ -59,34 +63,51 @@ it.each([
   ['split-rational-edge', [102, 126]],
   ['placed-arc', [100, 102, 124]],
   ['placed-surface', [124, 128]],
-] as const)('preserves the rational cylinder from %s', async (fixture, types) => {
-  const text = readFileSync('tests/fixtures/rush-iges/' + fixture + '.igs', 'utf8')
-  const directoryTypes = text.split(/\r?\n/).filter(line => line[72] === 'D')
-    .filter((_, index) => index % 2 === 0).map(line => Number(line.slice(0, 8)))
-  expect(directoryTypes).toEqual(expect.arrayContaining(types))
-  const model = await openIges(text)
-  expect(model.bodies).toHaveLength(1)
-  expect(model.faces).toHaveLength(6)
-  expect(inspectNurbsBrep(model)).toMatchObject({ topologyValid: true, boundaryEdgeCount: 0 })
-  const coordinates = model.vertices.map(vertex => vertex.point)
-  for (const [axis, low, high] of [[0, -3, 3], [1, -3, 3], [2, 0, 5]] as const) {
-    expect(Math.min(...coordinates.map(point => point[axis]!))).toBeCloseTo(low, 9)
-    expect(Math.max(...coordinates.map(point => point[axis]!))).toBeCloseTo(high, 9)
-  }
-}, 180000)
+] as const)(
+  'preserves the rational cylinder from %s',
+  async (fixture, types) => {
+    const text = readFileSync('tests/fixtures/rush-iges/' + fixture + '.igs', 'utf8')
+    const directoryTypes = text
+      .split(/\r?\n/)
+      .filter(line => line[72] === 'D')
+      .filter((_, index) => index % 2 === 0)
+      .map(line => Number(line.slice(0, 8)))
+    expect(directoryTypes).toEqual(expect.arrayContaining(types))
+    const model = await openIges(text)
+    expect(model.bodies).toHaveLength(1)
+    expect(model.faces).toHaveLength(6)
+    expect(inspectNurbsBrep(model)).toMatchObject({ topologyValid: true, boundaryEdgeCount: 0 })
+    const coordinates = model.vertices.map(vertex => vertex.point)
+    for (const [axis, low, high] of [
+      [0, -3, 3],
+      [1, -3, 3],
+      [2, 0, 5],
+    ] as const) {
+      expect(Math.min(...coordinates.map(point => point[axis]!))).toBeCloseTo(low, 9)
+      expect(Math.max(...coordinates.map(point => point[axis]!))).toBeCloseTo(high, 9)
+    }
+  },
+  180000,
+)
 
 it.each([
   ['nested-arc', 'placed-arc'],
   ['placed-composite', 'placed-arc'],
   ['nested-surface', 'placed-surface'],
-] as const)('reconstructs equivalent world geometry for %s', async (fixture, reference) => {
-  const fromFixture = (name: string) => openIges(readFileSync('tests/fixtures/rush-iges/' + name + '.igs', 'utf8'))
-  const actual = await fromFixture(fixture)
-  const expected = await fromFixture(reference)
-  expect(inspectNurbsBrep(actual)).toMatchObject({ topologyValid: true, boundaryEdgeCount: 0 })
-  expect(actual.faces).toEqual(expected.faces)
-  expect(actual.edges.map(edge => edge.curve.controlPoints)).toEqual(expected.edges.map(edge => edge.curve.controlPoints))
-}, 180000)
+] as const)(
+  'reconstructs equivalent world geometry for %s',
+  async (fixture, reference) => {
+    const fromFixture = (name: string) => openIges(readFileSync('tests/fixtures/rush-iges/' + name + '.igs', 'utf8'))
+    const actual = await fromFixture(fixture)
+    const expected = await fromFixture(reference)
+    expect(inspectNurbsBrep(actual)).toMatchObject({ topologyValid: true, boundaryEdgeCount: 0 })
+    expect(actual.faces).toEqual(expected.faces)
+    expect(actual.edges.map(edge => edge.curve.controlPoints)).toEqual(
+      expected.edges.map(edge => edge.curve.controlPoints),
+    )
+  },
+  180000,
+)
 
 it('reconstructs outer edges from the natural boundary of an IGES face', async () => {
   const text = readFileSync('tests/fixtures/rush-iges/natural-boundary.igs', 'utf8')
@@ -112,19 +133,23 @@ it('retains degenerate edges at poles without opening the shell', async () => {
 }, 180000)
 
 it.each([
-  ['boundary-pair',1],
-  ['uv-only',4],
-  ['model-only',1],
-  ['graph-boundary',1],
-  ['grid-boundary',1],
-  ['weighted-grid',1],
-] as const)('preserves IGES face incidence for %s', async (fixture, boundaryEdgeCount) => {
-  const text = readFileSync('tests/fixtures/rush-iges/' + fixture + '.igs', 'utf8')
-  const model = await openIges(text)
-  expect(model.faces).toHaveLength(1)
-  expect(inspectNurbsBrep(model)).toMatchObject({ topologyValid: true, boundaryEdgeCount })
-  expect(model.loops[model.faces[0]!.outer]!.coedges).toHaveLength(boundaryEdgeCount)
-  if(fixture==='weighted-grid') {
-    expect(model.faces[0]!.surface.weights.flat().some(weight => weight !== 1)).toBe(true)
-  }
-}, 180000)
+  ['boundary-pair', 1],
+  ['uv-only', 4],
+  ['model-only', 1],
+  ['graph-boundary', 1],
+  ['grid-boundary', 1],
+  ['weighted-grid', 1],
+] as const)(
+  'preserves IGES face incidence for %s',
+  async (fixture, boundaryEdgeCount) => {
+    const text = readFileSync('tests/fixtures/rush-iges/' + fixture + '.igs', 'utf8')
+    const model = await openIges(text)
+    expect(model.faces).toHaveLength(1)
+    expect(inspectNurbsBrep(model)).toMatchObject({ topologyValid: true, boundaryEdgeCount })
+    expect(model.loops[model.faces[0]!.outer]!.coedges).toHaveLength(boundaryEdgeCount)
+    if (fixture === 'weighted-grid') {
+      expect(model.faces[0]!.surface.weights.flat().some(weight => weight !== 1)).toBe(true)
+    }
+  },
+  180000,
+)

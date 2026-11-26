@@ -297,7 +297,11 @@ function lodPayloadSize(value: unknown, payloadBuffers: Set<ArrayBuffer>): { tri
 export function isGeometryEvaluationResultPayload(value: unknown): value is GeometryEvaluationResult {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, ['meshes', 'warnings', 'volume', 'surfaceArea', 'quality', 'reduced', 'timings'], ['measurements']) ||
+    !hasExactKeys(
+      value,
+      ['meshes', 'warnings', 'volume', 'surfaceArea', 'quality', 'reduced', 'timings'],
+      ['measurements'],
+    ) ||
     !hasSafeSuccessPayload(value) ||
     !isDenseExactArray(value.meshes, GEOMETRY_WORKER_PAYLOAD_LIMITS.meshes) ||
     !value.meshes.every(isMeshData) ||
@@ -585,23 +589,27 @@ export function isGeometryWorkerEvent(value: unknown): value is GeometryWorkerWi
         )
       case 'succeeded': {
         if (
-          !hasExactKeys(value, [
-            'protocolVersion',
-            'documentRevision',
-            'jobId',
-            'quality',
-            'sourceSha256',
-            'status',
-            'phase',
-            'execution',
-            'scene',
-            'warnings',
-            'volume',
-            'surfaceArea',
-            'reduced',
-            'timings',
-            'durationMs',
-          ], ['measurements'])
+          !hasExactKeys(
+            value,
+            [
+              'protocolVersion',
+              'documentRevision',
+              'jobId',
+              'quality',
+              'sourceSha256',
+              'status',
+              'phase',
+              'execution',
+              'scene',
+              'warnings',
+              'volume',
+              'surfaceArea',
+              'reduced',
+              'timings',
+              'durationMs',
+            ],
+            ['measurements'],
+          )
         )
           return false
         // The eager view shares asset views between instances; deep checks run on it.

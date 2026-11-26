@@ -47,12 +47,14 @@ interface Report {
     status: string
     planes: { offsetMm: number; minimumRadiusBoundsMm: [number, number]; status: string }[]
   } | null
-  twoPlaneCounterweights?: {
-    offsetMm: number
-    radiusMm: number
-    massBoundsKg: [number, number]
-    radialOffsetBoundsMm: [number, number][] | null
-  }[] | null
+  twoPlaneCounterweights?:
+    | {
+        offsetMm: number
+        radiusMm: number
+        massBoundsKg: [number, number]
+        radialOffsetBoundsMm: [number, number][] | null
+      }[]
+    | null
   twoPlaneResidualBalance?: {
     status: string
     planes: { offsetMm: number; vectorBoundsKgMm: [number, number][]; status: string }[]
