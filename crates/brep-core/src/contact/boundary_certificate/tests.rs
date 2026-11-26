@@ -93,6 +93,47 @@ fn moving_cross_sections_and_filled_saddle_caps_need_the_whole_certificate() {
     assert_eq!(source, original);
 }
 #[test]
+fn renumbered_saddle_sweep_keeps_a_whole_bound_and_both_global_proofs() {
+    let source = warped();
+    let mut retained = source.clone();
+    let vertices = retained.vertices.len();
+    let edges = retained.edges.len();
+    let wires = retained.loops.len();
+    retained.vertices.reverse();
+    retained.edges.reverse();
+    retained.loops.reverse();
+    for edge in &mut retained.edges {
+        edge.vertices = edge.vertices.map(|id| vertices - 1 - id);
+    }
+    for wire in &mut retained.loops {
+        for coedge in &mut wire.coedges {
+            coedge.edge = edges - 1 - coedge.edge;
+        }
+    }
+    for face in &mut retained.faces {
+        face.outer = wires - 1 - face.outer;
+        for hole in &mut face.holes {
+            *hole = wires - 1 - *hole;
+        }
+    }
+    for wire in &mut retained.loops {
+        wire.coedges.rotate_left(1);
+    }
+    let report = inspect(&source, &retained, 1e-8, 0., limits()).unwrap();
+    assert!(report.certified, "{:?}", report.reason);
+    assert!(report.continuous_bound && report.error_upper == Some(0.));
+    assert!(report.reference_volume.unwrap().proven);
+    assert!(report.retained_volume.unwrap().proven);
+    assert!(report.uv_transport_faces.is_empty());
+
+    let mut exhausted = limits();
+    exhausted.correspondence.products = 0;
+    let refused = inspect(&source, &retained, 1e-8, 0., exhausted).unwrap();
+    assert!(!refused.continuous_bound && !refused.certified);
+    assert_eq!(refused.correspondence_products, 0);
+}
+
+#[test]
 fn every_face_and_both_boundaries_share_their_actual_work_limits() {
     let source = crate::cuboid([0.; 3], [1.; 3]).unwrap();
     let full = inspect(&source, &source, 1e-8, 0., limits()).unwrap();
