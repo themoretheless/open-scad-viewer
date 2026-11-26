@@ -113,6 +113,15 @@ cad-step = { version = "0.1.0", path = "cad-step", default-features = false }
 math-compute = { version = "0.1.0", git = "https://github.com/themoretheless/forma", branch = "release", default-features = false, package = "osv-math-compute" }
 nurbs-intersect = { version = "0.1.0", path = "nurbs-intersect", default-features = false }
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.test]
+debug = "line-tables-only"
+
 [profile.release]
 opt-level = "s"
 lto = true

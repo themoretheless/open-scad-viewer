@@ -6,7 +6,7 @@ import {
   LOCAL_EDITOR_MAX_BYTES,
   LOCAL_EDITOR_PATH,
   LOCAL_EDITOR_TIMEOUT_MS,
-} from '../src/core/localEditorProtocol'
+} from '../src/core/localEditorProtocol.ts'
 
 function respond(res: ServerResponse, status: number, value?: unknown) {
   res.writeHead(status, {
@@ -56,7 +56,7 @@ export function localEditorBridge(): Plugin {
       return respond(res, 204)
     }
     if (req.method !== 'POST' || command !== 'open' || origin || fetchSite) return respond(res, 403)
-    if (Date.now() - lastEditorPoll > 4_000) return respond(res, 412)
+    if (Date.now() - lastEditorPoll > 15_000) return respond(res, 412)
     if (pending) return respond(res, 409)
 
     let bytes = 0

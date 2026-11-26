@@ -2,9 +2,10 @@ node_modules
 dist
 .DS_Store
 *.js.map
-src/**/*.js
 *.log
 *.tmp
+.ci-*/
+.claude/
 /coverage/
 .env*
 .vscode/*.log

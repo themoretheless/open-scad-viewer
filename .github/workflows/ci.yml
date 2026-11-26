@@ -247,7 +247,16 @@ jobs:
       # Inline projects with extends:true reload maxWorkers from the config,
       # ignoring the root CLI override. Vitest's environment override applies
       # to every resolved project, including the DOM suites.
-      - run: node node_modules/vitest/vitest.mjs run --maxWorkers 2
+      # Run the complete ~30m Vitest suite on Node 22; on the Node 20.19 compatibility floor,
+      # run the host-boundary, worker, MCP, and WASM transport suites instead of repeating pure WASM math.
+      - name: Run full Vitest suite (Node 22)
+        if: matrix.node-version == '22'
+        run: node node_modules/vitest/vitest.mjs run --maxWorkers 2
+        env:
+          VITEST_MAX_WORKERS: '2'
+      - name: Run Node 20.19 runtime floor compatibility suites
+        if: matrix.node-version == '20.19'
+        run: node node_modules/vitest/vitest.mjs run tests/wasmArtifact.test.ts tests/wasmCompilation.test.ts tests/wasmStreaming.test.ts tests/wasmBrotliPacking.test.ts tests/geometryKernelModuleDelivery.test.ts tests/runtimeGeometryActualBinding.test.ts tests/mcpCli.test.ts tests/duckdbModelStore.test.ts tests/svgGeometry.test.ts --maxWorkers 2
         env:
           VITEST_MAX_WORKERS: '2'
       - run: node node_modules/vite/bin/vite.js build
