@@ -85,3 +85,10 @@ pub(crate) fn loop_vertices(model: &Model, loop_id: usize) -> Result<Vec<usize>>
 }
 
 pub use crate::algebraic_model::boolean_exact;
+
+mod ruled_intersection;
+mod ruled_cap;
+pub use ruled_cap::intersect_with_algebraic_cap;
+
+mod transverse_profile;
+pub use transverse_profile::{ProfileMaterial, ProfileMaterialBody, TransverseProfileSolid, intersect_capped_transverse_profiles};

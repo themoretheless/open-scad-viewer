@@ -85,15 +85,20 @@ fn split_line(mut a: Vec<I>, t: I) -> Result<(Vec<I>, Vec<I>)> {
     }
     right.reverse();Ok((left,right))
 }
-fn restricted_hull(a: &[I], t: I) -> Result<I> {
+fn restricted_line(a: &[I], t: I) -> Result<Vec<I>> {
     check(t.lo>=0. && t.hi<=1., "Bernstein restriction outside unit domain")?;
-    if t.lo==1. {return Ok(a[a.len()-1]);}
+    if t.lo==1. {return Ok(vec![a[a.len()-1]]);}
     let right=if t.lo==0. {a.to_vec()} else {split_line(a.to_vec(),I::point(t.lo))?.1};
     let restricted=if t.hi==1. {right} else {
         let beta=I::point(t.hi).sub(I::point(t.lo))?
             .div(I::point(1.).sub(I::point(t.lo))?)?.intersect(0.,1.)?;
         split_line(right,beta)?.0
     };
+    Ok(restricted)
+}
+
+fn restricted_hull(a: &[I], t: I) -> Result<I> {
+    let restricted = restricted_line(a, t)?;
     I::new(restricted.iter().map(|x|x.lo).fold(f64::INFINITY,f64::min),
         restricted.iter().map(|x|x.hi).fold(f64::NEG_INFINITY,f64::max))
 }
@@ -120,6 +125,23 @@ pub fn evaluate_line(mut a: Vec<I>, t: I) -> Result<I> {
     }
     a[0].intersect(hull.lo, hull.hi)?.intersect(restricted.lo,restricted.hi)
 }
+/// Restrict both parameters before taking the control hull, keeping the
+/// correspondence of coefficients across rows through both subdivisions.
+pub fn restricted_tensor_hull(a: &Net, t: [I; 2]) -> Result<I> {
+    check(!a.is_empty() && !a[0].is_empty() && a.iter().all(|r| r.len() == a[0].len()),
+        "Expected rectangular Bernstein tensor")?;
+    let rows = a.iter().map(|row| restricted_line(row, t[1])).collect::<Result<Vec<_>>>()?;
+    let mut lo = f64::INFINITY;
+    let mut hi = f64::NEG_INFINITY;
+    for j in 0..rows[0].len() {
+        let column = rows.iter().map(|row| row[j]).collect::<Vec<_>>();
+        let hull = restricted_hull(&column, t[0])?;
+        lo = lo.min(hull.lo);
+        hi = hi.max(hull.hi);
+    }
+    I::new(lo, hi)
+}
+
 pub fn evaluate(a: &Net, t: [I; 2]) -> Result<I> {
     let rows = a
         .iter()

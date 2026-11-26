@@ -181,7 +181,7 @@ mod point;
 pub use point::OriginalSsRootPoint;
 
 mod port;
-pub use port::{OriginalSsPortKind, QualifiedOriginalSsPort, bind_original_ss_port,bind_original_ss_third_port,bind_original_ss_third_port_with_phase};
+pub use port::{OriginalSsPortKind, QualifiedOriginalSsPort, QualifiedSsNodeNeighborhood, bind_original_ss_port,bind_original_ss_third_port,bind_original_ss_third_port_with_phase};
 mod wire;
 pub use wire::{OriginalSsRootEdge,OriginalSsRootWire};
 pub use wire::{OriginalSsWindingLimits,QualifiedOriginalSsWinding,qualify_original_ss_winding};

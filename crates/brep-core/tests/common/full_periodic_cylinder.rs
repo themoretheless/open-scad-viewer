@@ -141,3 +141,14 @@ pub fn source() -> Model {
     s.validate().unwrap();
     s
 }
+
+pub fn orthogonal_cylinders() -> [brep_core::Model; 2] {
+    let cylinder = source();
+    let a = brep_core::transform::affine(&cylinder, [
+        [1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 2., -2.], [0., 0., 0., 1.],
+    ]).unwrap();
+    let b = brep_core::transform::affine(&a, [
+        [0., 0., 1., 0.], [0., 1., 0., 0.], [-1., 0., 0., 0.], [0., 0., 0., 1.],
+    ]).unwrap();
+    [a,b]
+}

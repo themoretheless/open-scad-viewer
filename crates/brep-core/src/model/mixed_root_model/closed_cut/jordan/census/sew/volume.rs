@@ -82,6 +82,8 @@ fn evaluate(
     face: usize,
     rectangle: [[f64; 2]; 2],
     limits: RootBoundaryVolumeLimits,
+    graphs: &[Option<nurbs_core::surface_flux::GraphDensity>],
+    polynomial_work: &mut usize,
     out: &mut RootBoundaryVolumeReport,
 ) -> Result<Option<I>> {
     if out.cells == limits.cells || out.spans == limits.spans {
@@ -89,7 +91,13 @@ fn evaluate(
     }
     out.cells += 1;
     let surface = &topology.faces[faces[face].face].surface;
-    let flux = nurbs_core::surface_flux::bound(
+    let candidate = graphs[face].as_ref().and_then(|g|g.bound_trimmed(rectangle).ok());
+    let partial = candidate.as_ref().map(|(_, partial)| *partial);
+    let flux = if let Some((bound, _)) = candidate {
+        out.spans += 1;
+        bound
+    } else {
+        let flux = nurbs_core::surface_flux::bound(
         surface,
         rectangle,
         limits.axis,
@@ -97,8 +105,8 @@ fn evaluate(
         (limits.spans - out.spans).min(100000),
     )?;
     out.spans += flux.spans;
-    let Some(flux) = flux.bound else {
-        return Ok(None);
+        let Some(flux) = flux.bound else { return Ok(None); };
+        flux
     };
     if flux.density == [0., 0.] {
         return Ok(Some(I::point(0.)));
@@ -108,9 +116,28 @@ fn evaluate(
         .mul(I::point(rectangle[1][1]).sub(I::point(rectangle[1][0]))?)?;
     let mut bound = I::new(flux.density[0].min(0.), flux.density[1].max(0.))?.mul(area)?;
     match classify(face, rectangle, out)? {
-        Some(true) => bound = I::new(flux.integral[0], flux.integral[1])?,
+        Some(true) => {
+            bound = I::new(flux.integral[0], flux.integral[1])?;
+            // Full tensor faces often have strong curvature but simple exact
+            // flux. Spend bounded polynomial work once on the original span.
+            let mut algebra = ss::ExactSsAlgebraLimits::default();
+            algebra.max_work = algebra.max_work.min(limits.cells).saturating_sub(*polynomial_work);
+            if bound.hi - bound.lo > limits.absolute_error && algebra.max_work > 0
+                && out.spans < limits.spans
+                && rectangle == crate::boolean_robustness::surface_uv_domains(surface)
+                && surface.weights.iter().flatten().all(|w| *w == surface.weights[0][0])
+            {
+                let exact = nurbs_core::surface_flux::polynomial_bound(surface, rectangle,
+                    limits.axis, limits.origin, (limits.spans-out.spans).min(100000), algebra)?;
+                out.spans += exact.spans;
+                *polynomial_work += exact.work;
+                if let Some([lo,hi]) = exact.integral { bound = bound.intersect(lo,hi)?; }
+            }
+        }
         Some(false) => bound = I::point(0.),
-        None => {}
+        None => {
+            if let Some([lo, hi]) = partial { bound = bound.intersect(lo, hi)?; }
+        }
     }
     if faces[face].reversed {
         bound = I::new(-bound.hi, -bound.lo)?;
@@ -198,11 +225,12 @@ impl MixedBrep {
         }
         // A sewn SS edge can appear in several sources. The direct faces
         // share its one band census in the target topology.
-        let Some(mut direct) = domain::Domains::from_shell(
+        let Some(direct) = domain::Domains::from_shell(
             topology, &direct_faces, Some(tolerance_uv), limits, &mut out,
         )? else {
             return Ok(out);
         };
+        let mut direct = direct.for_area_integration();
         for (slot, index) in direct_slots.iter().enumerate() {
             if let Some(index) = index {
                 roots[slot] = direct.roots[*index];
@@ -216,6 +244,20 @@ impl MixedBrep {
                 direct.classify(direct_slots[slot].unwrap(), rectangle, limits, out)
             }
         })
+    }
+
+    /// Signed flux through a closed shell in its stored face orientations.
+    /// Material volume additionally requires an embedded, outward shell.
+    pub fn signed_trim_shell_flux(
+        &self, index: usize, tolerance_uv: f64, limits: RootBoundaryVolumeLimits,
+    ) -> Result<RootBoundaryVolumeReport> {
+        let topology = self.topology();
+        let shell = topology.shells.get(index).filter(|s| s.closed)
+            .ok_or_else(|| unproved("Signed shell flux requires a closed shell"))?;
+        if !tolerance_uv.is_finite() || tolerance_uv <= 0. {
+            return Err(unproved("Signed shell flux needs positive finite UV tolerance"));
+        }
+        shell_volume(topology, &shell.faces, Some(tolerance_uv), limits)
     }
 
     /// Bound signed flux through one trimmed face in its stored orientation.
@@ -252,15 +294,62 @@ pub(super) fn shell_volume(
     limits: RootBoundaryVolumeLimits,
 ) -> Result<RootBoundaryVolumeReport> {
     let mut out = initialize_flux(limits)?;
-    let Some(mut domains) = domain::Domains::from_shell(topology, faces, rational_tolerance, limits, &mut out)? else {
+    let Some(domains) = domain::Domains::from_shell(topology, faces, rational_tolerance, limits, &mut out)? else {
         return Ok(out);
     };
+    let mut domains = domains.for_area_integration();
     let roots = domains.roots.clone();
     let report = integrate_flux(topology, faces, &roots, limits, out, |face, rectangle, out| {
         domains.classify(face, rectangle, limits, out)
     })?;
     debug_assert_eq!(report.propagations, domains.propagation_links());
     Ok(report)
+}
+
+/// Integrate all shell faces in one refinement queue. The nesting forest
+/// supplies material signs; each shell's original orientation is determined
+/// independently from its signed integral interval.
+pub(super) fn nested_material_flux(
+    model: &MixedBrep, depths: &[usize], tolerance_uv: f64, limits: RootBoundaryVolumeLimits,
+) -> Result<([f64; 2], Vec<bool>)> {
+    let topology = model.topology();
+    let mut faces = Vec::new();
+    let mut groups = Vec::new();
+    for shell in &topology.shells {
+        let first = faces.len();
+        faces.extend_from_slice(&shell.faces);
+        groups.push(first..faces.len());
+    }
+    if groups.len() != depths.len() || groups.is_empty() {
+        return Err(unproved("Missing shell roles for material flux"));
+    }
+    let mut out = initialize_flux(limits)?;
+    let mut domains = domain::Domains::from_shell(topology,&faces,Some(tolerance_uv),limits,&mut out)?
+        .ok_or_else(|| unproved("Incomplete material flux domains"))?.for_area_integration();
+    let roots = domains.roots.clone();
+    let mut reverse = vec![false; groups.len()];
+    let report = integrate_flux_by(topology,&faces,&roots,limits,out,
+        |face, rectangle, out| domains.classify(face,rectangle,limits,out),
+        |nodes| {
+            let mut total = I::point(0.);
+            let mut proven = true;
+            for (i, group) in groups.iter().enumerate() {
+                let signed = nodes[group.clone()].iter().try_fold(I::point(0.), |v,n| v.add(n.bound))?;
+                let negative = signed.hi < 0.;
+                let positive = signed.lo > 0.;
+                proven &= negative || positive;
+                let magnitude = if negative { I::new(-signed.hi,-signed.lo)? }
+                    else if positive { signed } else { I::new(0.,(-signed.lo).max(signed.hi))? };
+                let cavity = depths[i] % 2 == 1;
+                reverse[i] = negative != cavity;
+                total = if cavity { total.sub(magnitude)? } else { total.add(magnitude)? };
+            }
+            Ok((total,proven))
+        })?;
+    let bounds = report.signed_bounds.filter(|b| report.accuracy_proven && b[0] > 0.)
+        .ok_or_else(|| unproved(&format!("Material shell flux {:?}: {} ({} cells, {} spans)",
+            report.signed_bounds,report.reason,report.cells,report.spans)))?;
+    Ok((bounds,reverse))
 }
 
 fn initialize_flux(limits: RootBoundaryVolumeLimits) -> Result<RootBoundaryVolumeReport> {
@@ -295,14 +384,33 @@ fn integrate_flux(
     faces: &[brep_topology::FaceUse],
     roots: &[[[f64; 2]; 2]],
     limits: RootBoundaryVolumeLimits,
+    out: RootBoundaryVolumeReport,
+    classify: impl FnMut(usize, [[f64; 2]; 2], &mut RootBoundaryVolumeReport) -> Result<Option<bool>>,
+) -> Result<RootBoundaryVolumeReport> {
+    integrate_flux_by(topology, faces, roots, limits, out, classify, |nodes| {
+        let sum = nodes.iter().try_fold(I::point(0.), |sum, node| sum.add(node.bound))?;
+        Ok((sum, true))
+    })
+}
+
+fn integrate_flux_by(
+    topology: &MixedTopology,
+    faces: &[brep_topology::FaceUse],
+    roots: &[[[f64; 2]; 2]],
+    limits: RootBoundaryVolumeLimits,
     mut out: RootBoundaryVolumeReport,
     mut classify: impl FnMut(usize, [[f64; 2]; 2], &mut RootBoundaryVolumeReport) -> Result<Option<bool>>,
+    mut sum_flux: impl FnMut(&[Node]) -> Result<(I, bool)>,
 ) -> Result<RootBoundaryVolumeReport> {
+    let graphs = faces.iter().map(|f| nurbs_core::surface_flux::GraphDensity::from_surface(
+        &topology.faces[f.face].surface, limits.axis, limits.origin,
+    )).collect::<Vec<_>>();
+    let mut polynomial_work = 0;
     let mut nodes = Vec::new();
     let mut heap = BinaryHeap::new();
     for face in 0..faces.len() {
         let rectangle = roots[face];
-        let Some(bound) = evaluate(topology, faces, &mut classify, face, rectangle, limits, &mut out)?
+        let Some(bound) = evaluate(topology, faces, &mut classify, face, rectangle, limits, &graphs, &mut polynomial_work, &mut out)?
         else {
             out.reason = "initial-flux-work-unproved";
             return Ok(out);
@@ -321,9 +429,9 @@ fn integrate_flux(
         });
     }
     loop {
-        let total = nodes[..faces.len()].iter().try_fold(I::point(0.), |sum, node| sum.add(node.bound))?;
+        let (total, signs_proven) = sum_flux(&nodes[..faces.len()])?;
         out.signed_bounds = Some([total.lo, total.hi]);
-        if (total.hi - total.lo).next_up() <= limits.absolute_error {
+        if signs_proven && (total.hi - total.lo).next_up() <= limits.absolute_error {
             out.accuracy_proven = true;
             out.reason = "complete-root-domain-flux";
             break;
@@ -349,11 +457,11 @@ fn integrate_flux(
         let mut b = rectangle;
         a[axis][1] = mid;
         b[axis][0] = mid;
-        let Some(left) = evaluate(topology, faces, &mut classify, face, a, limits, &mut out)? else {
+        let Some(left) = evaluate(topology, faces, &mut classify, face, a, limits, &graphs, &mut polynomial_work, &mut out)? else {
             out.reason = "root-flux-work-limit";
             break;
         };
-        let Some(right) = evaluate(topology, faces, &mut classify, face, b, limits, &mut out)? else {
+        let Some(right) = evaluate(topology, faces, &mut classify, face, b, limits, &graphs, &mut polynomial_work, &mut out)? else {
             out.reason = "root-flux-work-limit";
             break;
         };
@@ -375,7 +483,8 @@ fn integrate_flux(
         let mut current = Some(priority.index);
         while let Some(i) = current {
             let [a, b] = nodes[i].children.unwrap();
-            nodes[i].bound = nodes[a].bound.add(nodes[b].bound)?;
+            let refined = nodes[a].bound.add(nodes[b].bound)?;
+            nodes[i].bound = nodes[i].bound.intersect(refined.lo, refined.hi)?;
             current = nodes[i].parent;
         }
     }

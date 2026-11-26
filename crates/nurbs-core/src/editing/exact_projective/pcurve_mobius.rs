@@ -299,11 +299,20 @@ pub(super) fn store_target(
     if degree > 25 {
         return Err(Refusal::OutputDegreeLimit);
     }
-    let channels = reduced
-        .iter()
-        .map(|p| poly::bernstein(p, degree, work).map_err(Into::into))
-        .collect::<exact::PResult<Vec<_>>>()?;
-    let (control_points, weights) = rational_edit::store(&channels, work)?;
+    // A reduced cubic can have a pole at one third even when its degree-four
+    // representation has only binary poles. Try exact degree elevation within
+    // the supported degree and work limits, then replay the original identity.
+    let mut degree = degree;
+    let (control_points, weights) = loop {
+        let channels = reduced.iter()
+            .map(|p| poly::bernstein(p, degree, work).map_err(Into::into))
+            .collect::<exact::PResult<Vec<_>>>()?;
+        match rational_edit::store(&channels, work).map_err(Refusal::from) {
+            Ok(stored) => break stored,
+            Err(Refusal::NotRepresentable) if degree < 25 => degree += 1,
+            Err(reason) => return Err(reason),
+        }
+    };
     let [a, b] = interval;
     let out = Curve {
         degree,

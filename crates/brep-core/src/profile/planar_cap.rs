@@ -41,6 +41,34 @@ pub fn build_sheet_with_report(
     let caps = build(loops, z_plane, tolerance, max_verification_cells)?;
     author_caps(caps, tolerance)
 }
+/// Build the selected bounded regions of a world-XY arrangement as open BRep
+/// faces. Keep the Cartesian trim chart so nonbinary normalized UV controls
+/// never have to be rounded when an original face spans a larger rectangle.
+pub fn build_selected_sheet(
+    cycles: &crate::profile_certificate::OwnedOriginalCarrierCycles,
+    selected: &[bool], z_plane: f64, tolerance: f64, max_cells: usize,
+) -> Result<crate::Model> {
+    if !z_plane.is_finite() || !(1e-10..=1e-2).contains(&tolerance)
+        || !(1..=100000).contains(&max_cells) {
+        return Err(Error::new("BREP_INVALID_PLANAR_CAP", "Invalid selected sheet plane or limits"));
+    }
+    let regions = cycles.selected_face_wires(selected, Default::default())?;
+    let mut remaining = max_cells;
+    let mut caps = Vec::with_capacity(regions.len());
+    for region in regions {
+        let mut world = region.clone();
+        for point in world.iter_mut().flatten().flat_map(|c| &mut c.control_points) {
+            point.push(z_plane);
+        }
+        let part = exact_profile::build(&world, &region, z_plane, tolerance, remaining)?;
+        for cap in part {
+            remaining -= cap.agreements.iter().flatten().map(|r| r.cells).sum::<usize>();
+            caps.push(cap);
+        }
+    }
+    Ok(author_caps(caps, tolerance)?.0)
+}
+
 fn author_caps(caps: Vec<Cap>, tolerance: f64) -> Result<(crate::Model, usize)> {
     let cells = caps
         .iter()
@@ -50,51 +78,98 @@ fn author_caps(caps: Vec<Cap>, tolerance: f64) -> Result<(crate::Model, usize)> 
         .sum();
     let mut model = crate::Model::empty(tolerance)?;
     for cap in caps {
-        let mut loop_ids = Vec::new();
-        for (wire, pcurves) in cap.boundaries.into_iter().zip(cap.pcurves) {
-            let base = model.vertices.len();
-            let count = wire.len();
-            for curve in &wire {
-                let p = &curve.control_points[0];
-                model.vertices.push(crate::Vertex {
-                    point: [p[0], p[1], p[2]],
-                });
-            }
-            let mut coedges = Vec::new();
-            for (i, (curve, pcurve)) in wire.into_iter().zip(pcurves).enumerate() {
-                let edge = model.edges.len();
-                model.edges.push(crate::Edge {
-                    vertices: [base + i, base + (i + 1) % count],
-                    curve,
-                    degenerate: false,
-                });
-                coedges.push(crate::Coedge::new(
-                    edge,
-                    false,
-                    pcurve,
-                ));
-            }
-            loop_ids.push(model.loops.len());
-            model.loops.push(crate::Loop { coedges });
-        }
-        let face = model.faces.len();
-        model.faces.push(crate::Face {
-            surface: cap.surface,
-            outer: loop_ids[0],
-            holes: loop_ids[1..].to_vec(),
-        });
-        model.shells.push(crate::Shell {
-            faces: vec![crate::FaceUse {
-                face,
-                reversed: false,
-            }],
-            closed: false,
-        });
+        append_sheet_face(&mut model, cap.surface, cap.boundaries, cap.pcurves);
     }
     model.rebuild_topology_ids();
     model.validate()?;
     Ok((model, cells))
 }
+fn append_sheet_face(model: &mut crate::Model, surface: Surface,
+    boundaries: Vec<Vec<Curve>>, pcurves: Vec<Vec<Curve>>) {
+    let mut loop_ids = Vec::new();
+    for (wire, pcurves) in boundaries.into_iter().zip(pcurves) {
+        let base = model.vertices.len();
+        let count = wire.len();
+        for curve in &wire {
+            let p = &curve.control_points[0];
+            model.vertices.push(crate::Vertex {
+                point: [p[0], p[1], p[2]],
+            });
+        }
+        let mut coedges = Vec::new();
+        for (i, (curve, pcurve)) in wire.into_iter().zip(pcurves).enumerate() {
+            let edge = model.edges.len();
+            model.edges.push(crate::Edge {
+                vertices: [base + i, base + (i + 1) % count],
+                curve,
+                degenerate: false,
+            });
+            coedges.push(crate::Coedge::new(
+                edge,
+                false,
+                pcurve,
+            ));
+        }
+        loop_ids.push(model.loops.len());
+        model.loops.push(crate::Loop { coedges });
+    }
+    let face = model.faces.len();
+    model.faces.push(crate::Face {
+        surface,
+        outer: loop_ids[0],
+        holes: loop_ids[1..].to_vec(),
+    });
+    model.shells.push(crate::Shell {
+        faces: vec![crate::FaceUse {
+            face,
+            reversed: false,
+        }],
+        closed: false,
+    });
+}
+
+/// Author selected regions in the native UV chart of a tensor surface.
+/// Exact composition splits at tensor knot boundaries and certifies each
+/// world curve on its complete retained parameter interval.
+pub fn build_selected_surface_sheet(
+    cycles: &crate::profile_certificate::OwnedOriginalCarrierCycles, selected: &[bool],
+    surface: &Surface, tolerance: f64, max_work: u64,
+) -> Result<crate::Model> {
+    surface.validate()?;
+    if !(1..=1_000_000).contains(&max_work) {
+        return Err(Error::new("BREP_CAP_UNRESOLVED", "Invalid surface lift allowance"));
+    }
+    let mut model = crate::Model::empty(tolerance)?;
+    let mut remaining = max_work;
+    for region in cycles.selected_face_wires(selected, Default::default())? {
+        let mut boundaries = Vec::new();
+        let mut pcurves = Vec::new();
+        for wire in region {
+            let mut world = Vec::new();
+            let mut uv = Vec::new();
+            for pcurve in wire {
+                if remaining == 0 {
+                    return Err(Error::new("BREP_CAP_UNRESOLVED", "Surface lift allowance exhausted"));
+                }
+                let report = nurbs_core::editing::exact_projective::lift_pcurve_to_surface(surface, &pcurve, remaining)?;
+                remaining -= report.work_used;
+                let pieces = report.pieces.ok_or_else(|| Error::new("BREP_CAP_UNRESOLVED",
+                    format!("Selected boundary surface lift unresolved: {:?}", report.refusal)))?;
+                for piece in pieces {
+                    uv.push(crate::profile::pcurve_trim::restrict_continuous_pcurve(&pcurve, piece.domain())?);
+                    world.push(piece);
+                }
+            }
+            boundaries.push(world);
+            pcurves.push(uv);
+        }
+        append_sheet_face(&mut model, surface.clone(), boundaries, pcurves);
+    }
+    model.rebuild_topology_ids();
+    model.validate()?;
+    Ok(model)
+}
+
 /// Validate simple analytic material-left loops and construct planar caps for
 /// each connected component. Inputs must have exact closed ordered endpoints
 /// and all original Z controls equal z_plane. Lines/circular arcs are admitted

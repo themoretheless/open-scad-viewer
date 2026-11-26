@@ -657,6 +657,35 @@ pub fn inspect_candidate(s: &Surface, max_cells: usize) -> Result<Report> {
     if max_cells>0 {
         if let Some(report)=rational_product::inspect(s) {return Ok(report);}
     }
+    // A tensor graph can have a steep third coordinate even when two
+    // Cartesian coordinates already follow the two parameter directions.
+    // Use these control rows only to propose a frame; inspect proves it.
+    if max_cells > 0 && !s.periodic_u && !s.periodic_v {
+        let net = &s.control_points;
+        let mut frame = [[0_i8; 3]; 2];
+        for axis in 0..3 {
+            let start = net[0][0][axis];
+            let u = net.last().unwrap()[0][axis];
+            let v = net[0].last().unwrap()[axis];
+            if start != u && net.iter().all(|row| row.iter().all(|p| p[axis] == row[0][axis])) {
+                frame[0][axis] = if u > start { 1 } else { -1 };
+            }
+            if start != v && net.iter().all(|row| row.iter().zip(&net[0]).all(|(p,q)| p[axis] == q[axis])) {
+                frame[1][axis] = if v > start { 1 } else { -1 };
+            }
+        }
+        if frame.iter().all(|row| row.iter().any(|x| *x != 0)) {
+            let candidate = inspect(s, frame, 1)?;
+            if candidate.certified || candidate.cells == max_cells { return Ok(candidate); }
+            let mut next = inspect_oblique_candidates(s, max_cells - candidate.cells)?;
+            next.cells += candidate.cells;
+            return Ok(next);
+        }
+    }
+    inspect_oblique_candidates(s, max_cells)
+}
+
+fn inspect_oblique_candidates(s: &Surface, max_cells: usize) -> Result<Report> {
     // Preserve every already successful original proposal and its work/report.
     // A finer integer dual map is only a proposal after the original cover
     // failed; acceptance still proves the same full-domain outward inequality.

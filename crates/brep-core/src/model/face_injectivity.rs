@@ -14,6 +14,8 @@ pub struct Face {
     pub quotient: Option<Quotient>,
     /// Actual retained periodic chart with certified seam ownership.
     pub periodic_quotient: bool,
+    /// A monotone projection distinguishes rulings away from the owned pole.
+    pub monotone_pole: bool,
 }
 #[derive(Clone, Debug)]
 pub struct Quotient {
@@ -32,6 +34,7 @@ impl Face {
         self.result.as_ref().is_some_and(|r| r.proven)
             || self.linear.as_ref().is_some_and(|r| r.certified)
             || self.quotient.as_ref().is_some_and(|q| q.proven())
+            || self.monotone_pole
             || self.periodic_quotient
     }
 }
@@ -140,12 +143,32 @@ fn inspect_impl(
         } else {
             None
         };
+        let (monotone_pole, cells) = if quotient.as_ref().is_some_and(Quotient::proven) {
+            (false, 0)
+        } else {
+            inspect_monotone_pole(model, face, max_spans - report.spans)
+        };
+        report.spans += cells;
+        // This projection compares control rows. It can also use the linear
+        // proof budget when the span audit ended before it reached this face.
+        let monotone_pole = if !monotone_pole && cells == 0
+            && !result.as_ref().is_some_and(|r| r.proven)
+            && !linear.as_ref().is_some_and(|r| r.certified)
+            && !quotient.as_ref().is_some_and(Quotient::proven)
+        {
+            let (proved, used) = inspect_monotone_pole(model, face, max_linear_cells - report.linear_cells);
+            report.linear_cells += used;
+            proved
+        } else {
+            monotone_pole
+        };
         let face = Face {
             face,
             result,
             linear,
             quotient,
             periodic_quotient: false,
+            monotone_pole,
         };
         report.all_faces_injective &= face.absence_proven();
         report.faces.push(face);
@@ -160,6 +183,32 @@ pub fn inspect_with_projections(
     proposals: &[Option<[[i8; 3]; 2]>],
 ) -> Result<Report> {
     inspect_impl(model, max_spans, max_linear_cells, false, proposals, false)
+}
+
+fn inspect_monotone_pole(model: &Model, face: usize, remaining: usize) -> (bool, usize) {
+    let Some((axis, end, _, _)) = declared_pole_chart(model, face) else { return (false, 0); };
+    let s = &model.faces[face].surface;
+    let total = s.control_points.len() * s.control_points[0].len();
+    if remaining < total || s.periodic_u || s.periodic_v { return (false, 0); }
+    let s = canonical_pole_surface(s, axis);
+    let rows = &s.control_points;
+    let single = |knots: &[f64], degree: usize| knots.len() == 2*(degree+1)
+        && knots[..=degree].iter().all(|v| *v == knots[0])
+        && knots[degree+1..].iter().all(|v| *v == knots[degree+1]);
+    if s.degree_v != 1 || !single(&s.knots_u,s.degree_u) || !single(&s.knots_v,1)
+        || s.weights.iter().any(|w| w[0] <= 0. || w[0] != w[1]) {
+        return (false,total);
+    }
+    let monotone = (0..3).any(|k| rows.iter().all(|r| r[0][k]==r[1][k])
+        && rows.first().unwrap()[0][k] != rows.last().unwrap()[0][k]
+        && (rows.windows(2).all(|r| r[0][0][k]<=r[1][0][k])
+            || rows.windows(2).all(|r| r[0][0][k]>=r[1][0][k])));
+    let opposite = &rows[if end==0 {rows.len()-1} else {0}];
+    // The rational Bernstein weights are positive. With a common row gauge
+    // a one-sided difference stays strict inside and at the opposite end.
+    let regular = (0..3).any(|k| opposite[0][k]!=opposite[1][k]
+        && (rows.iter().all(|r| r[0][k]<=r[1][k]) || rows.iter().all(|r| r[0][k]>=r[1][k])));
+    (monotone && regular,total)
 }
 
 pub(crate) fn declared_pole(model:&Model,face:usize)->Option<(usize,usize,usize)> {
@@ -580,12 +629,32 @@ impl Inspector {
         } else {
             None
         };
+        let (monotone_pole, cells) = if quotient.as_ref().is_some_and(Quotient::proven) {
+            (false, 0)
+        } else {
+            inspect_monotone_pole(self.model.as_ref(), face, self.max_spans - self.report.spans)
+        };
+        self.report.spans += cells;
+        // This projection compares control rows. It can also use the linear
+        // proof budget when the span audit ended before it reached this face.
+        let monotone_pole = if !monotone_pole && cells == 0
+            && !result.as_ref().is_some_and(|r| r.proven)
+            && !linear.as_ref().is_some_and(|r| r.certified)
+            && !quotient.as_ref().is_some_and(Quotient::proven)
+        {
+            let (proved, used) = inspect_monotone_pole(self.model.as_ref(), face, self.max_linear_cells - self.report.linear_cells);
+            self.report.linear_cells += used;
+            proved
+        } else {
+            monotone_pole
+        };
         let face = Face {
             face,
             result,
             linear,
             quotient,
             periodic_quotient: false,
+            monotone_pole,
         };
         self.report.all_faces_injective &= face.absence_proven();
         self.report.faces.push(face);

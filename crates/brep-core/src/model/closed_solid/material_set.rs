@@ -23,6 +23,29 @@ fn unproved(message: &str) -> Error {
     Error::new("BREP_MATERIAL_SET_UNPROVED", message)
 }
 
+// An arc's poles propose a plane. A regular solid in a closed half-space
+// has its open interior strictly in that half-space, allowing rim contacts.
+fn separated_by_rim_plane(a: &Model, b: &Model) -> bool {
+    use cad_predicates::Sign::{Positive, Negative, Zero};
+    let models = [a,b];
+    let poles = models.map(|m| m.faces.iter().flat_map(|f| f.surface.control_points.iter().flatten()).collect::<Vec<_>>());
+    if poles.iter().any(|p| p.len() > 4096) { return false; }
+    models.iter().flat_map(|m| &m.edges).filter(|e| e.curve.control_points.len() == 3).take(64).any(|e| {
+        let c = &e.curve.control_points;
+        let mut sides = [None; 2];
+        for (i, points) in poles.iter().enumerate() {
+            for p in points {
+                match crate::shared_boundary::orient(&[&c[0], &c[1], &c[2], p], None) {
+                    Some(Zero) => (),
+                    Some(sign) if sides[i].is_none_or(|s| s == sign) => sides[i] = Some(sign),
+                    _ => return false,
+                }
+            }
+        }
+        matches!(sides, [Some(Positive), Some(Negative)] | [Some(Negative), Some(Positive)])
+    })
+}
+
 /// Certify the volume interiors of a regularized set of individually
 /// embedded bodies. Contact does not identify the bodies' topology.
 /// Overlapping hulls can be separated by native profiles or by proving
@@ -76,6 +99,9 @@ pub fn qualify_material_set(model: Model, policy: AdmissionPolicy) -> Result<Qua
                 .zip(bounds[b])
                 .any(|(left, right)| left[1] <= right[0] || right[1] <= left[0])
             {
+                continue;
+            }
+            if separated_by_rim_plane(components[a].model(), components[b].model()) {
                 continue;
             }
             for i in [a, b] {

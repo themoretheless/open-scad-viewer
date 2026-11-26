@@ -17,7 +17,7 @@ pub use mixed_contours::{
 pub use mixed_endpoints::ExactMixedEndpoint;
 pub use mixed_face_paths::{ExactMixedFaceCut, ExactMixedFaceCutEnd, certify_mixed_face_cut_paths};
 pub use mixed_shell::{
-    ExactMixedBooleanShell, ExactMixedShellCoedge, ExactMixedShellFace, author_mixed_boolean_model,
+    ExactMixedBooleanShell, ExactMixedShellCoedge, ExactMixedShellFace, author_mixed_boolean_model, author_mixed_boolean_with_flux,
     certify_mixed_boolean_shell,
 };
 mod pairs;

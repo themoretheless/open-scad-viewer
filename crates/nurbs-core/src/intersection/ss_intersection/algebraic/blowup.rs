@@ -133,6 +133,28 @@ impl QualifiedSsBlowupChart {
             "Original SS strict transform changed",
         )
     }
+    /// Isolate rational exceptional points in the dominant part of this chart.
+    /// Each point is a tangent-direction candidate; existence of an original
+    /// real arc through it requires a separate strict-transform root proof.
+    pub fn rational_dominant_directions(&self) -> Result<Option<Vec<[Q; 4]>>> {
+        let limits = self.limits;
+        let mut work = Work { used: 0, limits: limits.algebra };
+        let half = Q::new(1.into(), 2.into());
+        let mut slice = division::constant(-half);
+        let mut exponent = [0; 4];
+        exponent[self.radial] = 1;
+        slice.insert(exponent, Q::one(), &mut work)?;
+        let mut system = vec![slice];
+        system.extend_from_slice(&self.equations);
+        let (basis, _) = groebner::basis_for(&system, limits.variable_order,
+            limits.max_pairs, limits.max_basis, &mut work)?;
+        let lo = Q::new(1.into(), 4.into());
+        let hi = Q::one() - &lo;
+        Ok(rank_strata::rational_points(&basis, &mut work)?.map(|mut points| {
+            points.retain(|point| point.iter().all(|v| &lo <= v && v <= &hi));
+            points
+        }))
+    }
     /// For any original point in the centered cube other than the node, choose
     /// an axis attaining max |x-c|. This exact inverse belongs to [0,1]^4.
     /// The four charts therefore omit no punctured original root neighborhood.

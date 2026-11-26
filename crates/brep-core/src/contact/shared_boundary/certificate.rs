@@ -67,15 +67,20 @@ fn same_boundary(s: &Surface, axis: usize, row: usize, edge: &Curve, reverse: bo
             edge.weights[k],
         ]
     };
-    if count == edge.control_points.len() && (0..count).all(|i| control(i) == other(i)) {
+    equal_bezier_poles(count, control, edge.control_points.len(), other)
+}
+
+fn equal_bezier_poles(count: usize, control: impl Fn(usize) -> [f64;4],
+    other_count: usize, other: impl Fn(usize) -> [f64;4]) -> bool {
+    if count == other_count && (0..count).all(|i| control(i) == other(i)) {
         return true;
     }
-    if count > 33 || edge.control_points.len() > 33 {
+    if count > 33 || other_count > 33 {
         return false;
     }
     let values = (0..count)
         .map(control)
-        .chain((0..edge.control_points.len()).map(other))
+        .chain((0..other_count).map(other))
         .flatten()
         .map(|x| AuthoredScalar::Binary64Bits(x.to_bits()))
         .collect();
@@ -92,9 +97,119 @@ fn same_boundary(s: &Surface, axis: usize, row: usize, edge: &Curve, reverse: bo
     cad_predicates::rational_bezier_identity(
         &mut ctx,
         &refs(0, count),
-        &refs(count, edge.control_points.len()),
+        &refs(count, other_count),
     )
     .is_ok_and(|r| r.outcome == cad_predicates::BezierIdentity::Equal)
+}
+
+/// Match complete spatial section arcs bijectively to the shared edges of
+/// the supplied face pairs. Each result is (edge index, reversed arc clock).
+/// This verifies the represented arcs; completeness of the source section
+/// must be established separately.
+pub fn match_section_edges(
+    model: &Model, pairs: &[[usize;2]], arcs: &[Curve],
+) -> crate::Result<Option<Vec<(usize,bool)>>> {
+    use std::collections::BTreeSet;
+    model.validate()?;
+    let mut shared = BTreeSet::new();
+    for &[a,b] in pairs {
+        if a == b || a >= model.faces.len() || b >= model.faces.len() {
+            return Err(crate::Error::new("BREP_INVALID_INPUT", "Invalid section face pair"));
+        }
+        let edges = |id: usize| {
+            let f = &model.faces[id];
+            std::iter::once(f.outer).chain(f.holes.iter().copied())
+                .flat_map(|w| &model.loops[w].coedges)
+                .filter(|c| c.trim().is_none() && c.edge_interval().is_none())
+                .map(|c| c.edge).collect::<BTreeSet<_>>()
+        };
+        shared.extend(edges(a).intersection(&edges(b)).copied());
+    }
+    if shared.len() != arcs.len() { return Ok(None); }
+    let mut result = Vec::with_capacity(arcs.len());
+    let pole = |c: &Curve, i: usize| {
+        let p = &c.control_points[i];
+        [p[0],p[1],p[2],c.weights[i]]
+    };
+    for arc in arcs {
+        arc.validate()?;
+        if arc.periodic || !bezier(arc) || arc.control_points[0].len() != 3 { return Ok(None); }
+        let mut found = None;
+        for &id in &shared {
+            let edge = &model.edges[id].curve;
+            if edge.periodic || !bezier(edge) { continue; }
+            for reverse in [false,true] {
+                let index = |i| if reverse { edge.degree-i } else { i };
+                if arc.control_points[0] != edge.control_points[index(0)]
+                    || arc.control_points[arc.degree] != edge.control_points[index(edge.degree)] { continue; }
+                if equal_bezier_poles(arc.degree+1, |i| pole(arc,i), edge.degree+1,
+                    |i| pole(edge,index(i))) && found.replace((id,reverse)).is_some() {
+                    return Ok(None);
+                }
+            }
+        }
+        let Some(mate) = found else { return Ok(None); };
+        shared.remove(&mate.0);
+        result.push(mate);
+    }
+    Ok(Some(result))
+}
+
+/// Bound the intersection of each face pair with a supplied complete section.
+/// Every arc must be owned by one pair. For all other pairs, exclude that
+/// arc via the projected cap domains, allowing only projected endpoints of
+/// their own edges. Requires independently proved edge lifts and section coverage.
+pub fn section_edges_by_face_pair(
+    model: &Model, pairs: &[[usize; 2]], arcs: &[Curve], axes: [usize; 2], max_cells: usize,
+) -> crate::Result<Option<Vec<Vec<usize>>>> {
+    if axes[0] >= 3 || axes[1] >= 3 || axes[0] == axes[1] {
+        return Err(crate::Error::new("BREP_INVALID_INPUT", "Invalid section projection axes"));
+    }
+    let Some(matches) = match_section_edges(model, pairs, arcs)? else { return Ok(None); };
+    let owns = |face: usize, edge: usize| {
+        let face = &model.faces[face];
+        std::iter::once(face.outer).chain(face.holes.iter().copied())
+            .any(|wire| model.loops[wire].coedges.iter().any(|c| c.edge == edge
+                && c.trim().is_none() && c.edge_interval().is_none()))
+    };
+    let mut edges = vec![Vec::new(); pairs.len()];
+    for (edge, _) in matches {
+        let mut owners = pairs.iter().enumerate().filter(|(_, [a,b])| owns(*a,edge) && owns(*b,edge));
+        let Some((owner,_)) = owners.next() else { return Ok(None); };
+        if owners.next().is_some() { return Ok(None); }
+        edges[owner].push(edge);
+    }
+    for (i, pair) in pairs.iter().enumerate() {
+        if edges[i].is_empty() { return Ok(None); }
+        for (j, other) in pairs.iter().enumerate() {
+            if j <= i { continue; }
+            // Either support can separate the two arc owners. In a subtraction
+            // both graph regions can bound holes on the very same cap.
+            let mut separated = None;
+            for k in 0..2 {
+                if pair[k] == other[k] { continue; }
+                if let Some(points) = crate::face_contacts::endpoint_contact_projection(
+                    model, [pair[k], other[k]], axes, max_cells,
+                )? {
+                    separated = Some(points);
+                    break;
+                }
+            }
+            let Some(points) = separated else { return Ok(None); };
+            // Each separating projection has a proved affine inverse. At a common
+            // projected point an owned edge endpoint fixes that cap's unique
+            // world point, including the omitted coordinate.
+            for point in points {
+                for group in [&edges[i], &edges[j]] {
+                    if !group.iter().any(|&id| {
+                        let c = &model.edges[id].curve;
+                        [0,c.degree].iter().any(|&k| axes.map(|a| c.control_points[k][a]) == point)
+                    }) { return Ok(None); }
+                }
+            }
+        }
+    }
+    Ok(Some(edges))
 }
 
 /// Identify a complete natural boundary traversed by a straight pcurve and
@@ -387,18 +502,32 @@ pub(crate) fn certify_partitioned_planar_row(
                         }
                     }
                 }
-                if pieces.len() < 2 {
+                if pieces.is_empty() {
                     continue;
                 }
                 pieces.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
-                let mut cursor = range[0];
+                let start = pieces[0].0[0];
+                let mut cursor = start;
                 if !pieces.iter().all(|([lo, hi], _)| {
                     let follows = *lo == cursor;
                     cursor = *hi;
                     follows
-                }) || cursor != range[1] || !sided(first, second, (axis, row))
+                }) || !sided(first, second, (axis, row))
                 {
                     continue;
+                }
+                if [start, cursor] != range {
+                    // A compact trimmed region can meet the extremal parameter
+                    // line only on its boundary. On that line a positive-weight
+                    // spline uses only poles on the line. Bound those poles for
+                    // every outer/hole use, including neighbouring endpoints.
+                    let lower = row == 0;
+                    if owned.iter().any(|c| c.pcurve.control_points.iter().any(|p| {
+                        (if lower { p[axis] < fixed } else { p[axis] > fixed })
+                            || (p[axis] == fixed && !(start..=cursor).contains(&p[free]))
+                    })) {
+                        continue;
+                    }
                 }
                 let edges: Vec<_> = pieces.into_iter().map(|(_, edge)| edge).collect();
                 let mut enclosure = [[f64::INFINITY, f64::NEG_INFINITY]; 3];

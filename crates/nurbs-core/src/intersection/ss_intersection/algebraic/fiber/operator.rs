@@ -1,5 +1,37 @@
 use super::*;
 use crate::intersection::ss_intersection::fiber::{inverse, krawczyk};
+// Bound x_i - (RF)_i directly as a rational polynomial. All normalized
+// coordinates are nonnegative. Monomial extrema are attained at the box
+// corners, so this enclosure preserves exact equality at a chart shore.
+fn closed_map_range(row: &ExactSsPolynomial, axis: usize, domain: [[f64; 2]; 4], w: &mut Work)
+    -> Result<I>
+{
+    let mut unit = [0; 4];
+    unit[axis] = 1;
+    let mut map = ExactSsPolynomial::default();
+    map.insert(unit, Q::one(), w)?;
+    let map = map.subtract(row, w)?;
+    let mut range = [Q::zero(), Q::zero()];
+    for (exponent, coefficient) in &map.terms {
+        for end in 0..2 {
+            let mut term = coefficient.clone();
+            for k in 0..4 {
+                let bound = domain[k][if coefficient < &Q::zero() { 1-end } else { end }];
+                let factor = q(bound)?;
+                for _ in 0..exponent[k] {
+                    w.charge()?;
+                    term *= &factor;
+                    w.coefficient(&term)?;
+                }
+            }
+            w.charge()?;
+            range[end] += term;
+            w.coefficient(&range[end])?;
+        }
+    }
+    I::new(interval::coefficient(&range[0])?.lo, interval::coefficient(&range[1])?.hi)
+}
+
 pub(super) fn certify(
     equations: &[ExactSsPolynomial],
     d: [[f64; 2]; 4],
@@ -128,11 +160,18 @@ pub(super) fn certify(
             report.reason = "source-equivalent-contraction-unproved";
             return Ok(());
         }
-        if !(0..3).all(|i| d[unknown[i]][0] < map.image[i].lo && map.image[i].hi < d[unknown[i]][1])
-        {
-            report.reason = "source-equivalent-uniform-inclusion-unproved";
-            return Ok(());
+        let mut image = map.image;
+        for i in 0..3 {
+            let [lo, hi] = d[unknown[i]];
+            if lo < image[i].lo && image[i].hi < hi { continue; }
+            let exact = closed_map_range(&projected[i], unknown[i], d, &mut algebra)?;
+            if exact.lo < lo || hi < exact.hi {
+                report.reason = "source-equivalent-uniform-inclusion-unproved";
+                return Ok(());
+            }
+            image[i] = exact;
         }
+        report.root_image = Some(image.map(|x| [x.lo, x.hi]));
         report.status = FiberStatus::UniformUniqueRoot;
         report.reason = "uniform-original-deflated-ss-fiber";
         report.preconditioner = Some(r);

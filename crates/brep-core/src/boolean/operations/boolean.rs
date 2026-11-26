@@ -387,6 +387,14 @@ pub(super) fn proof_refusal(code: &str) -> bool {
         || code.ends_with("_UNRESOLVED")
 }
 fn curved_boolean_exact(a: &Model, b: &Model, operation: &str) -> Result<Model> {
+    if matches!(operation, "intersection" | "union" | "difference" | "xor") && let Some(model) = super::ruled_intersection::boolean(a,b,operation)? {
+        return Ok(model);
+    }
+    if operation == "intersection" {
+        for (finite, other) in [(a,b), (b,a)] {
+            if let Some(model) = super::ruled_cap::intersect(finite, other)? { return Ok(model); }
+        }
+    }
     if let Some(model) = crate::minkowski3d::curved::try_common_quadratic_boolean(a, b, operation)?
     {
         return Ok(model);

@@ -295,3 +295,133 @@ fn world_coordinate_permutation_preserves_the_exact_section() {
             .all(|p| p[1] == Q::from_integer(1.into()))
     );
 }
+
+#[test]
+fn rational_cylinder_quadrant_lifts_both_crossing_planes_in_native_uv() {
+    use num_traits::ToPrimitive;
+    let surface = Surface {
+        degree_u: 2, degree_v: 1,
+        knots_u: vec![3., 3., 3., 5., 5., 5.],
+        knots_v: vec![-2., -2., 2., 2.],
+        control_points: [[1., 0.], [1., 1.], [0., 1.]].into_iter()
+            .map(|[x,y]| vec![vec![x,y,-2.], vec![x,y,2.]]).collect(),
+        weights: vec![vec![1.;2], vec![std::f64::consts::FRAC_1_SQRT_2;2], vec![1.;2]],
+        periodic_u: false, periodic_v: false,
+    };
+    for slope in [-1., 1.] {
+        let arcs = ss::ruled_plane_native_arcs(&surface, [-slope,0.,1.], 0., 64)
+            .unwrap().unwrap();
+        assert_eq!(arcs.len(), 1);
+        for i in 0..=16 {
+            let t = Q::new(i.into(), 16.into());
+            let mut row = arcs[0].clone();
+            while row.len() > 1 {
+                row = row.windows(2).map(|p| std::array::from_fn(|k|
+                    &p[0][k] + &t * (&p[1][k] - &p[0][k]))).collect();
+            }
+            let uv = &row[0];
+            let u = &uv[0] / &uv[2];
+            let v = &uv[1] / &uv[2];
+            assert_eq!(u, Q::from_integer(3.into()) + Q::from_integer(2.into()) * t);
+            let p = surface.evaluate(u.to_f64().unwrap(), v.to_f64().unwrap()).unwrap().point;
+            assert!((p[2] - slope*p[0]).abs() < 1e-12);
+            if i == 16 { assert_eq!(v, Q::from_integer(0.into())); }
+        }
+    }
+}
+
+#[test]
+fn periodic_crossing_sections_keep_native_seam_and_both_branch_nodes() {
+    let mut wall = fixture::source(1);
+    for p in wall.control_points.iter_mut().flatten() { p[2] = 2.*p[2] - 2.; }
+    assert!(ss::ruled_plane_span_arcs(&wall, [1.,0.,1.], 0., 3).is_err());
+    let branches = [-1., 1.].map(|slope|
+        ss::ruled_plane_span_arcs(&wall, [-slope,0.,1.], 0., 32).unwrap().unwrap());
+    let mut nodes = Vec::new();
+    for branch in branches {
+        assert_eq!(branch.len(), 4);
+        let mut ports = Vec::new();
+        for (i, span) in branch.iter().enumerate() {
+            assert_eq!(span.domain[0], [i as f64, (i+1) as f64]);
+            assert_eq!(span.arcs.len(), 1);
+            let uv = |p: &[Q;3]| [&p[0]/&p[2], &p[1]/&p[2]];
+            let start = uv(span.arcs[0].first().unwrap());
+            let end = uv(span.arcs[0].last().unwrap());
+            if i > 0 { assert_eq!(ports.last(), Some(&start)); }
+            else { ports.push(start); }
+            ports.push(end);
+        }
+        assert_eq!(ports[0][1], ports[4][1]);
+        nodes.push(ports);
+    }
+    let shared: Vec<_> = (0..5).filter(|&i| nodes[0][i] == nodes[1][i]).collect();
+    assert_eq!(shared, [1, 3]);
+}
+
+#[test]
+fn orthogonal_walls_pair_every_world_span_in_both_native_charts() {
+    let mut a = fixture::source(1);
+    for p in a.control_points.iter_mut().flatten() { p[2] = 2.*p[2]-2.; }
+    let mut b = a.clone();
+    for p in b.control_points.iter_mut().flatten() {
+        let (x,z) = (p[0],p[2]); p[0]=z; p[2]=-x;
+    }
+    for sign in [-1.,1.] {
+        let paired = ss::paired_ruled_plane_sections([&a,&b],[sign,0.,1.],0.,256).unwrap().unwrap();
+        assert_eq!(paired.len(),4);
+        assert!(paired.iter().all(|segment| segment.world.len()==3 && segment.uv.iter().all(|c| c.len()==4)));
+        for (i,segment) in paired.iter().enumerate() {
+            assert_eq!(segment.domains[0][0][0],i as f64);
+            // Use an asymmetric interior clock to expose an incorrectly reversed UV lift.
+            let eval = |poles: Vec<Vec<Q>>| {
+                let mut row = poles;
+                while row.len() > 1 {
+                    row = row.windows(2).map(|pair| pair[0].iter().zip(&pair[1])
+                        .map(|(a,b)| (a*Q::from_integer(2.into())+b)/Q::from_integer(3.into()))
+                        .collect()).collect();
+                }
+                let p = row.pop().unwrap();
+                p[..p.len()-1].iter().map(|v| {
+                    use num_traits::ToPrimitive;
+                    (v/p.last().unwrap()).to_f64().unwrap()
+                }).collect::<Vec<_>>()
+            };
+            let world = eval(segment.world.iter().map(|p| p.to_vec()).collect());
+            for (surface, lift) in [&a, &b].into_iter().zip(&segment.uv) {
+                let uv = eval(lift.iter().map(|p| p.to_vec()).collect());
+                let lifted = surface.evaluate(uv[0], uv[1]).unwrap().point;
+                assert!((0..3).all(|k| (lifted[k]-world[k]).abs() < 1e-12));
+            }
+            let p = segment.world.last().unwrap();
+            let next = &paired[(i+1)%4].world[0];
+            assert!((0..3).all(|k| &p[k]*&next[3] == &next[k]*&p[3]));
+        }
+    }
+    let automatic = ss::complete_ruled_bisector_sections([&a,&b], 1024).unwrap().unwrap();
+    assert_eq!(automatic.iter().map(Vec::len).collect::<Vec<_>>(), [4,4]);
+    let sources = ss::FiberSources::new(&a, &b).unwrap();
+    let owned = ss::construct_qualified_ss_branches(&sources, Default::default()).unwrap();
+    assert!(matches!(owned, ss::QualifiedSurfaceIntersection::RuledSections(_)));
+    assert!(owned.covers_entire_surfaces());
+    owned.reverify().unwrap();
+    b.control_points[2][0][1] += 0.01;
+    assert!(ss::complete_ruled_bisector_sections([&a,&b], 1024).unwrap().is_none());
+    assert!(ss::paired_ruled_plane_sections([&a,&b],[1.,0.,1.],0.,256).unwrap().is_none());
+}
+
+#[test]
+fn matching_sections_do_not_certify_extra_profile_folds() {
+    let mut a = fixture::source(1);
+    for (i,row) in a.control_points.iter_mut().enumerate() {
+        for p in row {
+            p[2] = 2.*p[2]-2.;
+            if i % 2 == 1 { p[1] *= 2.; }
+        }
+    }
+    let mut b = a.clone();
+    for p in b.control_points.iter_mut().flatten() {
+        let (x,z) = (p[0],p[2]); p[0]=z; p[2]=-x;
+    }
+    assert_eq!(ss::discover_ruled_bisector_sections([&a,&b],1024).unwrap().len(),2);
+    assert!(ss::complete_ruled_bisector_sections([&a,&b],1024).unwrap().is_none());
+}

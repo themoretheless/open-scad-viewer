@@ -6,6 +6,9 @@ use nurbs_core::curve::Curve;
 use nurbs_core::trim_domain::{Classification, TrimDomain};
 
 mod rectangle_closure;
+mod saddle_walls;
+pub use saddle_walls::sew_shared_graph_intersection;
+pub(crate) use saddle_walls::{boolean_shared_graphs, shared_graph_edge_owners, wall_graph_boundary_contact};
 mod periodic_rectangle;
 pub(crate) use periodic_rectangle::PeriodicRectangleDomain;
 mod closed_carrier;
@@ -36,6 +39,446 @@ pub(crate) fn active_coedge_pcurves(surface: &Surface, coedge: &crate::Coedge) -
 
 pub(crate) fn project_periodic_pcurves(surface: &Surface, loops: &[Vec<Curve>]) -> Result<Vec<Vec<Curve>>> {
     Ok(periodic_wire::project(surface, loops)?.0)
+}
+
+/// Locate isolated plane intersections on the authored active edge intervals
+/// of a face. Keep wire, coedge and shared edge identities for later sewing.
+#[derive(Debug)]
+pub struct FaceRimPlaneCrossing {
+    pub wire: usize,
+    pub coedge: usize,
+    pub edge: usize,
+    pub crossing: nurbs_core::intersection::CertifiedPlaneCrossing,
+}
+
+pub fn face_rim_plane_crossings(model: &Model, face_id: usize, plane: &Surface,
+    tolerance: f64, cells_per_edge: usize) -> Result<Vec<FaceRimPlaneCrossing>> {
+    let face = model.faces.get(face_id).ok_or_else(|| Error::new("BREP_INVALID_TOPOLOGY", "Missing section face"))?;
+    let mut events = Vec::new();
+    for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
+        let rim = model.loops.get(wire).ok_or_else(|| Error::new("BREP_INVALID_TOPOLOGY", "Missing section rim"))?;
+        for (index, coedge) in rim.coedges.iter().enumerate() {
+            let edge = model.edges.get(coedge.edge).ok_or_else(|| Error::new("BREP_INVALID_TOPOLOGY", "Missing section edge"))?;
+            let report = nurbs_core::intersection::intersect_curve_plane_certified_report(
+                &edge.curve, plane, tolerance, cells_per_edge)?;
+            if !report.complete || report.overlap.is_some() {
+                return Err(Error::new("BREP_PROFILE_CERTIFICATE_UNPROVEN", "Section rim has unresolved or coincident intervals"));
+            }
+            for crossing in report.crossings {
+                if let Some(trim) = coedge.trim() {
+                    let [a,b] = trim.curve_parameter;
+                    let [lo,hi] = crossing.curve_parameter;
+                    if hi < a.min(b) || lo > a.max(b) { continue; }
+                    if lo < a.min(b) || hi > a.max(b) {
+                        return Err(Error::new("BREP_PROFILE_CERTIFICATE_UNPROVEN", "Section root straddles the active rim endpoint"));
+                    }
+                }
+                events.push(FaceRimPlaneCrossing { wire, coedge: index, edge: coedge.edge, crossing });
+            }
+        }
+    }
+    Ok(events)
+}
+
+/// Arrange face-pair intersection arcs with the authored active face rims.
+pub fn rational_ss_face_cycles(
+    model: &Model, face_id: usize, ideal: &nurbs_core::ss_intersection::QualifiedOriginalSsIdeal,
+    support: usize, graph: &nurbs_core::ss_intersection::RationalSsArcGraph,
+    projection: Option<[usize; 2]>, tolerance: f64,
+) -> Result<crate::profile_certificate::OwnedOriginalCarrierCycles> {
+    rational_ss_face_cycles_with_sections(model, face_id, ideal, support, graph, projection, &[], tolerance)
+}
+
+/// Project a ruled support's exact height section into the coordinate plane's
+/// world chart. The support intervals are natural-domain intervals; callers
+/// cutting a trimmed side must intersect them with its active face domain.
+pub fn projected_ruled_section(
+    plane: &Surface, side: &Surface, axes: [usize; 2], max_cells: usize,
+) -> Result<Option<Vec<Curve>>> {
+    projected_ruled_section_in_domain(plane, side, axes, max_cells, None)
+}
+
+pub(crate) fn projected_ruled_section_in_domain(
+    plane: &Surface, side: &Surface, axes: [usize; 2], max_cells: usize,
+    domain: Option<[[f64; 2]; 2]>,
+) -> Result<Option<Vec<Curve>>> {
+    use num_rational::BigRational;
+    use num_traits::ToPrimitive;
+    plane.validate()?;
+    if axes.iter().any(|&k| k >= 3) || axes[0] == axes[1] {
+        return Err(Error::new("BREP_INVALID_INPUT", "Invalid plane projection axes"));
+    }
+    let normal = 3 - axes[0] - axes[1];
+    let origin = &plane.control_points[0][0];
+    if origin.len() != 3 || plane.control_points.iter().flatten()
+        .any(|p| p.len() != 3 || p[normal] != origin[normal]) {
+        return Ok(None);
+    }
+    let Some(segments) = nurbs_core::ss_intersection::ruled_height_world_segments_in_domain(
+        side, normal, origin[normal], max_cells, domain,
+    )? else { return Ok(None); };
+    let mut curves = Vec::new();
+    for [start, end] in segments {
+        if start == end { continue; }
+        let mut controls = Vec::with_capacity(2);
+        for point in [start, end] {
+            let mut uv = Vec::with_capacity(2);
+            for k in axes {
+                let Some(x) = point[k].to_f64().filter(|x|
+                    BigRational::from_float(*x).as_ref() == Some(&point[k])) else {
+                    return Ok(None);
+                };
+                uv.push(x);
+            }
+            controls.push(uv);
+        }
+        curves.push(Curve {
+            degree: 1, knots: vec![0., 0., 1., 1.], weights: vec![1.; 2],
+            control_points: controls, periodic: false,
+        });
+    }
+    Ok(Some(curves))
+}
+
+/// Assemble the face arrangement including adjacent-face sections expressed in
+/// the same chart as the graph and active rim curves.
+pub fn rational_ss_face_cycles_with_sections(
+    model: &Model, face_id: usize, ideal: &nurbs_core::ss_intersection::QualifiedOriginalSsIdeal,
+    support: usize, graph: &nurbs_core::ss_intersection::RationalSsArcGraph,
+    projection: Option<[usize; 2]>, sections: &[Curve], tolerance: f64,
+) -> Result<crate::profile_certificate::OwnedOriginalCarrierCycles> {
+    let face = model.faces.get(face_id).ok_or_else(|| Error::new("BREP_INVALID_TOPOLOGY", "Missing SS face"))?;
+    if [ideal.source().first(), ideal.source().second()].get(support).copied() != Some(&face.surface) {
+        return Err(Error::new("BREP_INVALID_TOPOLOGY", "SS graph belongs to a different face support"));
+    }
+    let mut curves = match projection {
+        Some(axes) => graph.projected_pcurves(ideal, support, axes)?,
+        None => graph.native_pcurves(ideal, support)?,
+    };
+    let (loops, periodic) = face_pcurves(model, face, false)?;
+    if periodic {
+        return Err(Error::new("BREP_INVALID_TOPOLOGY", "Periodic rim arrangement requires common lifted SS charts"));
+    }
+    for rim in loops.into_iter().flatten() {
+        curves.push(match projection {
+            Some(axes) => ideal.project_native_rim(support, axes, &rim)?,
+            None => rim,
+        });
+    }
+    curves.extend_from_slice(sections);
+    arrangement_cycles(&curves, tolerance)
+}
+
+/// Discover candidate curved pairs without face-index hints. Every proposed
+/// group is subsequently checked against all remaining opposing faces.
+pub fn discover_shared_singular_faces(target:&Model,opposing:&Model)->Result<(usize,Vec<usize>)> {
+    use nurbs_core::ss_intersection as ss;
+    let eligible=|s:&Surface|s.control_points.iter().flatten().any(|p|p[2]!=s.control_points[0][0][2])
+        && nurbs_core::surface_injectivity::affine_graph_frame(s,[0,1]).is_ok();
+    let mut groups=Vec::new();
+    let mut attempts=0;
+    for (i,face) in target.faces.iter().enumerate().filter(|(_,f)|eligible(&f.surface)) {
+        let mut ids=Vec::new();
+        for (j,other) in opposing.faces.iter().enumerate().filter(|(_,f)|eligible(&f.surface)) {
+            let bounds=|s:&Surface,k:usize|s.control_points.iter().flatten().fold(
+                [f64::INFINITY,f64::NEG_INFINITY],|[lo,hi],p|[lo.min(p[k]),hi.max(p[k])]);
+            if (0..3).any(|k|{let a=bounds(&face.surface,k);let b=bounds(&other.surface,k);a[1]<b[0] || b[1]<a[0]}){continue;}
+            attempts+=1;
+            if attempts>64{return Err(Error::new("BREP_FACE_CUT_UNPROVEN","Shared face discovery exceeded pair budget"));}
+            let source=ss::FiberSources::new(&other.surface,&face.surface)?;
+            if let Ok(parts)=ss::discover_stratified_ss_coverage(&source,Default::default(),64)
+                && matches!(parts.as_slice(),[ss::SsCoveragePart::CurvedDiameterSection{..}]) {
+                ids.push(j);
+            }
+        }
+        if ids.len()>=2 {groups.push((i,ids));}
+    }
+    if groups.len()!=1 {return Err(Error::new("BREP_FACE_CUT_UNPROVEN","Expected one shared singular face group"));}
+    Ok(groups.pop().unwrap())
+}
+
+/// Arrange all submitted singular sections together with the active rim of
+/// their common graph face. This result describes the supplied face pairs;
+/// excluding other opposing faces remains a separate solid-level check.
+pub fn shared_singular_face_cycles(
+    target: &Model, face_id: usize, opposing: &Model, face_ids: &[usize], tolerance: f64,
+) -> Result<crate::profile_certificate::OwnedOriginalCarrierCycles> {
+    use nurbs_core::ss_intersection as ss;
+    let invalid = |text| Error::new("BREP_FACE_CUT_UNPROVEN",text);
+    if face_ids.is_empty() || face_ids.len()>64 ||
+        face_ids.iter().collect::<std::collections::BTreeSet<_>>().len()!=face_ids.len() {
+        return Err(invalid("Expected distinct opposing face indices"));
+    }
+    let target_face=target.faces.get(face_id).ok_or_else(||invalid("Missing shared graph face"))?;
+    let mut sections=Vec::new();
+    let mut extra=Vec::new();
+    for &id in face_ids {
+        let other=opposing.faces.get(id).ok_or_else(||invalid("Missing opposing graph face"))?;
+        let source=ss::FiberSources::new(&other.surface,&target_face.surface)?;
+        let coverage=ss::discover_stratified_ss_coverage(&source,Default::default(),64)?;
+        let [ss::SsCoveragePart::CurvedDiameterSection{ideal,graph,..}]=coverage.as_slice() else {
+            return Err(invalid("Shared graph face needs full projected section coverage"));
+        };
+        if !other.holes.is_empty() || FaceDomain::new(opposing,id,tolerance)?.literal_rectangle() != Some(crate::boolean_robustness::surface_uv_domains(&other.surface)) {
+            return Err(invalid("Opposing graph section needs a full original face"));
+        }
+        // Close the open graph ports at their actual footprint. The full
+        // projected rim refines the arrangement; its fragments need separate
+        // material classification before any of them can become BRep edges.
+        let (wires,_)=face_pcurves(opposing,other,false)?;
+        for rim in wires.into_iter().flatten() {
+            extra.push(ideal.project_native_rim(0,[0,1],&rim)?);
+        }
+        sections.push((ideal.clone(),graph.clone()));
+    }
+    // Every remaining face must miss the target or project entirely into
+    // an already submitted footprint boundary. Thus it cannot introduce a
+    // material transition inside any open sector of this arrangement.
+    let rectangles:Vec<_>=face_ids.iter().map(|&id|{
+        let s=&opposing.faces[id].surface;
+        [0,1].map(|axis|s.control_points.iter().flatten().fold(
+            [f64::INFINITY,f64::NEG_INFINITY],|[lo,hi],p|[lo.min(p[axis]),hi.max(p[axis])]))
+    }).collect();
+    for (id,other) in opposing.faces.iter().enumerate().filter(|(id,_)|!face_ids.contains(id)) {
+        let points=||other.surface.control_points.iter().flatten();
+        if rectangles.iter().any(|r|(0..2).any(|k|r[k].iter().any(|&z|
+            points().all(|p|p[k]==z && (r[1-k][0]..=r[1-k][1]).contains(&p[1-k]))))) {continue;}
+        let range=|s:&Surface,k:usize| s.control_points.iter().flatten().fold(
+            [f64::INFINITY,f64::NEG_INFINITY],|[lo,hi],p|[lo.min(p[k]),hi.max(p[k])]);
+        if (0..3).any(|k| {
+            let a=range(&other.surface,k);
+            let b=range(&target_face.surface,k);
+            a[1]<b[0] || b[1]<a[0]
+        }) {continue;}
+        let pair=ss::FiberSources::new(&other.surface,&target_face.surface)?;
+        let [a,b]=[&other.surface,&target_face.surface].map(crate::boolean_robustness::surface_uv_domains);
+        if !ss::exclude_shared_frame_graph_contact(&pair,[a[0],a[1],b[0],b[1]])? {
+            return Err(Error::new("BREP_FACE_CUT_UNPROVEN",format!("Additional opposing face {id} can cut a shared sector")));
+        }
+    }
+    let (first,rest)=sections.split_first().unwrap();
+    for (ideal,graph) in rest {extra.extend(graph.projected_pcurves(ideal,1,[0,1])?);}
+    rational_ss_face_cycles_with_sections(target,face_id,&first.0,1,&first.1,Some([0,1]),&extra,tolerance)
+}
+
+/// Trim an opposing face on its own original UV chart. All target faces
+/// other than the shared carrier must be separated from this face.
+pub fn opposing_singular_sheet(
+    opposing: &crate::closed_solid::QualifiedClosedSolid, id: usize,
+    target: &crate::closed_solid::QualifiedClosedSolid, target_id: usize,
+    tolerance_uv: f64,
+) -> Result<Model> {
+    use crate::closed_solid::{BooleanFaceDisposition, BooleanMaterialOp, BooleanSourceSide};
+    opposing_section_sheet(opposing,id,target,target_id,tolerance_uv,
+        BooleanMaterialOp::Intersection, BooleanSourceSide::Second, BooleanFaceDisposition::Keep)
+}
+
+fn opposing_section_sheet(
+    opposing: &crate::closed_solid::QualifiedClosedSolid, id: usize,
+    target: &crate::closed_solid::QualifiedClosedSolid, target_id: usize,
+    tolerance_uv: f64, op: crate::closed_solid::BooleanMaterialOp,
+    side: crate::closed_solid::BooleanSourceSide, wanted: crate::closed_solid::BooleanFaceDisposition,
+) -> Result<Model> {
+    use crate::closed_solid::BooleanFaceDisposition;
+    use nurbs_core::ss_intersection as ss;
+    let source = opposing.model();
+    let surface = &source.faces.get(id).ok_or_else(|| Error::new("BREP_INVALID_TOPOLOGY","Missing opposing face"))?.surface;
+    let target_model = target.model();
+    let carrier = &target_model.faces.get(target_id).ok_or_else(|| Error::new("BREP_INVALID_TOPOLOGY","Missing shared carrier"))?.surface;
+    let range = |s:&Surface,k:usize| s.control_points.iter().flatten().fold(
+        [f64::INFINITY,f64::NEG_INFINITY],|[lo,hi],p|[lo.min(p[k]),hi.max(p[k])]);
+    for (other_id,face) in target_model.faces.iter().enumerate().filter(|(i,_)|*i!=target_id) {
+        if !(0..3).any(|k|{ let a=range(surface,k); let b=range(&face.surface,k); a[1]<b[0] || b[1]<a[0] }) {
+            return Err(Error::new("BREP_FACE_CUT_UNPROVEN",format!("Opposing trim needs target face {other_id}")));
+        }
+    }
+    if FaceDomain::new(target_model,target_id,tolerance_uv)?.literal_rectangle()!=Some(crate::boolean_robustness::surface_uv_domains(carrier)) {
+        return Err(Error::new("BREP_FACE_CUT_UNPROVEN","Opposing trim needs the full shared carrier"));
+    }
+    let pair=ss::FiberSources::new(surface,carrier)?;
+    let coverage=ss::discover_stratified_ss_coverage(&pair,Default::default(),64)?;
+    let [ss::SsCoveragePart::CurvedDiameterSection{ideal,graph,..}]=coverage.as_slice() else {
+        return Err(Error::new("BREP_FACE_CUT_UNPROVEN","Opposing face lacks a complete rational section"));
+    };
+    let cycles=rational_ss_face_cycles(source,id,ideal,0,graph,None,tolerance_uv)?;
+    let disposition=target.face_sector_dispositions(opposing,id,&cycles,op,
+        side,&[[0.,0.,1.],[1.,0.317,0.173],[0.239,1.,0.419]],Default::default())?;
+    let keep: Vec<_>=disposition.iter().map(|d|*d==wanted).collect();
+    if !keep.contains(&true) { return Model::empty(source.tolerance_mm); }
+    let mut sheet=crate::planar_cap::build_selected_surface_sheet(&cycles,&keep,surface,source.tolerance_mm,1_000_000)?;
+    let mut owners=source.shells.iter().flat_map(|s|&s.faces).filter(|f|f.face==id);
+    let orientation=owners.next().filter(|_|owners.next().is_none()).ok_or_else(|| Error::new("BREP_INVALID_TOPOLOGY","Opposing face needs one shell use"))?.reversed;
+    for usage in sheet.shells.iter_mut().flat_map(|s|&mut s.faces){usage.reversed=orientation ^ (wanted == BooleanFaceDisposition::Reverse);}
+    sheet.validate_active_edge_geometry()?;
+    Ok(sheet)
+}
+
+/// Materialize selected projected sectors on their original tensor carrier.
+pub fn projected_graph_sector_sheet(
+    model:&Model,face_id:usize,cycles:&crate::profile_certificate::OwnedOriginalCarrierCycles,
+    selected:&[bool],max_work:u64,
+) -> Result<Model> {
+    let face=model.faces.get(face_id).ok_or_else(||Error::new("BREP_INVALID_TOPOLOGY","Missing graph face"))?;
+    let (s, chart_reversed) = projected_graph_carrier(&face.surface)?;
+    let mut uses=model.shells.iter().flat_map(|s|&s.faces).filter(|u|u.face==face_id);
+    let reversed=uses.next().filter(|_|uses.next().is_none()).ok_or_else(||
+        Error::new("BREP_INVALID_TOPOLOGY","Graph face needs one oriented shell use"))?.reversed ^ chart_reversed;
+    let mut sheet=crate::planar_cap::build_selected_surface_sheet(cycles,selected,&s,model.tolerance_mm,max_work)?;
+    for usage in sheet.shells.iter_mut().flat_map(|s|&mut s.faces) { usage.reversed=reversed; }
+    sheet.validate_active_edge_geometry()?;
+    Ok(sheet)
+}
+
+fn projected_graph_carrier(surface: &Surface) -> Result<(Surface, bool)> {
+    let mut s = surface.clone();
+    nurbs_core::surface_injectivity::affine_graph_frame(&s,[0,1])?;
+    let mut reversed = false;
+    let end=&s.control_points[s.degree_u][s.degree_v];
+    let ranges=[0,1].map(|k|[s.control_points[0][0][k], end[k]]);
+    for (k,mut range) in ranges.into_iter().enumerate() {
+        let (knots,d)=if k==0 {(&mut s.knots_u,s.degree_u)} else {(&mut s.knots_v,s.degree_v)};
+        if knots.len()!=2*(d+1) || !knots[..=d].iter().all(|v|*v==knots[d])
+            || !knots[d+1..].iter().all(|v|*v==knots[d+1]) {
+            return Err(Error::new("BREP_FACE_CUT_UNPROVEN","Projected sheet needs a clamped single span"));
+        }
+        if range[1]<range[0] {
+            range.reverse(); reversed=!reversed;
+            if k==0 {s.control_points.reverse();s.weights.reverse();} else {
+                for row in &mut s.control_points { row.reverse(); }
+                for row in &mut s.weights { row.reverse(); }
+            }
+        }
+        knots[..=d].fill(range[0]); knots[d+1..].fill(range[1]);
+    }
+    Ok((s, reversed))
+}
+
+pub(crate) fn arrangement_cycles(curves: &[Curve], tolerance: f64)
+    -> Result<crate::profile_certificate::OwnedOriginalCarrierCycles> {
+    use crate::profile_certificate as profile;
+    use std::sync::Arc;
+    let atlas = profile::assemble_original_contact_atlas(curves, tolerance, Default::default())?;
+    let carriers = profile::own_original_carriers(Arc::new(atlas))?;
+    let incidence = profile::own_original_carrier_graph(Arc::new(carriers))?;
+    profile::own_original_carrier_cycles(Arc::new(incidence), Default::default())
+}
+
+/// Section and active face rims in a common exactly scaled parameter chart.
+pub struct RuledFaceArrangement<'a> {
+    source: &'a Model,
+    face: usize,
+    pub surface: Surface,
+    pub scale: [num_rational::BigRational; 2],
+    pub cycles: crate::profile_certificate::OwnedOriginalCarrierCycles,
+}
+
+impl RuledFaceArrangement<'_> {
+    /// Author the retained and reversed regions separately so an XOR wall
+    /// keeps both material normals even when its regions share a cut edge.
+    pub fn boolean_sheets(
+        &self, other: &crate::closed_solid::QualifiedClosedSolid,
+        operation: crate::closed_solid::BooleanMaterialOp, side: crate::closed_solid::BooleanSourceSide,
+        directions: &[[f64; 3]], limits: crate::closed_solid::BooleanFaceSeedLimits,
+        tolerance_uv: f64, tolerance_mm: f64,
+    ) -> Result<Vec<Model>> {
+        use crate::closed_solid::BooleanFaceDisposition::{Keep, Reverse};
+        let mut owners = self.source.shells.iter().flat_map(|shell| &shell.faces)
+            .filter(|usage| usage.face == self.face);
+        let owner = owners.next().filter(|_| owners.next().is_none())
+            .ok_or_else(|| Error::new("BREP_MATERIAL_SEED_UNPROVED", "Ruled wall needs one material orientation"))?;
+        let decisions = self.sector_dispositions(other, operation, side, directions, limits, tolerance_uv)?;
+        let mut patches = Vec::new();
+        for disposition in [Keep, Reverse] {
+            if !decisions.contains(&disposition) { continue; }
+            let selected: Vec<_> = decisions.iter().map(|d| *d == disposition).collect();
+            let mut patch = crate::planar_cap::build_selected_surface_sheet(
+                &self.cycles, &selected, &self.surface, tolerance_mm, 1_000_000)?;
+            for usage in patch.0.shells.iter_mut().flat_map(|shell| &mut shell.faces) {
+                usage.reversed = owner.reversed ^ (disposition == Reverse);
+            }
+            patches.push(patch);
+        }
+        Ok(patches)
+    }
+
+    /// Decide which sectors of this section contribute material, in the
+    /// orientation of the source face. The caller must account for all cuts.
+    pub fn sector_dispositions(
+        &self, other: &crate::closed_solid::QualifiedClosedSolid,
+        operation: crate::closed_solid::BooleanMaterialOp, side: crate::closed_solid::BooleanSourceSide,
+        directions: &[[f64; 3]], limits: crate::closed_solid::BooleanFaceSeedLimits, tolerance_uv: f64,
+    ) -> Result<Vec<crate::closed_solid::BooleanFaceDisposition>> {
+        self.cycles.left_sector_points(Default::default())?.into_iter().map(|point| {
+            let native = std::array::from_fn(|k| &point[k] / &self.scale[k]);
+            let inside = other.classify_face_witness(self.source, self.face, &native, directions, limits, tolerance_uv)?;
+            Ok(inside.map_or(crate::closed_solid::BooleanFaceDisposition::Discard,
+                |inside| operation.face_disposition(side, inside)))
+        }).collect()
+    }
+}
+
+pub fn ruled_face_arrangement(
+    model: &Model, face_id: usize, axis: usize, height: f64, max_cells: usize, tolerance: f64,
+) -> Result<Option<RuledFaceArrangement<'_>>> {
+    if axis >= 3 { return Err(Error::new("BREP_INVALID_INPUT", "Invalid section axis")); }
+    let mut normal = [0.; 3];
+    normal[axis] = 1.;
+    ruled_face_plane_arrangement(model, face_id, &[(normal, height)], max_cells, tolerance)
+}
+
+/// Partition a bounded face by all supplied plane traces in one native chart.
+pub fn ruled_face_plane_arrangement<'a>(
+    model: &'a Model, face_id: usize, planes: &[([f64; 3], f64)], cells_per_plane: usize, tolerance: f64,
+) -> Result<Option<RuledFaceArrangement<'a>>> {
+    if planes.is_empty() || planes.len() > 16 {
+        return Err(Error::new("BREP_INVALID_INPUT", "Expected one to sixteen section planes"));
+    }
+    use crate::profile::pcurve_trim::{gcd, representable, represented_weights};
+    use num_bigint::BigInt;
+    use num_rational::BigRational as Q;
+    use num_traits::One;
+    let face = model.faces.get(face_id).ok_or_else(|| Error::new("BREP_INVALID_TOPOLOGY", "Missing ruled face"))?;
+    let mut arcs = Vec::new();
+    for &(normal, offset) in planes {
+        let Some(section) = nurbs_core::ss_intersection::ruled_plane_native_arcs(
+            &face.surface, normal, offset, cells_per_plane,
+        )? else { return Ok(None); };
+        arcs.extend(section);
+    }
+    let (loops, periodic) = face_pcurves(model, face, false)?;
+    if periodic { return Err(Error::new("BREP_INVALID_TOPOLOGY", "Ruled arrangement needs a lifted periodic chart")); }
+    let mut curves: Vec<_> = loops.into_iter().flatten().collect();
+    let mut surface = face.surface.clone();
+    let mut scale = [Q::one(), Q::one()];
+    for (k, knots) in [&mut surface.knots_u, &mut surface.knots_v].into_iter().enumerate() {
+        let mut common = BigInt::one();
+        for pole in arcs.iter().filter(|arc| arc.len() > 1).flatten() {
+            let coord = &pole[k] / &pole[2];
+            let den = coord.denom();
+            let odd = den >> den.trailing_zeros().unwrap();
+            common = &common / gcd(common.clone(), odd.clone()) * odd;
+            if common.bits() > 1024 {
+                return Err(Error::new("BREP_UNSUPPORTED_OPERATION", "Section chart scale exceeds representation"));
+            }
+        }
+        scale[k] = Q::from_integer(common);
+        for value in knots.iter_mut().chain(curves.iter_mut().flat_map(|c|
+            c.control_points.iter_mut().map(|point| &mut point[k]))) {
+            *value = representable(&(Q::from_float(*value).unwrap() * &scale[k]))?;
+        }
+    }
+    for arc in arcs.into_iter().filter(|arc| arc.len() > 1) {
+        let n = arc.len();
+        let weights = represented_weights(&arc)?;
+        let controls = arc.iter().map(|p| Ok(vec![
+            representable(&(&p[0] * &scale[0] / &p[2]))?,
+            representable(&(&p[1] * &scale[1] / &p[2]))?,
+        ])).collect::<Result<_>>()?;
+        curves.push(Curve { degree: n-1, weights, control_points: controls,
+            knots: [vec![0.;n], vec![1.;n]].concat(), periodic: false });
+    }
+    surface.validate()?;
+    Ok(Some(RuledFaceArrangement { source: model, face: face_id, surface, scale, cycles: arrangement_cycles(&curves, tolerance)? }))
 }
 
 fn face_pcurves(
@@ -611,7 +1054,7 @@ fn audit_trim_regions_impl(
                 Ok((projected, periodic_wire::Projection::Wrapped)) => loops = projected,
                 Ok(_) => {}
                 Err(error) if error.code == "BREP_UNSUPPORTED_OPERATION" => {
-                    let Some(relocated) = periodic_rectangle::relocate_audit_chart(model, face)? else {
+                    let Some(relocated) = periodic_rectangle::quotient_audit_chart(model, face)? else {
                         return Err(error);
                     };
                     loops = relocated;

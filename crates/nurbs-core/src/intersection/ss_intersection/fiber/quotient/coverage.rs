@@ -149,6 +149,92 @@ impl QualifiedQuotientCoverage {
         }
         Ok(enclosures)
     }
+    /// Chart indices joined by certified shared roots. Separate entries
+    /// require an independent separation proof before counting components.
+    pub fn joined_chart_groups(&self, subdivisions: usize) -> Result<Vec<Vec<usize>>> {
+        check((1..=64).contains(&subdivisions), "Invalid chart overlap sampling count")?;
+        let natural = natural(self.fibers[0].source());
+        let mut labels: Vec<_> = (0..self.fibers.len()).collect();
+        for (i, chart) in self.fibers.iter().enumerate() {
+            let axis = chart.free_axis().index();
+            let [lo, hi] = chart.domain()[axis];
+            let curve = crate::ss_intersection::OriginalSsRootCurve::from_quotient(chart.clone());
+            for step in 0..=subdivisions {
+                let t = step as f64 / subdivisions as f64;
+                let station = ((1. - t) * lo + t * hi).clamp(lo, hi);
+                let Ok(point) = curve.enclose([station; 2], Default::default()) else { continue };
+                if (0..4).any(|k| point.uv[k][0] < natural[k][0] || point.uv[k][1] > natural[k][1]) {
+                    continue;
+                }
+                for (j, other) in self.fibers.iter().enumerate() {
+                    if labels[j] != labels[i] && other.contains_original_box(point.uv)? {
+                        let (from, to) = (labels[j], labels[i]);
+                        for label in &mut labels { if *label == from { *label = to; } }
+                    }
+                }
+            }
+        }
+        let mut groups = std::collections::BTreeMap::new();
+        for (i, label) in labels.into_iter().enumerate() {
+            groups.entry(label).or_insert_with(Vec::new).push(i);
+        }
+        Ok(groups.into_values().collect())
+    }
+
+    /// Isolate all roots on a fixed nonperiodic parameter slice of this
+    /// census. Each returned point has a unique-root proof on a disjoint box.
+    /// A failed isolation leaves the slice unresolved.
+    pub fn isolate_slice(&self, axis: FiberAxis, parameter: f64, limits: FiberLimits)
+        -> Result<Option<Vec<QualifiedQuotientFiber>>> {
+        let k = axis.index();
+        let source = self.fibers[0].source();
+        let surface = if k < 2 { source.first() } else { source.second() };
+        let periodic = if k % 2 == 0 { surface.periodic_u } else { surface.periodic_v };
+        check(!periodic && self.domain[k][0] <= parameter && parameter <= self.domain[k][1],
+            "Slice needs a nonperiodic parameter in the certified domain")?;
+        check((1..=100000).contains(&limits.max_rectangles), "Invalid slice isolation budget")?;
+        let mut groups: Vec<[[f64; 2]; 4]> = Vec::new();
+        for (_, mut cell) in self.root_enclosures()? {
+            for (interval, scope) in cell.iter_mut().zip(self.domain) {
+                interval[0] = interval[0].max(scope[0]);
+                interval[1] = interval[1].min(scope[1]);
+            }
+            if cell.iter().any(|r| r[0] > r[1]) { continue; }
+            if cell[k][0] > parameter || cell[k][1] < parameter { continue; }
+            cell[k] = [parameter; 2];
+            let mut i = 0;
+            while i < groups.len() {
+                if (0..4).all(|j| cell[j][0] <= groups[i][j][1] && groups[i][j][0] <= cell[j][1]) {
+                    let other = groups.swap_remove(i);
+                    for j in 0..4 {
+                        cell[j] = [cell[j][0].min(other[j][0]), cell[j][1].max(other[j][1])];
+                    }
+                    i = 0;
+                } else { i += 1; }
+            }
+            groups.push(cell);
+        }
+        let mut roots = Vec::new();
+        let mut remaining = limits.max_rectangles;
+        let natural = natural(source);
+        for cell in groups {
+            // Two disjoint native cells meeting at opposite periodic shores
+            // could describe the same physical port. Defer seam ownership.
+            for (j, flag) in [source.first().periodic_u, source.first().periodic_v,
+                source.second().periodic_u, source.second().periodic_v].into_iter().enumerate() {
+                if flag && (cell[j][0] <= natural[j][0] || cell[j][1] >= natural[j][1]) {
+                    return Ok(None);
+                }
+            }
+            if remaining == 0 { return Ok(None); }
+            let attempt = source.certify_quotient(cell, axis, FiberLimits { max_rectangles: remaining, ..limits })?;
+            remaining -= attempt.report().rectangles;
+            if attempt.report().status == FiberStatus::Excluded { continue; }
+            let Some(root) = attempt.into_fiber() else { return Ok(None); };
+            roots.push(root);
+        }
+        Ok(Some(roots))
+    }
     pub fn report(&self) -> &FiberCoverageReport {
         &self.report
     }

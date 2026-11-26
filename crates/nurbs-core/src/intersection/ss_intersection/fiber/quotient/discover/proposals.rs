@@ -115,6 +115,7 @@ pub(super) fn chart(
     x: [f64; 4],
     free: usize,
     h: f64,
+    clearance: f64,
     work: &mut Work,
 ) -> Result<Option<[[f64; 2]; 4]>> {
     let Some((_, j)) = system(source, x, work)? else {
@@ -155,7 +156,7 @@ pub(super) fn chart(
         let radius = if k == free {
             h
         } else {
-            1.25 * h * tangent[k].abs() + (1.5 * deviation[k]).max(8. * h * h)
+            1.25 * h * tangent[k].abs() + (1.5 * deviation[k]).max(8. * h * h).max(clearance)
         };
         let (lo, hi) = if periodic(source, k) {
             ((x[k] - radius).max(-1.), (x[k] + radius).min(2.))

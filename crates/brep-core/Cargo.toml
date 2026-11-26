@@ -63,3 +63,11 @@ required-features = ["codec"]
 [[example]]
 name = "opposite-boundary-fixtures"
 required-features = ["codec"]
+
+[[example]]
+name = "crossing_ss_bridge_input"
+required-features = ["codec"]
+
+[[example]]
+name = "section_network_bridge_input"
+required-features = ["codec"]

@@ -7,11 +7,17 @@ use num_traits::{Signed, Zero};
 type Net = Vec<Vec<Q>>;
 type Cell = [[Q; 2]; 2];
 mod cells;
+mod crossing_nodes;
+pub(in crate::intersection::ss_intersection) use cells::outward as outward_scalar;
 use cells::{cut, diagnostic, full_cell};
 mod multispan;
 pub(in crate::intersection::ss_intersection) use multispan::equivalent_multispan_affine_surface;
 mod replay;
 mod rational;
+mod bilinear;
+pub(in crate::intersection::ss_intersection) use bilinear::BilinearExclusion;
+mod strip_arc;
+pub(in crate::intersection::ss_intersection) use strip_arc::GraphStripArc;
 #[derive(Clone, Debug, PartialEq)]
 enum Node {
     Chart(usize),
@@ -148,6 +154,7 @@ fn exclude_affine_graph_contact(source: &FiberSources, domain: Box4) -> Result<b
 }
 
 pub(in crate::intersection::ss_intersection) struct AffineGraphExclusion {
+    projection: [usize; 2],
     frames: [[Q; 4]; 2],
     support: Box4,
     native_to_xy: [[Q; 2]; 4],
@@ -160,7 +167,7 @@ impl AffineGraphExclusion {
         // A verified affine view can span several original knot intervals
         // while preserving every native parameter used for box exclusion.
         let surfaces = source.evaluation_surfaces();
-        let (frames, height_axis) = [[0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1]]
+        let (frames, projection) = [[0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1]]
             .into_iter()
             .find_map(|axes| {
                 let [a, b] = surfaces.map(|surface| {
@@ -170,9 +177,10 @@ impl AffineGraphExclusion {
                         crate::surface_injectivity::exact_affine_xy::frame_on(surface, axes)
                     }
                 });
-                Some(([a.ok()?, b.ok()?], 3 - axes[0] - axes[1]))
+                Some(([a.ok()?, b.ok()?], axes))
             })
             .ok_or_else(|| crate::input("Original surfaces have no common axis-aligned affine projection"))?;
+        let height_axis = 3 - projection[0] - projection[1];
         let geometries = surfaces.map(|surface| -> Result<_> {
             let height = surface.control_points[0][0][height_axis];
             if constant_weights(surface)
@@ -206,6 +214,7 @@ impl AffineGraphExclusion {
         };
         let native_to_xy = [native_axis(0)?, native_axis(1)?, native_axis(2)?, native_axis(3)?];
         Ok(Self {
+            projection,
             frames,
             support,
             native_to_xy,
@@ -214,8 +223,82 @@ impl AffineGraphExclusion {
         })
     }
 
+    /// Morse saddle of the exact common-projection gap. Positive weights and
+    /// the nonsingular affine frames preserve this local crossing in world space.
+    pub(in crate::intersection::ss_intersection) fn crossing_node(&self, uv:[f64;2]) -> Result<bool> {
+        let Some((gap, rect))=self.aligned_gap(self.support)? else {return Ok(false)};
+        let mut coord = [Q::zero(),Q::zero()];
+        for k in 0..2 {
+            let [scale,offset]=&self.native_to_xy[k];
+            let x=q(uv[k])?*scale+offset;
+            if x<=rect[k][0] || x>=rect[k][1] {return Ok(false);}
+            coord[k]=(&x-&rect[k][0])/(&rect[k][1]-&rect[k][0]);
+        }
+        fn derivative(n: &Net, axis:usize) -> Net {
+            let (rows,cols)=(n.len(),n[0].len());
+            let degree=[rows-1,cols-1][axis];
+            if degree==0 {return vec![vec![Q::zero()]];}
+            let d=Q::from_integer(degree.into());
+            (0..rows-usize::from(axis==0)).map(|i| (0..cols-usize::from(axis==1)).map(|j|
+                (&n[i+usize::from(axis==0)][j+usize::from(axis==1)]-&n[i][j])*&d
+            ).collect()).collect()
+        }
+        let value=|mut n:Net| {
+            for (axis,t) in coord.iter().enumerate(){restrict_affine_net(&mut n,axis,t,t);}
+            n[0][0].clone()
+        };
+        let du=derivative(&gap,0);
+        let dv=derivative(&gap,1);
+        if !value(gap).is_zero() || !value(du.clone()).is_zero() || !value(dv.clone()).is_zero() {
+            return Ok(false);
+        }
+        let mixed=value(derivative(&du,1));
+        Ok(value(derivative(&du,0))*value(derivative(&dv,1)) < &mixed*&mixed)
+    }
+
+    /// Positive means that the witness is on the side selected by the other
+    /// graph's intrinsic Su x Sv normal, at the same projected coordinates.
+    pub(in crate::intersection::ss_intersection) fn positive_side(&self, support:usize, uv:[f64;2]) -> Result<bool> {
+        check(support<2,"Invalid graph witness support")?;
+        let mut domain=self.support;
+        for k in 0..2 {
+            let a=2*support+k;
+            let b=2*(1-support)+k;
+            let projected=self.project_axis(a,self.support[a])?;
+            let other=self.project_axis(b,self.support[b])?;
+            check(other[0]<=projected[0] && projected[1]<=other[1],"Graph side requires whole-face projected coverage")?;
+            domain[a]=[uv[k];2];
+        }
+        let (net,_)=self.aligned_gap(domain)?.ok_or_else(||crate::input("Witness outside common projection"))?;
+        let gap=&net[0][0];
+        check(!gap.is_zero() && net.iter().flatten().all(|x|x==gap),"Witness on graph intersection or unresolved point gap")?;
+        let other=1-support;
+        let [a,b]=self.projection;
+        let negative_normal=(b!=(a+1)%3) ^ self.frames[other][2].is_negative() ^ self.frames[other][3].is_negative();
+        Ok(gap.is_positive() ^ (support==0) ^ negative_normal)
+    }
+
     pub(in crate::intersection::ss_intersection) fn excludes(&self, domain: Box4) -> Result<bool> {
         Ok(self.aligned_gap(domain)?.is_none_or(|(gap, _)| excluded(&gap)))
+    }
+
+    /// Exact native endpoints when the whole zero set in the window is one
+    /// axial graph segment. An identically zero restriction proves existence
+    /// along the segment; both closed half-boxes must confine all roots to it.
+    pub(in crate::intersection::ss_intersection) fn axial_segment(&self, domain: Box4) -> Result<Option<[[Q; 4]; 2]>> {
+        let Some((net, cell)) = self.aligned_gap(domain)? else { return Ok(None); };
+        if cell.iter().any(|[lo,hi]| lo == hi) { return Ok(None); }
+        let Some((axis, at)) = interior_factor_split(&cell, &net) else { return Ok(None); };
+        let (halves, nets) = split_cell(&cell, &net, axis, &at)?;
+        for (half, restricted) in halves.iter().zip(&nets) {
+            let Some(image) = root_image(half, restricted, axis) else { return Ok(None); };
+            if image[axis][0] != at || image[axis][1] != at { return Ok(None); }
+        }
+        Ok(Some(std::array::from_fn(|end| std::array::from_fn(|k| {
+            let value = if k % 2 == axis { &at } else { &cell[1-axis][end] };
+            let [scale, offset] = &self.native_to_xy[k];
+            (value - offset) / scale
+        }))))
     }
 
     pub(in crate::intersection::ss_intersection) fn matching_parameter(
@@ -452,6 +535,88 @@ fn split_cell(cell: &Cell, net: &Net, axis: usize, at: &Q) -> Result<([Cell; 2],
     Ok((cells, split_at(net, axis, &parameter)))
 }
 
+// Differences across transverse Bernstein rows preserve every common
+// axis factor. An affine row proposes a root; the entire restriction must
+// then vanish exactly before the coordinate is used as a subdivision shore.
+fn interior_factor_split(cell: &Cell, net: &Net) -> Option<(usize, Q)> {
+    for axis in 0..2 {
+        let mut rows = if axis == 1 {
+            net.clone()
+        } else {
+            (0..net[0].len()).map(|j| net.iter().map(|row| row[j].clone()).collect()).collect()
+        };
+        while let Some(row) = rows.first() {
+            if row.len() > 1 && row[0].is_positive() != row.last()?.is_positive()
+                && row.windows(3).all(|w| &w[2] - &w[1] == &w[1] - &w[0])
+            {
+                let t = &row[0] / (&row[0] - row.last()?);
+                if t > Q::zero() && t < Q::from_integer(1.into()) {
+                    let [left, _] = split_at(net, axis, &t);
+                    let zero = if axis == 0 {
+                        left.last()?.iter().all(Zero::is_zero)
+                    } else {
+                        left.iter().all(|r| r[r.len() - 1].is_zero())
+                    };
+                    if zero {
+                        let [lo, hi] = &cell[axis];
+                        return Some((axis, lo + (hi - lo) * t));
+                    }
+                }
+            }
+            rows = rows.windows(2).map(|pair| pair[1].iter().zip(&pair[0])
+                .map(|(a, b)| a - b).collect()).collect();
+        }
+    }
+    None
+}
+
+// On a zero shore the first nonzero inward Bernstein row is proportional
+// to the first nonzero normal derivative. Its roots locate contacts with the residual
+// factor (including tangencies). Only use exact, interior subdivision sites.
+fn shore_contact_split(cell: &Cell, net: &Net) -> Option<(usize, Q)> {
+    for axis in 0..2 {
+        let count = if axis == 0 { net.len() } else { net[0].len() };
+        if count < 2 { continue; }
+        let row = |i: usize| -> Vec<Q> {
+            if axis == 0 { net[i].clone() } else { net.iter().map(|r| r[i].clone()).collect() }
+        };
+        for end in [0, count - 1] {
+            if !row(end).iter().all(Zero::is_zero) { continue; }
+            let Some(controls) = (1..count)
+                .map(|offset| row(if end == 0 { offset } else { end - offset }))
+                .find(|controls| controls.iter().any(|value| !value.is_zero()))
+            else { continue; };
+            let degree = controls.len() - 1;
+            if degree == 0 { continue; }
+            let first: Vec<_> = controls.windows(2).map(|w| &w[1] - &w[0]).collect();
+            let second: Vec<_> = first.windows(2).map(|w| &w[1] - &w[0]).collect();
+            if !second.windows(2).all(|w| w[0] == w[1]) { continue; }
+            let c = &controls[0];
+            let b = &first[0] * Q::from_integer(degree.into());
+            let a = second.first().cloned().unwrap_or_default()
+                * Q::from_integer((degree * (degree - 1) / 2).into());
+            let roots = if a.is_zero() {
+                if b.is_zero() { continue; }
+                vec![-c / b]
+            } else {
+                let disc = &b * &b - Q::from_integer(4.into()) * &a * c;
+                if disc.is_negative() { continue; }
+                let root = Q::new(disc.numer().sqrt(), disc.denom().sqrt());
+                if &root * &root != disc { continue; }
+                let divisor = &a + &a;
+                vec![(-&b - &root) / &divisor, (-b + root) / divisor]
+            };
+            for t in roots {
+                if t > Q::zero() && t < Q::from_integer(1.into()) {
+                    let [lo, hi] = &cell[1 - axis];
+                    return Some((1 - axis, lo + (hi - lo) * t));
+                }
+            }
+        }
+    }
+    None
+}
+
 fn split_parameter(bounds: &[Q; 2], chart_bounds: impl Iterator<Item = Q>) -> Q {
     let width = &bounds[1] - &bounds[0];
     let mid = &bounds[0] + &width / Q::from_integer(2.into());
@@ -500,7 +665,17 @@ fn split_at(n: &Net, axis: usize, parameter: &Q) -> [Net; 2] {
     out
 }
 fn excluded(n: &Net) -> bool {
-    n.iter().flatten().all(|v| v.is_positive()) || n.iter().flatten().all(|v| v.is_negative())
+    // Corner Bernstein basis functions have positive total weight everywhere
+    // on the closed cell, including its edges. Interior coefficients may vanish.
+    let positive = n[0][0].is_positive();
+    for row in [&n[0], &n[n.len() - 1]] {
+        for value in [&row[0], &row[row.len() - 1]] {
+            if value.is_zero() || value.is_positive() != positive {
+                return false;
+            }
+        }
+    }
+    n.iter().flatten().all(|v| v.is_zero() || v.is_positive() == positive)
 }
 // The affine XY map forces equal normalized parameters on the two carriers.
 // Pull each fiber back to that diagonal once before subdividing.
@@ -547,6 +722,34 @@ fn root_image(cell: &Cell, n: &Net, axis: usize) -> Option<[[Q; 2]; 2]> {
     let coefficient = |line: usize, k: usize| {
         if axis == 0 { &n[k][line] } else { &n[line][k] }
     };
+    // A whole zero boundary factors as t or (1-t). The remaining
+    // Bernstein coefficients differ from the quotient controls by positive
+    // degree ratios, so their signs suffice without performing the division.
+    for end in [0, degree] {
+        if !(0..lines).all(|line| coefficient(line, end).is_zero()) {
+            continue;
+        }
+        let first = usize::from(end == 0);
+        let last = first + degree - 1;
+        // Away from the zero shore, the opposite endpoint basis has
+        // positive weight. Its two transverse corner controls suffice for
+        // strict sign there, even if the quotient vanishes on the shore.
+        let opposite = degree - end;
+        let positive = coefficient(0, opposite).is_positive();
+        let strict_opposite = [0, lines - 1].into_iter().all(|line| {
+            let v = coefficient(line, opposite);
+            !v.is_zero() && v.is_positive() == positive
+        });
+        if strict_opposite && (0..lines).all(|line| (first..=last).all(|k| {
+            let v = coefficient(line, k);
+            v.is_zero() || v.is_positive() == positive
+        })) {
+            let mut image = cell.clone();
+            let shore = cell[axis][usize::from(end != 0)].clone();
+            image[axis] = [shore.clone(), shore];
+            return Some(image);
+        }
+    }
     // Reject a derivative enclosure containing zero before evaluating the
     // Bernstein midpoint. Subdivision cells around extrema often reach here.
     let first = coefficient(0, 1) - coefficient(0, 0);
@@ -849,17 +1052,36 @@ pub(super) fn construct(
         }
         if depth == limits.max_depth || nodes.len() + 2 > limits.max_cells {
             r.report.reason = "reduced-graph-subdivision-budget";
-            // Diagnostic cell in ORIGINAL native coordinates, rounded outward.
-            r.report.unresolved_box = Some(product.repair_box(&cell, domain)?);
+            // Guide repair to the common enclosure of both directional images.
+            // This diagnostic does not change the coverage certificate.
+            let mut repair = cell.clone();
+            for axis in 0..2 {
+                if let Some(image) = root_image(&cell, &net, axis) {
+                    for (range, [lo, hi]) in repair.iter_mut().zip(image) {
+                        if lo > range[0] { range[0] = lo; }
+                        if hi < range[1] { range[1] = hi; }
+                    }
+                }
+            }
+            let target = if empty_image(&repair) { &cell } else { &repair };
+            r.report.unresolved_box = Some(product.repair_box(target, domain)?);
             break;
         }
-        let axis = usize::from(&cell[1][1] - &cell[1][0] > &cell[0][1] - &cell[0][0]);
-        // A balanced cut on a chart shore avoids repeatedly bisecting cells
-        // that straddle the same certified ownership boundary.
-        let chart_bounds = candidates.iter()
-            .filter(|_| product.affine.is_some())
-            .flat_map(|&index| charts[index][axis].iter().cloned());
-        let at = split_parameter(&cell[axis], chart_bounds);
+        let factor = match depth {
+            0 => interior_factor_split(&cell, &net),
+            1 | 2 => shore_contact_split(&cell, &net),
+            _ => None,
+        };
+        let (axis, at) = factor.unwrap_or_else(|| {
+            let axis = usize::from(&cell[1][1] - &cell[1][0] > &cell[0][1] - &cell[0][0]);
+            // A balanced cut on a chart shore avoids repeatedly bisecting cells
+            // that straddle the same certified ownership boundary.
+            let chart_bounds = candidates.iter()
+                .filter(|_| product.affine.is_some())
+                .flat_map(|&index| charts[index][axis].iter().cloned());
+            let at = split_parameter(&cell[axis], chart_bounds);
+            (axis, at)
+        });
         let (cells, nets) = split_cell(&cell, &net, axis, &at)?;
         let children = [nodes.len(), nodes.len() + 1];
         nodes.extend([Node::Excluded, Node::Excluded]);
@@ -889,6 +1111,89 @@ pub(super) fn construct(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shore_owns_endpoint_contact_but_not_a_second_zero_edge() {
+        let cell = full_cell();
+        // t(t+s) has a residual zero at the corner already on t=0.
+        let mut net = vec![vec![Q::zero(); 2], vec![Q::zero(), q(0.5).unwrap()],
+                           vec![q(1.).unwrap(), q(2.).unwrap()]];
+        let mut shore = cell.clone();
+        shore[0] = [Q::zero(), Q::zero()];
+        assert_eq!(root_image(&cell, &net, 0), Some(shore));
+        // The lower transverse edge now also vanishes identically.
+        net[2][0] = Q::zero();
+        assert!(root_image(&cell, &net, 0).is_none());
+    }
+
+    #[test]
+    fn repeated_shore_factor_preserves_transverse_branch_in_both_orientations() {
+        let cell = full_cell();
+        // t^2 (s - 1/4): the first normal derivative vanishes on the entire shore.
+        let mut net = vec![vec![Q::zero(); 2]; 3];
+        net[2] = [-0.25, 0.75].map(|x| q(x).unwrap()).to_vec();
+        for _ in 0..2 {
+            assert_eq!(shore_contact_split(&cell, &net), Some((1, q(0.25).unwrap())));
+            let transposed = (0..2).map(|j| net.iter().map(|row| row[j].clone()).collect()).collect();
+            assert_eq!(shore_contact_split(&cell, &transposed), Some((0, q(0.25).unwrap())));
+            net.reverse();
+        }
+    }
+
+    #[test]
+    fn shore_contact_subdivision_recovers_both_roots_of_the_residual() {
+        let cell = full_cell();
+        // t * (s-1/4) * (s-3/4), with the line on the lower t shore.
+        let net = vec![vec![Q::zero(); 3], [0.1875, -0.3125, 0.1875].map(|x| q(x).unwrap()).to_vec()];
+        let (axis, at) = shore_contact_split(&cell, &net).unwrap();
+        assert_eq!((axis, at.clone()), (1, q(0.25).unwrap()));
+        let (cells, nets) = split_cell(&cell, &net, axis, &at).unwrap();
+        assert_eq!(shore_contact_split(&cells[1], &nets[1]), Some((1, q(0.75).unwrap())));
+        assert!(shore_contact_split(&cells[0], &nets[0]).is_none());
+    }
+
+    #[test]
+    fn split_at_exact_interior_factor_preserves_the_crossing_branch() {
+        let cell = full_cell();
+        let net: Net = [-0.25, 0.75].into_iter()
+            .map(|x| vec![q(-x).unwrap(), q(x).unwrap()]).collect();
+        let (axis, at) = interior_factor_split(&cell, &net).unwrap();
+        assert_eq!((axis, at.clone()), (0, q(0.25).unwrap()));
+        let (cells, nets) = split_cell(&cell, &net, axis, &at).unwrap();
+        for (cell, net) in cells.iter().zip(&nets) {
+            assert!(!excluded(net));
+            assert!(root_image(cell, net, axis).is_none());
+        }
+        let mut perturbed = net;
+        perturbed[0][1] += q(0.125).unwrap();
+        assert!(interior_factor_split(&cell, &perturbed).is_none());
+    }
+
+    #[test]
+    fn boundary_factor_confines_roots_even_when_derivative_changes_sign() {
+        let cell = full_cell();
+        let net: Net = [0., 4., 1.].into_iter().map(|v| vec![q(v).unwrap(); 2]).collect();
+        let image = root_image(&cell, &net, 0).unwrap();
+        assert_eq!(image, [[q(0.).unwrap(), q(0.).unwrap()], cell[1].clone()]);
+        let mut crossing = net;
+        crossing[2][1] = q(-1.).unwrap();
+        assert!(root_image(&cell, &crossing, 0).is_none());
+    }
+
+    #[test]
+    fn weak_bernstein_sign_excludes_only_with_strict_corners() {
+        for sign in [-1., 1.] {
+            let mut net = vec![vec![q(sign).unwrap(); 3]; 3];
+            net[1][0] = q(0.).unwrap();
+            net[1][1] = q(0.).unwrap();
+            assert!(excluded(&net));
+            net[2][2] = q(0.).unwrap();
+            assert!(!excluded(&net));
+            net[2][2] = q(sign).unwrap();
+            net[1][1] = q(-sign).unwrap();
+            assert!(!excluded(&net));
+        }
+    }
 
     #[test]
     fn exact_midpoint_root_image_is_invariant_under_sign_and_degree_elevation() {

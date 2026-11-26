@@ -150,17 +150,19 @@ fn full_use(model: &Model, coedge: &crate::Coedge) -> bool {
     })
 }
 /// Uses retained trim hulls only after the caller proves exact lifts and winding.
-pub(crate) fn trimmed_axis_separated(model: &Model, faces: [usize; 2]) -> bool {
-    let bounds = faces.map(|face| {
-        let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
-        for point in contact_controls(model, face) {
-            for (range, &coordinate) in bounds.iter_mut().zip(point) {
-                range[0] = range[0].min(coordinate);
-                range[1] = range[1].max(coordinate);
-            }
+pub(crate) fn retained_control_bounds(model: &Model, face: usize) -> [[f64; 2]; 3] {
+    let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
+    for point in contact_controls(model, face) {
+        for (range, &coordinate) in bounds.iter_mut().zip(point) {
+            range[0] = range[0].min(coordinate);
+            range[1] = range[1].max(coordinate);
         }
-        bounds
-    });
+    }
+    bounds
+}
+
+pub(crate) fn trimmed_axis_separated(model: &Model, faces: [usize; 2]) -> bool {
+    let bounds = faces.map(|face| retained_control_bounds(model, face));
     bounds.iter().flatten().all(|range| range[0] <= range[1])
         && bounds[0].iter().zip(bounds[1]).any(|(a, b)| a[1] < b[0] || b[1] < a[0])
 }
@@ -325,6 +327,7 @@ fn certify_original(model: &Model, faces: [usize; 2]) -> Option<Certificate> {
     certify_axis(model, faces)
         .or_else(|| periodic_cap::certify(model, faces))
         .or_else(|| periodic_partition::certify(model, faces))
+        .or_else(|| certify_ruled_edge_plane(model, faces))
         .or_else(|| certify_edge_plane(model, faces))
         .or_else(|| certify_vertex_plane(model, faces))
         .or_else(|| certify_joined_charts(model, faces))
@@ -537,6 +540,86 @@ fn certify_joined_charts(model: &Model, faces: [usize; 2]) -> Option<Certificate
                     }
                 }
             }
+        }
+    }
+    None
+}
+
+// On a ruled Bézier wall a curved natural edge can be the complete contact
+// with an oblique plane, including a collapsed ruling at either endpoint.
+fn certify_ruled_edge_plane(model: &Model, faces: [usize;2]) -> Option<Certificate> {
+    use cad_predicates::Sign;
+    let [a,b] = faces.map(|i| &model.faces[i]);
+    for ca in &model.loops[a.outer].coedges {
+        let Some(cb) = model.loops[b.outer].coedges.iter().find(|cb| cb.edge==ca.edge) else { continue; };
+        let curve = &model.edges[ca.edge].curve;
+        if ca.trim().is_some() || cb.trim().is_some() || curve.control_points.len()!=3 || curve.degree!=2 {
+            continue;
+        }
+        let plane = &curve.control_points;
+        let side = |s: &crate::Surface, pc: &crate::Curve| -> Option<Sign> {
+            let (axis,row) = crate::shared_boundary::boundary(s,pc,curve)?;
+            if [s.degree_u,s.degree_v][axis]!=1 || row>1
+                || s.control_points.len()!=s.degree_u+1 || s.control_points[0].len()!=s.degree_v+1
+                || s.periodic_u || s.periodic_v || s.weights.iter().flatten().any(|w| *w<=0.) {
+                return None;
+            }
+            let n = [s.control_points.len(),s.control_points[0].len()][1-axis];
+            let mut direction = None;
+            for i in 0..n {
+                let at = |j:usize| if axis==0 { &s.control_points[j][i] } else { &s.control_points[i][j] };
+                let sign = crate::shared_boundary::orient(&[&plane[0],&plane[1],&plane[2],at(1-row)],None)?;
+                if sign==Sign::Zero {
+                    if (i==0 || i+1==n) && at(row)!=at(1-row) { return None; }
+                } else {
+                    if direction.is_some_and(|d| d!=sign) { return None; }
+                    direction=Some(sign);
+                }
+            }
+            direction
+        };
+        // A strictly ordered world coordinate on the common arc synchronizes
+        // the rulings. At each station the segments have a shared endpoint;
+        // if their directions cannot be parallel they meet only there.
+        let ruling_axes = |s: &crate::Surface, pc: &crate::Curve| -> Option<(usize, [bool; 3])> {
+            let (axis, row) = crate::shared_boundary::boundary(s, pc, curve)?;
+            if row > 1 || [s.degree_u, s.degree_v][axis] != 1
+                || s.periodic_u || s.periodic_v { return None; }
+            let sizes = [s.control_points.len(), s.control_points[0].len()];
+            let knots = [&s.knots_u, &s.knots_v];
+            let degrees = [s.degree_u, s.degree_v];
+            if (0..2).any(|k| sizes[k] != degrees[k]+1
+                || !knots[k][..sizes[k]].iter().all(|v| *v == knots[k][0])
+                || !knots[k][sizes[k]..].iter().all(|v| *v == knots[k][sizes[k]])) {
+                return None;
+            }
+            let mut constant = [true; 3];
+            for i in 0..sizes[1-axis] {
+                let at = |j| if axis == 0 { [j,i] } else { [i,j] };
+                let [u,v] = at(0);
+                let [x,y] = at(1);
+                if s.weights[u][v] <= 0. || s.weights[u][v] != s.weights[x][y] { return None; }
+                for k in 0..3 { constant[k] &= s.control_points[u][v][k] == s.control_points[x][y][k]; }
+            }
+            let direction = (0..3).find(|&k| !constant[k])?;
+            (constant.iter().filter(|&&c| !c).count() == 1).then_some((direction, constant))
+        };
+        let synchronized = if let (Some((da, fixed_a)), Some((db, fixed_b))) =
+            (ruling_axes(&a.surface,&ca.pcurve), ruling_axes(&b.surface,&cb.pcurve)) {
+            da != db && (0..3).any(|k| fixed_a[k] && fixed_b[k]
+                && plane[0][k] != plane[2][k]
+                && ((plane[0][k] <= plane[1][k] && plane[1][k] <= plane[2][k])
+                    || (plane[0][k] >= plane[1][k] && plane[1][k] >= plane[2][k])))
+        } else { false };
+        if synchronized || matches!((side(&a.surface,&ca.pcurve),side(&b.surface,&cb.pcurve)),
+            (Some(left),Some(right)) if left != right)
+        {
+            return Some(Certificate {
+                faces, edges: vec![ca.edge], vertex: None, joined_proof: None,
+                source_join: None, polar_join: None,
+                contact_enclosure: std::array::from_fn(|k| plane.iter().fold(
+                    [f64::INFINITY,f64::NEG_INFINITY], |[lo,hi],p| [lo.min(p[k]),hi.max(p[k])])),
+            });
         }
     }
     None

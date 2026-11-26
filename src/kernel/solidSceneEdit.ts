@@ -72,6 +72,9 @@ export function applySolidSceneEdit(document:DirectDocument,p:SolidSceneEditOpti
     for(const object of [...d.bodies,...d.sketches,...d.curves??[],...d.surfaces??[]])if(ids.has(object.id)){
      if(p.group)object.group=p.group;else delete object.group
     }
+   }
+   return d
+  }
     case 'sketch-transform': {
       const i = d.sketches.findIndex(s => s.id === p.id)
       if (i < 0) throw Error('Select an existing sketch.')

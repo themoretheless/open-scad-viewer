@@ -1,0 +1,150 @@
+//! Produce the two-solid crossing regression as a replayable geometry request.
+#[path = "../tests/support/nested_graph_body.rs"]
+mod graph;
+#[path = "../tests/common/full_periodic_cylinder.rs"]
+mod cylinders;
+#[path = "../tests/support/ruled_roof.rs"]
+mod ruled_roof;
+#[path = "../tests/support/two_hole_prism.rs"]
+mod two_hole_prism;
+#[path = "../tests/support/open_patch.rs"]
+mod patch_fixture;
+#[path = "../../nurbs-core/tests/support/mixed_open_closed.rs"]
+mod mixed_fixture;
+#[path = "support/fiber_cut_fixture.rs"]
+mod sheets;
+#[path = "../tests/support/mixed_graph_solid.rs"]
+mod mixed_graph_solid;
+fn main() {
+    let fixture = std::env::args().nth(1);
+    if fixture.as_deref()==Some("mixed-annular-component") {
+        let (a,_)=mixed_fixture::curved_arc_and_oval();
+        let target=brep_core::cuboid([0.,0.,-1.],[3.,3.,0.]).unwrap();
+        let request=value_codec::json!({"op":"brep_mixed_annular_component","source":sheets::sheet(a),"target":target,
+            "sourceFace":0,"primaryFace":1,"axis":0,"stations":[0.125,0.5,0.875]});
+        println!("{}",value_codec::to_string(&request).unwrap());
+        return;
+    }
+    if fixture.as_deref()==Some("mixed-face-contours") {
+        let (a,mut b)=mixed_fixture::rational_arc_and_oval();
+        b.control_points.reverse();
+        b.weights.reverse();
+        let request=value_codec::json!({"op":"brep_intersect_surface_surface","representation":"mixedFaceContours","faces":[0,0],"first":sheets::sheet(a),"second":sheets::sheet(b)});
+        println!("{}",value_codec::to_string(&request).unwrap());
+        return;
+    }
+    if matches!(fixture.as_deref(), Some("mixed-open-closed" | "mixed-open-closed-rational")) {
+        let (first, second) = if fixture.as_deref() == Some("mixed-open-closed-rational") {
+            mixed_fixture::rational_arc_and_oval()
+        } else {
+            mixed_fixture::curved_arc_and_oval()
+        };
+        let request = value_codec::json!({"op":"brep_intersect_surface_surface",
+            "representation":"mixedBranchCensus","first":first,"second":second,"orderedContours":true,
+            "stations":[0.,0.25,0.5,0.75,1.]});
+        println!("{}", value_codec::to_string(&request).unwrap());
+        return;
+    }
+    if matches!(fixture.as_deref(), Some("half-cylinder" | "half-cylinder-shifted" | "capped-half-cylinder" | "capped-half-cylinder-shifted")) {
+        let mut cylinder = cylinders::source();
+        if matches!(fixture.as_deref(), Some("half-cylinder-shifted" | "capped-half-cylinder-shifted")) {
+            cylinder = brep_core::transform::affine(&cylinder, [
+                [-1.,0.,0.,0.], [0.,-1.,0.,0.], [0.,0.,1.,0.], [0.,0.,0.,1.],
+            ]).unwrap();
+        }
+        let top = if fixture.as_deref().unwrap().starts_with("capped-") { 1. } else { 3. };
+        let cutter = brep_core::cuboid([0.,-2.,-1.], [2.,2.,top]).unwrap();
+        let operation = std::env::args().nth(2).unwrap_or_else(|| "intersection".into());
+        let request = value_codec::json!({"op":"brep_nurbs_boolean","operation":operation,"a":cylinder,"b":cutter});
+        println!("{}", value_codec::to_string(&request).unwrap());
+        return;
+    }
+    if fixture.as_deref() == Some("sew-cylinder") {
+        let cylinder = cylinders::source();
+        let patches = [0, 1, 2].map(|face| patch_fixture::open_patch(&cylinder, &[face]));
+        let request = value_codec::json!({"op":"brep_sew_exact_patches",
+            "patches":patches,"maxPairs":64,"toleranceUv":1e-8});
+        println!("{}", value_codec::to_string(&request).unwrap());
+        return;
+    }
+    if matches!(fixture.as_deref(),Some("ruled-roof" | "two-hole-prism" | "legacy-two-hole-prism")) {
+        let (source, height) = match fixture.as_deref() {
+            Some("legacy-two-hole-prism") => (two_hole_prism::legacy_source(), 0.25),
+            Some("two-hole-prism") => (two_hole_prism::source(5., 3., 4.), 0.25),
+            _ => (ruled_roof::source(), 2.25),
+        };
+        let plane = brep_core::cuboid([-3.; 3], [6., 6., height]).unwrap();
+        let request = value_codec::json!({"op":"brep_ruled_plane_regions","source":source,
+            "plane":plane.faces[1].surface,"above":true});
+        println!("{}", value_codec::to_string(&request).unwrap());
+        return;
+    }
+    let cylinders = matches!(fixture.as_deref(), Some("steinmetz" | "steinmetz-half" | "steinmetz-offset-cap" | "steinmetz-unequal-cap"));
+    let (a, b, operation) = if cylinders {
+        let [a,b] = cylinders::orthogonal_cylinders();
+        let a = if fixture.as_deref() != Some("steinmetz") {
+            // A cap at zero bisects the volume. Raising it cuts the cap profile as well.
+            let shift = if fixture.as_deref() == Some("steinmetz-half") { 1. } else { 1.25 };
+            brep_core::transform::affine(&a, [
+                [1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,0.5,shift], [0.,0.,0.,1.],
+            ]).unwrap()
+        } else { a };
+        let b = if fixture.as_deref() == Some("steinmetz-unequal-cap") {
+            brep_core::transform::affine(&b, [
+                [1.,0.,0.,0.], [0.,0.75,0.,0.], [0.,0.,0.75,0.], [0.,0.,0.,1.],
+            ]).unwrap()
+        } else { b };
+        (a,b,"intersection")
+    } else if matches!(fixture.as_deref(), Some("mixed-closed-operands" | "mixed-trim-intersection" | "mixed-wall-partition" | "mixed-opposite-cap")) {
+        let (roof, _) = mixed_fixture::curved_arc_and_oval();
+        (mixed_graph_solid::below(&roof), brep_core::cuboid([0.,0.,-1.],[3.,3.,0.]).unwrap(), "intersection")
+    } else if fixture.as_deref() == Some("shell-forest") {
+        let cube = |lo,hi| brep_core::cuboid([lo; 3], [hi; 3]).unwrap();
+        let boolean = brep_core::operations::boolean;
+        (boolean(&cube(0.,5.), &cube(1.,4.), "difference").unwrap(),
+            boolean(&cube(2.,3.), &cube(5.,6.), "union").unwrap(), "union")
+    } else if fixture.as_deref() == Some("shared-stock") {
+        let first = graph::above_graph(true);
+        let second = brep_core::transform::affine(&first, [
+            [1., 0., 0., 1.5], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.],
+        ]).unwrap();
+        (brep_core::operations::boolean(&first, &second, "union").unwrap(),
+            brep_core::cuboid([-1., -1., -10.], [3., 2., 0.]).unwrap(), "intersection")
+    } else {
+        (brep_core::cuboid([-1., -1., -10.], [2., 2., 0.]).unwrap(), graph::above_graph(true), "intersection")
+    };
+    let error = if fixture.as_deref() == Some("shared-stock") { 0.03 } else { 0.01 };
+    let operation = std::env::args().nth(2).unwrap_or_else(|| operation.into());
+    let (a,b) = match std::env::args().nth(3).as_deref() {
+        None => (a,b),
+        Some("--swap") => (b,a),
+        Some(flag) => panic!("Unknown operand-order flag {flag}"),
+    };
+    if matches!(fixture.as_deref(),Some("mixed-wall-partition" | "mixed-opposite-cap")) {
+        let mut request = value_codec::json!({"op":"brep_mixed_wall_partition",
+            "source":a,"target":b,"toleranceMm":1e-7});
+        if fixture.as_deref()==Some("mixed-opposite-cap") {request["oppositeCap"]=value_codec::json!(true);}
+        println!("{}",value_codec::to_string(&request).unwrap());
+        return;
+    }
+    if matches!(fixture.as_deref(), Some("steinmetz-offset-cap" | "steinmetz-unequal-cap")) {
+        let request=value_codec::json!({"op":"brep_nurbs_boolean","operation":operation,"a":a,"b":b,
+            "representation":"algebraicTrim","volumeErrorMm3":0.06});
+        println!("{}",value_codec::to_string(&request).unwrap());
+        return;
+    }
+    if cylinders {
+        let request = value_codec::json!({"op":"brep_nurbs_boolean","operation":operation,"a":a,"b":b});
+        println!("{}", value_codec::to_string(&request).unwrap());
+        return;
+    }
+    let mut request = value_codec::json!({
+        "op": "brep_boolean_from_models", "operation": operation,
+        "a": a, "b": b, "toleranceMm": 1e-9,
+        "toleranceUv": 1e-8, "volumeErrorMm3": error
+    });
+    if fixture.as_deref() == Some("mixed-trim-intersection") {
+        request["representation"] = value_codec::json!("mixedTrim");
+    }
+    println!("{}", value_codec::to_string(&request).unwrap());
+}

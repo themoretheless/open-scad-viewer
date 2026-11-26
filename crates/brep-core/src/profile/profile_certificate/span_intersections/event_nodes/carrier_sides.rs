@@ -70,14 +70,23 @@ fn derive(
             ));
         }
     }
+    let queries = transverse_points(owner, c.source, &t, &decode_ratio(radius)?, refinements)?;
+    Ok([
+        certify_rational_point_winding(loops, queries[0].clone().map(|q| ratio(&q)))?,
+        certify_rational_point_winding(loops, queries[1].clone().map(|q| ratio(&q)))?,
+    ])
+}
+pub(super) fn transverse_points(
+    owner: &OwnedOriginalCarriers, selected_source: usize, t: &Q, radius: &Q, refinements: usize,
+) -> Result<[[Q; 2]; 2]> {
     let mut nets = Vec::new();
     let mut selected = None;
     for (source, curve) in owner.atlas().sources().iter().enumerate() {
         for cell in cells(curve)? {
-            if source == c.source && t > cell.domain[0] && t < cell.domain[1] {
+            if source == selected_source && t > &cell.domain[0] && t < &cell.domain[1] {
                 selected = Some((
                     nets.len(),
-                    (&t - &cell.domain[0]) / (&cell.domain[1] - &cell.domain[0]),
+                    (t - &cell.domain[0]) / (&cell.domain[1] - &cell.domain[0]),
                 ));
             }
             nets.push(cell.net);
@@ -86,19 +95,15 @@ fn derive(
     let (selected, local) = selected.ok_or_else(|| {
         refused("Side witness needs a regular interior original knot cell parameter")
     })?;
-    let queries = arithmetic::carrier_sides::probes(
+    arithmetic::carrier_sides::probes(
         arithmetic::carrier_sides::TransverseSegment {
             nets: &nets,
             selected,
             t: &local,
-            radius: &decode_ratio(radius)?,
+            radius,
             refinements,
         },
-    )?;
-    Ok([
-        certify_rational_point_winding(loops, queries[0].clone().map(|q| ratio(&q)))?,
-        certify_rational_point_winding(loops, queries[1].clone().map(|q| ratio(&q)))?,
-    ])
+    )
 }
 impl OwnedOriginalCarrierSides {
     pub(super) fn loops(&self) -> &[Vec<Curve>] {

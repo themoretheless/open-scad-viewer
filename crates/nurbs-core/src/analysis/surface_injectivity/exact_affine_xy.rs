@@ -65,7 +65,9 @@ pub(crate) fn native_coordinate(s: &Surface, parameter: usize, coordinate: usize
     Ok([origin - &slope * lo, slope])
 }
 
-pub(crate) fn frame_on(s: &Surface, axes: [usize; 2]) -> Result<[Q; 4]> {
+/// Exact origin and signed extents of the two normalized parameter axes.
+pub fn frame_on(s: &Surface, axes: [usize; 2]) -> Result<[Q; 4]> {
+    check(axes[0]<3 && axes[1]<3 && axes[0]!=axes[1],"Invalid affine projection coordinates")?;
     admit(s)?;
     let [x, dx] = axis(s, 0, axes[0])?;
     let [y, dy] = axis(s, 1, axes[1])?;
@@ -80,6 +82,69 @@ pub(super) fn projection(s: &Surface) -> Option<[usize; 2]> {
             &a[0] * &b[1] != &a[1] * &b[0]
         })
     })
+}
+
+// At equal normalized chart coordinates compare N_a W_b - N_b W_a.
+// Bernstein product coefficients share a positive binomial denominator at
+// each output index. Its value is immaterial to the exact zero test.
+fn distinct_aligned_heights(a: &Surface, b: &Surface, x: usize, y: usize, height: usize) -> bool {
+    let frame = |s: &Surface| [[0, 0], [s.degree_u, 0], [0, s.degree_v]].map(|[i, j]| {
+        [s.control_points[i][j][x], s.control_points[i][j][y]]
+    });
+    if frame(a) != frame(b) { return false; }
+    let binomials = |degree: usize| {
+        let mut row = vec![1usize; degree + 1];
+        for k in 1..=degree { row[k] = row[k - 1] * (degree + 1 - k) / k; }
+        row
+    };
+    let net = |s: &Surface| {
+        let u = binomials(s.degree_u);
+        let v = binomials(s.degree_v);
+        s.control_points.iter().enumerate().map(|(i, row)| {
+            row.iter().enumerate().map(|(j, p)| {
+                let w = Q::from_float(s.weights[i][j]).unwrap() * Q::from_integer((u[i] * v[j]).into());
+                (Q::from_float(p[height]).unwrap() * &w, w)
+            }).collect::<Vec<_>>()
+        }).collect::<Vec<_>>()
+    };
+    let (left, right) = (net(a), net(b));
+    for u in 0..=a.degree_u + b.degree_u {
+        for v in 0..=a.degree_v + b.degree_v {
+            let mut residual = Q::zero();
+            for i in u.saturating_sub(b.degree_u)..=a.degree_u.min(u) {
+                for j in v.saturating_sub(b.degree_v)..=a.degree_v.min(v) {
+                    let (na, wa) = &left[i][j];
+                    let (nb, wb) = &right[u - i][v - j];
+                    residual += na * wb - nb * wa;
+                }
+            }
+            if !residual.is_zero() { return true; }
+        }
+    }
+    false
+}
+
+/// Two single-span rational graphs sharing an open patch would have identical
+/// heights as rational functions of the projected coordinates. A mismatch at
+/// one common projected corner disproves that identity, including for skew or
+/// reversed affine charts. Aligned projected frames also permit an exact
+/// comparison of the full rational functions at different degrees and weights.
+pub fn distinct_rational_graphs(a: &Surface, b: &Surface) -> bool {
+    if a == b || admit(a).is_err() || admit(b).is_err() { return false; }
+    let corners = |s: &Surface| [[0, 0], [0, s.degree_v], [s.degree_u, 0], [s.degree_u, s.degree_v]];
+    for [x, y, height] in [[0, 1, 2], [0, 2, 1], [1, 2, 0]] {
+        let mismatch = corners(a).iter().any(|&[i,j]| corners(b).iter().any(|&[k,l]| {
+            let p = &a.control_points[i][j];
+            let q = &b.control_points[k][l];
+            p[x] == q[x] && p[y] == q[y] && p[height] != q[height]
+        }));
+        if (mismatch || distinct_aligned_heights(a, b, x, y, height)) && [a, b].into_iter().all(|s| {
+            affine_row(s, x).zip(affine_row(s, y)).is_some_and(|(u, v)| {
+                &u[0] * &v[1] != &u[1] * &v[0]
+            })
+        }) { return true; }
+    }
+    false
 }
 
 fn affine_row(s: &Surface, coordinate: usize) -> Option<[Q; 2]> {

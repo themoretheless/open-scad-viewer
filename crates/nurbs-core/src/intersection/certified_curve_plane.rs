@@ -51,6 +51,34 @@ fn uv(
     }
     Ok(out)
 }
+/// Map a world enclosure of a known on-plane point into the bounded affine chart.
+pub fn rectangular_plane_uv_bounds(
+    surface: &Surface,
+    world: [[f64; 2]; 3],
+) -> Result<Option<[[f64; 2]; 2]>> {
+    surface.validate()?;
+    if surface.control_points[0][0].len() != 3 {
+        return Ok(None);
+    }
+    let Some((axes, fixed, origin, end)) = crate::ss_intersection::rectangle_chart(surface) else {
+        return Ok(None);
+    };
+    let intervals = world.map(|[lo, hi]| I::new(lo, hi));
+    let [x, y, z] = intervals;
+    let point = [x?, y?, z?];
+    let level = surface.control_points[0][0][fixed];
+    if point[fixed].lo > level || point[fixed].hi < level {
+        return Ok(None);
+    }
+    for k in 0..2 {
+        let p = point[axes[k]];
+        if p.hi < origin[k].min(end[k]) || p.lo > origin[k].max(end[k]) {
+            return Ok(None);
+        }
+    }
+    uv(&point, surface, axes, origin, end).map(Some)
+}
+
 /// Original positive-rational curve against an exactly rectangular axis-aligned
 /// affine plane chart. Complete source projection containment is mandatory;
 /// possible clipping or other surface parameterizations stay unqualified.

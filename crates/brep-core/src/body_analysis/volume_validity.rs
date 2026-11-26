@@ -18,6 +18,9 @@ pub struct ShellOrientation {
     pub attempts: Vec<shell_orientation::Report>,
 }
 pub struct Report {
+    /// Boolean operand qualification can establish material for individually
+    /// embedded shells touching at finitely many points. In that case the
+    /// strict boundary report stays unproven and nesting records contact parity.
     pub proven: bool,
     pub boundary: boundary_embedding::Report,
     pub nesting: Option<shell_nesting::Report>,
@@ -235,7 +238,7 @@ fn complete_after_boundary(
     limits: Limits,
     boundary: boundary_embedding::Report,
 ) -> Result<Report> {
-    let mut out = Report {
+    let out = Report {
         proven: false,
         boundary,
         nesting: None,
@@ -262,6 +265,19 @@ fn complete_after_boundary(
         limits.nesting_domain_cells,
         Some(&out.boundary),
     )?;
+    finish_orientation(model,tolerance_uv,limits,out,nesting)
+}
+
+pub(crate) fn complete_boolean_contacts(model: &Model, tolerance_uv: f64, limits: Limits,
+    out: Report) -> Result<Report> {
+    if out.proven || out.boundary.proven { return Ok(out); }
+    let Some(nesting) = shell_nesting::inspect_endpoint_contacts(model,&out.boundary,tolerance_uv,limits)?
+        else { return Ok(out); };
+    finish_orientation(model,tolerance_uv,limits,out,nesting)
+}
+
+fn finish_orientation(model: &Model, tolerance_uv: f64, limits: Limits, mut out: Report,
+    nesting: shell_nesting::Report) -> Result<Report> {
     let roles = nesting.roles_consistent == Some(true);
     out.nesting = Some(nesting);
     if !roles {
@@ -305,6 +321,22 @@ fn complete_after_boundary(
                 if reach > 0. && reach.is_finite() && origin.iter().all(|x| x.is_finite()) {
                     rays.push((origin, direction));
                 }
+            }
+        }
+        if !out.boundary.proven {
+            // A cavity lens can occupy a small fraction of its first carrier.
+            // Aim at the retained rim; the ray audit still proves all crossings.
+            let rim = &shell.loops[shell.faces[0].outer].coedges;
+            let mut target = [0.; 3];
+            for usage in rim {
+                let edge = &shell.edges[usage.edge];
+                let p = shell.vertices[edge.vertices[usize::from(usage.reversed)]].point;
+                for k in 0..3 { target[k] += p[k] / rim.len() as f64; }
+            }
+            let reach = bounds.iter().map(|b| b[1] - b[0]).fold(0_f64, f64::max) * 4.;
+            for d in [[0.,0.,1.], [0.,1.,0.], [1.,0.,0.]] {
+                let origin: [f64;3] = std::array::from_fn(|k| target[k] - d[k]*reach);
+                if origin.iter().all(|x| x.is_finite()) { rays.push((origin,d)); }
             }
         }
         let ray_count = rays.len();

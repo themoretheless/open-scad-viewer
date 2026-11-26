@@ -127,6 +127,55 @@ pub fn qualify_deflated_ss_fiber(
         });
     Ok(DeflatedSsFiberResult { report, fiber })
 }
+/// Prove that every strict-transform root in a closed box lies in a
+/// certified arc window. Translate once to keep cancellation near the
+/// exceptional divisor out of interval arithmetic.
+pub(crate) fn covers_blowup_box(
+    chart: &QualifiedSsBlowupChart, domain: [[f64; 2]; 4],
+    windows: &[[[f64; 2]; 4]], limits: DeflatedSsFiberLimits,
+) -> Result<bool> {
+    let mut algebra = Work { used: 0, limits: limits.projection };
+    let mut interval_work = IntervalWork { used: 0, max: limits.max_interval_operations };
+    let mut map = std::array::from_fn(|_| division::constant(Q::new(1.into(), 2.into())));
+    for (k, coordinate) in map.iter_mut().enumerate() {
+        let mut power = [0; 4];
+        power[k] = 1;
+        coordinate.insert(power, Q::one(), &mut algebra)?;
+    }
+    let equations = chart.equations().iter().map(|p| localization::substitute(p, &map, &mut algebra))
+        .collect::<Result<Vec<_>>>()?;
+    let mut pending = vec![domain];
+    while let Some(cell) = pending.pop() {
+        interval_work.charge()?;
+        if windows.iter().any(|w| (0..4).all(|k| w[k][0] <= cell[k][0] && cell[k][1] <= w[k][1])) {
+            continue;
+        }
+        let translated = cell.map(|[a,b]| [(a - 0.5).next_down(), (b - 0.5).next_up()]);
+        let mut excluded = false;
+        for p in &equations {
+            let value = interval::evaluate(p, translated, &mut interval_work)?;
+            if value.lo > 0. || value.hi < 0. {
+                excluded = true;
+                break;
+            }
+        }
+        if excluded { continue; }
+        // All windows span the radial interval. Bisect the direction axes
+        // first, allowing a root to be admitted over the whole radial slab.
+        let axis = (0..4).filter(|&k| k != chart.radial_axis()).max_by(|&a,&b|
+            (cell[a][1]-cell[a][0]).total_cmp(&(cell[b][1]-cell[b][0]))).unwrap();
+        let [lo, hi] = cell[axis];
+        let mid = (lo + hi) * 0.5;
+        if mid <= lo || mid >= hi { return Ok(false); }
+        let mut left = cell;
+        left[axis][1] = mid;
+        let mut right = cell;
+        right[axis][0] = mid;
+        pending.extend([left, right]);
+    }
+    Ok(true)
+}
+
 struct IntervalWork {
     used: usize,
     max: usize,
@@ -146,6 +195,7 @@ impl IntervalWork {
 #[derive(Clone, Debug)]
 pub struct QualifiedPoleSsRootArc {
     source: QualifiedSsPoleSaturation,
+    square_basis: Option<Vec<ExactSsPolynomial>>,
     domain: [[f64; 2]; 4],
     axis: FiberAxis,
     limits: DeflatedSsFiberLimits,
@@ -161,7 +211,7 @@ impl QualifiedPoleSsRootArc {
             (0..4).all(|k| self.domain[k][0] <= domain[k][0] && domain[k][1] <= self.domain[k][1]),
             "Pole query leaves its owned root chart",
         )?;
-        operator::certify(self.source.equations(), domain, self.axis, limits)
+        operator::certify(self.square_basis.as_deref().unwrap_or(self.source.equations()), domain, self.axis, limits)
     }
 
     pub fn source(&self) -> &QualifiedSsPoleSaturation {
@@ -183,7 +233,7 @@ impl QualifiedPoleSsRootArc {
         self.source.reverify()?;
         let fresh = qualify_pole_ss_root_arc(&self.source, self.domain, self.limits)?;
         check(
-            fresh.report == self.report,
+            fresh.report == self.report && fresh.square_basis == self.square_basis,
             "Original pole root arc or endpoint presence changed",
         )
     }
@@ -209,19 +259,79 @@ pub fn qualify_pole_ss_root_arc(
         FiberAxis::SecondU,
         FiberAxis::SecondV,
     ][k];
-    let report = operator::certify(source.equations(), domain, axis, limits)?;
+    let mut operator_limits = limits;
+    let mut work = Work { used: 0, limits: limits.projection };
+    let square_basis = if source.equations().len() > 3 {
+        validate_limits(limits.projection)?;
+        // Eliminate the other surface coordinates first. A different reduced
+        // basis can expose the two graph relations and the angular equation.
+        // All saturated generators participate, preserving the entire ideal.
+        let other = 2 * (1 - source.pole().support());
+        let angular = 2 * source.pole().support() + 1 - source.pole().axis();
+        let order = [other, other + 1, angular, k];
+        let gb = ExactSsGroebnerLimits::default();
+        let (basis, _) = groebner::basis_for(source.equations(), order, gb.max_pairs, gb.max_basis, &mut work)?;
+        check(basis.len() == 3, "Pole ideal has no square basis in radial chart order")?;
+        operator_limits.projection.max_work -= work.used;
+        Some(basis)
+    } else { None };
+    let mut report = operator::certify(square_basis.as_deref().unwrap_or(source.equations()), domain, axis, operator_limits)?;
+    report.projection_work += work.used;
     check(
         report.status == FiberStatus::UniformUniqueRoot,
         "Original saturated pole root arc remains unproved",
     )?;
     Ok(QualifiedPoleSsRootArc {
         source: source.clone(),
+        square_basis,
         domain,
         axis,
         limits,
         report,
     })
 }
+impl QualifiedSsPoleSaturation {
+    /// Certify one uniform radial arc for every certified isolated shore point.
+    /// The output covers the branch germs reaching this shore; closed components
+    /// away from it require a separate span census. Limits apply per proof.
+    pub fn discover_shore_arcs(&self, limits: DeflatedSsFiberLimits) -> Result<Vec<QualifiedPoleSsRootArc>> {
+        use num_traits::ToPrimitive;
+        let points = self.shore_boxes(limits.projection)?;
+        let radial = 2 * self.pole().support() + self.pole().axis();
+        let mut arcs = Vec::with_capacity(points.len());
+        for (index, point) in points.iter().enumerate() {
+            let mut width = 0.0625_f64;
+            for (j, other) in points.iter().enumerate() {
+                if index == j { continue; }
+                let distance = (0..4).filter(|&k| k != radial)
+                    .map(|k| (&point[k][0] - &other[k][1]).max(&other[k][0] - &point[k][1])).max().unwrap();
+                width = width.min(distance.to_f64().unwrap() * 0.25);
+            }
+            let mut domain = point.each_ref().map(|v| {
+                let center = (v[0].to_f64().unwrap() + v[1].to_f64().unwrap()) * 0.5;
+                [(center - width).max(0.), (center + width).min(1.)]
+            });
+            let depth = width * 0.5;
+            domain[radial] = if self.pole().shore() == 0 { [0., depth] } else { [1. - depth, 1.] };
+            // Exact membership of the proposed shore point binds the unique
+            // fiber to this selector, including for non-binary rational roots.
+            for (k, [lo, hi]) in domain.iter().enumerate() {
+                check(Q::from_float(*lo).unwrap() <= point[k][0] && point[k][1] <= Q::from_float(*hi).unwrap(),
+                    "Rounded pole window misses its exact shore selector")?;
+            }
+            for (j, other) in points.iter().enumerate() {
+                if j != index {
+                    check((0..4).any(|k| other[k][1] < Q::from_float(domain[k][0]).unwrap()
+                        || other[k][0] > Q::from_float(domain[k][1]).unwrap()),
+                        "Pole window does not isolate its shore selector")?;
+                }
+            }
+            arcs.push(qualify_pole_ss_root_arc(self, domain, limits)?);
+        }
+        Ok(arcs)
+    }
+}
+
 pub(super) fn certify_equations(equations:&[ExactSsPolynomial],d:[[f64;2];4],axis:FiberAxis,limits:DeflatedSsFiberLimits)->Result<DeflatedSsFiberReport> {
     operator::certify(equations,d,axis,limits)
 }

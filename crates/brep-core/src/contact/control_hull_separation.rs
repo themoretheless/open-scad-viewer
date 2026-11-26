@@ -10,6 +10,38 @@ pub(crate) fn inspect(a: &Surface, b: &Surface, max_cells: usize) -> (bool, usiz
     inspect_poles([&points[0], &points[1]], max_cells)
 }
 
+/// Positive rational weights put each surface inside its control hull.
+/// On a supporting coordinate plane only poles on that plane can contribute.
+pub(crate) fn separated_at_axis_contact(a: &Surface, b: &Surface) -> bool {
+    let nets = [a, b].map(|s| &s.control_points);
+    if nets.iter().any(|net| net.iter().map(Vec::len).sum::<usize>() > 16) {
+        return false;
+    }
+    for axis in 0..3 {
+        let bounds = nets.map(|net| {
+            net.iter().flatten().fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], p| {
+                [lo.min(p[axis]), hi.max(p[axis])]
+            })
+        });
+        for (left, right) in [(0, 1), (1, 0)] {
+            let plane = bounds[left][1];
+            if plane != bounds[right][0] { continue; }
+            for transverse in (0..3).filter(|&k| k != axis) {
+                let traces = nets.map(|net| {
+                    net.iter().flatten().filter(|p| p[axis] == plane)
+                        .fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], p| {
+                            [lo.min(p[transverse]), hi.max(p[transverse])]
+                        })
+                });
+                if traces[0][1] < traces[1][0] || traces[1][1] < traces[0][0] {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 pub(crate) fn inspect_poles(points: [&[&[f64]]; 2], max_cells: usize) -> (bool, usize) {
     if max_cells == 0 || points.iter().any(|ps| ps.len() > 16) {
         return (false, 0);
@@ -111,6 +143,24 @@ mod tests {
             periodic_v: false,
         }
     }
+    #[test]
+    fn supporting_plane_traces_require_a_strict_transverse_gap() {
+        let wall = |profile: [[f64; 2]; 2]| {
+            let mut surface = patch(0.);
+            surface.control_points = profile.into_iter().map(|[x, y]| {
+                vec![vec![x, y, 0.], vec![x, y, 2.]]
+            }).collect();
+            surface
+        };
+        let a = wall([[0., 0.], [1., 1.]]);
+        let separated = wall([[1., 0.], [2., 1.]]);
+        let touching = wall([[1., 1.], [2., 0.]]);
+        assert!(separated_at_axis_contact(&a, &separated));
+        assert!(separated_at_axis_contact(&separated, &a));
+        assert!(!separated_at_axis_contact(&a, &touching));
+        assert!(!separated_at_axis_contact(&a, &a));
+    }
+
     #[test]
     fn exact_oblique_gap_is_proved_but_touch_overlap_and_zero_budget_are_not() {
         let a = patch(0.);

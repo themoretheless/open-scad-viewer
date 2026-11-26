@@ -791,6 +791,9 @@ mod closed_ss_all;
 pub use closed_ss_all::{ClosedSsNetwork, partition_all_closed_ss};
 mod open_ss;
 pub use open_ss::{
-    OpenSsComponentsPartition, OpenSsLimits, OpenSsPartition, partition_open_ss,
+    MixedCycleRegions, MixedSectionCycle, MixedDiscoveredTurn, MixedSectionTurn, MixedLinkedSections, MixedSectionLink, MixedMaterialSection, MixedSplitShell, MixedShellFace, MixedShellEdge, MixedNeighbourUse, MixedNeighbourPort, MixedPortPlane, MixedRoofEdge, MixedTrimmedShell, MixedTrimmedShellFace, MixedShellSegment, MixedShellCurve, MixedShellVertex, ExteriorWallPatch, ExteriorWallNode, ExteriorWallEdge, MixedUncutWall, MixedRoofAnnulus, MixedRoofStrip, MixedOppositeCap, MixedWallCapAssembly, MixedWallCapJoin, MixedWallPartition, WallEdgeUse, WallNode, MixedWallIntervals, MixedWallCrossing, MixedDaughterFace, MixedDaughterFaces, MixedBoundaryEdge, MixedBoundaryUse, MixedFaceRegion, MixedFaceContours, mixed_face_contours, MixedPort, MixedRimFragment, MixedRimNode, MixedRimPartition, bind_mixed_port, partition_oriented_path_rim, OrientedPathFaceContours, OrientedPathDaughter, OrientedPathDaughters, CrossingPatch,CrossingTopology,CrossingVertex,CrossingEdge,CrossingProjection, TargetTopology,TargetEdge,TargetProjection,TargetVertex, discover_opposite_layout,QualifiedTargetCut,OppositeLayout,PlacedSection,OppositeConicFaces,OppositeLoops,SectionCurve,SectionNode,SectionEdge,SectionUse, discover_shell_section, ShellPathGeometry, ShellSection, ShellSectionPath, subdivide_face_with_ss_material, PathRegionMaterial, OrientedPathBoundaryUse, oriented_path_face_contours, partition_mixed_rim, OpenSsComponentsPartition, OpenSsLimits, OpenSsPartition, partition_open_ss,
     partition_open_ss_components, partition_open_ss_components_automatic,
 };
+
+#[path = "face_cut/source_partition.rs"]
+pub mod source_partition;

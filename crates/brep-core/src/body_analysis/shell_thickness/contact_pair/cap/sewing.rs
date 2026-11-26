@@ -112,6 +112,41 @@ pub(super) fn assemble_models(models: &[&Model], l: Limits) -> Result<Built> {
     )?;
     Ok((m, pairing.joins, pairing.pairs, pairing.cells, boundary))
 }
+/// Sew complete boundary edges of independently authored sheet patches.
+/// The output carries shell incidence and edge/surface agreement only.
+pub fn sew_sheet_models(models: &[&Model], limits: Limits) -> Result<Model> {
+    let (model, _, _, _, _) = assemble_models(models, limits)?;
+    Ok(model)
+}
+/// Sew patches whose face uses already specify material orientation. The
+/// incidence traversal determines relative signs only; its arbitrary seed
+/// must agree with all supplied signs up to one reversal per component.
+pub(crate) fn sew_material_sheets(models: &[&Model], limits: Limits) -> Result<Model> {
+    let mut sewn = sew_sheet_models(models, limits)?;
+    let mut signs = Vec::with_capacity(sewn.faces.len());
+    for patch in models {
+        let mut local = vec![None; patch.faces.len()];
+        for usage in patch.shells.iter().flat_map(|shell| &shell.faces) {
+            require(local[usage.face].replace(usage.reversed).is_none(),
+                "Material patch face has multiple owners")?;
+        }
+        require(local.iter().all(Option::is_some), "Material patch has an unowned face")?;
+        signs.extend(local.into_iter().flatten());
+    }
+    for shell in &mut sewn.0.shells {
+        let Some(first) = shell.faces.first() else { continue; };
+        let flip = first.reversed ^ signs[first.face];
+        require(shell.faces.iter().all(|u| (u.reversed ^ signs[u.face]) == flip),
+            "Sewn incidence conflicts with source material orientations")?;
+        for usage in &mut shell.faces {
+            usage.reversed ^= flip;
+        }
+    }
+    sewn.rebuild_topology_ids();
+    sewn.validate()?;
+    Ok(sewn)
+}
+
 fn validate_inputs(models: &[&Model], l: Limits) -> Result<f64> {
     require(
         (1..=MAX_SHEETS).contains(&models.len())

@@ -266,6 +266,33 @@ impl TrimDomain {
             tolerance_uv,
         })
     }
+    /// Classify the interior for area integration. A curve on a cell edge
+    /// has zero area. Include the explicit join enclosures in the separation
+    /// proof so a small authored gap cannot change the winding unnoticed.
+    pub fn classify_for_area(&self, rect: Rectangle, max_cells: usize) -> Result<Classification> {
+        let center = rect.map(|[lo, hi]| mid(lo, hi));
+        let interior = (0..2).all(|k| rect[k][0].is_finite() && rect[k][1].is_finite()
+            && rect[k][0] < center[k] && center[k] < rect[k][1]);
+        let separated = |bounds: [Interval; 2]| {
+            (0..2).any(|k| bounds[k].hi <= rect[k][0] || rect[k][1] <= bounds[k].lo)
+        };
+        let proof_cells = self.joins.len() + self.curves.iter().map(|c| c.pieces.len()).sum::<usize>();
+        if !interior || max_cells <= proof_cells || max_cells > 100_000 {
+            return self.classify(rect, max_cells);
+        }
+        let clear = self.joins.iter().all(|j| separated(hull(j.ends[0].bounds, j.ends[1].bounds)))
+            && self.curves.iter().all(|c| c.pieces.iter().all(|piece| {
+                let controls = &c.curve.control_points[piece.span - c.curve.degree..=piece.span];
+                (0..2).any(|k| controls.iter().all(|p| p[k] <= rect[k][0])
+                    || controls.iter().all(|p| rect[k][1] <= p[k]))
+            }));
+        let query = if clear { center.map(|v| [v; 2]) } else { rect };
+        let mut report = self.classify(query, max_cells - proof_cells)?;
+        report.cells += proof_cells;
+        report.max_cells = max_cells;
+        Ok(report)
+    }
+
     /// Axis-aligned authored trim spans suggest cuts on both sides of their
     /// tolerance band. These are search hints only; classification still proves
     /// admission or exclusion. General rational spans use normal subdivision.
@@ -608,6 +635,25 @@ mod tests {
         assert_eq!(at(&d, [1., 1.]).location, Location::Unresolved);
         assert_eq!(at(&d, [1., 0.2]).location, Location::Inside);
         assert_eq!(at(&d, [1., 1.8]).location, Location::Inside);
+    }
+    #[test]
+    fn area_cell_touching_contour_preserves_holes_and_crossings() {
+        let d = TrimDomain::new(&[vec![square(0., 1.)]], 1e-7).unwrap();
+        for budget in 1..20 {
+            let r = d.classify_for_area([[0., 0.5], [0.2, 0.8]], budget).unwrap();
+            assert!(r.cells <= budget && r.max_cells == budget);
+            if budget == 1 { assert_eq!(r.reason, ClassificationReason::WorkLimit); }
+        }
+        for (cell, expected) in [
+            ([[0., 0.5], [0.2, 0.8]], Location::Inside),
+            ([[-0.5, 0.], [0.2, 0.8]], Location::Outside),
+            ([[-0.5, 1e-8], [0.2, 0.8]], Location::Unresolved),
+            ([[0., 0.], [0.2, 0.8]], Location::Unresolved),
+        ] {
+            assert_eq!(d.classify_for_area(cell, 1000).unwrap().location, expected);
+        }
+        let d = TrimDomain::new(&[vec![square(0., 1.)], vec![square(0.25, 0.75).reverse().unwrap()]], 1e-7).unwrap();
+        assert_eq!(d.classify_for_area([[0., 1.]; 2], 1000).unwrap().location, Location::Unresolved);
     }
     #[test]
     fn bounded_joins_are_explicit_and_large_gaps_are_rejected() {

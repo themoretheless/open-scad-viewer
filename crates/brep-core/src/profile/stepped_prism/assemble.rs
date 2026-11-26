@@ -236,7 +236,7 @@ pub(crate) fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Mo
         }
     }
     let cells = partition(&profiles, tolerance)?;
-    let mut result = assemble_layers([&la, &lb], &cells, operation, tolerance, false)?;
+    let mut result = assemble_layers([&la, &lb], &cells, operation, tolerance, periodic)?;
     result.inherit_topology_ids(&[a, b]);
     result.validate()?;
     Ok(Some(result))

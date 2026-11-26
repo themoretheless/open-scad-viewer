@@ -99,7 +99,9 @@ export interface DirectInterchangeMetadata {
     lod0ShellCacheKeys?: string[]
   }
 }
+export interface DirectFrozenGraphBody { id:string; name:string; artifact:FrozenGraphBody['artifact'] }
 export interface DirectDocument {
+  frozenGraphBodies?: DirectFrozenGraphBody[]
   sourceBodies?: SourceBodyRecord[]
   version: 1
   blenderProjectId?: string
@@ -124,10 +126,6 @@ const clone = <T>(value: T): T => {
   countOperation('documentClones')
   return cloneDocumentTree(value)
 }
-export interface DirectFrozenGraphBody { id:string; name:string; artifact:FrozenGraphBody['artifact'] }
-export interface DirectDocument { frozenGraphBodies?:DirectFrozenGraphBody[]; sourceBodies?:SourceBodyRecord[]; version: 1; blenderProjectId?: string; units?: DocumentLengthUnit; pivots?: DirectPivot[]; cplane?: DirectCPlane; sketches: DirectSketch[]; bodies: DirectBody[]; curves?: SolidNurbsCurve[]; surfaces?: SolidNurbsSurface[]; groups?: DirectGroup[]; interchange?: DirectInterchangeMetadata }
-export const emptyDirectDocument = (): DirectDocument => ({ version: 1, sketches: [], bodies: [], curves: [], surfaces: [] })
-const clone = <T>(value: T): T => { countOperation('documentClones'); return cloneDocumentTree(value) }
 const DEEP_JSON_NORMALIZATION = Symbol('deep JSON normalization')
 /** Only for a freshly parsed, exclusively owned JSON tree, never caller-owned objects. */
 function normalizeOwnedJson(value: unknown, depth = 0): unknown {

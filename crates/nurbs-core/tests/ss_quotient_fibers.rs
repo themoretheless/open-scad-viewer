@@ -214,3 +214,72 @@ fn native_chart_closure_uses_the_proved_periodic_upper_alias() {
         .reverify()
         .unwrap();
 }
+
+#[test]
+fn unequal_radius_cylinder_discovery_covers_entire_original_surface_product() {
+    let mut a = fixture::source(1);
+    let mut b = a.clone();
+    for p in a.control_points.iter_mut().flatten() {
+        p[2] += 0.25;
+    }
+    for p in b.control_points.iter_mut().flatten() {
+        let (x,y,z) = (p[0],p[1],p[2]);
+        p[0] = 2.*z-2.;
+        p[1] = 0.75*y;
+        p[2] = -0.75*x;
+    }
+    let source = ss::FiberSources::new(&a, &b).unwrap();
+    let result = ss::discover_quotient_fiber_surfaces(&source, ss::QuotientDiscoveryLimits {
+        seed_steps: 32,
+        max_repairs: 32,
+        coverage: ss::CoverageLimits {
+            max_depth: 48,
+            max_cells: 8192,
+            max_rectangles: 100_000,
+        },
+        ..Default::default()
+    }).unwrap();
+    let report = result.report();
+    assert!(report.charts > 1 && !report.coverage_attempts.is_empty(), "{report:?}");
+    assert_eq!(result.charts().len(), report.charts);
+    for chart in result.charts() { chart.reverify().unwrap(); }
+    for (u, v) in [(0., 0.75), (2., 0.25)] {
+        let root = [[u;2], [0.25;2], [2.;2], [v;2]];
+        assert!(result.charts().iter().any(|chart| chart.contains_original_box(root).unwrap()),
+            "missing regular branch near {root:?}, {report:?}");
+    }
+    let owner = result.coverage().unwrap_or_else(|| panic!("{report:?}"));
+    assert!(owner.covers_entire_surfaces());
+    assert!(report.coverage_attempts.last().unwrap().unresolved_box.is_none());
+    let ports = owner.isolate_slice(ss::FiberAxis::FirstV, 0., Default::default()).unwrap().expect("lower cap ports");
+    assert_eq!(ports.len(), 4);
+    // The second ruling coordinate is affine in world x. An empty middle
+    // slice separates positive and negative branches throughout the census.
+    assert!(owner.isolate_slice(ss::FiberAxis::SecondV, 0.5, Default::default()).unwrap().unwrap().is_empty());
+    let groups = owner.joined_chart_groups(8).unwrap();
+    assert_eq!(groups.len(), 2, "chart group sizes {:?}", groups.iter().map(Vec::len).collect::<Vec<_>>());
+    let mut pairs = [Vec::new(), Vec::new()];
+    let mut quadrants = std::collections::BTreeSet::new();
+    for port in ports {
+        port.reverify().unwrap();
+        let curve = std::sync::Arc::new(ss::OriginalSsRootCurve::from_quotient(port));
+        let point = ss::OriginalSsRootPoint::new(curve, 0.).unwrap();
+        let enclosure = point.enclose(Default::default()).unwrap();
+        let bounds = enclosure.world;
+        let owners: Vec<_> = groups.iter().enumerate().filter(|(_, ids)| ids.iter().any(|&i|
+            owner.fibers()[i].contains_original_box(enclosure.uv).unwrap())).collect();
+        assert_eq!(owners.len(), 1);
+        pairs[owners[0].0].push((bounds[0][0] > 0., bounds[1][0] > 0.));
+        assert!(bounds[2][0] <= 0.25 && 0.25 <= bounds[2][1]);
+        assert!(bounds[..2].iter().all(|r| r[0] > 0. || r[1] < 0.));
+        quadrants.insert((bounds[0][0] > 0., bounds[1][0] > 0.));
+    }
+    assert_eq!(quadrants.len(), 4);
+    for pair in pairs {
+        assert_eq!(pair.len(), 2);
+        assert_eq!(pair[0].0, pair[1].0);
+        assert_ne!(pair[0].1, pair[1].1);
+    }
+    assert!(owner.isolate_slice(ss::FiberAxis::FirstV, 1., Default::default()).unwrap().unwrap().is_empty());
+    owner.reverify().unwrap();
+}

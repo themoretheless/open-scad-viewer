@@ -6,7 +6,7 @@ mod geometry;
 mod network;
 mod pair;
 pub use network::{
-    OpenSSBooleanEdgeUse, OpenSSNetworkCut, OpenSSNetworkPort, QualifiedOpenSSNetwork, assemble_exact_patch_solid, OpenSSIntersectionCompletionLimits, discover_open_ss_network,
+    OpenSSBooleanEdgeUse, OpenSSNetworkCut, OpenSSNetworkPort, QualifiedOpenSSNetwork, assemble_exact_patch_components, assemble_exact_patch_solid, OpenSSIntersectionCompletionLimits, discover_open_ss_network,
     partition_open_ss_network,
 };
 pub use pair::{OpenSSPairSide, QualifiedOpenSSPair, partition_open_ss_pair};

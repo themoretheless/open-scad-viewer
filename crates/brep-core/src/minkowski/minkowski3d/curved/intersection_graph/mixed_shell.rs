@@ -310,16 +310,27 @@ pub fn author_mixed_boolean_model(
     limits: NurbsGraphLimits,
     operation: BooleanMaterialOp,
 ) -> Result<Model> {
+    Ok(author_mixed_boolean_with_flux(models, limits, operation)?.0)
+}
+
+/// Author each shell and return the sum of its oriented exact boundary fluxes.
+pub fn author_mixed_boolean_with_flux(
+    models: [&Model; 2],
+    limits: NurbsGraphLimits,
+    operation: BooleanMaterialOp,
+) -> Result<(Model, Q)> {
     let mut parts = selected_shells(models, limits, operation)?.into_iter();
     let first = parts
         .next()
         .ok_or_else(|| fail("mixed Boolean has no shell partition"))?;
+    let mut flux = first.signed_volume_mm3.clone();
     let mut model = author_shell(models, limits, first)?;
     for part in parts {
+        flux += &part.signed_volume_mm3;
         let other = author_shell(models, limits, part)?;
         model = crate::boolean_support::concatenate_bodies(&model, &other)?;
     }
-    Ok(model)
+    Ok((model, flux))
 }
 
 fn author_shell(

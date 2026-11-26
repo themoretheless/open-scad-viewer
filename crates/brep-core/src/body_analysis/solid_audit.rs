@@ -5,6 +5,8 @@
 //! Failure is a typed refuse — never silent heal.
 
 mod box_containment;
+mod trim_bounds;
+mod graph_separator;
 
 use crate::Model;
 use crate::trim_sew::{SewCertificate, sew_closed_model_edges};
@@ -424,6 +426,7 @@ fn supported_body_separation(model: &Model, left: usize, right: usize) -> Result
     };
     let left_shell = model.bodies[left].outer_shell;
     let right_shell = model.bodies[right].outer_shell;
+    if trim_bounds::interiors_disjoint(model, [left_shell, right_shell]) { return Ok(true); }
     for use_ in model.shells[left_shell]
         .faces
         .iter()
@@ -440,6 +443,7 @@ fn supported_body_separation(model: &Model, left: usize, right: usize) -> Result
         }
     }
 
+    if graph_separator::separates(model, [left_shell,right_shell]) {return Ok(true);}
     let left = isolated_outward_shell(model, model.bodies[left].outer_shell, false)?;
     let right = isolated_outward_shell(model, model.bodies[right].outer_shell, false)?;
     if let (Ok(Some(left)), Ok(Some(right))) = (
@@ -585,7 +589,9 @@ fn audit_with_material_roles(model: &Model, check_material_roles: bool) -> Resul
     for body in &model.bodies {
         let outer = shell_bounds[body.outer_shell];
         for &inner in &body.inner_shells {
-            if check_material_roles && !supported_cavity_containment(model, body.outer_shell, inner)? {
+            if check_material_roles && !supported_cavity_containment(model, body.outer_shell, inner)?
+                && !(body.inner_shells.iter().all(|&s| s == inner || trim_bounds::interiors_disjoint(model,[inner,s]))
+                    && trim_bounds::contains_touching_cavity(model, body.outer_shell, inner)) {
                 return Err(refuse(
                     "Cavity shell lacks a strict analytic containment proof",
                 ));

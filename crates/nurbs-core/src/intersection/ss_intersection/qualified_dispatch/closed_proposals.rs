@@ -144,6 +144,7 @@ pub(super) fn construct(
     source: &FiberSources,
     domain: [[f64; 2]; 4],
     limits: ClosedSSBuildLimits,
+    stagger_second: bool,
 ) -> crate::Result<(Vec<QualifiedFiber>, usize)> {
     crate::check(
         (2..=32).contains(&limits.seed_steps)
@@ -166,7 +167,11 @@ pub(super) fn construct(
                 }
                 seeds += 1;
                 let mut x = [0.5; 4];
-                x[free] = station as f64 / limits.seed_steps as f64;
+                // On matched affine windows both carriers otherwise propose the
+                // same physical stations. Interleave their clocks within the
+                // original seed, chart and rectangle allowances.
+                let phase = if stagger_second && free >= 2 { 0.5 } else { 0. };
+                x[free] = (station as f64 + phase) / limits.seed_steps as f64;
                 let mut n = seed;
                 for &k in &unknown {
                     x[k] = (1 + n % 3) as f64 / 4.;
@@ -246,15 +251,20 @@ fn repair_one(
     cell: [[f64; 2]; 4],
     remaining: usize,
     preferred: Option<usize>,
+    seed_fraction: f64,
 ) -> crate::Result<(Option<QualifiedFiber>, usize)> {
-    let seed = std::array::from_fn(|k| {
-        ((cell[k][0] * 0.5 + cell[k][1] * 0.5) - domain[k][0]) / (domain[k][1] - domain[k][0])
-    });
     let mut used = 0;
     for axis in preferred.map_or_else(|| vec![0, 1, 2, 3], |axis| vec![axis]) {
-        let Some(x) = polish(source, domain, seed, axis) else {
-            continue;
-        };
+        let seed = std::array::from_fn(|k| {
+            let fraction = if k == axis { seed_fraction } else { 0.5 };
+            let point = cell[k][0] * (1. - fraction) + cell[k][1] * fraction;
+            (point - domain[k][0]) / (domain[k][1] - domain[k][0])
+        });
+        // An unresolved interval can already be narrower than the noise in
+        // the Newton step, especially in a rescaled product slab. Its center
+        // is also a valid proposal; certification still uses the original
+        // equations and may reject it.
+        let x = polish(source, domain, seed, axis).unwrap_or(seed);
         let Some((_, jacobian)) = system(source, domain, x) else {
             continue;
         };
@@ -268,11 +278,49 @@ fn repair_one(
         let free = (0..4)
             .max_by(|&a, &b| minor(a).total_cmp(&minor(b)))
             .unwrap();
-        for level in 0..8 {
+        // A root that reaches a product shore can still be regular. With
+        // that coordinate as clock the closed free interval includes the
+        // shore; a dependent-coordinate enclosure can straddle the cut.
+        let cell_width = cell[axis][1] - cell[axis][0];
+        let shore_gap = (cell[axis][0] - domain[axis][0]).min(domain[axis][1] - cell[axis][1]);
+        let free = if cell_width > 0. && shore_gap <= 4. * cell_width
+            && minor(axis) > 0.
+        { axis } else { free };
+        // Include one scale derived from the actual unresolved interval when
+        // the fixed ladder stops above the width of the repair target.
+        let target_width = (cell[free][1] - cell[free][0]) / (domain[free][1] - domain[free][0]);
+        // Bridge the scale gap before falling back to a cell-sized chart.
+        // Otherwise a feasible intermediate chart may be split into dozens
+        // of tiny charts, each requiring another complete census.
+        let small = 2. * target_width;
+        // After a redundant midpoint chart, aim to own the whole unresolved
+        // cell. Widen around the proposed branch to leave room for a strict
+        // interval image. Verify the *uncontracted* domain before using it.
+        if seed_fraction != 0.5 && small > 0. && used < remaining {
+            let mut window = proposal(source, domain, x, free, small.min(0.0625));
+            for (range, target) in window.iter_mut().zip(cell) {
+                range[0] = range[0].min(target[0]);
+                range[1] = range[1].max(target[1]);
+            }
+            if window.iter().all(|r| r[0] < r[1]) {
+                let result = source.certify(window, AXES[free], FiberLimits {
+                    max_rectangles: (remaining - used).min(100000),
+                    preconditioner: None,
+                })?;
+                used += result.report().rectangles;
+                if let Some(chart) = result.into_fiber() {
+                    return Ok((Some(chart), used));
+                }
+            }
+        }
+        let extra_scales = (8..16).map(|level| 0.0625 / (1usize << level) as f64)
+            .take_while(|&h| small > 0. && h > small);
+        for h in (0..8).map(|level| 0.0625 / (1usize << level) as f64)
+            .chain(extra_scales)
+            .chain(Some(small).filter(|&h| h > 0. && h < 0.0625 / 128.)) {
             if used == remaining {
                 return Ok((None, used));
             }
-            let h = 0.0625 / (1usize << level) as f64;
             let proposal = proposal(source, domain, x, free, h);
             let attempt = source.certify_contracted(proposal, AXES[free], (remaining - used).min(100000))?;
             used += attempt.rectangles();
@@ -295,7 +343,19 @@ pub(super) fn repair(
     remaining: usize,
     max_charts: usize,
 ) -> crate::Result<(Vec<QualifiedFiber>, usize)> {
-    let (first, mut used) = repair_one(source, domain, cell, remaining, None)?;
+
+    repair_from_station(source, domain, cell, remaining, max_charts, 0.5)
+}
+
+pub(super) fn repair_from_station(
+    source: &FiberSources,
+    domain: [[f64; 2]; 4],
+    cell: [[f64; 2]; 4],
+    remaining: usize,
+    max_charts: usize,
+    station: f64,
+) -> crate::Result<(Vec<QualifiedFiber>, usize)> {
+    let (first, mut used) = repair_one(source, domain, cell, remaining, None, station)?;
     let Some(first) = first else {
         return Ok((vec![], used));
     };
@@ -311,7 +371,7 @@ pub(super) fn repair(
         // A singleton proposal coordinate is allowed here; repair_one uses
         // only its center as a Newton seed and proves a fresh positive box.
         neighbor[axis] = [center, center];
-        let (extra, work) = repair_one(source, domain, neighbor, remaining - used, Some(axis))?;
+        let (extra, work) = repair_one(source, domain, neighbor, remaining - used, Some(axis), 0.5)?;
         used += work;
         if let Some(extra) = extra {
             charts.push(extra);
@@ -429,4 +489,67 @@ pub(super) fn compact(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod repair_window_tests {
+    use super::*;
+
+    #[test]
+    fn rational_stock_overlap_of_charts_66_and_80_has_no_common_root() {
+        let source = crate::intersection::ss_intersection::rational_stock_fixture::sources();
+        let proof = fiber_coverage::BilinearExclusion::new(&source).unwrap();
+        assert_eq!(proof.boundary_counts(), Some([[0, 0], [1, 1], [0, 0], [0, 0]]));
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        for (u, side) in [(0.125, Less), (0.375, Greater), (0.625, Less), (0.875, Greater)] {
+            assert_eq!(proof.oriented_side(0, [u, 0.5]), Some(side));
+        }
+        assert_eq!(proof.oriented_side(0, [0.5, 0.]), Some(Equal));
+        assert_eq!(proof.oriented_side(0, [1.25, 0.5]), None);
+        for (u, count) in [(0.125, 0), (0.375, 1), (0.625, 2), (0.875, 3)] {
+            assert_eq!(proof.segment_count(0, [0.,0.5], [u,0.5]), Some(count));
+            assert_eq!(proof.segment_count(0, [u,0.5], [0.,0.5]), Some(count));
+        }
+        assert_eq!(proof.segment_count(0, [0.,0.], [0.5,0.]), None);
+        let common = [
+            [0.49822201485420503, 0.4990941726500873],
+            [0.18582675467921791, 0.18611983452441652],
+            [0.37492713076673, 0.37543664668030013],
+            [0.39660699556673984, 0.3978615226713284],
+        ];
+        assert!(proof.excludes_by_gap(common));
+        assert!(proof.excludes(common));
+    }
+
+    #[test]
+    fn chart_owns_the_rational_stock_repair_cell() {
+        let source = crate::intersection::ss_intersection::rational_stock_fixture::sources();
+        let cell = [
+            [0.5078119091984953, 0.5084828190800871],
+            [0.18486407865012072, 0.18751457277582492],
+            [0.37724899174260285, 0.3783498103865707],
+            [0.3937140431948759, 0.39719270053351996],
+        ];
+        let (chart, _) = repair_one(&source, natural_product(&source), cell, 10000, None, 0.25).unwrap();
+        let chart = chart.expect("a regular branch crosses the repair window");
+        let proof = fiber_coverage::BilinearExclusion::new(&source).unwrap();
+        assert!(proof.roots_inside(cell, chart.domain()), "{:?}", chart.domain());
+        assert!(!proof.excludes_by_gap(cell));
+        let mut partial = chart.domain();
+        partial[0][1] = (cell[0][0] + cell[0][1]) * 0.5;
+        assert!(!proof.roots_inside(cell, partial));
+        // The coverage domain must contain the full source chart. Include the
+        // padding used to certify it, then replay the single closed leaf.
+        let domain = std::array::from_fn(|k| [
+            cell[k][0].min(chart.domain()[k][0]),
+            cell[k][1].max(chart.domain()[k][1]),
+        ]);
+        let result = cover_mixed_fiber_box(std::slice::from_ref(&chart), domain, CoverageLimits {
+            max_cells: 1, max_depth: 0, max_rectangles: 10000,
+        }).unwrap();
+        let diagnostic = result.report().clone();
+        let cover = result.into_coverage().unwrap_or_else(|| panic!("{diagnostic:?}"));
+        cover.reverify().unwrap();
+        chart.reverify().unwrap();
+    }
 }

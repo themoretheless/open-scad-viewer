@@ -64,16 +64,41 @@ fn restriction_ports(
     {
         return Ok(None);
     }
+    // A positive-weight rational curve stays inside the hull of its poles.
+    // Both ports of a restriction must lie within each coordinate bound.
+    if original.weights.iter().all(|&w| w > 0.0)
+        && (0..3).any(|axis| {
+            let (lo, hi) = original.control_points.iter().fold(
+                (f64::INFINITY, f64::NEG_INFINITY),
+                |(lo, hi), p| (lo.min(p[axis]), hi.max(p[axis])),
+            );
+            ends.iter().any(|p| p[axis] < lo || p[axis] > hi)
+        })
+    {
+        return Ok(None);
+    }
     let index = [lo, hi].map(|x| Q::from_float(x).unwrap());
     let mut intervals = vec![[start, end]];
     let affine_range = affine_source_range(original, ends);
+    let mut need_root_search = affine_range.is_none();
     if let Some(source_range) = affine_range {
         if !intervals.contains(&source_range) {
             intervals.push(source_range);
         }
     } else if let Some(spans) = exact_bezier_span_partition(original)? {
         let mut endpoints = [BTreeSet::new(), BTreeSet::new()];
+        let mut possible_interior = [false; 2];
         for span in spans {
+            // Every Bernstein basis function is positive in the open span.
+            // An extremal coordinate can occur there only on a constant axis.
+            for (i, point) in ends.iter().enumerate() {
+                possible_interior[i] |= (0..3).all(|axis| {
+                    let coordinate = point[axis];
+                    span.control_points.iter().all(|p| p[axis] == coordinate)
+                        || (span.control_points.iter().any(|p| p[axis] < coordinate)
+                            && span.control_points.iter().any(|p| p[axis] > coordinate))
+                });
+            }
             let points = [&span.control_points[0], span.control_points.last().unwrap()];
             for (parameter, point) in span.domain().into_iter().zip(points) {
                 for (i, end) in ends.iter().enumerate() {
@@ -87,6 +112,10 @@ fn restriction_ports(
                 }
             }
         }
+        if (0..2).any(|i| endpoints[i].is_empty() && !possible_interior[i]) {
+            return Ok(None);
+        }
+        need_root_search = possible_interior.into_iter().any(|possible| possible);
         let mut proposed = BTreeSet::from([[start, end].map(f64::to_bits)]);
         for &first in &endpoints[0] {
             for &last in &endpoints[1] {
@@ -107,7 +136,7 @@ fn restriction_ports(
             }
         }
     }
-    if affine_range.is_none() {
+    if need_root_search {
         let monotone = monotone_source_range(original, ends, exact_work)?;
         if let Some(range) = monotone {
             if !intervals.contains(&range) {
@@ -586,6 +615,21 @@ pub(super) fn refine(patches: &[&Model], max_pairs: usize) -> Result<Option<Vec<
         .iter()
         .map(|patch| brep_topology::explorer::boundary_edges(&patch.0))
         .collect();
+    // Index both ports on each axis. A straight rim can be cut by either
+    // port; a spline restriction requires both. Query the narrowest slab.
+    let mut ports: [Vec<(f64, usize, usize)>; 3] = Default::default();
+    for (slot, boundary) in rims.iter().enumerate() {
+        for &edge in boundary {
+            for p in edge_ports(patches[slot], edge) {
+                for axis in 0..3 {
+                    ports[axis].push((p[axis], slot, edge));
+                }
+            }
+        }
+    }
+    for axis in &mut ports {
+        axis.sort_by(|a, b| a.0.total_cmp(&b.0));
+    }
     let mut remaining = max_pairs;
     let mut exact_work = cad_predicates::MAX_WORK;
     let mut output: Vec<_> = patches.iter().map(|patch| (*patch).clone()).collect();
@@ -611,11 +655,21 @@ pub(super) fn refine(patches: &[&Model], max_pairs: usize) -> Result<Option<Vec<
                     .zip(ends)
                     .all(|(a, b)| a.as_slice() == b);
             let mut cuts = BTreeMap::new();
-            for (other, edges) in rims.iter().enumerate() {
-                if slot == other {
-                    continue;
-                }
-                for &other_edge in edges {
+            let candidates = (0..3).map(|axis| {
+                let (lo, hi) = original.control_points.iter().fold(
+                    (f64::INFINITY, f64::NEG_INFINITY),
+                    |(lo, hi), p| (lo.min(p[axis]), hi.max(p[axis])),
+                );
+                let index = &ports[axis];
+                let start = index.partition_point(|entry| entry.0 < lo);
+                let end = index.partition_point(|entry| entry.0 <= hi);
+                &index[start..end]
+            }).min_by_key(|slice| slice.len()).unwrap();
+            let pairs: BTreeSet<_> = candidates.iter()
+                .map(|&(_, other, edge)| (other, edge))
+                .filter(|&(other, _)| other != slot)
+                .collect();
+            for (other, other_edge) in pairs {
                     let candidate = &patches[other].edges[other_edge].curve;
                     if !straight && candidate.periodic {
                         continue;
@@ -642,7 +696,6 @@ pub(super) fn refine(patches: &[&Model], max_pairs: usize) -> Result<Option<Vec<
                             }
                         }
                     }
-                }
             }
             let mut active = edge;
             // Keep the source clock even after each child has a shorter range.

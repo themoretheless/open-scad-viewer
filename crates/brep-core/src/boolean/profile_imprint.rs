@@ -71,11 +71,13 @@ fn local_boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Model>>
         return Ok(None);
     };
     let tolerance = a.tolerance_mm.max(b.tolerance_mm);
-    let construct = |(loops, exact): (Vec<Vec<nurbs_core::curve::Curve>>, bool), lo, hi| -> Result<Model> {
+    let periodic = a.faces.iter().chain(&b.faces)
+        .any(|face| face.surface.periodic_u || face.surface.periodic_v);
+    let construct = |loops: Vec<Vec<nurbs_core::curve::Curve>>, lo, hi| -> Result<Model> {
         if loops.is_empty() {
             return Model::empty(tolerance);
         }
-        let mut result = if exact {
+        let mut result = if periodic {
             prism::extrude_exact_profile(&loops, lo, hi)?
         } else {
             prism::extrude(&loops, lo, hi)?
@@ -85,8 +87,6 @@ fn local_boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Model>>
         result.validate()?;
         Ok(result)
     };
-    let periodic = a.faces.iter().chain(&b.faces)
-        .any(|face| face.surface.periodic_u || face.surface.periodic_v);
     let planar = |operation| {
         if periodic {
             let sources = [&pa.loops[..], &pb.loops[..]];
@@ -97,10 +97,10 @@ fn local_boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Model>>
                 _ => None,
             };
             if let Some(Ok(loops)) = exact {
-                return Ok((loops, true));
+                return Ok(loops);
             }
         }
-        planar_trim::boolean(&pa.loops, &pb.loops, operation, tolerance).map(|loops| (loops, false))
+        planar_trim::boolean(&pa.loops, &pb.loops, operation, tolerance)
     };
     let low = pa.z_min.max(pb.z_min);
     let high = pa.z_max.min(pb.z_max);
@@ -115,7 +115,7 @@ fn local_boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Model>>
         return Ok(Some(a.clone()));
     }
     if operation == "difference" {
-        let (overlap, _) = planar("intersection")?;
+        let overlap = planar("intersection")?;
         if overlap.is_empty() {
             return Ok(Some(a.clone()));
         }
@@ -131,7 +131,7 @@ fn local_boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Model>>
         let loops = planar(operation)?;
         return Ok(Some(construct(loops, pa.z_min, pa.z_max)?));
     }
-    let (a_only, _) = planar("difference")?;
+    let a_only = planar("difference")?;
     let a_interval = [pa.z_min, pa.z_max];
     let b_interval = [pb.z_min, pb.z_max];
     if operation == "difference" && a_only.is_empty() {

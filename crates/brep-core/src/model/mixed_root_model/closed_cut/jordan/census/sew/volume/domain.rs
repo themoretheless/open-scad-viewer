@@ -12,6 +12,7 @@ struct Known {
 pub(super) struct Domains {
     pub roots: Vec<[[f64; 2]; 2]>,
     faces: Vec<FluxDomain>,
+    area_only: bool,
 }
 
 struct FluxDomain {
@@ -21,7 +22,7 @@ struct FluxDomain {
     bands: Vec<[[f64; 2]; 2]>,
     known: Vec<Known>,
     rational: Option<crate::face_domain::FaceDomain>,
-    rational_holes: Vec<nurbs_core::trim_domain::TrimDomain>,
+    rational_holes: Vec<crate::face_domain::FaceDomain>,
 }
 
 enum PeriodicRootDomain {
@@ -273,6 +274,19 @@ impl Domains {
             } else {
                 None
             };
+            // A nonperiodic outer loop of positive-weight rational pcurves
+            // encloses material only inside its control-point bounding box.
+            let mut rational_bounds = native;
+            if !periodic_face && !root_outer && !explicit_rational_trim {
+                if let Some(outer) = rational.first() {
+                    for axis in 0..2 {
+                        let poles = outer.iter().flat_map(|c| &c.control_points).map(|p| p[axis]);
+                        let lo = poles.clone().fold(f64::INFINITY,f64::min).max(native[axis][0]);
+                        let hi = poles.fold(f64::NEG_INFINITY,f64::max).min(native[axis][1]);
+                        if lo < hi { rational_bounds[axis] = [lo,hi]; }
+                    }
+                }
+            }
             let mut rational_holes = Vec::new();
             let rational = if rational.is_empty() {
                 None
@@ -292,7 +306,7 @@ impl Domains {
                         } else {
                             vec![hole]
                         };
-                        rational_holes.push(nurbs_core::trim_domain::TrimDomain::new(&contours, tolerance)?);
+                        rational_holes.push(crate::face_domain::FaceDomain::from_pcurves(surface, &contours, tolerance)?);
                     }
                     outer.map(|outer| {
                         crate::face_domain::FaceDomain::from_pcurves(surface, &[outer], tolerance)
@@ -302,7 +316,7 @@ impl Domains {
             roots.push(if root_outer && !periodic_face {
                 root_bounds
             } else {
-                native
+                rational_bounds
             });
             domains.push(FluxDomain {
                 root_outer,
@@ -314,7 +328,14 @@ impl Domains {
                 rational_holes,
             });
         }
-        Ok(Some(Self { roots, faces: domains }))
+        Ok(Some(Self { roots, faces: domains, area_only: false }))
+    }
+
+    /// Consume a fresh domain before collecting any winding witnesses.
+    /// Area-only decisions must never escape into contact or ray queries.
+    pub(super) fn for_area_integration(mut self) -> Self {
+        self.area_only = true;
+        self
     }
 
     pub fn classify(
@@ -325,7 +346,7 @@ impl Domains {
         out: &mut RootBoundaryVolumeReport,
     ) -> Result<Option<bool>> {
         let domain = &mut self.faces[face];
-        let rational = domain.classify_rational(rectangle)?;
+        let rational = domain.classify_rational(rectangle, self.area_only)?;
         if rational != Some(true) {
             return Ok(rational);
         }
@@ -400,7 +421,7 @@ impl Domains {
         out: &mut RootBoundaryVolumeReport,
     ) -> Result<Option<bool>> {
         let domain = &mut self.faces[face];
-        let rational = domain.classify_rational(rectangle)?;
+        let rational = domain.classify_rational(rectangle, self.area_only)?;
         if rational != Some(true) {
             return Ok(rational);
         }
@@ -511,11 +532,16 @@ impl FluxDomain {
         Some(inside == self.root_outer)
     }
 
-    fn classify_rational(&self, rectangle: [[f64; 2]; 2]) -> Result<Option<bool>> {
+    fn classify_rational(&self, rectangle: [[f64; 2]; 2], area_only: bool) -> Result<Option<bool>> {
         use nurbs_core::trim_domain::Location;
+        let classify = |d: &crate::face_domain::FaceDomain| {
+            if area_only { d.region.classify_for_area(rectangle, 100000) }
+            else { d.classify(rectangle, 100000) }
+        };
         if let Some(rational) = &self.rational {
+            if !rational.contains_natural_rectangle(rectangle) { return Ok(None); }
             if !rational.contains_closed_rectangle(rectangle) {
-                match rational.classify(rectangle, 100000)?.location {
+                match classify(rational)?.location {
                     Location::Inside => (),
                     Location::Outside => return Ok(Some(false)),
                     _ => return Ok(None),
@@ -526,7 +552,18 @@ impl FluxDomain {
         // proved outside every hole can use the retained SS-domain bound.
         let mut unresolved_hole = false;
         for hole in &self.rational_holes {
-            match hole.classify(rectangle, 100000)?.location {
+            if !hole.contains_natural_rectangle(rectangle) { return Ok(None); }
+            if let Some(bounds) = hole.literal_rectangle().filter(|_| area_only) {
+                if hole.contains_closed_rectangle(rectangle)
+                    && (0..2).all(|k| rectangle[k][0] < rectangle[k][1])
+                {
+                    return Ok(Some(false));
+                }
+                if disjoint_flux_interiors(rectangle, bounds) {
+                    continue;
+                }
+            }
+            match classify(hole)?.location {
                 Location::Inside => return Ok(Some(false)),
                 Location::Outside => (),
                 _ => unresolved_hole = true,
@@ -539,10 +576,42 @@ impl FluxDomain {
     }
 }
 
+// A shared edge has zero area in a surface integral. Point and line probes
+// still require the ordinary boundary classifier.
+fn disjoint_flux_interiors(cell: [[f64; 2]; 2], hole: [[f64; 2]; 2]) -> bool {
+    cell.iter().all(|[a, b]| a < b)
+        && (0..2).any(|k| cell[k][1] <= hole[k][0] || hole[k][1] <= cell[k][0])
+}
+
 #[cfg(test)]
 mod periodic_root_flux_tests {
     use super::*;
     use crate::root_model::{RootBrep, RootFaceContour};
+
+    #[test]
+    fn rectangular_hole_flux_preserves_slivers_and_boundary_probes() {
+        let hole = [[0.25, 0.75]; 2];
+        assert!(disjoint_flux_interiors([[0., 0.25], [0.3, 0.5]], hole));
+        assert!(!disjoint_flux_interiors([[0., 0.25_f64.next_up()], [0.3, 0.5]], hole));
+        assert!(!disjoint_flux_interiors([[0.25; 2], [0.3, 0.5]], hole));
+    }
+
+    #[test]
+    fn contact_query_keeps_the_boundary_of_a_rational_hole() {
+        let cube = crate::cuboid([0.; 3], [1.; 3]).unwrap();
+        let domain = FluxDomain {
+            root_outer: true,
+            wires: vec![],
+            periodic_root_face: None,
+            bands: vec![],
+            known: vec![],
+            rational: None,
+            rational_holes: vec![crate::face_domain::FaceDomain::new(&cube, 0, 1e-7).unwrap()],
+        };
+        let touching = [[0., 0.5], [0.25, 0.75]];
+        assert_eq!(domain.classify_rational(touching, false).unwrap(), None);
+        assert_eq!(domain.classify_rational(touching, true).unwrap(), Some(false));
+    }
 
     #[allow(dead_code)]
     mod fixture {
@@ -751,7 +820,7 @@ mod rational_trim_tests {
         ).unwrap().unwrap();
         for (u, expected) in [(0.125, true), (0.5, false), (0.875, true)] {
             assert_eq!(
-                domain.faces[0].classify_rational([[u, u], [0.5, 0.5]]).unwrap(),
+                domain.faces[0].classify_rational([[u, u], [0.5, 0.5]], false).unwrap(),
                 Some(expected),
             );
         }

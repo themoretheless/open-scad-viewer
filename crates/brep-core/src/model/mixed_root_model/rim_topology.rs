@@ -8,6 +8,8 @@ pub struct RestrictedRimEdge {
     source_edge: usize,
     clocks: [[Q; 2]; 2],
     ends: [MixedVertex; 2],
+    // Second chart selector for the same certified, unique root of the original rim.
+    pub(super) incident_selectors: [Option<Arc<ss::OriginalSsRootPoint>>; 2],
 }
 
 impl RestrictedRimEdge {
@@ -113,6 +115,7 @@ fn insert_rim_split(
         for (index, fragment) in rim.fragments.iter().enumerate() {
             let vertices = [vertices[index], vertices[index + 1]];
             let edge = Arc::new(RestrictedRimEdge {
+                incident_selectors: [None, None],
                 carrier: original.curve.clone(),
                 source_edge: rim.edge,
                 clocks: fragment.world_clocks.clone(),
@@ -555,3 +558,9 @@ fn qualify_child_material(
     let disposition = query.operation.face_disposition(query.side, inside);
     Ok(OpenSsChildMaterial { face: id, disposition, bounds, cover, snapshot: model.snapshot.clone() })
 }
+
+mod path_patch;
+pub(crate) use path_patch::{store_path_patch,restricted_uv_clocks};
+
+mod section_rims;
+pub(crate) use section_rims::store_section_rims;

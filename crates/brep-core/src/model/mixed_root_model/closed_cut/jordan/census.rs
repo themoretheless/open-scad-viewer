@@ -55,6 +55,389 @@ pub struct QualifiedInteriorSsCensus {
     limits: InteriorCensusLimits,
     separation_queries: usize,
 }
+/// Original support coverage for a discovered face pair containing a singular
+/// node. This is pair-local evidence; the other operand faces still need a census.
+pub struct SingularFacePair {
+    pub faces: [usize; 2],
+    pub source: ss::FiberSources,
+    pub coverage: Vec<ss::SsCoveragePart>,
+}
+
+impl SingularFacePair {
+    fn horizontal_operand(&self) -> Result<usize> {
+        let planes = [self.source.first(), self.source.second()].map(|surface| {
+            let height = surface.control_points[0][0][2];
+            surface.control_points.iter().flatten().all(|point| point[2] == height)
+        });
+        match planes {
+            [true, false] => Ok(0),
+            [false, true] => Ok(1),
+            _ => Err(unproved("Expected one horizontal carrier in the singular pair")),
+        }
+    }
+
+    fn section_network(&self, plane_side: usize)
+        -> Result<(&ss::QualifiedOriginalSsIdeal, ss::RationalSsArcGraph)> {
+        let supports = [self.source.first(), self.source.second()];
+        let graph_side = 1 - plane_side;
+        let height = supports[plane_side].control_points[0][0][2];
+        let mut nodes = self.coverage.iter().filter_map(|part| match part {
+            ss::SsCoveragePart::Node { neighborhood, .. } => Some(neighborhood.node()),
+            _ => None,
+        });
+        let first = nodes.next().ok_or_else(|| unproved("Missing singular section node"))?;
+        let second = nodes.next().ok_or_else(|| unproved("Missing second diameter node"))?;
+        let ideal = first.source().original().original();
+        if nodes.next().is_some() || supports.iter().any(|s|
+            s.control_points.len() != s.degree_u + 1 || s.control_points[0].len() != s.degree_v + 1)
+            || !ideal.height_is_diameter_line_times_circle(graph_side, [0,1],
+                &num_rational::BigRational::from_float(height).ok_or_else(|| unproved("Invalid plane height"))?,
+                [first.center(), second.center()], Default::default())? {
+            return Err(unproved("Plane and graph section coverage remains unresolved"));
+        }
+        let strata = ss::qualify_ss_rank_strata(first.source(), Default::default())?;
+        let network = strata.rational_arc_graph(Default::default())?
+            .ok_or_else(|| unproved("Missing rational singular arc graph"))?;
+        Ok((ideal, network))
+    }
+
+    /// Bind the complete plane section to edges shared by actual result faces.
+    /// Face IDs are discovered from carriers and shell incidence after sewing.
+    fn section_edge_owners(&self, model: &crate::Model, max_cells: usize)
+        -> Result<std::collections::BTreeMap<[usize; 2], Vec<usize>>> {
+        let plane_side = self.horizontal_operand()?;
+        let supports = [self.source.first(), self.source.second()];
+        let height = supports[plane_side].control_points[0][0][2];
+        let (ideal, network) = self.section_network(plane_side)?;
+        let arcs = network.planar_world_curves(ideal, plane_side, [0,1], Default::default())?;
+        let mut pairs = Vec::new();
+        for shell in &model.shells {
+            for cap in &shell.faces {
+                let surface = &model.faces[cap.face].surface;
+                if !surface.control_points.iter().flatten().all(|p| p[2] == height) { continue; }
+                for graph in &shell.faces {
+                    if model.faces[graph.face].surface == *supports[1-plane_side]
+                        && !crate::boundary_hull_contact::trimmed_axis_separated(model, [cap.face, graph.face]) {
+                        pairs.push([cap.face, graph.face]);
+                    }
+                }
+            }
+        }
+        let edges = crate::shared_boundary::section_edges_by_face_pair(model, &pairs, &arcs,
+            [0,1], max_cells)?.ok_or_else(|| unproved("Complete section arcs do not match sewn face boundaries"))?;
+        Ok(pairs.into_iter().zip(edges).map(|(mut faces, edges)| {
+            faces.sort_unstable();
+            (faces, edges)
+        }).collect())
+    }
+
+    /// Build the two intersected sheets for a horizontal plane and a single
+    /// graph span. Other operand faces still require classification and sewing.
+    pub fn intersection_sheets(
+        &self, solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
+        directions: &[[f64; 3]], limits: crate::closed_solid::BooleanFaceSeedLimits,
+        pair_budget: usize, section_cells: usize, tolerance_uv: f64, tolerance_mm: f64,
+    ) -> Result<[crate::Model; 2]> {
+        let sheets = self.boolean_sheets(solids, crate::closed_solid::BooleanMaterialOp::Intersection,
+            directions, limits, pair_budget, section_cells, tolerance_uv, tolerance_mm)?;
+        let [mut first, mut second] = sheets;
+        let empty = || crate::Model::empty(tolerance_mm);
+        Ok([first.pop().map_or_else(empty, Ok)?, second.pop().map_or_else(empty, Ok)?])
+    }
+
+    pub fn boolean_sheets(
+        &self, solids: [&crate::closed_solid::QualifiedClosedSolid; 2], op: crate::closed_solid::BooleanMaterialOp,
+        directions: &[[f64; 3]], limits: crate::closed_solid::BooleanFaceSeedLimits,
+        pair_budget: usize, section_cells: usize, tolerance_uv: f64, tolerance_mm: f64,
+    ) -> Result<[Vec<crate::Model>; 2]> {
+        self.boolean_sheets_ordered(solids, op, false, directions, limits, pair_budget, section_cells, tolerance_uv, tolerance_mm)
+    }
+
+    fn boolean_sheets_ordered(
+        &self, solids: [&crate::closed_solid::QualifiedClosedSolid; 2], op: crate::closed_solid::BooleanMaterialOp,
+        swapped_roles: bool, directions: &[[f64; 3]], limits: crate::closed_solid::BooleanFaceSeedLimits,
+        pair_budget: usize, section_cells: usize, tolerance_uv: f64, tolerance_mm: f64,
+    ) -> Result<[Vec<crate::Model>; 2]> {
+        use crate::closed_solid::{BooleanFaceDisposition, BooleanSourceSide};
+        let plane_side = self.horizontal_operand()?;
+        let mut sides = [BooleanSourceSide::First, BooleanSourceSide::Second];
+        if swapped_roles { sides.swap(0,1); }
+        let supports = [self.source.first(), self.source.second()];
+        for (i, solid) in solids.iter().enumerate() {
+            if solid.model().faces.get(self.faces[i]).map(|f| &f.surface) != Some(supports[i]) {
+                return Err(unproved("Singular pair does not belong to the supplied faces"));
+            }
+        }
+        let plane = supports[plane_side];
+        let height = plane.control_points[0][0][2];
+        let (ideal, network) = self.section_network(plane_side)?;
+        let sections = MixedBrep::supplemental_plane_sections(solids, self.faces, plane_side,
+            [0,1], pair_budget, section_cells)?;
+        let mut sheets = [Vec::new(), Vec::new()];
+        for i in 0..2 {
+            let planar = i == plane_side;
+            let cycles = crate::face_domain::rational_ss_face_cycles_with_sections(
+                solids[i].model(), self.faces[i], ideal, i, &network, planar.then_some([0,1]),
+                if planar { &sections } else { &[] }, tolerance_uv)?;
+
+            let decisions = if planar {
+                solids[1-i].projected_plane_sector_dispositions(solids[i], self.faces[i], &cycles,
+                    [0,1], op, sides[i], directions, limits)?
+            } else {
+                solids[1-i].face_sector_dispositions(solids[i], self.faces[i], &cycles,
+                    op, sides[i], directions, limits)?
+            };
+            let mut owners = solids[i].model().shells.iter().flat_map(|s| &s.faces)
+                .filter(|u| u.face == self.faces[i]);
+            let owner = owners.next().filter(|_| owners.next().is_none())
+                .ok_or_else(|| unproved("Cut face requires one material orientation"))?;
+            let mut reversed = owner.reversed;
+            if planar {
+                // The projected cap has +Z normal; the source UV chart may have -Z.
+                let p = &plane.control_points;
+                let q = |v| num_rational::BigRational::from_float(v).unwrap();
+                let du = [0,1].map(|k| q(p[1][0][k]) - q(p[0][0][k]));
+                let dv = [0,1].map(|k| q(p[0][1][k]) - q(p[0][0][k]));
+                reversed ^= &du[0]*&dv[1] < &du[1]*&dv[0];
+            }
+            for disposition in [BooleanFaceDisposition::Keep, BooleanFaceDisposition::Reverse] {
+                if !decisions.contains(&disposition) { continue; }
+                let selected: Vec<_> = decisions.iter().map(|d| *d == disposition).collect();
+                let mut sheet = if planar {
+                    crate::planar_cap::build_selected_sheet(&cycles, &selected, height, tolerance_mm, 100000)?
+                } else {
+                    crate::planar_cap::build_selected_surface_sheet(&cycles, &selected, supports[i], tolerance_mm, 1000000)?
+                };
+                for usage in sheet.0.shells.iter_mut().flat_map(|shell| &mut shell.faces) {
+                    usage.reversed = reversed ^ (disposition == BooleanFaceDisposition::Reverse);
+                }
+                sheets[i].push(sheet);
+            }
+        }
+        Ok(sheets)
+    }
+
+    /// Sew retained contact sectors and whole uncut faces. Embedded shell
+    /// validation and body admission remain separate.
+    pub fn sew_intersection_contact(
+        &self, solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
+        directions: &[[f64; 3]], limits: crate::closed_solid::BooleanFaceSeedLimits,
+        pair_budget: usize, section_cells: usize, tolerance_uv: f64, tolerance_mm: f64,
+    ) -> Result<crate::Model> {
+        self.sew_boolean_contact(solids, crate::closed_solid::BooleanMaterialOp::Intersection,
+            directions, limits, pair_budget, section_cells, tolerance_uv, tolerance_mm)
+    }
+
+    pub fn sew_boolean_contact(
+        &self, solids: [&crate::closed_solid::QualifiedClosedSolid; 2], operation: crate::closed_solid::BooleanMaterialOp,
+        directions: &[[f64; 3]], limits: crate::closed_solid::BooleanFaceSeedLimits,
+        pair_budget: usize, section_cells: usize, tolerance_uv: f64, tolerance_mm: f64,
+    ) -> Result<crate::Model> {
+        self.sew_boolean_contact_ordered(solids, operation, false, directions, limits, pair_budget, section_cells, tolerance_uv, tolerance_mm)
+    }
+
+    /// Independent seams for A minus B and B minus A. A shared geometric
+    /// section can have four uses across the two material boundaries.
+    pub fn sew_xor_components(
+        &self, solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
+        directions: &[[f64; 3]], limits: crate::closed_solid::BooleanFaceSeedLimits,
+        pair_budget: usize, section_cells: usize, tolerance_uv: f64, tolerance_mm: f64,
+    ) -> Result<[crate::Model; 2]> {
+        let sew = |swapped| self.sew_boolean_contact_ordered(solids,
+            crate::closed_solid::BooleanMaterialOp::Difference, swapped, directions, limits,
+            pair_budget, section_cells, tolerance_uv, tolerance_mm);
+        Ok([sew(false)?, sew(true)?])
+    }
+
+    fn sew_boolean_contact_ordered(
+        &self, solids: [&crate::closed_solid::QualifiedClosedSolid; 2], operation: crate::closed_solid::BooleanMaterialOp,
+        swapped_roles: bool, directions: &[[f64; 3]], limits: crate::closed_solid::BooleanFaceSeedLimits,
+        pair_budget: usize, section_cells: usize, tolerance_uv: f64, tolerance_mm: f64,
+    ) -> Result<crate::Model> {
+        use crate::closed_solid::BooleanSourceSide;
+        let plane = self.horizontal_operand()?;
+        let side = 1 - plane;
+        let height = solids[plane].model().faces.get(self.faces[plane])
+            .ok_or_else(|| unproved("Missing planar contact face"))?.surface.control_points[0][0][2];
+        let sheets = self.boolean_sheets_ordered(solids, operation, swapped_roles, directions, limits, pair_budget,
+            section_cells, tolerance_uv, tolerance_mm)?;
+        let mut patches: Vec<_> = sheets.into_iter().flatten().collect();
+        for pair in MixedBrep::contact_candidates(solids, pair_budget)? {
+            if pair == self.faces { continue; }
+            let section = crate::face_domain::ruled_face_arrangement(solids[side].model(),
+                pair[side], 2, height, section_cells, tolerance_uv)?
+                .ok_or_else(|| unproved("Missing ruled side section for contact assembly"))?;
+            patches.extend(section.boolean_sheets(solids[plane], operation,
+                [BooleanSourceSide::First, BooleanSourceSide::Second][side ^ usize::from(swapped_roles)], directions, limits,
+                solids[side].admission_policy().tolerance_uv, tolerance_mm)?);
+        }
+        let ordered = if swapped_roles { [solids[1],solids[0]] } else { solids };
+        for mut patch in MixedBrep::uncut_boolean_patches(ordered, operation, directions, pair_budget,
+            Default::default(), 4096)? {
+            // Extracted exact faces retain the operand tolerance. Revalidate their
+            // active curves at the requested output tolerance before joint sewing.
+            patch.tolerance_mm = tolerance_mm;
+            patch.validate_active_edge_geometry()?;
+            patches.push(patch);
+        }
+        crate::shell_thickness::contact_pair::cap::sewing::sew_material_sheets(
+            &patches.iter().collect::<Vec<_>>(), Default::default())
+    }
+
+}
+
+impl MixedBrep {
+    /// Select original faces strictly separated from every opposite boundary
+    /// face. Nested components still require an interior material test.
+    pub fn uncut_intersection_patches(
+        solids: [&crate::closed_solid::QualifiedClosedSolid; 2], directions: &[[f64; 3]],
+        pair_budget: usize, material: CutMaterialLimits, carrier_cells: usize,
+    ) -> Result<Vec<crate::Model>> {
+        Self::uncut_boolean_patches(solids, crate::closed_solid::BooleanMaterialOp::Intersection,
+            directions, pair_budget, material, carrier_cells)
+    }
+
+    /// Preserve original loops and apply material orientation to every whole face.
+    pub fn uncut_boolean_patches(
+        solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
+        operation: crate::closed_solid::BooleanMaterialOp, directions: &[[f64; 3]],
+        pair_budget: usize, material: CutMaterialLimits, mut carrier_cells: usize,
+    ) -> Result<Vec<crate::Model>> {
+        use crate::closed_solid::{BooleanFaceDisposition, BooleanSourceSide};
+        let contacts = Self::contact_candidates(solids, pair_budget)?;
+        let mut patches = Vec::new();
+        for (side, role) in [BooleanSourceSide::First, BooleanSourceSide::Second].into_iter().enumerate() {
+            let source = solids[side];
+            let other = solids[1-side];
+            let other_bounds = carrier_bounds(other.model().faces.iter().map(|face| &face.surface));
+            let outside: std::collections::BTreeSet<_> = (0..source.model().faces.len())
+                .filter(|&id| bounds_separated(&finite_face_world_bounds(source.model(), id), &other_bounds))
+                .collect();
+            let mut uses = sew::classify_uncut_faces([source, other], |id|
+                contacts.iter().any(|pair| pair[side] == id) || outside.contains(&id),
+                source.admission_policy().tolerance_uv, operation, role,
+                directions, material, &mut carrier_cells)?;
+            let disposition = operation.face_disposition(role, false);
+            if disposition != BooleanFaceDisposition::Discard {
+                uses.extend(source.model().shells.iter().flat_map(|s| &s.faces)
+                    .filter(|u| outside.contains(&u.face)).map(|u| brep_topology::FaceUse {
+                        face: u.face, reversed: u.reversed ^ (disposition == BooleanFaceDisposition::Reverse)
+                    }));
+            }
+            if !uses.is_empty() {
+                let orientations: std::collections::BTreeMap<_,_> = uses.iter()
+                    .map(|u| (u.face, u.reversed)).collect();
+                let mut remaining: std::collections::BTreeSet<_> = orientations.keys().copied().collect();
+                // A cut can separate retained faces of the same original shell.
+                // Extract one connected sheet at a time for joint sewing.
+                while let Some(seed) = remaining.pop_first() {
+                    let mut faces = std::collections::BTreeSet::from([seed]);
+                    let mut stack = vec![seed];
+                    while let Some(face) = stack.pop() {
+                        for next in brep_topology::explorer::adjacent_faces(&source.model().0, face) {
+                            if remaining.remove(&next) {
+                                faces.insert(next);
+                                stack.push(next);
+                            }
+                        }
+                    }
+                    let (mut patch, originals) = crate::direct_edit::extract_patch(source.model(), &faces)?;
+                    for shell in &mut patch.0.shells {
+                        for usage in &mut shell.faces {
+                            usage.reversed = orientations[&originals[usage.face]];
+                        }
+                    }
+                    patches.push(patch);
+                }
+            }
+        }
+        Ok(patches)
+    }
+
+    /// All face pairs whose certified world enclosures meet. Strict separation
+    /// alone excludes a pair, so point contacts and coincident planes survive.
+    /// The allowance bounds the complete Cartesian product, never a prefix.
+    pub fn contact_candidates(
+        solids: [&crate::closed_solid::QualifiedClosedSolid; 2], pair_budget: usize,
+    ) -> Result<Vec<[usize; 2]>> {
+        let counts = solids.map(|s| s.model().faces.len());
+        if counts[0].checked_mul(counts[1]).is_none_or(|n| n > pair_budget) {
+            return Err(unproved("Complete face contact census exceeds pair allowance"));
+        }
+        let bounds = solids.map(|solid| (0..solid.model().faces.len())
+            .map(|face| finite_face_world_bounds(solid.model(), face)).collect::<Vec<_>>());
+        let mut candidates = Vec::new();
+        for (i, a) in bounds[0].iter().enumerate() {
+            for (j, b) in bounds[1].iter().enumerate() {
+                if !(0..3).any(|k| a[k][1] < b[k][0] || b[k][1] < a[k][0]) {
+                    candidates.push([i, j]);
+                }
+            }
+        }
+        Ok(candidates)
+    }
+
+    /// Collect supplemental ruled sections on the planar member of a discovered
+    /// pair. Refuse if another potentially contacting pair needs a different cut.
+    pub fn supplemental_plane_sections(
+        solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
+        primary: [usize; 2], planar_side: usize, axes: [usize; 2],
+        pair_budget: usize, cells_per_section: usize,
+    ) -> Result<Vec<nurbs_core::curve::Curve>> {
+        let candidates = Self::contact_candidates(solids, pair_budget)?;
+        if planar_side > 1 || !candidates.contains(&primary) {
+            return Err(unproved("Missing primary plane contact pair"));
+        }
+        let other = 1 - planar_side;
+        let plane = &solids[planar_side].model().faces[primary[planar_side]].surface;
+        let mut sections = Vec::new();
+        for faces in candidates {
+            if faces == primary {
+                continue;
+            }
+            if faces[planar_side] != primary[planar_side] {
+                return Err(unproved("Additional contact lies outside the selected plane"));
+            }
+            let side = &solids[other].model().faces[faces[other]].surface;
+            let domain = crate::face_domain::FaceDomain::new(solids[other].model(), faces[other],
+                solids[other].admission_policy().tolerance_uv)?;
+            let rectangle = domain.literal_rectangle()
+                .ok_or_else(|| unproved("Ruled section needs clipping to nonrectangular side trims"))?;
+            let curves = crate::face_domain::projected_ruled_section_in_domain(
+                plane, side, axes, cells_per_section, Some(rectangle))?
+                .ok_or_else(|| unproved(&format!(
+                    "Additional plane contact on faces {faces:?} needs a section for rectangle {rectangle:?}; primary {primary:?}, planar operand {planar_side}"
+                )))?;
+            sections.extend(curves);
+        }
+        Ok(sections)
+    }
+
+    /// Find a singular SS network among face pairs with two-dimensional box
+    /// overlap. Ranking controls search order only; no failed pair is excluded
+    /// from later Boolean contact checks by this discovery.
+    pub fn discover_singular_face_pair(
+        solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
+        limits: ss::ClosedSSBuildLimits, max_pairs: usize, max_span_products: usize,
+    ) -> Result<SingularFacePair> {
+        let mut failure = None;
+        for faces in overlapping_face_pairs(solids, max_pairs)? {
+            let source = ss::FiberSources::new(
+                &solids[0].model().faces[faces[0]].surface,
+                &solids[1].model().faces[faces[1]].surface,
+            )?;
+            match ss::discover_stratified_ss_coverage(&source, limits, max_span_products) {
+                Ok(coverage) if coverage.iter().any(|part| matches!(part, ss::SsCoveragePart::Node { .. })) => {
+                    return Ok(SingularFacePair { faces, source, coverage });
+                }
+                Ok(_) => (),
+                Err(error) => failure = Some(error),
+            }
+        }
+        Err(failure.unwrap_or_else(|| unproved("No singular SS face pair qualified within the search limits")))
+    }
+}
+
 impl QualifiedInteriorSsCensus {
     /// Find a face pair with a complete closed interior intersection census.
     /// The selected pair still requires the Boolean admission checks on the
@@ -64,17 +447,42 @@ impl QualifiedInteriorSsCensus {
         limits: ClosedSsCensusLimits,
         max_pair_attempts: usize,
     ) -> Result<Self> {
-        let mut last = None;
+        let mut failures = Vec::new();
         for [first, second] in overlapping_face_pairs(solids, max_pair_attempts)? {
             match Self::discover_closed_branches(
                 [(solids[0], first), (solids[1], second)],
                 limits,
             ) {
                 Ok(census) => return Ok(census),
-                Err(error) => last = Some(error),
+                Err(error) => failures.push(format!("[{first}, {second}] {}", error.message)),
             }
         }
-        Err(last.unwrap_or_else(|| unproved("No overlapping face pair qualified for closed SS discovery")))
+        if failures.is_empty() {
+            Err(unproved("No overlapping face pair qualified for closed SS discovery"))
+        } else {
+            Err(unproved(&format!("Closed SS discovery failed for face pairs: {}", failures.join(" | "))))
+        }
+    }
+
+    /// Find a pair whose original support equations have certified open and
+    /// closed branches. The caller still has to restrict both to the face trims.
+    pub fn discover_mixed_pair_between(
+        solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
+        limits: ss::QualifiedSSBuildLimits,
+        max_pair_attempts: usize,
+    ) -> Result<([usize; 2], ss::QualifiedSeparatedSsBranches)> {
+        for faces in overlapping_face_pairs(solids, max_pair_attempts)? {
+            let pair = ss::FiberSources::new(
+                &solids[0].model().faces[faces[0]].surface,
+                &solids[1].model().faces[faces[1]].surface,
+            )?;
+            if let Ok(ss::QualifiedSurfaceIntersection::SeparatedOpenAndClosed(branches)) =
+                ss::construct_qualified_ss_branches(&pair, limits)
+            {
+                return Ok((faces, branches));
+            }
+        }
+        Err(unproved("No mixed open and closed support pair qualified within the face-pair budget"))
     }
 
     pub fn components(&self) -> &[Arc<QualifiedInteriorSsLoop>] {
@@ -654,7 +1062,9 @@ fn finite_face_world_bounds(model: &crate::Model, face: usize) -> [[f64; 2]; 3] 
     use nurbs_core::interval_eval::{Interval, evaluate_surface_interval};
 
     let surface = &model.faces[face].surface;
-    let hull = carrier_bounds(std::iter::once(surface));
+    // All callers supply admitted solids. On a planar trimmed face the
+    // extrema are on its outer rim, even when the carrier extends beyond it.
+    let hull = crate::boundary_hull_contact::retained_control_bounds(model, face);
     let natural = crate::boolean_robustness::surface_uv_domains(surface);
     let Ok(tiles) = finite_face_cover_tiles(model, face) else {
         return hull;
@@ -682,6 +1092,64 @@ fn overlapping_face_pairs(
     max_pair_attempts: usize,
 ) -> Result<Vec<[usize; 2]>> {
     ranked_ss_face_pairs(solids, max_pair_attempts, true)
+}
+
+/// A supporting coordinate plane touches this positive-weight Bezier patch
+/// only on one boundary edge. A strictly monotone boundary coordinate
+/// excludes an embedded closed SS loop even if the two world boxes overlap.
+fn only_monotone_boundary_in_plane(
+    patch: &nurbs_core::surface::Surface,
+    plane_axis: usize,
+    level: f64,
+) -> bool {
+    let (nu, nv) = (patch.degree_u + 1, patch.degree_v + 1);
+    if patch.periodic_u
+        || patch.periodic_v
+        || nu < 2
+        || nv < 2
+        || patch.control_points.len() != nu
+        || patch.control_points[0].len() != nv
+    {
+        return false;
+    }
+    for (knots, n) in [(&patch.knots_u, nu), (&patch.knots_v, nv)] {
+        if knots.len() != 2 * n
+            || knots[..n].iter().any(|k| *k != knots[0])
+            || knots[n..].iter().any(|k| *k != knots[n])
+        {
+            return false;
+        }
+    }
+    for (fixed, at) in [(0, 0), (0, nu - 1), (1, 0), (1, nv - 1)] {
+        let mut side = None;
+        let mut rim = Vec::new();
+        let mut valid = true;
+        for (i, row) in patch.control_points.iter().enumerate() {
+            for (j, p) in row.iter().enumerate() {
+                let w = patch.weights[i][j];
+                if !(w > 0.) {
+                    return false;
+                }
+                if [i, j][fixed] == at {
+                    valid &= p[plane_axis] == level;
+                    rim.push((p, w));
+                } else {
+                    let sign = p[plane_axis] > level;
+                    valid &= p[plane_axis] != level && side.replace(sign).is_none_or(|s| s == sign);
+                }
+            }
+        }
+        if valid
+            && rim.iter().all(|(_, w)| *w == rim[0].1)
+            && (0..3).any(|k| {
+                rim.windows(2).all(|p| p[0].0[k] < p[1].0[k])
+                    || rim.windows(2).all(|p| p[0].0[k] > p[1].0[k])
+            })
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn ranked_ss_face_pairs(
@@ -720,6 +1188,19 @@ fn ranked_ss_face_pairs(
             if overlap.iter().all(|width| *width >= 0.)
                 && overlap.iter().filter(|&&width| width > 0.).count() >= if closed { 2 } else { 1 }
             {
+                if closed {
+                    let first_surface = &solids[0].model().faces[first].surface;
+                    let second_surface = &solids[1].model().faces[second].surface;
+                    if [(first_surface, second_surface), (second_surface, first_surface)]
+                        .into_iter().any(|(patch, plane)| (0..3).any(|axis| {
+                            let level = plane.control_points[0][0][axis];
+                            plane.control_points.iter().flatten().all(|p| p[axis] == level)
+                                && only_monotone_boundary_in_plane(patch, axis, level)
+                        }))
+                    {
+                        continue;
+                    }
+                }
                 // Rank by relative overlap. A long side wall with only a
                 // narrow common strip should not outrank two matching caps.
                 let mut relative: [f64; 3] = std::array::from_fn(|axis| {
@@ -750,3 +1231,19 @@ pub use arrangement::{QualifiedArrangementMaterialRectangle, CensusArrangementLi
 
 mod sew;
 pub use sew::{RetainedFaceMap, PairedRootSolidAdmission, QualifiedPairedRootSolid, QualifiedRootBoolean, SeparatedRootBoolean,QualifiedRootShellForest,RootRelationKind,RootRelationLimits,RootRelationWork,QualifiedRootRelation,RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits,RootCavityCoverageWork,QualifiedRootCavitySolid,RootSurfaceMaterialLimits,QualifiedRootSurfaceMaterialBox,RootMaterialBoxLimits,RootMaterialBoxWork,QualifiedRootMaterialBox,RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport, RootBoundaryVolumeLimits, RootBoundaryVolumeReport, ClosedSsBooleanLimits, PairedBooleanPatches, QualifiedPairedRootBoundary};
+
+#[cfg(test)]
+mod boundary_plane_tests {
+    use super::*;
+
+    #[test]
+    fn supporting_plane_prunes_only_a_single_monotone_rim() {
+        let model = crate::cuboid([0.; 3], [1.; 3]).unwrap();
+        let mut patch = model.faces[1].surface.clone();
+        assert!(only_monotone_boundary_in_plane(&patch, 0, 0.));
+        assert!(!only_monotone_boundary_in_plane(&patch, 0, 0.5));
+        assert!(!only_monotone_boundary_in_plane(&patch, 2, 1.));
+        patch.control_points[1][1][0] = 0.;
+        assert!(!only_monotone_boundary_in_plane(&patch, 0, 0.));
+    }
+}

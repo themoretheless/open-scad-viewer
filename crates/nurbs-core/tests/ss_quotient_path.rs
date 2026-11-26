@@ -76,3 +76,61 @@ fn planar_projection_reports_an_interior_boundary_station() {
     let error = wire.winding_box(1, [[0.67, 0.68]; 2], Default::default()).unwrap_err();
     assert_eq!(error.message, "Original UV winding query contains an interior boundary station");
 }
+
+#[test]
+fn unordered_periodic_fragments_preserve_seam_bindings() {
+    let original = wire();
+    let mut edges = original.edges().to_vec();
+    edges.reverse();
+    for edge in edges.iter_mut().step_by(2) {
+        *edge = ss::OriginalSsRootEdge::new(edge.end().clone(), edge.start().clone()).unwrap();
+    }
+    assert!(ss::OriginalSsRootWire::assemble_unoriented_cycles(edges[1..].to_vec()).is_err());
+    assert!(ss::OriginalSsRootWire::assemble_unoriented_cycles(vec![edges[0].clone(); 2]).is_err());
+    let mut branched = edges.clone();
+    branched.push(edges[0].clone());
+    assert!(ss::OriginalSsRootWire::assemble_unoriented_cycles(branched).is_err());
+    let upper = fixture::wire_at_height(1.5);
+    let mut mixed = upper.edges().to_vec();
+    mixed.extend_from_slice(&edges);
+    mixed.rotate_left(2);
+    let separate = ss::OriginalSsRootWire::assemble_unoriented_cycles(mixed).unwrap();
+    assert_eq!(separate.len(), 2);
+    for cycle in separate { cycle.reverify().unwrap(); }
+    let cycles = ss::OriginalSsRootWire::assemble_unoriented_cycles(edges).unwrap();
+    assert_eq!(cycles.len(), 1);
+    cycles[0].reverify().unwrap();
+    assert_eq!(cycles[0].edges().len(), original.edges().len());
+    assert!(cycles[0].edges().iter().flat_map(|e| [e.start(), e.end()])
+        .any(|port| port.phase() == [1, 0, 0, 0]));
+    let parity = ss::qualify_original_ss_path_parity(&cycles[0], 0,
+        [3.99, 0.25], [4.01, 0.75], Default::default()).unwrap();
+    assert!(parity.odd_crossings());
+    parity.reverify().unwrap();
+}
+
+#[test]
+fn independent_periodic_fragments_reconcile_before_ordering() {
+    let independent = |height| {
+        let source = fixture::wire_at_height(height);
+        let copy = fixture::wire_at_height(height);
+        source.edges().iter().enumerate().map(|(i, edge)| {
+            if i % 2 == 0 { edge.clone() } else {
+                let other = &copy.edges()[i];
+                ss::OriginalSsRootEdge::new(other.end().clone(), other.start().clone()).unwrap()
+            }
+        }).collect::<Vec<_>>()
+    };
+    let mut edges = independent(1.);
+    edges.extend(independent(1. + 1. / 1048576.));
+    edges.reverse();
+    assert!(ss::OriginalSsRootWire::assemble_unoriented_cycles(edges.clone()).is_err());
+    assert!(ss::OriginalSsRootWire::assemble_reconciled_cycles(edges.clone(), Default::default(), 0).is_err());
+    let cycles = ss::OriginalSsRootWire::assemble_reconciled_cycles(edges, Default::default(), 1024).unwrap();
+    assert_eq!(cycles.len(), 2);
+    for cycle in cycles {
+        cycle.reverify().unwrap();
+        assert!(cycle.edges().iter().flat_map(|e| [e.start(), e.end()])
+            .any(|port| port.phase() == [1, 0, 0, 0]));
+    }
+}

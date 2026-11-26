@@ -1,5 +1,6 @@
 //! Booleans, fillets, chamfers, shells, planar edits, mass properties, and healing.
 use crate::*;
+mod profile_material;
 
 pub(super) const OPS: &[&str] = &[
     "brep_nurbs_push_face",
@@ -241,6 +242,34 @@ fn handle_boolean(op: &str, v: &Value) -> Result<Value> {
                 operation_str(v)?,
             )?;
             general_nurbs_boolean_value(model, certificate)
+        }
+        "brep_nurbs_boolean" if v.get("representation").is_some() => {
+            use value_codec::Serialize;
+            require_exact_fields(v,&["op","a","b","operation","representation","volumeErrorMm3"],"algebraic trim Boolean")?;
+            if v["representation"].as_str()!=Some("algebraicTrim") {
+                return Err(input("Unsupported Boolean output representation"));
+            }
+            let error:f64=field(v,"volumeErrorMm3")?;
+            if !error.is_finite() || error<=0. { return Err(input("Volume error must be positive and finite")); }
+            if operation_str(v)? != "intersection" || profile_material::retained(&v["a"]) || profile_material::retained(&v["b"]) {
+                return profile_material::apply(v,error);
+            }
+            let (a,b)=(field(v,"a")?,field(v,"b")?);
+            let Some(cut)=brep_core::operations::intersect_with_algebraic_cap(&a,&b,1e-8,100_000)? else {
+                for (vertical, transverse) in [(&a,&b),(&b,&a)] {
+                    if let Some(body) = brep_core::operations::intersect_capped_transverse_profiles(vertical, transverse, error)? {
+                        return Ok(value_codec::json!({"model":{"representation":"implicitProfileBoundary",
+                            "topology":body.topology(),"verticalSource":vertical,"transverseSource":transverse},
+                            "volumeBoundsMm3":body.volume_bounds()}));
+                    }
+                }
+                return Err(input("No qualified transverse ruled cap boundary"));
+            };
+            let volume=cut.volume_bounds(brep_core::closed_solid::VolumeLimits {
+                axis:0,origin:0.,absolute_error:error,cells:100_000,spans:200_000,domain_cells:200_000,algebra:Default::default()
+            })?;
+            let bounds=volume.positive_volume.ok_or_else(||input(volume.reason))?;
+            Ok(value_codec::json!({"model":cut.to_value(),"volumeBoundsMm3":bounds}))
         }
         "brep_nurbs_boolean" => encode(crate::curved_boolean(
             &field(v, "a")?,

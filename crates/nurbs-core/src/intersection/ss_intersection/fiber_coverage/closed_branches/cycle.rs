@@ -54,13 +54,32 @@ impl OrderedClosedFiberArc {
     }
 }
 #[derive(Clone, Debug)]
+enum CycleJoin {
+    Overlap(QualifiedFiberTransition),
+    SharedPoint,
+}
+impl CycleJoin {
+    fn agrees(&self, a: &QualifiedFiber, b: &QualifiedFiber, port: &ClosedFiberRootPort) -> Result<bool> {
+        match self {
+            Self::Overlap(t) => orientation(t, a, b)
+                .ok_or_else(|| crate::input("Transition belongs to different original charts")),
+            Self::SharedPoint => {
+                check(inside(port.bounds, a.domain(), false) && inside(port.bounds, b.domain(), false),
+                    "Shared root selector outside incident charts")?;
+                if a.free_axis() == b.free_axis() { Ok(true) }
+                else { a.aligned_clock_at_shared_root(b) }
+            }
+        }
+    }
+}
+#[derive(Clone, Debug)]
 pub struct OrderedClosedFiberCycle {
     owner: QualifiedClosedFiberBranches,
     branch: usize,
     first_chart: usize,
     arcs: Vec<OrderedClosedFiberArc>,
     ports: Vec<ClosedFiberRootPort>,
-    transitions: Vec<QualifiedFiberTransition>,
+    transitions: Vec<CycleJoin>,
     limits: ClosedFiberCycleLimits,
     rectangles: usize,
 }
@@ -150,6 +169,37 @@ impl OrderedClosedFiberCycle {
         &self,
         limits: crate::ss_intersection::OriginalSsCurveLimits,
     ) -> Result<crate::ss_intersection::OriginalSsRootWire> {
+        self.wire_with_fibers(limits, |fiber| Ok(fiber.clone()))
+    }
+
+    /// Recover a wire on the original carriers after transposing the second
+    /// chart for discovery. Every port and interval is certified afresh in
+    /// the original UV coordinates; neither edge clocks nor topology are fitted.
+    pub fn to_second_transposed_wire(
+        &self, original: &FiberSources, limits: crate::ss_intersection::OriginalSsCurveLimits,
+    ) -> Result<crate::ss_intersection::OriginalSsRootWire> {
+        let view=self.arcs()[0].fiber().source();
+        let second=original.second();
+        check(!second.periodic_u && !second.periodic_v && view.first()==original.first()
+            && *view.second()==crate::gordon::transpose(second.clone()),
+            "Closed cycle does not own the transposed originals")?;
+        self.wire_with_fibers(limits, |fiber| {
+            let mut domain=fiber.domain();
+            domain.swap(2,3);
+            let axis=match fiber.free_axis() {
+                FiberAxis::SecondU=>FiberAxis::SecondV,
+                FiberAxis::SecondV=>FiberAxis::SecondU,
+                x=>x,
+            };
+            original.certify_contracted(domain,axis,limits.native_rectangles)?
+                .into_fiber().ok_or_else(||crate::input("Could not rebind closed fiber on original UV"))
+        })
+    }
+
+    fn wire_with_fibers(
+        &self, limits: crate::ss_intersection::OriginalSsCurveLimits,
+        map: impl Fn(&QualifiedFiber)->Result<QualifiedFiber>,
+    ) -> Result<crate::ss_intersection::OriginalSsRootWire> {
         use crate::ss_intersection::{
             OriginalSsRootCurve, OriginalSsRootEdge, OriginalSsRootPoint, OriginalSsRootWire,
             bind_original_ss_port,
@@ -157,15 +207,15 @@ impl OrderedClosedFiberCycle {
         use std::sync::Arc;
 
         let points = self.ports().iter().map(|port| {
-            let selector = port.selector();
+            let selector = map(port.selector())?;
             let range = selector.domain()[selector.free_axis().index()];
             check(range[0] == range[1], "Closed cycle port needs one exact native clock")?;
-            let curve = Arc::new(OriginalSsRootCurve::from_native(selector.clone()));
+            let curve = Arc::new(OriginalSsRootCurve::from_native(selector));
             Ok(Arc::new(OriginalSsRootPoint::new(curve, range[0])?))
         }).collect::<Result<Vec<_>>>()?;
         let mut edges = Vec::with_capacity(self.arcs().len());
         for (index, arc) in self.arcs().iter().enumerate() {
-            let curve = Arc::new(OriginalSsRootCurve::from_native(arc.fiber().clone()));
+            let curve = Arc::new(OriginalSsRootCurve::from_native(map(arc.fiber())?));
             let next = (index + 1) % points.len();
             let start = bind_original_ss_port(points[index].clone(), curve.clone(), [0; 4], limits)?;
             let end = bind_original_ss_port(points[next].clone(), curve, [0; 4], limits)?;
@@ -250,13 +300,12 @@ impl OrderedClosedFiberCycle {
                 )?;
             }
             let transition = &self.transitions[i];
-            if fresh {
-                transition.reverify()?;
+            if let CycleJoin::Overlap(t) = transition {
+                if fresh { t.reverify()?; }
+                replay += t.rectangles();
             }
-            replay += transition.rectangles();
             let next = &self.arcs[(i + 1) % n];
-            let agrees = orientation(transition, &arc.fiber, &next.fiber)
-                .ok_or_else(|| crate::input("Transition belongs to different original charts"))?;
+            let agrees = transition.agrees(&arc.fiber, &next.fiber, &self.ports[(i+1)%n])?;
             check(
                 next.forward == if agrees { arc.forward } else { !arc.forward },
                 "Closed traversal orientation does not glue",

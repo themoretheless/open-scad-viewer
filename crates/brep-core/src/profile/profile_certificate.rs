@@ -744,3 +744,24 @@ pub(crate) fn signed_curve_area_bounds(curve: &Curve, depth: u8) -> Result<[Q; 2
         .ok_or_else(|| refused("Missing exact curve area"))?;
     Ok([range.lo, range.hi])
 }
+
+/// UV area enclosed by qualified simple, nested loops (outer first).
+pub(crate) fn retained_loop_area(loops: &[Vec<Curve>], depth: u8) -> Result<[Q; 2]> {
+    let mut area = [Q::zero(), Q::zero()];
+    for (i, range) in orientation::bounds(loops, depth)?.into_iter().enumerate() {
+        let (lo, hi) = if range.hi < Q::zero() {
+            (-range.hi, -range.lo)
+        } else if range.lo >= Q::zero() {
+            (range.lo, range.hi)
+        } else {
+            (Q::zero(), range.hi.max(-range.lo))
+        };
+        if i == 0 {
+            area = [lo, hi];
+        } else {
+            area[0] -= hi;
+            area[1] -= lo;
+        }
+    }
+    Ok(area)
+}

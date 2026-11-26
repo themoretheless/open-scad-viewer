@@ -692,6 +692,17 @@ fn sew_patches<'a>(
     assemble_faces(sources, faces, &edge_aliases, &vertex_aliases)
 }
 
+/// Sew each edge-connected boundary independently, then certify that the
+/// enclosed material interiors are disjoint, including at point contacts.
+pub fn assemble_exact_patch_components(patches: &[Model], max_pairs: usize, policy: ShellRepairPolicy) -> Result<Model> {
+    let solids = discover_patch_components(patches, &[], max_pairs, policy)?;
+    let mut models = solids.iter().map(|solid| solid.model());
+    let first = models.next().ok_or_else(|| unproven("Empty material boundary"))?;
+    let model = models.try_fold(first.clone(), |a, b| crate::boolean_support::concatenate_bodies(&a, b))?;
+    crate::closed_solid::qualify_material_set(model.clone(), policy.readmit)?;
+    Ok(model)
+}
+
 /// Join complete oriented patch rims by exact edge identity and admit
 /// the resulting shell forest as material. No endpoints are moved.
 pub fn assemble_exact_patch_solid(

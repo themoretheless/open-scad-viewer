@@ -117,7 +117,6 @@ pub(crate) fn inspect_with_boundary(
             }
             (individual, groups)
         });
-    let mut inside = vec![vec![false; n]; n];
     for a in 0..n {
         for b in a + 1..n {
             if out.pairs.len() == max_pairs
@@ -181,6 +180,13 @@ pub(crate) fn inspect_with_boundary(
             });
         }
     }
+    interpret_relations(model, out)
+}
+
+fn interpret_relations(model: &Model, mut out: Report) -> Result<Report> {
+    let n = model.shells.len();
+    if out.pairs.len() != out.total_pairs { return Ok(out); }
+    let mut inside = vec![vec![false; n]; n];
     for pair in &out.pairs {
         let [a, b] = pair.shells;
         let Some(ab) = pair.result.witness_parity[0]
@@ -251,6 +257,78 @@ pub(crate) fn inspect_with_boundary(
     out.parents = Some(parents);
     out.roles_consistent = Some(consistent);
     Ok(out)
+}
+
+/// Resolve an otherwise complete Boolean boundary census when the only
+/// outstanding pairs belong to different shells and meet at isolated vertices.
+pub(crate) fn inspect_endpoint_contacts(
+    model: &Model, boundary: &crate::boundary_embedding::Report, tolerance_uv: f64,
+    limits: crate::volume_validity::Limits,
+) -> Result<Option<Report>> {
+    let n = model.shells.len();
+    let census = &boundary.intersections.pairs;
+    if !(2..=64).contains(&n) || n*(n-1)/2 > limits.nesting_pairs
+        || !boundary.agreement.all_equal || !boundary.agreement.all_joins_exact
+        || !boundary.trim.all_valid || !boundary.intersections.faces.all_faces_injective
+        || !boundary.trim.faces.iter().all(|f| f.as_ref().is_some_and(|r| r.winding.first()==Some(&Some(1))))
+        || !boundary.cap_contacts.is_empty() || census.next_pair.is_some()
+        || census.pairs.len()+census.grouped_pairs != census.total_pairs {
+        return Ok(None);
+    }
+    let mut owner = vec![None; model.faces.len()];
+    let mut shells = Vec::with_capacity(n);
+    for (id, sh) in model.shells.iter().enumerate() {
+        for f in &sh.faces {
+            if owner[f.face].replace(id).is_some() { return Ok(None); }
+        }
+        let part = solid_audit::isolated_outward_shell(model,id,false)?;
+        solid_audit::audit_solid(&part)?;
+        shells.push(part);
+    }
+    if owner.contains(&None) { return Ok(None); }
+    let mut by_shell = std::collections::BTreeMap::<[usize;2],Vec<[f64;3]>>::new();
+    let mut out = Report {pairs:Vec::new(), total_pairs:n*(n-1)/2, cells:0,
+        domain_cells:0, parents:None, roles_consistent:None};
+    for pair in &census.pairs {
+        if pair.hull_disjoint || pair.volume_separation.is_some()
+            || pair.result.as_ref().is_some_and(|r|r.absence_proven) { continue; }
+        let mut key = pair.faces.map(|f| owner[f].unwrap());
+        if key[0] == key[1] {
+            if pair.boundary.is_none() { return Ok(None); }
+            continue;
+        }
+        key.sort_unstable();
+        let allowance = limits.boundary.contacts.domain_cells_per_pair
+            .min((limits.nesting_domain_cells-out.domain_cells)/2);
+        if allowance == 0 { return Ok(None); }
+        out.domain_cells += 2*allowance;
+        let Ok(Some(vertices)) = crate::face_contacts::endpoint_contact_vertices(
+            model, pair.faces, [0,1], allowance,
+        ) else { return Ok(None); };
+        let points = by_shell.entry(key).or_default();
+        for [a,b] in vertices {
+            let p = model.vertices[a].point;
+            if p != model.vertices[b].point { return Ok(None); }
+            if !points.contains(&p) { points.push(p); }
+        }
+    }
+    if by_shell.values().all(Vec::is_empty) { return Ok(None); }
+    for a in 0..n { for b in a+1..n {
+        let remaining = out.total_pairs-out.pairs.len();
+        let cells = (limits.nesting_cells-out.cells)/remaining;
+        let domains = (limits.nesting_domain_cells-out.domain_cells)/remaining;
+        if cells < 2 || domains < 2 { return Ok(None); }
+        let contacts = by_shell.get(&[a,b]).map_or(&[][..],Vec::as_slice);
+        let r = shell_relation::inspect_certified_contact_set(
+            &shells[a],&shells[b],tolerance_uv,cells,domains,contacts,
+        )?;
+        for p in r.witness_parity.iter().flatten() {
+            out.cells += p.cells;
+            out.domain_cells += p.domain_cells;
+        }
+        out.pairs.push(Pair {shells:[a,b],result:r});
+    }}
+    interpret_relations(model,out).map(Some)
 }
 
 #[cfg(test)]

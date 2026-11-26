@@ -329,14 +329,14 @@ fn split_product(
     right: f64,
     ctx: &mut PredicateContext<'_>,
 ) -> Result<(f64, f64), Reason> {
-    ctx.charge(20)?;
+    ctx.charge(6)?;
     if left == 0. || right == 0. {
         return Ok((0., 0.));
     }
     let (le, re) = (exponent(left), exponent(right));
-    // A 53-bit input has no bit below its leading exponent-52. Splitting
-    // gives products with no bit below le+re-104. Keep these strictly normal,
-    // and leave ample overflow headroom for the splitter and carry terms.
+    // Within these exponent bounds even the least possible product bit
+    // (le + re - 104) is normal. The exact rounding residual therefore
+    // fits in a binary64 and is recovered by a single fused operation.
     if left.is_subnormal()
         || right.is_subnormal()
         || le > 970
@@ -345,18 +345,8 @@ fn split_product(
     {
         return Err(Reason::PrecisionExhausted);
     }
-    let carve = |value: f64| {
-        let stretched = value * 134_217_729.;
-        let upper = stretched - (stretched - value);
-        (upper, value - upper)
-    };
-    let (left_high, left_low) = carve(left);
-    let (right_high, right_low) = carve(right);
     let rounded = left * right;
-    let missing_high = rounded - left_high * right_high;
-    let missing_left = missing_high - left_low * right_high;
-    let missing_right = missing_left - left_high * right_low;
-    let residual = left_low * right_low - missing_right;
+    let residual = left.mul_add(right, -rounded);
     if !rounded.is_finite() || !residual.is_finite() {
         return Err(Reason::PrecisionExhausted);
     }
@@ -552,6 +542,16 @@ impl Algebra for Expansion {
     }
     fn mul(&self, other: &Self, ctx: &mut PredicateContext<'_>) -> Result<Self, Reason> {
         ctx.charge(1)?;
+        // Multiplication by an exact unit preserves every expansion term.
+        for (unit, value) in [(self, other), (other, self)] {
+            if let [factor] = unit.0.as_slice() {
+                if factor.abs() == 1.0 {
+                    ctx.charge(value.0.len() as u64)?;
+                    ctx.terms(value.0.len())?;
+                    return Ok(if *factor == 1.0 { value.clone() } else { value.negated() });
+                }
+            }
+        }
         let mut result = Self::scalar(0.);
         for &left in &self.0 {
             for &right in &other.0 {

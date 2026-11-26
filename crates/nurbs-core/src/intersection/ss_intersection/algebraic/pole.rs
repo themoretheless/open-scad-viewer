@@ -137,6 +137,39 @@ impl QualifiedSsPoleSaturation {
     pub fn pairs(&self) -> usize {
         self.pairs
     }
+    /// All normalized rational points on the saturated pole shore, when
+    /// exact triangular elimination exhausts the unit box. These are candidate
+    /// limits of real branches; existence requires a separate radial proof.
+    pub fn rational_shore_points(&self, limits: ExactSsAlgebraLimits) -> Result<Option<Vec<[Q; 4]>>> {
+        validate_limits(limits)?;
+        let mut work = Work { used: 0, limits };
+        let basis = self.shore_basis(&mut work)?;
+        rank_strata::rational_points(&basis, &mut work)
+    }
+
+    pub(super) fn shore_boxes(&self, limits: ExactSsAlgebraLimits) -> Result<Vec<[[Q; 2]; 4]>> {
+        validate_limits(limits)?;
+        let mut work = Work { used: 0, limits };
+        let basis = self.shore_basis(&mut work)?;
+        if let Some(points) = rank_strata::rational_points(&basis, &mut work)? {
+            return Ok(points.into_iter().map(|p| p.map(|x| [x.clone(), x])).collect());
+        }
+        triangular_shore_boxes(&basis, &mut work)
+    }
+
+    fn shore_basis(&self, work: &mut Work) -> Result<Vec<ExactSsPolynomial>> {
+        let axis = 2 * self.pole.support + self.pole.axis;
+        let mut exponent = [0; 4];
+        exponent[axis] = 1;
+        let mut shore = division::constant(-Q::from_integer(self.pole.shore.into()));
+        shore.insert(exponent, Q::one(), work)?;
+        let mut equations = self.equations.clone();
+        equations.push(shore);
+        let (basis, _) = groebner::basis_for(&equations, self.limits.variable_order,
+            self.limits.max_pairs, self.limits.max_basis, work)?;
+        Ok(basis)
+    }
+
     pub fn proves_no_off_pole_roots(&self) -> bool {
         self.equations
             .iter()
@@ -243,4 +276,154 @@ pub fn qualify_ss_pole_saturation(
         work: w.used,
         pairs,
     })
+}
+
+fn triangular_shore_boxes(basis: &[ExactSsPolynomial], work: &mut Work) -> Result<Vec<[[Q; 2]; 4]>> {
+    use crate::ss_intersection::{QualifiedSsAlgebraicRootCensus, SsAlgebraicRootCensusLimits};
+    let limits = work.limits;
+    let mut axes = [false; 4];
+    let mut boxes = vec![std::array::from_fn(|_| [Q::zero(), Q::one()])];
+    let mut dependent = Vec::new();
+    for f in basis {
+        let vars: Vec<_> = (0..4).filter(|&k| f.terms.keys().any(|e| e[k] != 0)).collect();
+        let [axis] = vars.as_slice() else { dependent.push(f); continue; };
+        check(!axes[*axis], "Multiple constraints on algebraic shore axis")?;
+        axes[*axis] = true;
+        let degree = f.terms.keys().map(|e| e[*axis]).max().unwrap();
+        let mut policy = SsAlgebraicRootCensusLimits::default();
+        policy.clock.max_coefficient_bits = policy.clock.max_coefficient_bits.min(limits.max_coefficient_bits);
+        check(degree <= policy.clock.max_degree, "Pole shore polynomial exceeds root isolation degree limit")?;
+        let mut coefficients = vec![Q::zero(); degree + 1];
+        for (e, c) in &f.terms { coefficients[e[*axis]] = c.clone(); }
+        policy.clock.max_operations = policy.clock.max_operations.min(limits.max_work - work.used);
+        let census = QualifiedSsAlgebraicRootCensus::isolate(coefficients, [Q::zero(), Q::one()], policy)?;
+        work.used += census.work();
+        let mut intervals = Vec::new();
+        for root in census.roots() {
+            policy.clock.max_operations = policy.clock.max_operations.min(limits.max_work - work.used);
+            let enclosure = root.enclose(32, policy.clock)?;
+            work.used += enclosure.operations;
+            intervals.push(enclosure.bounds);
+        }
+        check(boxes.len() * intervals.len() <= 256, "Pole shore box count exceeds allowance")?;
+        let mut next = Vec::new();
+        for b in &boxes {
+            for interval in &intervals {
+                let mut child = b.clone();
+                child[*axis] = interval.clone();
+                next.push(child);
+            }
+        }
+        boxes = next;
+    }
+    while !dependent.is_empty() {
+        let (index, axis) = dependent.iter().enumerate().find_map(|(i, f)| {
+            let mut unknown = (0..4).filter(|&k| !axes[k] && f.terms.keys().any(|e| e[k] != 0));
+            let axis = unknown.next()?;
+            (unknown.next().is_none() && f.terms.keys().all(|e| e[axis] <= 1)).then_some((i, axis))
+        }).ok_or_else(|| crate::input("Unresolved coupled pole shore equations"))?;
+        let f = dependent.swap_remove(index);
+        let mut retained = Vec::new();
+        for mut b in boxes {
+            // A*x+B=0 has exactly one x over each previously isolated point
+            // only when the interval enclosing A excludes zero.
+            let mut divisor = [Q::zero(), Q::zero()];
+            let mut numerator = [Q::zero(), Q::zero()];
+            for (e, c) in &f.terms {
+                let (factor, range) = if e[axis] == 1 { (c.clone(), &mut divisor) }
+                    else { (-c, &mut numerator) };
+                let mut term = [factor.clone(), factor.clone()];
+                for k in 0..4 {
+                    if k == axis { continue; }
+                    for _ in 0..e[k] {
+                        work.charge()?;
+                        for end in 0..2 {
+                            term[end] *= &b[k][if factor < Q::zero() { 1-end } else { end }];
+                            work.coefficient(&term[end])?;
+                        }
+                    }
+                }
+                for end in 0..2 {
+                    work.charge()?;
+                    range[end] += &term[end];
+                    work.coefficient(&range[end])?;
+                }
+            }
+            check(divisor[1] < Q::zero() || divisor[0] > Q::zero(),
+                "Dependent pole coordinate divisor may vanish")?;
+            let mut quotients = Vec::with_capacity(4);
+            for n in &numerator {
+                for d in &divisor {
+                    work.charge()?;
+                    let q = n / d;
+                    work.coefficient(&q)?;
+                    quotients.push(q);
+                }
+            }
+            quotients.sort();
+            let range = [quotients[0].clone(), quotients[3].clone()];
+            if range[1] < Q::zero() || range[0] > Q::one() { continue; }
+            check(range[0] >= Q::zero() && range[1] <= Q::one(),
+                "Dependent pole coordinate straddles chart boundary")?;
+            b[axis] = range;
+            retained.push(b);
+        }
+        boxes = retained;
+        axes[axis] = true;
+    }
+    check(axes.into_iter().all(|known| known), "Pole shore is not isolated")?;
+    Ok(boxes)
+}
+
+#[cfg(test)]
+mod shore_tests {
+    use super::*;
+
+    #[test]
+    fn triangular_roots_keep_their_dependent_coordinates() {
+        let mut work = Work { used: 0, limits: Default::default() };
+        let mut poly = |terms: &[([usize; 4], i32)]| {
+            let mut p = ExactSsPolynomial::default();
+            for &(e, n) in terms { p.insert(e, Q::from_integer(n.into()), &mut work).unwrap(); }
+            p
+        };
+        // 8u²-8u+1=0, v=1-u, s=v², t=0.
+        let basis = [
+            poly(&[([0,0,1,0], 1), ([0,2,0,0], -1)]),
+            poly(&[([0,1,0,0], 1), ([1,0,0,0], 1), ([0;4], -1)]),
+            poly(&[([2,0,0,0], 8), ([1,0,0,0], -8), ([0;4], 1)]),
+            poly(&[([0,0,0,1], 1)]),
+        ];
+        let mut boxes = triangular_shore_boxes(&basis, &mut work).unwrap();
+        boxes.sort_by(|a,b| a[0][0].cmp(&b[0][0]));
+        assert_eq!(boxes.len(), 2);
+        for b in boxes {
+            assert_eq!(b[1], [Q::one()-&b[0][1], Q::one()-&b[0][0]]);
+            assert_eq!(b[2], [&b[1][0]*&b[1][0], &b[1][1]*&b[1][1]]);
+            assert!(b[0][1] < b[1][0] || b[1][1] < b[0][0]);
+        }
+    }
+    #[test]
+    fn variable_divisor_is_checked_for_each_root() {
+        let mut work = Work { used: 0, limits: Default::default() };
+        let mut make = |terms: &[([usize;4], i32)]| {
+            let mut p = ExactSsPolynomial::default();
+            for &(e,c) in terms { p.insert(e,Q::from_integer(c.into()),&mut work).unwrap(); }
+            p
+        };
+        let mut basis = vec![
+            make(&[([2,0,0,0],8), ([1,0,0,0],-8), ([0;4],1)]),
+            make(&[([1,1,0,0],-1), ([0,1,0,0],-1), ([0;4],1)]),
+            make(&[([0,0,1,0],1)]), make(&[([0,0,0,1],1)]),
+        ];
+        let singular = make(&[([2,1,0,0],8), ([1,1,0,0],-8), ([0,1,0,0],1)]);
+        let boxes = triangular_shore_boxes(&basis, &mut work).unwrap();
+        assert_eq!(boxes.len(),2);
+        for b in boxes {
+            assert_eq!(b[1], [Q::one() / (Q::one()+&b[0][1]), Q::one() / (Q::one()+&b[0][0])]);
+        }
+        basis[1] = singular;
+        assert!(triangular_shore_boxes(&basis, &mut work).is_err());
+    }
+
 }

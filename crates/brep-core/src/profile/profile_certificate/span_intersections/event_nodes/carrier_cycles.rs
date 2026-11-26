@@ -109,6 +109,146 @@ impl OwnedOriginalCarrierCycles {
     pub fn cycles(&self) -> &[Vec<usize>] {
         &self.cycles
     }
+    /// A rational point in the left sector of each oriented walk, in cycle
+    /// order. An exact transverse intersection census keeps the witness in
+    /// that sector even when the arrangement includes open source curves.
+    pub fn left_sector_points(&self, limits: OriginalBoundaryAssemblyLimits) -> Result<Vec<[Q; 2]>> {
+        if limits.parameter_refinements > 512 || limits.radius_halvings > 512 {
+            return Err(refused("Invalid sector witness allowance"));
+        }
+        let owner = self.graph.owner();
+        self.cycles.iter().map(|walk| {
+            for &half in walk {
+                let carrier = &owner.carriers()[half / 2];
+                let spans = cells(&owner.atlas().sources()[carrier.source])?
+                    .into_iter().map(|cell| (cell.net, cell.domain)).collect::<Vec<_>>();
+                let parameter = arithmetic::carrier_sides::interior(&spans, [
+                    automatic_boundaries::bound(owner, carrier.source, &carrier.cuts[0])?,
+                    automatic_boundaries::bound(owner, carrier.source, &carrier.cuts[1])?,
+                ], limits.parameter_refinements);
+                let Ok(t) = parameter else { continue; };
+                let mut radius = Q::one();
+                for _ in 0..=limits.radius_halvings {
+                    if let Ok(points) = carrier_sides::transverse_points(
+                        owner, carrier.source, &t, &radius, limits.parameter_refinements,
+                    ) {
+                        return Ok(points[half % 2].clone());
+                    }
+                    radius /= Q::from_integer(2.into());
+                }
+            }
+            Err(refused("No certified transverse point for original boundary walk"))
+        }).collect()
+    }
+    /// Trace the interface of a selection in walk order. This is a topological
+    /// operation; the caller is responsible for the material labels and for
+    /// assigning the same label to walks bounding the same physical region.
+    pub fn selected_boundaries(&self, selected_walks: &[bool]) -> Result<Vec<Vec<usize>>> {
+        if selected_walks.len() != self.cycles.len() {
+            return Err(refused("Each original boundary walk needs one selection"));
+        }
+        let mut left = vec![0; self.successor.len()];
+        for (walk, &selected) in self.cycles.iter().zip(selected_walks) {
+            for &dart in walk {
+                left[dart] = i64::from(selected);
+            }
+        }
+        let (_, _, boundaries) = filled_selection::Halfedges {
+            count: left.len(),
+            rotations: &self.rotations,
+            side: |h: usize| [left[h], left[h ^ 1]],
+            arrive: |h: usize| (self.graph.ends()[h / 2][1 - h % 2], h ^ 1),
+            messages: &filled_boundaries::MESSAGES,
+        }.select()?;
+        Ok(boundaries)
+    }
+    /// Materialize selected walks as oriented rational NURBS wires when the
+    /// carrier cuts admit exact rational parameters and binary curve controls.
+    pub fn selected_pcurve_wires(&self, selected_walks: &[bool]) -> Result<Vec<Vec<Curve>>> {
+        let boundaries = self.selected_boundaries(selected_walks)?;
+        let owner = self.graph.owner();
+        let mut source_counts = vec![0; owner.atlas().sources().len()];
+        for carrier in owner.carriers() {
+            source_counts[carrier.source] += 1;
+        }
+        boundaries.into_iter().map(|walk| {
+            let mut wire = Vec::new();
+            for dart in walk {
+                let carrier = &owner.carriers()[dart / 2];
+                let curve = &owner.atlas().sources()[carrier.source];
+                let mut interval = curve.domain().map(|t| Q::from_float(t).unwrap());
+                if source_counts[carrier.source] > 1 {
+                    for (end, cut) in interval.iter_mut().zip(&carrier.cuts) {
+                        let value = automatic_boundaries::bound(owner, carrier.source, cut)?;
+                        if value.value.len() <= 1 {
+                            *end = value.value.first().cloned().unwrap_or_else(Q::zero);
+                            continue;
+                        }
+                        let root = if value.interval[0] == value.interval[1] {
+                            value.interval[0].clone()
+                        } else if value.primitive.len() == 2 && !value.primitive[1].is_zero() {
+                            -&value.primitive[0] / &value.primitive[1]
+                        } else {
+                            return Err(refused("Selected carrier needs an algebraic parameter cut"));
+                        };
+                        *end = value.value.iter().rev()
+                            .fold(Q::zero(), |acc, coefficient| acc * &root + coefficient);
+                    }
+                }
+                if dart % 2 == 1 { interval.swap(0, 1); }
+                wire.extend(crate::profile::pcurve_trim::restrict_pcurve(curve, interval)?);
+            }
+            Ok(wire)
+        }).collect()
+    }
+    /// Group a bounded planar selection into faces, outer wire first. The
+    /// complete winding vector identifies which material region borders each
+    /// wire, including islands nested inside holes.
+    pub fn selected_face_wires(
+        &self, selected: &[bool], limits: OriginalBoundaryAssemblyLimits,
+    ) -> Result<Vec<Vec<Vec<Curve>>>> {
+        use std::collections::{BTreeMap, BTreeSet};
+        let boundaries = self.selected_boundaries(selected)?;
+        let wires = self.selected_pcurve_wires(selected)?;
+        let mut signatures = Vec::new();
+        for (point, &keep) in self.left_sector_points(limits)?.iter().zip(selected) {
+            let winding = if wires.is_empty() {
+                Vec::new()
+            } else {
+                certify_rational_point_winding(&wires, point.clone().map(|q| ratio(&q)))?.windings
+            };
+            if winding.iter().any(|&w| !(-1..=1).contains(&w))
+                || winding.iter().sum::<i64>() != i64::from(keep) {
+                return Err(refused("Selected walks disagree with bounded material winding"));
+            }
+            signatures.push(winding);
+        }
+        let mut incident = vec![0; self.successor.len()];
+        for (index, walk) in self.cycles.iter().enumerate() {
+            for &h in walk { incident[h] = index; }
+        }
+        let mut regions = BTreeMap::new();
+        for (index, walk) in boundaries.iter().enumerate() {
+            let signature = &signatures[incident[walk[0]]];
+            let mut vertices = BTreeSet::new();
+            for &h in walk {
+                if &signatures[incident[h]] != signature
+                    || !vertices.insert(self.graph.ends()[h / 2][h % 2]) {
+                    return Err(refused("Selected wire has ambiguous region or repeated vertex"));
+                }
+            }
+            let (outer, holes) = regions.entry(signature).or_insert((None, Vec::new()));
+            match signature[index] {
+                1 if outer.is_none() => *outer = Some(index),
+                0 => holes.push(index),
+                _ => return Err(refused("Selected face has ambiguous outer boundary")),
+            }
+        }
+        regions.into_values().map(|(outer, holes)| {
+            let outer = outer.ok_or_else(|| refused("Selected holes have no enclosing outer wire"))?;
+            Ok(std::iter::once(outer).chain(holes).map(|i| wires[i].clone()).collect())
+        }).collect()
+    }
     pub fn reverify_source(&self) -> Result<()> {
         let (rotations, successor, cycles) = derive(&self.graph, self.limits)?;
         if rotations != self.rotations || successor != self.successor || cycles != self.cycles {

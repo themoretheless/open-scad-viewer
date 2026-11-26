@@ -18,6 +18,44 @@ pub struct Report {
     pub reason: &'static str,
 }
 
+/// Coincidences of actual clamped endpoint poles on untrimmed coedge uses of
+/// two shells. A returned point witnesses curve contact. Absence does not imply
+/// separation; interior edge and face contacts need their own census.
+pub fn coincident_edge_endpoints(model: &Model, shells: [usize; 2]) -> Result<Vec<[f64; 3]>> {
+    use std::collections::BTreeSet;
+    model.validate()?;
+    if shells[0] == shells[1] || shells.iter().any(|&i| i >= model.shells.len()) {
+        return Err(Error::new("BREP_INVALID_INPUT", "Choose two distinct shells"));
+    }
+    let sets = shells.map(|index| {
+        let mut endpoints = BTreeSet::new();
+        for usage in &model.shells[index].faces {
+            let face = &model.faces[usage.face];
+            for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
+                for coedge in &model.loops[wire].coedges {
+                    let curve = &model.edges[coedge.edge].curve;
+                    if curve.periodic || coedge.trim().is_some() || coedge.edge_interval().is_some() {
+                        continue;
+                    }
+                    let n = curve.control_points.len();
+                    let p = curve.degree;
+                    for (pole, knots) in [(0, &curve.knots[..=p]), (n-1, &curve.knots[n..])] {
+                        if knots.iter().all(|k| *k == knots[0]) {
+                            let point = &curve.control_points[pole];
+                            if point.len() == 3 {
+                                endpoints.insert(std::array::from_fn::<_, 3, _>(|k|
+                                    if point[k] == 0. { 0 } else { point[k].to_bits() }));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        endpoints
+    });
+    Ok(sets[0].intersection(&sets[1]).map(|bits| bits.map(f64::from_bits)).collect())
+}
+
 /// Inspect two individual closed shells. Strict boundary separation is required
 /// before classifying witnesses. A touching or unresolved pair never acquires a
 /// containment answer merely from a convenient sample point.
@@ -80,11 +118,18 @@ pub fn inspect(
 /// surface-evaluation witness or quantitative clearance estimate.
 pub(crate) fn inspect_certified_boundaries(a:&Model,b:&Model,tolerance_uv:f64,
     max_cells:usize,max_domains:usize)->Result<Report> {
+    inspect_certified_contact_set(a,b,tolerance_uv,max_cells,max_domains,&[])
+}
+
+/// The caller proves embedded shells and a complete finite contact set. Removing
+/// finitely many points leaves each connected manifold shell path-connected.
+pub(crate) fn inspect_certified_contact_set(a:&Model,b:&Model,tolerance_uv:f64,
+    max_cells:usize,max_domains:usize, contacts:&[[f64; 3]])->Result<Report> {
     let mut report=Report {
         boundary_separation_certified:false,
         boundary:shell_distance::ShellDistance {
             lower_bound_mm:0.,upper_bound_mm:None,faces:None,witness:None,converged:false,
-            reason:"fresh-face-separation-no-distance-bound",pairs:a.faces.len()*b.faces.len(),
+            reason:if contacts.is_empty() {"fresh-face-separation-no-distance-bound"} else {"certified-endpoint-contact"},pairs:a.faces.len()*b.faces.len(),
             evaluated_pairs:0,cells:0,domain_cells:0,
         },
         witness_parity:[None,None],reason:"boundary-witness-unavailable",
@@ -92,11 +137,13 @@ pub(crate) fn inspect_certified_boundaries(a:&Model,b:&Model,tolerance_uv:f64,
     // Qualitative separation was already charged by the embedding audit. It
     // does not need an additional approximate distance search, and supplies
     // neither a clearance value nor a distance witness.
-    classify_exact_boundary_witnesses(a,b,&mut report,tolerance_uv,max_cells,max_domains)?;
+    classify_off_contact_witnesses(a,b,&mut report,tolerance_uv,max_cells,max_domains,contacts)?;
     Ok(report)
 }
-pub(crate) fn classify_exact_boundary_witnesses(a:&Model,b:&Model,report:&mut Report,
-    tolerance_uv:f64,max_cells:usize,max_domains:usize)->Result<()> {
+fn classify_off_contact_witnesses(
+    a: &Model, b: &Model, report: &mut Report, tolerance_uv: f64,
+    max_cells: usize, max_domains: usize, contacts: &[[f64; 3]],
+) -> Result<()> {
     let witness=|model:&Model|->Option<[f64;3]>{
         model.shells.first()?.faces.iter().find_map(|usage| {
             let face = model.faces.get(usage.face)?;
@@ -109,15 +156,18 @@ pub(crate) fn classify_exact_boundary_witnesses(a:&Model,b:&Model,report:&mut Re
                 {
                     return None;
                 }
-                let pole = curve.control_points.first()?;
-                (pole.len() == 3).then(|| [pole[0], pole[1], pole[2]])
+                if coedge.trim().is_some() || coedge.edge_interval().is_some() { return None; }
+                [0, n-1].into_iter().find_map(|i| {
+                    let xyz: [f64; 3] = curve.control_points[i].as_slice().try_into().ok()?;
+                    (!contacts.contains(&xyz)).then_some(xyz)
+                })
             })
         })
     };
     let (Some(pa),Some(pb))=(witness(a),witness(b)) else {return Ok(());};
     let mut cells=max_cells-report.boundary.cells;
     let mut domains=max_domains-report.boundary.domain_cells;
-    report.boundary_separation_certified=true;
+    report.boundary_separation_certified=contacts.is_empty();
     for (side,point) in [pa,pb].into_iter().enumerate(){
         if cells==0 || domains==0 {break;}
         let r=ray_parity::classify_point(if side==0 {b}else{a},point,&WITNESS_RAY_DIRECTIONS,tolerance_uv,
@@ -126,7 +176,8 @@ pub(crate) fn classify_exact_boundary_witnesses(a:&Model,b:&Model,report:&mut Re
         report.witness_parity[side]=Some(r);
     }
     report.reason=if report.witness_parity.iter().all(|r|r.as_ref().is_some_and(|r|r.parity.is_some())){
-        "certified-boundaries-exact-witness-parities"
+        if contacts.is_empty() { "certified-boundaries-exact-witness-parities" }
+        else { "finite-endpoint-contact-off-contact-witness-parities" }
     }else{"certified-boundaries-point-parity-unresolved"};
     Ok(())
 }
@@ -134,6 +185,17 @@ pub(crate) fn classify_exact_boundary_witnesses(a:&Model,b:&Model,report:&mut Re
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn vertex_touch_uses_off_contact_witnesses_in_both_orders() {
+        let a = crate::cuboid([-1.;3], [0.;3]).unwrap();
+        let b = crate::cuboid([0.;3], [1.;3]).unwrap();
+        for (first, second) in [(&a,&b),(&b,&a)] {
+            let r = inspect_certified_contact_set(first,second,1e-7,20000,200000,&[[0.;3]]).unwrap();
+            assert!(!r.boundary_separation_certified);
+            assert_eq!(r.boundary.lower_bound_mm, 0.);
+            assert!(r.witness_parity.iter().all(|w| w.as_ref().and_then(|p| p.parity) == Some(false)));
+        }
+    }
     #[test]
     fn nested_and_separate_shells_keep_both_parities_and_global_budget() {
         let a = crate::cuboid([0.;3], [10.;3]).unwrap();

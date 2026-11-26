@@ -85,7 +85,7 @@ fn index(ids: BTreeSet<usize>) -> BTreeMap<usize, usize> {
 
 /// Extract an open patch while preserving persistent ids and the authoritative
 /// naming history needed by `LocallyValidatedModel`.
-fn extract_patch(model: &Model, faces: &BTreeSet<usize>) -> Result<(Model, Vec<usize>)> {
+pub(crate) fn extract_patch(model: &Model, faces: &BTreeSet<usize>) -> Result<(Model, Vec<usize>)> {
     let face_map = index(faces.clone());
     let face_indices = face_map.keys().copied().collect::<Vec<_>>();
     let loops = index(

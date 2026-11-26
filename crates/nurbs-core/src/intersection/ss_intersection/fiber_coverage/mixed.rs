@@ -3,7 +3,7 @@
 use super::*;
 mod graph_reduction;
 pub(in crate::intersection::ss_intersection) use graph_reduction::{
-    AffineGraphExclusion, equivalent_multispan_affine_surface,
+    AffineGraphExclusion, GraphStripArc, equivalent_multispan_affine_surface, outward_scalar,
 };
 pub use graph_reduction::{exclude_shared_frame_graph_contact, shared_frame_graph_contact_corners};
 #[derive(Clone, Debug, PartialEq)]
@@ -17,8 +17,11 @@ pub enum MixedCoverageKind {
         index: usize,
         attempt: FiberReport,
     },
+    CombinedRootImage { index: usize },
     Excluded(FiberReport),
     AffineGraphExcluded,
+    BilinearExcluded,
+    BilinearRootImage { index: usize },
     Split {
         axis: usize,
         parameter: f64,
@@ -126,6 +129,7 @@ impl QualifiedMixedFiberCoverage {
             replay_fiber(f, work)?;
         }
         let affine = AffineGraphExclusion::new(self.fibers[0].source()).ok();
+        let bilinear = std::cell::OnceCell::new();
         let mut seen = vec![false; self.nodes.len()];
         let mut pending = vec![(0, 0)];
         let mut excluded = 0;
@@ -188,6 +192,15 @@ impl QualifiedMixedFiberCoverage {
                     )?;
                     covered += 1;
                 }
+                MixedCoverageKind::CombinedRootImage { index } => {
+                    let roots = combined_root_image(node.domain, &node.probes);
+                    check(
+                        *index < self.fibers.len()
+                            && roots.is_some_and(|bounds| contains(self.fibers[*index].domain(), bounds)),
+                        "Mixed original combined root-image containment changed",
+                    )?;
+                    covered += 1;
+                }
                 MixedCoverageKind::Excluded(report) => {
                     check(
                         last.is_some_and(|(_, r)| {
@@ -196,6 +209,21 @@ impl QualifiedMixedFiberCoverage {
                         "Mixed original exclusion receipt changed",
                     )?;
                     excluded += 1;
+                }
+                MixedCoverageKind::BilinearExcluded => {
+                    check(work.used < work.max, "Bilinear exclusion replay budget exhausted")?;
+                    work.used += 1;
+                    check(bilinear.get_or_init(|| graph_reduction::BilinearExclusion::new(self.fibers[0].source()))
+                        .as_ref().is_some_and(|proof|proof.excludes(node.domain)), "Bilinear exclusion changed")?;
+                    excluded += 1;
+                }
+                MixedCoverageKind::BilinearRootImage { index } => {
+                    check(work.used < work.max, "Bilinear exclusion replay budget exhausted")?;
+                    work.used += 1;
+                    let proof = bilinear.get_or_init(|| graph_reduction::BilinearExclusion::new(self.fibers[0].source()));
+                    check(bilinear_chart(proof.as_ref(), node.domain, &self.fibers, work) == Some(*index),
+                        "Bilinear chart containment changed")?;
+                    covered += 1;
                 }
                 MixedCoverageKind::AffineGraphExcluded => {
                     check(node.probes.is_empty(), "Unexpected probes on affine graph exclusion")?;
@@ -263,6 +291,21 @@ fn probe(
     work.used += r.report().rectangles;
     Ok(Some(r.report().clone()))
 }
+fn bilinear_chart(
+    proof: Option<&graph_reduction::BilinearExclusion>, cell: Box4, fibers: &[QualifiedFiber], work: &mut Work,
+) -> Option<usize> {
+    let proof = proof?;
+    for (index, fiber) in fibers.iter().enumerate() {
+        let chart = fiber.domain();
+        if !overlaps(cell, chart) { continue; }
+        // At most two closed slabs per dimension. Reserve the full cost so
+        // proof construction and independent replay charge identically.
+        if work.max - work.used < 8 { break; }
+        work.used += 8;
+        if proof.roots_inside(cell, chart) { return Some(index); }
+    }
+    None
+}
 fn contains(outer: Box4, inner: Box4) -> bool {
     (0..4).all(|a| outer[a][0] <= inner[a][0] && inner[a][1] <= outer[a][1])
 }
@@ -291,6 +334,31 @@ fn contains_root_image(cell: Box4, report: &FiberReport, free: usize, chart: Box
         .iter()
         .all(|d| d.iter().all(|v| v.is_finite()) && d[0] <= d[1])
         && contains(chart, roots)
+}
+// Each probe bounds every root of the same closed product cell. Its free
+// coordinate is unconstrained, but a probe from a different axis may bound it.
+fn combined_root_image(cell: Box4, probes: &[(FiberAxis, FiberReport)]) -> Option<Box4> {
+    let mut bounds = cell;
+    let mut images = 0;
+    for (free, report) in probes {
+        let Some(image) = report.root_image else { continue };
+        if report.status == FiberStatus::Excluded {
+            return None;
+        }
+        let constrained = bounds.iter_mut().enumerate().filter(|(i, _)| *i != free.index());
+        for ((_, range), [lo, hi]) in constrained.zip(image) {
+            if !lo.is_finite() || !hi.is_finite() || lo > hi {
+                return None;
+            }
+            range[0] = range[0].max(lo);
+            range[1] = range[1].min(hi);
+            if range[0] > range[1] {
+                return None;
+            }
+        }
+        images += 1;
+    }
+    (images >= 2).then_some(bounds)
 }
 fn validate(fibers: &[QualifiedFiber], domain: Box4) -> Result<()> {
     check(
@@ -402,6 +470,7 @@ pub fn cover_mixed_fiber_box(
         return Ok(result);
     }
     let affine = AffineGraphExclusion::new(fibers[0].source()).ok();
+    let bilinear = std::cell::OnceCell::new();
     let mut nodes = vec![MixedCoverageNode {
         domain,
         kind: None,
@@ -454,9 +523,30 @@ pub fn cover_mixed_fiber_box(
                 continue 'cells;
             }
         }
+        if let Some(bounds) = combined_root_image(cell, &nodes[id].probes) {
+            if let Some(index) = fibers.iter().position(|fiber| contains(fiber.domain(), bounds)) {
+                nodes[id].kind = Some(MixedCoverageKind::CombinedRootImage { index });
+                covered += 1;
+                continue;
+            }
+        }
         let attempt = nodes[id].probes.last().unwrap().1.clone();
         let split = split_at(cell, domain, fibers);
         if depth == limits.max_depth || nodes.len() + 2 > limits.max_cells || split.is_none() {
+            if work.used < work.max {
+                work.used += 1;
+                if bilinear.get_or_init(|| graph_reduction::BilinearExclusion::new(fibers[0].source()))
+                    .as_ref().is_some_and(|proof| proof.excludes(cell)) {
+                    nodes[id].kind=Some(MixedCoverageKind::BilinearExcluded);
+                    excluded+=1;
+                    continue;
+                }
+            }
+            if let Some(index) = bilinear_chart(bilinear.get().and_then(Option::as_ref), cell, fibers, &mut work) {
+                nodes[id].kind = Some(MixedCoverageKind::BilinearRootImage { index });
+                covered += 1;
+                continue;
+            }
             result.report.reason = if depth == limits.max_depth {
                 "depth-limit"
             } else if split.is_none() {
@@ -521,6 +611,30 @@ pub fn cover_mixed_fiber_surfaces(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn complementary_images_bound_all_four_parameters() {
+        let cell = [[0., 1.]; 4];
+        let report = |image| FiberReport {
+            status: FiberStatus::Unresolved,
+            reason: "test",
+            rectangles: 1,
+            residual_box: None,
+            root_image: Some(image),
+            contraction_upper: None,
+            operator: None,
+            support_regularity_proven: [false; 2],
+        };
+        let a = (FiberAxis::FirstU, report([[0.2, 0.4], [0., 1.], [0.5, 0.9]]));
+        let b = (FiberAxis::SecondV, report([[0.1, 0.3], [0.3, 0.6], [0.4, 0.8]]));
+        let chart = [[0.1, 0.3], [0.3, 0.4], [0.4, 0.8], [0.5, 0.9]];
+        assert!(!contains_root_image(cell, &a.1, a.0.index(), chart));
+        assert!(!contains_root_image(cell, &b.1, b.0.index(), chart));
+        assert_eq!(combined_root_image(cell, &[a.clone(), b.clone()]), Some(chart));
+        let mut disjoint = b;
+        disjoint.1.root_image.as_mut().unwrap()[1] = [0.7, 1.];
+        assert!(combined_root_image(cell, &[a, disjoint]).is_none());
+    }
+
     #[test]
     fn closed_partition_and_cached_census_damage_cannot_replay() {
         let a = Surface {
@@ -638,3 +752,5 @@ pub(in crate::intersection::ss_intersection) fn cover_graph_fiber_box(
 ) -> Result<Option<MixedFiberCoverageResult>> {
     graph_reduction::construct(fibers, Some(domain), limits)
 }
+
+pub(in crate::intersection::ss_intersection) use graph_reduction::BilinearExclusion;

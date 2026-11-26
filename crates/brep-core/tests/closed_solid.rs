@@ -1,3 +1,7 @@
+#[path = "support/two_hole_prism.rs"]
+mod two_hole_prism;
+#[path = "support/ruled_roof.rs"]
+mod ruled_roof;
 use brep_core::{closed_solid as solid, healing_report::{AutoRepairOperation, HealingStatus}};
 
 #[path = "common/full_periodic_cylinder.rs"]
@@ -90,8 +94,29 @@ fn sews_independent_periodic_cylinder_patches_before_boolean() {
     cylinder.reverify().unwrap();
     assert_eq!(cylinder.model().bodies.len(), 1);
     assert_eq!(cylinder.model().faces.len(), 3);
-    assert!(brep_topology::explorer::boundary_edges(&cylinder.model().0).is_empty());
+    let mut counts = vec![0; cylinder.model().edges.len()];
+    for face in &cylinder.model().faces {
+        for &wire in std::iter::once(&face.outer).chain(&face.holes) {
+            for coedge in &cylinder.model().loops[wire].coedges {
+                counts[coedge.edge] += 1;
+            }
+        }
+    }
+    for (index, edge) in cylinder.model().edges.iter().enumerate() {
+        if !edge.degenerate {
+            assert_eq!(counts[index], 2, "sewn cylinder edge {index}");
+        }
+    }
+    assert!(cylinder.geometry().boundary.agreement.all_equal);
     assert!(cylinder.geometry().boundary.intersections.faces.faces[0].periodic_quotient);
+
+    let volume = cylinder.volume_bounds(solid::VolumeLimits {
+        axis: 0, origin: 0., absolute_error: 0.06,
+        cells: 100_000, spans: 200_000, domain_cells: 200_000,
+        algebra: Default::default(),
+    }).unwrap();
+    let [lo, hi] = volume.positive_volume.expect(volume.reason);
+    assert!((lo..=hi).contains(&std::f64::consts::TAU), "sewn cylinder volume {lo}..{hi}");
 
     let cutter = brep_core::cuboid([0., -2., -1.], [2., 2., 3.]).unwrap();
     for (operation, kept_x) in [("intersection", 0.5), ("difference", -0.5)] {
@@ -1454,44 +1479,9 @@ fn open_ss_network_selects_boolean_material_inside_its_actual_descendants() {
         &candidates, 32, shell,
     ).is_err());
 }
-fn open_patch(source: &brep_core::Model, faces: &[usize]) -> brep_core::Model {
-    let mut model = source.clone();
-    model.faces = faces.iter().map(|&id| source.faces[id].clone()).collect();
-    model.loops.clear();
-    model.edges.clear();
-    model.vertices.clear();
-    let mut vertices = std::collections::BTreeMap::new();
-    let mut edges = std::collections::BTreeMap::new();
-    let mut loops = Vec::new();
-    for face in &mut model.0.faces {
-        let mut wire = source.loops[face.outer].clone();
-        face.outer = loops.len();
-        for coedge in &mut wire.coedges {
-            coedge.edge = *edges.entry(coedge.edge).or_insert_with(|| {
-                let mut edge = source.edges[coedge.edge].clone();
-                edge.vertices = edge.vertices.map(|v| {
-                    *vertices.entry(v).or_insert_with(|| {
-                        let index = model.0.vertices.len();
-                        model.0.vertices.push(source.vertices[v].clone());
-                        index
-                    })
-                });
-                let index = model.0.edges.len();
-                model.0.edges.push(edge);
-                index
-            });
-        }
-        loops.push(wire);
-    }
-    model.loops = loops;
-    model.shells[0].faces = faces.iter().map(|&id| &source.shells[0].faces[id]).enumerate()
-        .map(|(face, use_)| brep_core::FaceUse { face, reversed: use_.reversed })
-        .collect();
-    model.shells[0].closed = false;
-    model.bodies.clear();
-    model.rebuild_topology_ids();
-    model
-}
+#[path = "support/open_patch.rs"]
+mod patch_fixture;
+use patch_fixture::open_patch;
 
 #[test]
 fn coplanar_intersection_preserves_split_regions_and_holes() {
@@ -2843,4 +2833,1939 @@ fn independent_retained_flux_includes_cavities_and_curved_face_volume() {
         .unwrap();
     assert!(exhausted.positive_volume.is_none());
     assert!(exhausted.signed_bounds.is_none());
+}
+
+#[test]
+fn offset_periodic_cylinders_select_closed_lens_material() {
+    let left = full_periodic_cylinder::source();
+    let mut right = left.clone();
+    translate_lump_x(&mut right, 0, 1.);
+    let cylinder = std::f64::consts::TAU;
+    // Unit-radius disks one radius apart, extruded through height two.
+    let intersection = 4. * std::f64::consts::PI / 3. - 3_f64.sqrt();
+    let mut failures = Vec::new();
+    for (a, b, order) in [(&left, &right, "forward"), (&right, &left, "reverse")] {
+        for (op, expected, count) in [
+            ("intersection", intersection, 1),
+            ("union", 2. * cylinder - intersection, 1),
+            ("difference", cylinder - intersection, 1),
+            ("xor", 2. * (cylinder - intersection), 2),
+        ] {
+            let result = brep_core::operations::boolean(a, b, op);
+            let model = match result {
+                Ok(model) => model,
+                Err(err) => {
+                    failures.push(format!("{order} {op}: {err}"));
+                    continue;
+                }
+            };
+            assert!(brep_topology::explorer::boundary_edges(&model.0).is_empty());
+            if model.bodies.len() == 1 {
+                let audit = solid::qualify(model.clone(), policy()).unwrap();
+                if audit.solid().is_none() {
+                    let boundary = &audit.geometry().boundary;
+                    failures.push(format!(
+                        "{order} {op}: trim={}, exact={}, charts={}, pairs={:?}",
+                        boundary.trim.all_valid, boundary.agreement.all_equal,
+                        boundary.intersections.faces.all_faces_injective,
+                        boundary.intersections.pairs.pairs.iter()
+                            .filter(|p| !matches!(p.reason, "shared-boundary" | "pair-disjoint"))
+                            .map(|p| (p.faces, p.reason)).collect::<Vec<_>>()
+                    ));
+                    continue;
+                }
+            }
+            let material = match solid::qualify_material_set(model, policy()) {
+                Ok(material) => material,
+                Err(err) => {
+                    failures.push(format!("{order} {op} material: {err}"));
+                    continue;
+                }
+            };
+            assert_eq!(material.components().len(), count);
+            // Equal cylinder volumes alone cannot distinguish A minus B from B minus A.
+            for (x, left_inside, right_inside) in [
+                (-0.5, true, false), (0.5, true, true), (1.5, false, true), (3., false, false),
+            ] {
+                let expected_inside = match op {
+                    "intersection" => left_inside && right_inside,
+                    "union" => left_inside || right_inside,
+                    "xor" => left_inside != right_inside,
+                    "difference" if order == "forward" => left_inside && !right_inside,
+                    "difference" => right_inside && !left_inside,
+                    _ => unreachable!(),
+                };
+                let mut inside_count = 0;
+                for body in material.components() {
+                    let classification = body.classify_point(
+                        [x, 0., 1.], &[[0., 0., 1.]], 10_000, 100_000,
+                    ).unwrap();
+                    inside_count += usize::from(classification.parity.expect("lens material classification"));
+                }
+                assert_eq!(inside_count, usize::from(expected_inside), "{order} {op}, x={x}");
+            }
+            let mut bounds = [0., 0.];
+            for component in material.components() {
+                component.reverify().unwrap();
+                let volume = component.volume_bounds(solid::VolumeLimits {
+                    axis: 0, origin: 0., absolute_error: 0.06,
+                    cells: 100_000, spans: 200_000, domain_cells: 200_000,
+                    algebra: Default::default(),
+                }).unwrap();
+                let [lo, hi] = volume.positive_volume.expect(volume.reason);
+                bounds[0] += lo;
+                bounds[1] += hi;
+            }
+            assert!((bounds[0]..=bounds[1]).contains(&expected), "{order} {op}: {bounds:?}");
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn cylinder_lens_cap_curves_lift_to_the_authored_edges() {
+    let left = full_periodic_cylinder::source();
+    let mut right = left.clone();
+    translate_lump_x(&mut right, 0, 1.);
+    let lens = brep_core::operations::boolean(&left, &right, "intersection").unwrap();
+    let caps: Vec<_> = lens.faces.iter().enumerate().filter_map(|(id, face)| {
+        let points = &face.surface.control_points;
+        points.iter().flatten().all(|p| p[2] == points[0][0][2]).then_some(id)
+    }).collect();
+    assert_eq!(caps.len(), 2);
+    let expected: usize = caps.iter().map(|&id| lens.loops[lens.faces[id].outer].coedges.len()).sum();
+    let audit = solid::qualify(lens, policy()).unwrap();
+    let uses: Vec<_> = audit.geometry().boundary.agreement.uses.iter()
+        .filter(|u| caps.contains(&u.face)).collect();
+    assert_eq!(uses.len(), expected);
+    assert!(uses.iter().all(|u| u.decision.as_ref().is_some_and(|d|
+        d.outcome == cad_predicates::BezierIdentity::Equal)));
+}
+
+fn orthogonal_cylinder_sections() -> Vec<brep_core::Model> {
+    use nurbs_core::ss_intersection as ss;
+    let models = full_periodic_cylinder::orthogonal_cylinders();
+    let walls = models.each_ref().map(|m| &m.faces.iter().find(|f| f.surface.periodic_u).unwrap().surface);
+    let source = ss::FiberSources::new(walls[0], walls[1]).unwrap();
+    let ss::QualifiedSurfaceIntersection::RuledSections(owner) =
+        ss::construct_qualified_ss_branches(&source, Default::default()).unwrap()
+        else { panic!("missing complete wall intersection"); };
+    let mut sheets = Vec::new();
+    for side in 0..2 {
+        let patches = owner.between_section_patches(side).unwrap().unwrap();
+        assert_eq!(patches.len(),4);
+        for patch in patches {
+            let [lo, hi] = [patch.knots_u[patch.degree_u], patch.knots_u[patch.control_points.len()]];
+            for (v, interior) in [(0.,false),(0.5,true),(1.,false)] {
+                let point = patch.evaluate((lo+hi)*0.5,v).unwrap().point;
+                let [x,y,z] = [point[0],point[1],point[2]];
+                let (own,other) = if side==0 { (x*x+y*y,y*y+z*z) } else { (y*y+z*z,x*x+y*y) };
+                assert!((own-1.).abs()<1e-12);
+                if interior { assert!(other<1.); } else { assert!((other-1.).abs()<1e-12); }
+            }
+            let sheet = brep_core::feature_ops::freeform::sheet(&patch,1e-8).unwrap();
+            sheet.validate().unwrap();
+            sheets.push(sheet);
+        }
+    }
+    sheets
+}
+
+#[test]
+fn orthogonal_cylinder_sections_author_both_trimmed_walls() {
+    assert_eq!(orthogonal_cylinder_sections().len(),8);
+}
+
+#[test]
+fn orthogonal_cylinder_sections_sew_to_closed_material() {
+    let sheets = orthogonal_cylinder_sections();
+    let admission = policy();
+    let repair = solid::ShellRepairPolicy {
+        establish_forest: admission, establish_orientation: admission, readmit: admission,
+    };
+    let body = brep_core::ss_face_membership::assemble_exact_patch_solid(&sheets,4096,repair).unwrap();
+    body.reverify().unwrap();
+    assert_eq!(body.model().bodies.len(),1);
+}
+
+#[test]
+fn orthogonal_periodic_cylinders_bound_the_steinmetz_volume() {
+    let [a,b] = full_periodic_cylinder::orthogonal_cylinders();
+    for (left,right) in [(&a,&b),(&b,&a)] {
+        let result = brep_core::operations::boolean(left,right,"intersection").unwrap();
+        let solid = solid::qualify(result, policy()).unwrap().into_solid()
+            .expect("orthogonal cylinder intersection must enclose material");
+        solid.reverify().unwrap();
+        for (point,inside) in [([0.25,0.25,0.25],true),([1.25,0.,0.],false),([0.,0.,1.25],false)] {
+            let material = solid.classify_point(point,&[[1.,0.317,0.173]],10_000,100_000).unwrap();
+            assert_eq!(material.parity,Some(inside));
+        }
+        let volume = solid.volume_bounds(solid::VolumeLimits {
+            axis: 0, origin: 0., absolute_error: 0.06,
+            cells: 100_000, spans: 200_000, domain_cells: 200_000,
+            algebra: Default::default(),
+        }).unwrap();
+        let [lo, hi] = volume.positive_volume.expect(volume.reason);
+        // At fixed y both perpendicular disks restrict x and z to ±sqrt(1-y²).
+        assert!((lo..=hi).contains(&(16. / 3.)), "Steinmetz volume {lo}..{hi}");
+    }
+}
+
+fn check_orthogonal_outer_material(op: &str) {
+    let [a,b] = full_periodic_cylinder::orthogonal_cylinders();
+    let single = 4.*std::f64::consts::PI;
+    for (left,right,swapped) in [(&a,&b,false),(&b,&a,true)] {
+        let expected = match op { "union" => 2.*single-16./3., "xor" => 2.*(single-16./3.), _ => single-16./3. };
+            let result = brep_core::operations::boolean(left,right,op).unwrap_or_else(|e|panic!("{op}: {e}"));
+            let material = solid::qualify_material_set(result,policy()).unwrap();
+            assert_eq!(material.components().len(), match op { "difference" => 2, "xor" => 4, _ => 1 });
+            let mut sum = [0.;2];
+            for body in material.components() {
+                body.reverify().unwrap();
+                let v = body.volume_bounds(solid::VolumeLimits {
+                    axis: 0, origin: 0., absolute_error: 0.06, cells: 100_000,
+                    spans: 200_000, domain_cells: 200_000, algebra: Default::default(),
+                }).unwrap();
+                let bounds = v.positive_volume.expect(v.reason);
+                sum[0]+=bounds[0]; sum[1]+=bounds[1];
+            }
+            assert!((sum[0]..=sum[1]).contains(&expected),"{op} {sum:?}");
+            for (p,inside) in [([0.2,0.2,0.2],op=="union"),
+                ([0.1,0.2,1.5],op!="difference" || !swapped),([1.5,0.2,0.1],op!="difference" || swapped)] {
+                let count = material.components().iter().filter(|body|
+                    body.classify_point(p,&[[1.,0.317,0.173]],10_000,100_000).unwrap().parity.unwrap()).count();
+                assert_eq!(count,usize::from(inside),"{op} {p:?}");
+            }
+    }
+}
+
+#[test]
+fn orthogonal_cylinder_union_keeps_outer_bands_and_caps() {
+    check_orthogonal_outer_material("union");
+}
+
+#[test]
+fn orthogonal_cylinder_difference_reverses_cut_walls() {
+    check_orthogonal_outer_material("difference");
+}
+
+#[test]
+fn orthogonal_cylinder_xor_keeps_four_material_components() {
+    check_orthogonal_outer_material("xor");
+}
+
+#[test]
+fn unequal_axial_limits_preserve_complete_ruled_sections() {
+    let [a, b] = full_periodic_cylinder::orthogonal_cylinders();
+    let extended = brep_core::transform::affine(&a, [
+        [1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,1.5,1.], [0.,0.,0.,1.],
+    ]).unwrap();
+    for (left,right) in [(&extended,&b),(&b,&extended)] {
+        let result = brep_core::operations::boolean(left,right,"intersection").unwrap();
+        let body = solid::qualify(result,policy()).unwrap().into_solid().unwrap();
+        let report = body.volume_bounds(solid::VolumeLimits {
+            axis: 0, origin: 0., absolute_error: 0.06, cells: 100_000,
+            spans: 200_000, domain_cells: 200_000, algebra: Default::default(),
+        }).unwrap();
+        let [lo,hi] = report.positive_volume.expect(report.reason);
+        assert!((lo..=hi).contains(&(16./3.)));
+    }
+}
+#[test]
+fn cap_clips_both_ruled_walls_and_bounds_half_the_steinmetz_volume() {
+    let [a, b] = full_periodic_cylinder::orthogonal_cylinders();
+    let shortened = brep_core::transform::affine(&a, [
+        [1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,0.5,1.], [0.,0.,0.,1.],
+    ]).unwrap();
+    for (left,right) in [(&shortened,&b),(&b,&shortened)] {
+        let result = brep_core::operations::boolean(left,right,"intersection").unwrap();
+        let body = solid::qualify(result,policy()).unwrap().into_solid().unwrap();
+        body.reverify().unwrap();
+        assert_eq!(body.model().shells.len(), 1);
+        for (p,inside) in [([0.25,0.25,0.25],true),([0.25,0.25,-0.25],false),([0.,0.,1.25],false)] {
+            let answer = body.classify_point(p,&[[1.,0.317,0.173]],10_000,100_000).unwrap();
+            assert_eq!(answer.parity, Some(inside));
+        }
+        let report = body.volume_bounds(solid::VolumeLimits {
+            axis: 0, origin: 0., absolute_error: 0.06, cells: 100_000,
+            spans: 200_000, domain_cells: 200_000, algebra: Default::default(),
+        }).unwrap();
+        let [lo,hi] = report.positive_volume.expect(report.reason);
+        assert!((lo..=hi).contains(&(8./3.)));
+    }
+}
+
+#[test]
+fn offset_cap_section_connects_four_trim_corners_and_two_seams() {
+    let [a, b] = full_periodic_cylinder::orthogonal_cylinders();
+    let enclosed = brep_core::operations::boolean(&a, &b, "intersection").unwrap();
+    let solid = solid::qualify(enclosed, policy())
+        .unwrap()
+        .into_solid()
+        .unwrap();
+    let mut plane = a.faces[1].surface.clone();
+    for p in plane.control_points.iter_mut().flatten() {
+        p[2] = 0.25;
+    }
+    let cycles = solid
+        .ruled_plane_section_cycles(&plane, 1e-8, 100_000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(cycles.len(), 1);
+    let arcs = &cycles[0].arcs;
+    assert_eq!(arcs.len(), 6);
+    let mut points = vec![[1., 0.], [-1., 0.]];
+    for x in [-0.25, 0.25] {
+        for y in [-15_f64.sqrt() / 4., 15_f64.sqrt() / 4.] {
+            points.push([x, y]);
+        }
+    }
+    let mut straight_rulings = 0;
+    for (i, arc) in arcs.iter().enumerate() {
+        use num_traits::ToPrimitive;
+        let surface = &solid.model().faces[arc.face].surface;
+        let domains = [
+            [
+                surface.knots_u[surface.degree_u],
+                surface.knots_u[surface.control_points.len()],
+            ],
+            [
+                surface.knots_v[surface.degree_v],
+                surface.knots_v[surface.control_points[0].len()],
+            ],
+        ];
+        let parameter = |a: usize, v: f64| (v - domains[a][0]) / (domains[a][1] - domains[a][0]);
+        let free = 1 - arc.ruling_axis;
+        let t = parameter(
+            free,
+            arc.face_uv
+                .iter()
+                .map(|uv| uv[free][0].midpoint(uv[free][1]))
+                .sum::<f64>()
+                * 0.5,
+        );
+        let heights = arc.height_coefficients.each_ref().map(|row| {
+            let mut h: Vec<_> = row.iter().map(|q| q.to_f64().unwrap()).collect();
+            while h.len() > 1 {
+                h = h.windows(2).map(|v| v[0] * (1. - t) + v[1] * t).collect();
+            }
+            h[0]
+        });
+        let r = if arc.height_coefficients[0] == arc.height_coefficients[1] {
+            straight_rulings += 1;
+            0.5
+        } else {
+            heights[0] / (heights[0] - heights[1])
+        };
+        assert!((0.0..=1.0).contains(&r));
+        let mut sample = [0.; 2];
+        for (k, fraction) in [(free, t), (arc.ruling_axis, r)] {
+            sample[k] = domains[k][0] + fraction * (domains[k][1] - domains[k][0]);
+        }
+        assert!((surface.evaluate(sample[0], sample[1]).unwrap().point[2] - 0.25).abs() < 1e-8);
+        for (uv, port) in arc
+            .face_uv
+            .iter()
+            .zip([&arc.start, &arcs[(i + 1) % arcs.len()].start])
+        {
+            let [u, v] = uv.map(|[lo, hi]| lo.midpoint(hi));
+            let p = solid.model().faces[arc.face]
+                .surface
+                .evaluate(u, v)
+                .unwrap()
+                .point;
+            for (v, [lo, hi]) in p.iter().zip(port.root.position_bounds) {
+                assert!(*v >= lo - 1e-8 && *v <= hi + 1e-8);
+            }
+        }
+        arc.start.clock.reverify().unwrap();
+        let fine = arc
+            .start
+            .clock
+            .enclose(20, Default::default())
+            .unwrap()
+            .bounds;
+        let rough = arc.start.clock.isolating_interval();
+        assert!(rough[0] <= fine[0] && fine[1] <= rough[1]);
+        let bounds = arc.start.root.position_bounds;
+        let index = points
+            .iter()
+            .position(|p| {
+                (0..3).all(|k| {
+                    let v = [p[0], p[1], 0.25][k];
+                    bounds[k][0] - 1e-14 <= v && v <= bounds[k][1] + 1e-14
+                })
+            })
+            .expect("root at expected corner or seam");
+        points.remove(index);
+    }
+    for above in [true,false] {
+        let cut=solid.ruled_plane_cut_boundary(&plane,above,1e-8,100_000).unwrap().unwrap();
+        let model=cut.topology();
+        assert_eq!(model.bodies.len(),1);
+        assert!(model.shells[0].closed);
+        assert_eq!(model.loops[model.faces.last().unwrap().outer].coedges.len(),6);
+    }
+    let c=0.25_f64;
+    let r=(1.-c*c).sqrt();
+    let expected=2.*r.powi(3)/3.+2.*r-2.*c*c.acos();
+    for (above,volume) in [(true,expected),(false,16./3.-expected)] {
+        let report=solid.half_space_volume_bounds(solid::VolumeLimits {
+            axis:2, origin:c, absolute_error:0.06, cells:100_000, spans:200_000,
+            domain_cells:200_000, algebra:Default::default(),
+        },above).unwrap();
+        let [lo,hi]=report.positive_volume.expect(report.reason);
+        assert!((lo..=hi).contains(&volume) && hi-lo<=0.06, "{lo}..{hi} versus {volume}");
+    }
+    assert!(points.is_empty());
+    assert_eq!(straight_rulings, 2);
+}
+
+#[test]
+fn algebraic_cap_body_accepts_a_second_stock_boolean() {
+    let [base, transverse] = full_periodic_cylinder::orthogonal_cylinders();
+    let finite = brep_core::transform::affine(
+        &base,
+        [
+            [1., 0., 0., 0.],
+            [0., 1., 0., 0.],
+            [0., 0., 0.5, 1.25],
+            [0., 0., 0., 1.],
+        ],
+    )
+    .unwrap();
+    let first =
+        brep_core::operations::intersect_with_algebraic_cap(&finite, &transverse, 1e-8, 100_000)
+            .unwrap()
+            .unwrap();
+    let run = |lo, hi, subtract| {
+        first
+            .boolean_box([-3., -3., lo], [3., 3., hi], subtract, 1e-8, 100_000)
+            .unwrap()
+            .unwrap()
+    };
+    let expected = |c: f64| {
+        let r = (1. - c * c).sqrt();
+        2. * r.powi(3) / 3. + 2. * r - 2. * c * c.acos()
+    };
+    let slab = first.source().slab_volume_bounds(solid::VolumeLimits {
+        axis: 0, origin: 0., absolute_error: 0.06, cells:100_000, spans:200_000,
+        domain_cells:200_000, algebra:Default::default(),
+    },2,[0.4,0.6]).unwrap();
+    let [lo,hi] = slab.positive_volume.expect(slab.reason);
+    assert!((lo..=hi).contains(&(expected(0.4)-expected(0.6))) && hi-lo<=0.06);
+    let mut caps=[base.faces[1].surface.clone(),base.faces[1].surface.clone()];
+    for (surface,level) in caps.iter_mut().zip([-0.4,0.6]) {
+        for point in surface.control_points.iter_mut().flatten() {point[2]=level;}
+    }
+    let middle=first.source().ruled_plane_slab_boundary([&caps[0],&caps[1]],1e-8,100_000).unwrap().unwrap();
+    assert!(middle.topology().edges.iter().any(|edge|edge.degenerate));
+    let report=middle.volume_bounds(solid::VolumeLimits {axis:0,origin:0.,absolute_error:0.06,
+        cells:100_000,spans:200_000,domain_cells:200_000,algebra:Default::default()}).unwrap();
+    let [lo,hi]=report.positive_volume.expect(report.reason);
+    assert!((lo..=hi).contains(&(16./3.-expected(0.4)-expected(0.6))));
+    for (bodies, level) in [
+        (run(0.5, 3., false), 0.5),
+        (run(-3., 0.5, true), 0.5),
+        (run(0., 3., false), 0.25),
+    ] {
+        assert_eq!(bodies.len(), 1);
+        let cut = &bodies[0];
+        assert!(cut.topology().shells[0].closed);
+        assert_eq!(cut.cycle().arcs.len(), 6);
+        let v = cut
+            .volume_bounds(solid::VolumeLimits {
+                axis: 2,
+                origin: level,
+                absolute_error: 0.06,
+                cells: 100_000,
+                spans: 200_000,
+                domain_cells: 200_000,
+                algebra: Default::default(),
+            })
+            .unwrap();
+        let [lo, hi] = v.positive_volume.expect(v.reason);
+        assert!((lo..=hi).contains(&expected(level)));
+    }
+    assert!(run(-1., 0.25, false).is_empty());
+    assert!(run(-3., 3., true).is_empty());
+    for (difference,volumes) in [(false,vec![expected(0.4)-expected(0.6)]),
+        (true,vec![expected(0.25)-expected(0.4),expected(0.6)])] {
+        let parts=run(0.4,0.6,difference);
+        assert_eq!(parts.len(),volumes.len());
+        for (part,volume) in parts.iter().zip(volumes) {
+            let v=part.volume_bounds(solid::VolumeLimits{axis:0,origin:0.,absolute_error:0.06,
+                cells:100_000,spans:200_000,domain_cells:200_000,algebra:Default::default()}).unwrap();
+            let [lo,hi]=v.positive_volume.expect(v.reason);
+            assert!((lo..=hi).contains(&volume));
+            if part.upper_cycle().is_some() {
+                let t=part.topology();
+                assert_eq!((t.vertices.len(),t.edges.len(),t.faces.len()),(12,18,8));
+                assert!(t.shells[0].closed);
+                assert_eq!(part.upper_cycle().unwrap().1.arcs.len(),6);
+            }
+        }
+    }
+    let lower = brep_core::transform::affine(
+        &base,
+        [
+            [1., 0., 0., 0.],
+            [0., 1., 0., 0.],
+            [0., 0., 0.5, -1.25],
+            [0., 0., 0., 1.],
+        ],
+    )
+    .unwrap();
+    let prior =
+        brep_core::operations::intersect_with_algebraic_cap(&transverse, &lower, 1e-8, 100_000)
+            .unwrap()
+            .unwrap();
+    for (lo, hi, subtract) in [(-3., -0.5, false), (-0.5, 3., true)] {
+        let parts = prior
+            .boolean_box([-3., -3., lo], [3., 3., hi], subtract, 1e-8, 100_000)
+            .unwrap()
+            .unwrap();
+        let [part] = parts.as_slice() else {
+            panic!("expected one lower part");
+        };
+        let volume = part
+            .volume_bounds(solid::VolumeLimits {
+                axis: 2,
+                origin: 0.,
+                absolute_error: 0.06,
+                cells: 100_000,
+                spans: 200_000,
+                domain_cells: 200_000,
+                algebra: Default::default(),
+            })
+            .unwrap();
+        let [lo, hi] = volume.positive_volume.expect(volume.reason);
+        assert!((lo..=hi).contains(&expected(0.5)));
+    }
+}
+
+#[test]
+fn weighted_closed_box_reuses_its_algebraic_section_in_boolean() {
+    let mut model = brep_core::cuboid([0.; 3], [1.; 3]).unwrap();
+    let weight = |p: &[f64]| 1. + p.iter().sum::<f64>();
+    for edge in &mut model.0.edges {
+        edge.curve.weights = edge
+            .curve
+            .control_points
+            .iter()
+            .map(|p| weight(p))
+            .collect();
+    }
+    for face in &mut model.0.faces {
+        let surface = &mut face.surface;
+        surface.weights = surface
+            .control_points
+            .iter()
+            .map(|row| row.iter().map(|p| weight(p)).collect())
+            .collect();
+    }
+    let solid = solid::qualify(model, policy())
+        .unwrap()
+        .into_solid()
+        .unwrap();
+    let stock = brep_core::cuboid([-1., -1., -1.], [2., 2., 0.25]).unwrap();
+    let cut = solid
+        .ruled_plane_cut_boundary(&stock.faces[1].surface, true, 1e-8, 100_000)
+        .unwrap()
+        .expect("four rational section arcs");
+    assert_eq!(cut.cycle().arcs.len(), 4);
+    for arc in &cut.cycle().arcs {
+        let edge = &solid.model().edges[arc.start.edge].curve;
+        // Solve (1-t) w0 (z0-h) + t w1 (z1-h) = 0 independently.
+        let a = edge.weights[0] * (edge.control_points[0][2] - 0.25);
+        let b = edge.weights[1] * (edge.control_points[1][2] - 0.25);
+        let expected = a / (a - b);
+        let [lo, hi] = arc.start.root.curve_parameter;
+        assert!(lo <= expected && expected <= hi);
+        arc.start.clock.reverify().unwrap();
+    }
+    let parts = cut
+        .boolean_box([-1., -1., 0.5], [2., 2., 0.75], false, 1e-8, 100_000)
+        .unwrap()
+        .expect("bounded slab");
+    assert_eq!(parts.len(), 1);
+    assert!(parts[0].topology().shells[0].closed);
+    let report = parts[0]
+        .volume_bounds(solid::VolumeLimits {
+            axis: 0,
+            origin: 0.,
+            absolute_error: 0.06,
+            cells: 100_000,
+            spans: 200_000,
+            domain_cells: 200_000,
+            algebra: Default::default(),
+        })
+        .unwrap();
+    let [lo, hi] = report.positive_volume.expect(report.reason);
+    assert!(lo <= 0.25 && 0.25 <= hi && hi - lo <= 0.06);
+}
+
+#[test]
+fn ruled_section_keeps_two_branches_on_each_arch_face() {
+    let body = ruled_roof::source();
+    // Tilt the separating direction in XY. The two planar cap hulls now
+    // overlap on both Cartesian axes, while opposite ports prove non-nesting.
+    let tilted = brep_core::transform::affine(&body, [
+        [1., 1., 0., 0.], [-1., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.],
+    ]).unwrap();
+    let tilted = solid::qualify(tilted, policy()).unwrap().into_solid().expect("embedded tilted roof");
+    let wide = brep_core::cuboid([-3.; 3], [3., 3., 2.25]).unwrap();
+    let (closed, cycles) = tilted.ruled_plane_closed_regions(&wide.faces[1].surface, true, 1e-8, 100_000)
+        .unwrap().expect("disjoint cap interiors with overlapping coordinate hulls");
+    assert_eq!(closed.bodies.len(), 2);
+    let hulls: Vec<_> = cycles.iter().map(|cycle| {
+        let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
+        for arc in &cycle.arcs {
+            for (k, bound) in bounds.iter_mut().enumerate() {
+                let point = arc.start.root.position_bounds[k];
+                bound[0] = bound[0].min(point[1]);
+                bound[1] = bound[1].max(point[0]);
+            }
+        }
+        bounds
+    }).collect();
+    assert_eq!(hulls.len(), 2);
+    for k in 0..2 {
+        assert!(hulls[0][k][0] < hulls[1][k][1] && hulls[1][k][0] < hulls[0][k][1]);
+    }
+    let admission = solid::qualify(body, policy()).unwrap();
+    let solid = admission.into_solid().expect("embedded arch");
+    let plane = brep_core::cuboid([-1.; 3], [2., 2., 2.25]).unwrap();
+    let cycles = solid
+        .ruled_plane_section_cycles(&plane.faces[1].surface, 1e-8, 100_000)
+        .unwrap()
+        .expect("complete double section");
+    assert_eq!(cycles.len(), 2);
+    for (above, walls) in [(true, 8), (false, 6)] {
+        let (patches, contours) = solid
+            .ruled_plane_wall_fragments(&plane.faces[1].surface, above, 1e-8, 100_000)
+            .unwrap()
+            .expect("trimmed wall regions");
+        assert_eq!(contours.len(), 2);
+        assert_eq!(patches.faces.len(), walls);
+        assert_eq!(patches.shells.len(), if above { 2 } else { 1 });
+        assert_eq!(brep_topology::explorer::boundary_edges(&patches).len(), 8);
+        let (closed, _) = solid
+            .ruled_plane_closed_regions(&plane.faces[1].surface, above, 1e-8, 100_000)
+            .unwrap()
+            .expect("independent cap disks");
+        assert_eq!(closed.faces.len(), walls + 2);
+        assert_eq!(closed.bodies.len(), if above { 2 } else { 1 });
+        assert!(closed.shells.iter().all(|s| s.closed));
+        assert!(brep_topology::explorer::boundary_edges(&closed).is_empty());
+    }
+    // Integrate one lobe by horizontal strips. Its area increases with y,
+    // so the lower and upper endpoint sums independently bracket its volume.
+    let area = |y: f64| {
+        let k = 0.75 + y / 8.;
+        let t = (1. - (1. - 4. * k / 5.).sqrt()) / 2.;
+        k * t - 2.5 * t * t + 5. * t * t * t / 3.
+    };
+    let n = 1024;
+    let lower: f64 = (0..n).map(|i| area(i as f64 / n as f64)).sum::<f64>() / n as f64;
+    let upper = lower + (area(1.) - area(0.)) / n as f64;
+    for right in [false, true] {
+        let report = solid
+            .partitioned_half_space_volume_bounds(
+                solid::VolumeLimits {
+                    axis: 2,
+                    origin: 2.25,
+                    absolute_error: 0.01,
+                    cells: 100_000,
+                    spans: 200_000,
+                    domain_cells: 200_000,
+                    algebra: Default::default(),
+                },
+                true,
+                0,
+                0.5,
+                right,
+            )
+            .unwrap();
+        let [lo, hi] = report.positive_volume.expect(report.reason);
+        assert!(lo <= lower && upper <= hi && hi - lo <= 0.01);
+    }
+    // The roof-to-floor thickness integrates to 3 - 5/6 over the unit square.
+    let lower_material = solid
+        .half_space_volume_bounds(
+            solid::VolumeLimits {
+                axis: 2,
+                origin: 2.25,
+                absolute_error: 0.02,
+                cells: 100_000,
+                spans: 200_000,
+                domain_cells: 200_000,
+                algebra: Default::default(),
+            },
+            false,
+        )
+        .unwrap();
+    let [lo, hi] = lower_material.positive_volume.expect(lower_material.reason);
+    assert!(lo <= 13. / 6. - 2. * upper && 13. / 6. - 2. * lower <= hi && hi - lo <= 0.02);
+    let mut sides = Vec::new();
+    let mut visits = std::collections::BTreeMap::new();
+    for cycle in cycles {
+        assert_eq!(cycle.arcs.len(), 4);
+        let right = cycle.arcs[0].start.root.position_bounds[0][0] > 0.5;
+        for arc in cycle.arcs {
+            *visits.entry(arc.face).or_insert(0) += 1;
+            let [lo, hi] = arc.start.root.position_bounds[0];
+            assert!(if right { lo > 0.5 } else { hi < 0.5 });
+            arc.start.clock.reverify().unwrap();
+        }
+        sides.push(right);
+    }
+    // Both contours traverse the same roof and both longitudinal walls.
+    assert_eq!(visits.values().filter(|&&n| n == 2).count(), 3);
+    sides.sort();
+    assert_eq!(sides, [false, true]);
+}
+
+#[test]
+fn transverse_section_of_patch_ring_sews_annular_cap() {
+    use brep_core::shell_thickness::planar_network;
+    let mut sheets = Vec::new();
+    for x in 0..3 {
+        for y in 0..3 {
+            if (x, y) == (1, 1) {
+                continue;
+            }
+            let stock = brep_core::cuboid(
+                [x as f64, y as f64, -1.],
+                [(x + 1) as f64, (y + 1) as f64, 0.],
+            )
+            .unwrap();
+            sheets.push(stock.faces[1].surface.clone());
+        }
+    }
+    let model =
+        planar_network::thicken(&sheets, &[false; 8], 1., 1e-7, Default::default()).unwrap();
+    let ring = solid::qualify(model.model().clone(), policy())
+        .unwrap()
+        .into_solid()
+        .expect("qualified ring");
+    let plane = brep_core::cuboid([-1.; 3], [4., 4., 0.25]).unwrap();
+    for (above, volume) in [(true, 6.), (false, 2.)] {
+        let (model, cycles) = ring
+            .ruled_plane_closed_regions(&plane.faces[1].surface, above, 1e-8, 100_000)
+            .unwrap()
+            .expect("annular section");
+        assert_eq!(cycles.len(), 2);
+        assert_eq!(model.bodies.len(), 1);
+        assert_eq!(model.faces.last().unwrap().holes.len(), 1);
+        assert!(brep_topology::explorer::boundary_edges(&model).is_empty());
+        let report = ring
+            .half_space_volume_bounds(
+                solid::VolumeLimits {
+                    axis: 2,
+                    origin: 0.25,
+                    absolute_error: 0.01,
+                    cells: 100_000,
+                    spans: 200_000,
+                    domain_cells: 200_000,
+                    algebra: Default::default(),
+                },
+                above,
+            )
+            .unwrap();
+        let [lo, hi] = report.positive_volume.expect(report.reason);
+        assert!(lo <= volume && volume <= hi && hi - lo <= 0.01);
+    }
+}
+
+#[test]
+fn plane_cut_preserves_two_holes_in_source_and_new_caps() {
+    for (size, hole_lo, hole_hi) in [(4., 2.5, 3.5), (5., 3., 4.)] {
+        let source = two_hole_prism::source(size, hole_lo, hole_hi);
+        let cap = source.faces.iter().find(|f| f.holes.len() == 2).unwrap();
+        let chart_max = if size == 4. { 1. } else { size };
+        assert_eq!(cap.surface.knots_u, [0., 0., chart_max, chart_max]);
+        assert!(brep_core::prism::recognize(&source).unwrap().is_some());
+        let admission = solid::qualify(source, policy()).unwrap();
+        let body = admission.into_solid().expect("embedded double-hole prism");
+        let plane = brep_core::cuboid([-1.; 3], [6., 6., 0.25]).unwrap();
+        for (above, expected) in [
+            (true, 0.75 * (size * size - 2.)),
+            (false, 0.25 * (size * size - 2.)),
+        ] {
+            let (regions, cycles) = body
+                .ruled_plane_closed_regions(&plane.faces[1].surface, above, 1e-8, 100_000)
+                .unwrap()
+                .expect("cap with both holes");
+            assert_eq!(cycles.len(), 3);
+            assert_eq!(regions.bodies.len(), 1);
+            assert_eq!(
+                regions.faces.iter().filter(|f| f.holes.len() == 2).count(),
+                2
+            );
+            assert!(brep_topology::explorer::boundary_edges(&regions).is_empty());
+            let report = body
+                .half_space_volume_bounds(
+                    solid::VolumeLimits {
+                        axis: 2,
+                        origin: 0.25,
+                        absolute_error: 0.01,
+                        cells: 100_000,
+                        spans: 200_000,
+                        domain_cells: 200_000,
+                        algebra: Default::default(),
+                    },
+                    above,
+                )
+                .unwrap();
+            let [lo, hi] = report.positive_volume.expect(report.reason);
+            assert!(lo <= expected && expected <= hi && hi - lo <= 0.01);
+        }
+    }
+}
+
+#[test]
+fn annular_cut_cap_connects_blind_pocket_and_outer_walls() {
+    let outer = brep_core::cuboid([0.; 3], [3., 3., 1.]).unwrap();
+    let pocket = brep_core::cuboid([1., 1., 0.5], [2., 2., 2.]).unwrap();
+    let source = brep_core::operations::boolean(&outer, &pocket, "difference").unwrap();
+    let body = solid::qualify(source, policy())
+        .unwrap()
+        .into_solid()
+        .expect("qualified blind pocket");
+    let plane = brep_core::cuboid([-1.; 3], [4., 4., 0.75]).unwrap();
+    let section = &plane.faces[1].surface;
+    let (walls, _) = body
+        .ruled_plane_wall_fragments(section, false, 1e-8, 100_000)
+        .unwrap()
+        .expect("open walls");
+    assert_eq!(walls.shells.len(), 2);
+    let (closed, _) = body
+        .ruled_plane_closed_regions(section, false, 1e-8, 100_000)
+        .unwrap()
+        .expect("annular cap joins both wall components");
+    assert_eq!(closed.shells.len(), 1);
+    assert_eq!(closed.bodies.len(), 1);
+    assert_eq!(closed.faces.last().unwrap().holes.len(), 1);
+    assert!(brep_topology::explorer::boundary_edges(&closed).is_empty());
+    let report = body
+        .half_space_volume_bounds(
+            solid::VolumeLimits {
+                axis: 2,
+                origin: 0.75,
+                absolute_error: 0.01,
+                cells: 100_000,
+                spans: 200_000,
+                domain_cells: 200_000,
+                algebra: Default::default(),
+            },
+            false,
+        )
+        .unwrap();
+    let [lo, hi] = report.positive_volume.expect(report.reason);
+    assert!(lo <= 6.5 && 6.5 <= hi && hi - lo <= 0.01);
+}
+
+#[test]
+fn saved_legacy_prism_cap_rounding_is_recovered_and_rechecked() {
+    let expected=two_hole_prism::source(5.,3.,4.);
+    let mut legacy=two_hole_prism::legacy_source();
+    assert!(solid::qualify(legacy.clone(),policy()).unwrap().solid().is_none());
+    let body=solid::qualify_with_legacy_prism_caps(legacy.clone(),policy()).unwrap().into_solid().unwrap();
+    assert_eq!(body.model(), &expected);
+    body.reverify().unwrap();
+    let wire=legacy.faces.iter().find(|f|!f.holes.is_empty()).unwrap().holes[0];
+    let coord=&mut legacy.loops[wire].coedges[0].pcurve.control_points[0][0];
+    *coord=coord.next_up();
+    let result=solid::qualify_with_legacy_prism_caps(legacy,policy());
+    assert!(result.is_err() || result.unwrap().solid().is_none());
+}
+
+#[test]
+fn cut_prism_with_holes_is_reusable_in_public_boolean() {
+    let source = two_hole_prism::source(5., 3., 4.);
+    for (axis, rotation) in [
+        (
+            0,
+            [
+                [0., 0., 1., 0.],
+                [1., 0., 0., 0.],
+                [0., 1., 0., 0.],
+                [0., 0., 0., 1.],
+            ],
+        ),
+        (
+            1,
+            [
+                [0., 1., 0., 0.],
+                [0., 0., 1., 0.],
+                [1., 0., 0., 0.],
+                [0., 0., 0., 1.],
+            ],
+        ),
+    ] {
+        let rotated = brep_core::transform::affine(&source, rotation).unwrap();
+        let cut = brep_core::prism::materialize_axial_cut(&rotated, axis, 0.25, true)
+            .unwrap()
+            .unwrap();
+        let checked = solid::qualify(cut, policy()).unwrap().into_solid().unwrap();
+        let report = checked
+            .volume_bounds(solid::VolumeLimits {
+                axis,
+                origin: 0.25,
+                absolute_error: 0.01,
+                cells: 100_000,
+                spans: 200_000,
+                domain_cells: 200_000,
+                algebra: Default::default(),
+            })
+            .unwrap();
+        let [lo, hi] = report.positive_volume.expect(report.reason);
+        assert!(lo <= 17.25 && 17.25 <= hi);
+    }
+    let stock = brep_core::cuboid([-1., -1., 0.5], [6., 6., 0.75]).unwrap();
+    let upper = brep_core::prism::materialize_axial_cut(&source, 2, 0.25, true)
+        .unwrap()
+        .expect("canonical prism cut");
+    let intersection = brep_core::operations::boolean(&upper, &stock, "intersection").unwrap();
+    let body = solid::qualify(intersection, policy())
+        .unwrap()
+        .into_solid()
+        .expect("reusable closed region");
+    let report = body
+        .volume_bounds(solid::VolumeLimits {
+            axis: 2,
+            origin: 0.,
+            absolute_error: 0.01,
+            cells: 100_000,
+            spans: 200_000,
+            domain_cells: 200_000,
+            algebra: Default::default(),
+        })
+        .unwrap();
+    let [lo, hi] = report.positive_volume.expect(report.reason);
+    assert!(lo <= 5.75 && 5.75 <= hi && hi - lo <= 0.01);
+    assert_eq!(
+        body.model()
+            .faces
+            .iter()
+            .filter(|f| f.holes.len() == 2)
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn two_parallel_cuts_sew_both_algebraic_roof_components() {
+    let roof = solid::qualify(ruled_roof::source(), policy())
+        .unwrap()
+        .into_solid()
+        .unwrap();
+    let plane = |z| {
+        brep_core::cuboid([-3.; 3], [6., 6., z]).unwrap().faces[1]
+            .surface
+            .clone()
+    };
+    let (lower, upper) = (plane(2.25), plane(2.5));
+    let (model, cycles, split) = roof
+        .ruled_plane_slab_regions([&lower, &upper], 1e-8, 100_000)
+        .unwrap()
+        .expect("two-sided multi-cycle slab");
+    assert_eq!((cycles.len(), split), (4, 2));
+    assert_eq!(model.bodies.len(), 2);
+    assert!(model.shells.iter().all(|s| s.closed));
+    assert!(brep_topology::explorer::boundary_edges(&model).is_empty());
+    let annular = solid::qualify(two_hole_prism::source(5., 3., 4.), policy())
+        .unwrap()
+        .into_solid()
+        .unwrap();
+    let (lo, hi) = (plane(0.25), plane(0.75));
+    let (slab, cycles, upper_start) = annular
+        .ruled_plane_slab_regions([&lo, &hi], 1e-8, 100_000)
+        .unwrap()
+        .expect("two caps each with two holes");
+    assert_eq!((cycles.len(), upper_start), (6, 3));
+    assert_eq!(slab.shells.len(), 1);
+    assert_eq!(slab.bodies.len(), 1);
+    assert_eq!(slab.faces.iter().filter(|f| f.holes.len() == 2).count(), 2);
+    assert!(brep_topology::explorer::boundary_edges(&slab).is_empty());
+    let limits = solid::VolumeLimits {
+        axis: 0,
+        origin: 0.,
+        absolute_error: 0.005,
+        cells: 100_000,
+        spans: 200_000,
+        domain_cells: 200_000,
+        algebra: Default::default(),
+    };
+    let report = roof.slab_volume_bounds(limits, 2, [2.25, 2.5]).unwrap();
+    let [lo, hi] = report.positive_volume.expect(report.reason);
+    // Independent integral of the two quadratic roof lobes above each level.
+    let lobe = |z: f64, y: f64| {
+        let k = 3. + y / 8. - z;
+        let t = (1. - (1. - 4. * k / 5.).sqrt()) / 2.;
+        k * t - 2.5 * t * t + 5. * t * t * t / 3.
+    };
+    let sample = |i: usize| {
+        let y = i as f64 / 1024.;
+        2. * (lobe(2.25, y) - lobe(2.5, y))
+    };
+    let low = (0..1024).map(sample).sum::<f64>() / 1024.;
+    let high = low + (sample(1024) - sample(0)) / 1024.;
+    assert!(lo <= low && high <= hi && hi - lo <= 0.005);
+}
+
+#[test]
+fn perpendicular_cut_selects_each_certified_roof_component() {
+    let roof = solid::qualify(ruled_roof::source(), policy())
+        .unwrap()
+        .into_solid()
+        .unwrap();
+    let horizontal = brep_core::cuboid([-3.; 3], [6., 6., 2.25]).unwrap();
+    let side = brep_core::cuboid([0.5, -3., -3.], [6.; 3]).unwrap();
+    let xplane = &side
+        .faces
+        .iter()
+        .find(|f| {
+            f.surface
+                .control_points
+                .iter()
+                .flatten()
+                .all(|p| p[0] == 0.5)
+        })
+        .unwrap()
+        .surface;
+    let zplane = &horizontal.faces[1].surface;
+    for right in [false, true] {
+        for swap in [false, true] {
+            let (planes, sides) = if swap {
+                ([xplane, zplane], [right, true])
+            } else {
+                ([zplane, xplane], [true, right])
+            };
+            let (model, cycles, split) = roof
+                .ruled_transverse_plane_regions(planes, sides, 1e-8, 100_000)
+                .unwrap()
+                .expect("one retained roof lobe");
+            assert_eq!(cycles.len(), 1);
+            assert_eq!(split, usize::from(!swap));
+            assert_eq!(model.bodies.len(), 1);
+            assert!(model.shells[0].closed);
+            assert!(brep_topology::explorer::boundary_edges(&model).is_empty());
+            for arc in &cycles[0].arcs {
+                let [lo, hi] = arc.start.root.position_bounds[0];
+                assert!(if right { lo > 0.5 } else { hi < 0.5 });
+            }
+        }
+    }
+}
+
+#[test]
+fn perpendicular_cuts_keep_both_new_caps_on_a_concave_solid() {
+    use brep_core::shell_thickness::planar_network;
+    let mut patches = Vec::new();
+    for (x, y) in [(0., 0.), (1., 0.), (0., 1.)] {
+        patches.push(
+            brep_core::cuboid([x, y, -1.], [x + 1., y + 1., 0.])
+                .unwrap()
+                .faces[1]
+                .surface
+                .clone(),
+        );
+    }
+    let prism =
+        planar_network::thicken(&patches, &[false; 3], 1., 1e-7, Default::default()).unwrap();
+    let body = solid::qualify(prism.model().clone(), policy())
+        .unwrap()
+        .into_solid()
+        .unwrap();
+    let stock = brep_core::cuboid([-1.; 3], [1.5, 1.5, 2.]).unwrap();
+    let planes = [0, 1].map(|axis| {
+        &stock
+            .faces
+            .iter()
+            .find(|f| {
+                f.surface
+                    .control_points
+                    .iter()
+                    .flatten()
+                    .all(|p| p[axis] == 1.5)
+            })
+            .unwrap()
+            .surface
+    });
+    let (trim, cycles, split) = body
+        .ruled_transverse_plane_regions(planes, [false, false], 1e-8, 100_000)
+        .unwrap()
+        .expect("two active perpendicular caps");
+    assert_eq!((cycles.len(), split), (2, 1));
+    assert_eq!(trim.bodies.len(), 1);
+    assert!(trim.shells[0].closed);
+    assert!(brep_topology::explorer::boundary_edges(&trim).is_empty());
+    let report = body
+        .partitioned_half_space_volume_bounds(
+            solid::VolumeLimits {
+                axis: 0,
+                origin: 1.5,
+                absolute_error: 0.01,
+                cells: 100_000,
+                spans: 200_000,
+                domain_cells: 200_000,
+                algebra: Default::default(),
+            },
+            false,
+            1,
+            1.5,
+            false,
+        )
+        .unwrap();
+    let [lo, hi] = report.positive_volume.expect(report.reason);
+    assert!(lo <= 2. && 2. <= hi && hi - lo <= 0.01);
+}
+
+#[test]
+fn two_section_planes_bound_material_edges_on_their_common_line() {
+    let roof = solid::qualify(ruled_roof::source(), policy())
+        .unwrap()
+        .into_solid()
+        .unwrap();
+    for (x, endpoints) in [(0.1, Some([0., 1.])), (0.5, None)] {
+        let segments = roof
+            .section_line_material([2, 0], [2.25, x], 100_000, 200_000)
+            .unwrap()
+            .expect("complete roof line census");
+        assert_eq!(segments.len(), usize::from(endpoints.is_some()));
+        if let Some(expected) = endpoints {
+            for (hit, y) in segments[0].iter().zip(expected) {
+                assert_eq!(hit.world[0], [x, x]);
+                assert_eq!(hit.world[2], [2.25; 2]);
+                assert!(hit.world[1][0] <= y && y <= hit.world[1][1]);
+            }
+            assert_ne!(segments[0][0].face, segments[0][1].face);
+        }
+    }
+    let stock = brep_core::cuboid([-3.; 3], [0.1, 6., 2.25]).unwrap();
+    let planes = [0, 2].map(|k| {
+        &stock
+            .faces
+            .iter()
+            .find(|f| {
+                f.surface
+                    .control_points
+                    .iter()
+                    .flatten()
+                    .all(|p| p[k] == [0.1, 6., 2.25][k])
+            })
+            .unwrap()
+            .surface
+    });
+    // Extend each finite carrier to cover the source in both tangent axes.
+    let mut xplane = planes[0].clone();
+    for p in xplane.control_points.iter_mut().flatten() {
+        if p[2] > 0. {
+            p[2] = 6.;
+        }
+    }
+    let mut zplane = planes[1].clone();
+    for p in zplane.control_points.iter_mut().flatten() {
+        if p[0] > 0. {
+            p[0] = 6.;
+        }
+    }
+    for planes in [[&zplane, &xplane], [&xplane, &zplane]] {
+        let network = roof
+            .section_line_network(planes, 1e-8, 100_000)
+            .unwrap()
+            .expect("linked section graph");
+        assert_eq!(network.segments.len(), 1);
+        for sides in [[true, true], [true, false], [false, true], [false, false]] {
+            let caps = network
+                .trimmed_cap_wires(sides)
+                .expect("closed mixed-edge cap loops");
+            for wires in &caps.wires {
+                assert_eq!(
+                    wires
+                        .iter()
+                        .flatten()
+                        .filter(|(edge, _)| *edge == solid::SectionWireEdge::CommonLine(0))
+                        .count(),
+                    1
+                );
+                assert!(wires.iter().all(|w| w.len() >= 3));
+            }
+            let traces = network.retained_traces(sides).expect("ordered split arcs");
+            for trace in &traces {
+                let endpoints = network.trace_endpoints(trace).expect("trimmed trace endpoint charts");
+                let cycle = &network.cycles[trace.plane][trace.cycle];
+                let arc = &cycle.arcs[trace.arc];
+                for (vertex, p) in trace.vertices.iter().zip(endpoints) {
+                    assert_eq!(p.face, arc.face);
+                    match *vertex {
+                        solid::SectionTraceVertex::CommonLine {segment, end} => {
+                            let hit = &network.segments[segment][end].endpoint;
+                            assert_eq!((p.world, p.uv), (hit.world, hit.uv));
+                        }
+                        solid::SectionTraceVertex::SourcePort {port, ..} => {
+                            assert_eq!(p.world, cycle.arcs[port].start.root.position_bounds);
+                            assert_eq!(p.uv, arc.face_uv[usize::from(port != trace.arc)]);
+                        }
+                    }
+                }
+            }
+            for end in [0, 1] {
+                let vertex = solid::SectionTraceVertex::CommonLine { segment: 0, end };
+                for plane in [0, 1] {
+                    assert_eq!(
+                        traces
+                            .iter()
+                            .filter(|t| t.plane == plane && t.vertices.contains(&vertex))
+                            .count(),
+                        1
+                    );
+                }
+            }
+        }
+        for port in &network.segments[0] {
+            for (i, &[cycle, arc]) in port.incidence.iter().enumerate() {
+                assert_eq!(network.cycles[i][cycle].arcs[arc].face, port.endpoint.face);
+            }
+        }
+    }
+    for (planes, above) in [
+        ([&zplane, &xplane], [true, false]),
+        ([&xplane, &zplane], [false, true]),
+    ] {
+        let (closed, _) = roof
+            .crossed_plane_boundary(planes, above, 1e-8, 100_000)
+            .unwrap()
+            .expect("capped left roof slice");
+        assert_eq!(closed.bodies.len(), 1);
+        assert!(closed.shells[0].closed);
+        assert!(brep_topology::explorer::boundary_edges(&closed).is_empty());
+        assert_eq!(
+            closed
+                .edges
+                .iter()
+                .filter(|e| matches!(e.curve, solid::PlaneCutEdge::CommonLine(_)))
+                .count(),
+            1
+        );
+    }
+    for (planes,above) in [([&zplane,&xplane],[true,true]),([&xplane,&zplane],[true,true])] {
+        let (closed,_)=roof.crossed_plane_boundary(planes,above,1e-8,100_000).unwrap().expect("cut lobe and independent lobe");
+        assert_eq!(closed.bodies.len(),2);
+        assert_eq!(closed.shells.len(),2);
+        assert!(closed.shells.iter().all(|s|s.closed));
+        assert!(brep_topology::explorer::boundary_edges(&closed).is_empty());
+        let counts:Vec<_>=closed.shells.iter().map(|s|s.faces.iter().flat_map(|f|&closed.loops[closed.faces[f.face].outer].coedges)
+            .filter(|c|matches!(closed.edges[c.edge].curve,solid::PlaneCutEdge::CommonLine(_))).count()).collect();
+        assert!(counts==[2,0] || counts==[0,2]);
+    }
+    // For 0 <= x <= 0.1 all roof heights exceed 2.25. Integrate
+    // (0.75 + y/8 - 5*x + 5*x*x) over [0,0.1] x [0,1].
+    let volume = roof
+        .partitioned_half_space_volume_bounds(
+            solid::VolumeLimits {
+                axis: 2,
+                origin: 2.25,
+                absolute_error: 0.003,
+                cells: 100_000,
+                spans: 200_000,
+                domain_cells: 200_000,
+                algebra: Default::default(),
+            },
+            true,
+            0,
+            0.1,
+            false,
+        )
+        .unwrap();
+    let [lo, hi] = volume.positive_volume.expect(volume.reason);
+    assert!(lo <= 139. / 2400. && 139. / 2400. <= hi && hi - lo <= 0.003);
+    // At x=0.5 the roof is below the cut for every y. This separator isolates
+    // the two shells. Bound each volume independently of the cap triangulation.
+    let area = |y: f64| {
+        let k = 0.75 + y / 8.;
+        let t = (1. - (1. - 4. * k / 5.).sqrt()) / 2.;
+        k * t - 2.5 * t*t + 5. * t*t*t / 3.
+    };
+    let lower: f64 = (0..1024).map(|i| area(i as f64 / 1024.) / 1024.).sum();
+    let upper = lower + (area(1.) - area(0.)) / 1024.;
+    for (strip, removed) in [([0.1, 0.5], 139./2400.), ([0.5, f64::INFINITY], 0.)] {
+        let report = roof.half_space_strip_volume_bounds(solid::VolumeLimits {
+            axis: 2, origin: 2.25, absolute_error: 0.003,
+            cells: 100_000, spans: 200_000, domain_cells: 200_000, algebra: Default::default(),
+        }, true, 0, strip).unwrap();
+        let [lo, hi] = report.positive_volume.expect(report.reason);
+        assert!(lo <= lower - removed && upper - removed <= hi && hi-lo <= 0.003);
+    }
+    let hollow = solid::qualify(two_hole_prism::source(5., 3., 4.), policy())
+        .unwrap()
+        .into_solid()
+        .unwrap();
+    let segments = hollow
+        .section_line_material([0, 2], [1.5, 0.25], 100_000, 200_000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(segments.len(), 2);
+    for (hit, y) in segments.iter().flatten().zip([0., 1., 2., 5.]) {
+        assert!(hit.world[1][0] <= y && y <= hit.world[1][1]);
+    }
+}
+
+#[path = "../../nurbs-core/tests/support/mixed_open_closed.rs"]
+mod mixed_material_fixture;
+#[path = "../examples/support/fiber_cut_fixture.rs"]
+mod mixed_sheet_fixture;
+
+#[test]
+fn mixed_graph_regions_check_entire_target_solid() {
+    use brep_core::face_cut;
+    use nurbs_core::ss_intersection as ss;
+    let (graph, _) = mixed_material_fixture::curved_arc_and_oval();
+    let sheet = mixed_sheet_fixture::sheet(graph);
+    let make = |depth| {
+        solid::qualify(
+            brep_core::cuboid([0., 0., depth], [3., 3., 0.]).unwrap(),
+            policy(),
+        )
+        .unwrap()
+        .into_solid()
+        .unwrap()
+    };
+    let deep = make(-40.);
+    let shallow = make(-1.);
+    let pair =
+        ss::FiberSources::new(&sheet.faces[0].surface, &deep.model().faces[1].surface).unwrap();
+    let ss::QualifiedSurfaceIntersection::SeparatedOpenAndClosed(owner) =
+        ss::construct_qualified_ss_branches(&pair, Default::default()).unwrap()
+    else {
+        panic!("missing mixed arrangement")
+    };
+    let daughters = face_cut::mixed_face_contours(&sheet, 0, &owner, 0, 64)
+        .unwrap()
+        .into_faces_automatic()
+        .unwrap();
+    let directions = [[0., 0., 1.], [0.2, 0.1, 1.]];
+    let inside = daughters
+        .material_in_solid(&deep, 1, &directions, Default::default())
+        .unwrap();
+    assert_eq!(inside, [false, true, true]);
+    assert!(
+        daughters
+            .material_in_solid(&shallow, 1, &directions, Default::default())
+            .is_err()
+    );
+    assert_eq!(
+        daughters
+            .additional_target_faces(&shallow, 1, 100000)
+            .unwrap(),
+        [0]
+    );
+    let cuts = daughters
+        .section_crossings(&shallow, 1, 0, 0.5, 100000, 100000)
+        .unwrap();
+    assert_eq!(cuts.len(), 2);
+    let (face, report) = &cuts[0];
+    assert_eq!(*face, 0);
+    assert!(
+        report.complete,
+        "unresolved section: {:?}",
+        report.unresolved
+    );
+    assert_eq!(report.roots.len(), 3);
+    for root in &report.roots {
+        assert!(root.position_bounds[2][0] <= -1. && -1. <= root.position_bounds[2][1]);
+    }
+    let section = daughters
+        .material_section(&shallow, 1, 0, 0.5, &directions, Default::default())
+        .unwrap();
+    assert_eq!(section.cuts.len(), 6);
+    assert_eq!(
+        section.interval_inside,
+        [false, true, false, true, false, true, false]
+    );
+    let offset = daughters
+        .material_section(&shallow, 1, 0, 0.125, &directions, Default::default())
+        .unwrap();
+    assert_eq!(offset.cuts.len(), 2);
+    assert_eq!(offset.interval_inside, [false, true, false]);
+    let linked = daughters
+        .link_material_sections(&shallow, 1, 0, [0.49, 0.5], &directions, Default::default())
+        .unwrap();
+    assert_eq!(linked.links.len(), 6);
+    for link in &linked.links {
+        assert_eq!(link.cuts[0], link.cuts[1]);
+        link.fiber.reverify().unwrap();
+    }
+    let transition = daughters
+        .link_material_sections(
+            &shallow,
+            1,
+            0,
+            [0.125, 0.5],
+            &directions,
+            Default::default(),
+        )
+        .unwrap();
+    assert_eq!(transition.sections[0].cuts.len(), 2);
+    assert_eq!(transition.sections[1].cuts.len(), 6);
+    assert_eq!(transition.links.len(), 2);
+    for face in [0, 1] {
+        let covered = linked.face_band_coverage(face, Default::default()).unwrap();
+        assert!(covered.coverage().is_some(), "{:?}", covered.report());
+        covered.coverage().unwrap().reverify().unwrap();
+        assert!(
+            transition
+                .face_band_coverage(face, Default::default())
+                .unwrap()
+                .coverage()
+                .is_none()
+        );
+    }
+    let band = |axis, stations| {
+        daughters
+            .link_material_sections(&shallow, 1, axis, stations, &directions, Default::default())
+            .unwrap()
+    };
+    for (face, y, x) in [
+        (1, [0.339, 0.342], [0.61, 0.725]),
+        (1, [0.658, 0.661], [0.61, 0.725]),
+        (0, [0.4499, 0.45], [0.683, 0.700]),
+        (0, [0.55, 0.5501], [0.683, 0.700]),
+    ] {
+        let flanks = band(0, y);
+        let cross = band(1, x);
+        let turns = flanks.turns_through(&cross, face, 100000).unwrap();
+        assert_eq!(
+            turns.len(),
+            1,
+            "face {face}, stations {y:?}, flanks {}, transverse {}",
+            flanks.links.len(),
+            cross.links.len()
+        );
+        for join in &turns[0].joins {
+            join.reverify().unwrap();
+        }
+    }
+    let mut cycles = Vec::new();
+    for face in [0, 1] {
+        let cycle = daughters
+            .discover_section_cycle(
+                &shallow,
+                1,
+                face,
+                0,
+                [0.125, 0.5, 0.875],
+                &directions,
+                Default::default(),
+            )
+            .unwrap();
+        let wire = cycle.to_root_wire(Default::default()).unwrap();
+        wire.reverify().unwrap();
+        assert_eq!(
+            ss::qualify_original_ss_winding(&wire, 0, [0.69, 0.5], Default::default())
+                .unwrap()
+                .winding()
+                .abs(),
+            1
+        );
+        assert_eq!(
+            ss::qualify_original_ss_winding(&wire, 0, [0.3, 0.5], Default::default())
+                .unwrap()
+                .winding(),
+            0
+        );
+        for turn in cycle.turns() {
+            for proof in &turn.turn.joins {
+                proof.reverify().unwrap();
+            }
+        }
+        for side in cycle.sides() {
+            assert!(!side.is_empty());
+            for l in side {
+                l.fiber.reverify().unwrap();
+            }
+        }
+        cycles.push(cycle);
+    }
+    let regions = face_cut::MixedCycleRegions::assemble(&cycles, Default::default()).unwrap();
+    assert_eq!(regions.parents(), [Some(1), None]);
+    assert_eq!(regions.region_at([0.69, 0.5]).unwrap(), Some(0));
+    assert_eq!(regions.region_at([0.56, 0.5]).unwrap(), Some(1));
+    assert_eq!(regions.region_at([0.3, 0.5]).unwrap(), None);
+    let lobe = regions
+        .capped_annulus_from_target(1, 0, &shallow)
+        .unwrap();
+    lobe.reverify().unwrap();
+    assert_eq!(lobe.topology().faces.len(), 3);
+    assert_eq!(lobe.topology().faces[2].holes.len(), 1);
+    assert!(lobe.topology().shells[0].closed);
+    let volume = std::sync::Arc::new(lobe)
+        .signed_trim_flux(brep_core::root_model::RootShellFluxLimits {
+            axis: 2,
+            origin: 0.,
+            max_cells: 512,
+            max_spans: 1000000,
+            max_depth: 12,
+            winding: Default::default(),
+        })
+        .unwrap();
+    let [lo, hi] = volume.signed_bounds;
+    // On [1.5,2.5] x [1,2], this component has thickness clamp(-z,0,1).
+    // Both partial derivatives of z have magnitude <7 on the square;
+    // clipping preserves this Lipschitz bound. The midpoint error is <=7/n.
+    let n = 512;
+    let mut reference = 0.;
+    for i in 0..n {
+        for j in 0..n {
+            let x = 1.5 + (i as f64 + 0.5) / n as f64;
+            let y = 1. + (j as f64 + 0.5) / n as f64;
+            let h =
+                3. * (x - 0.5 - y * (3. - y) / 32.) * ((x - 2.).powi(2) + (y - 1.5).powi(2) - 0.25);
+            reference += (-h).clamp(0., 1.);
+        }
+    }
+    reference /= (n * n) as f64;
+    let error = 7. / n as f64 + 1e-9;
+    assert!(
+        lo > 0. && hi - lo < 0.15 && lo <= reference - error && reference + error <= hi,
+        "flux interval {lo}..{hi}"
+    );
+    let hollow = |lo, hi| {
+        let cavity = brep_core::cuboid(lo, hi).unwrap();
+        let cut =
+            brep_core::minkowski3d::curved::certify_enclosed_difference(deep.model(), &cavity, 0)
+                .unwrap()
+                .into_model();
+        solid::qualify(cut, policy()).unwrap().into_solid().unwrap()
+    };
+    let remote = hollow([1., 1., -35.], [2., 2., -30.]);
+    let near = hollow([1., 1., -3.], [2., 2., -1.]);
+    assert_eq!(remote.model().bodies[0].inner_shells.len(), 1);
+    assert_eq!(
+        daughters
+            .material_in_solid(&remote, 1, &directions, Default::default())
+            .unwrap(),
+        inside
+    );
+    assert!(
+        daughters
+            .material_in_solid(&near, 1, &directions, Default::default())
+            .is_err()
+    );
+    // The bottom lies within the original control hull (minimum pole below -14)
+    // but below the entire curved patch. Subdivision proves the separation.
+    let closer = make(-12.);
+    assert_eq!(
+        daughters
+            .material_in_solid(&closer, 1, &directions, Default::default())
+            .unwrap(),
+        inside
+    );
+    use solid::{
+        BooleanFaceDisposition::{Discard, Keep, Reverse},
+        BooleanMaterialOp::*,
+        BooleanSourceSide::First,
+    };
+    for (op, expected) in [
+        (Union, [Keep, Discard, Discard]),
+        (Intersection, [Discard, Keep, Keep]),
+        (Difference, [Keep, Discard, Discard]),
+        (Xor, [Keep, Reverse, Reverse]),
+    ] {
+        assert_eq!(inside.map(|v| op.face_disposition(First, v)), expected);
+    }
+}
+
+#[path = "support/mixed_graph_solid.rs"]
+mod mixed_graph_solid;
+
+#[test]
+fn mixed_arc_and_oval_graph_bounds_closed_material() {
+    let (roof, _) = mixed_material_fixture::curved_arc_and_oval();
+    let body = mixed_graph_solid::below(&roof);
+    assert_eq!(body.faces[1].surface, roof);
+    let audit=solid::qualify(body,policy()).unwrap();
+    let source = audit.into_solid().expect("Graph with a flat floor must enclose material");
+    let target = solid::qualify(brep_core::cuboid([0.,0.,-1.], [3.,3.,0.]).unwrap(), policy())
+        .unwrap().into_solid().unwrap();
+    let (faces, owner) = brep_core::mixed_root_model::QualifiedInteriorSsCensus::discover_mixed_pair_between(
+        [&source, &target], Default::default(), 12,
+    ).unwrap();
+    assert_eq!(faces[0], 1);
+    assert!(faces[1] <= 1);
+    owner.reverify().unwrap();
+    let [a,b] = [0,1].map(|side| {
+        let model = [source.model(), target.model()][side];
+        brep_core::face_cut::mixed_face_contours(model, faces[side], &owner, side, 64)
+            .unwrap().into_faces_automatic().unwrap()
+    });
+    let rays = [[0.,0.,1.],[1.,0.317,0.173],[0.239,1.,0.419]];
+    let selected = b.material_in_solid(&source, faces[0], &rays, Default::default()).unwrap();
+    let cap = &target.model().faces[faces[1]].surface;
+    let mut visited = [false; 3];
+    for (x,y) in [(0.1875,1.5),(1.125,1.5),(2.0625,1.5),(2.625,1.5)] {
+        let uv = if faces[1] == 1 {[x/3.,y/3.]} else {[y/3.,x/3.]};
+        let world = cap.evaluate(uv[0],uv[1]).unwrap().point;
+        assert_eq!([world[0],world[1]], [x,y]);
+        let height = 3.*(x-0.5-y*(3.-y)/32.)*((x-2.)*(x-2.)+(y-1.5)*(y-1.5)-0.25);
+        let region = b.contours.region_at(uv,64).unwrap();
+        let id = b.faces.iter().position(|f| f.region == region).unwrap();
+        assert_eq!(selected[id], height > world[2]);
+        visited[id] = true;
+    }
+    assert_eq!(visited,[true; 3]);
+    let planes = a.coplanar_port_neighbours(&b, [0,0], 4096).unwrap();
+    for end in planes {
+        assert_eq!(end.charts[0].retained_axes, end.charts[1].retained_axes);
+        assert_eq!(end.charts[0].omitted_axis, 1);
+        for (port, model) in end.ports.iter().zip([source.model(), target.model()]) {
+            assert_eq!(model.loops[port.wire].coedges[port.coedge].edge, port.edge);
+        }
+    }
+    let assembly = a.join_intersection_walls_to_cap(&b, &source, [0,0], 1e-7, 4096, 4096, &rays, Default::default()).unwrap();
+    assert_eq!(assembly.cap_inside, selected);
+    let (lower_arc,order) = assembly.trace_opposite_cap().unwrap();
+    lower_arc.reverify().unwrap();
+    let mut discovery = nurbs_core::ss_intersection::ClosedSSBuildLimits::default();
+    discovery.max_repairs = 128;
+    discovery.max_charts = 192;
+    discovery.seed_steps = 32;
+    discovery.proposal_rectangles = 250_000;
+    discovery.coverage.max_cells = 65_536;
+    discovery.coverage.max_rectangles = 100_000;
+    discovery.coverage.max_depth = 32;
+    discovery.components.max_bridges = 191;
+    let trimmed = assembly.trim_opposite_cap(&source,&target,discovery,100_000).unwrap();
+    let strip=assembly.intersection_roof_strip(&trimmed,&target,&rays,Default::default()).unwrap();
+    // Each crossing is identified by its wall and cap. Follow the directed
+    // uses independently of the kernel's choice of starting edge.
+    let endpoints = strip.boundary.each_ref().map(|edge| {
+        use brep_core::face_cut::MixedRoofEdge::*;
+        let (mut ends, reverse) = match edge {
+            CapArc {opposite:false,reversed} => ([(0,false),(1,false)],*reversed),
+            CapArc {opposite:true,reversed} => ([(order[0],true),(order[1],true)],*reversed),
+            OriginalRim {wall,edge,reversed} => {
+                let w=&strip.walls[*wall];
+                assert_eq!(*edge,w.stations.crossings[0].edges[0]);
+                ([(*wall,w.branch_station!=0),(*wall,w.branch_station!=1)],*reversed)
+            }
+        };
+        if reverse {ends.reverse();}
+        ends
+    });
+    for i in 0..4 { assert_eq!(endpoints[i][1],endpoints[(i+1)%4][0]); }
+    use num_traits::ToPrimitive;
+    for fraction in [0.,0.25,0.5,0.75,1.] {
+        let top=strip.primary.open_parameter_bounds_at(fraction,96).unwrap();
+        let bottom=strip.opposite.station(fraction,96).unwrap();
+        let x=1.5*(top[0][0].to_f64().unwrap()+bottom[0][0].to_f64().unwrap());
+        let y=3.*top[1][0].to_f64().unwrap();
+        let height=3.*(x-0.5-y*(3.-y)/32.)*((x-2.).powi(2)+(y-1.5).powi(2)-0.25);
+        assert!((-1. .. 0.).contains(&height));
+    }
+    let sewn=assembly.sew_intersection_shell(&b,&trimmed,&target,&rays,Default::default()).unwrap();
+    assert_eq!(sewn.faces.len(),7);
+    let source_cut=assembly.sew_source_difference_shell(&b,&trimmed,&target,&rays,Default::default()).unwrap();
+    assert_eq!(source_cut.components.len(),2);
+    let union=assembly.sew_union_shell(&b,&trimmed,&target,&rays,Default::default()).unwrap();
+    let outer=union.union_outer_component.unwrap();
+    assert_eq!(union.components.len(),2);
+    let pocket=&union.components[1-outer];
+    assert_eq!(pocket.len(),2);
+    // The pocket is sealed by the lower cap and the roof disk under it.
+    let pocket_sources: std::collections::BTreeSet<_>=pocket.iter().map(|&i|
+        (union.faces[i].operand,union.faces[i].face)).collect();
+    assert_eq!(pocket_sources,[(0,faces[0]),(1,0)].into_iter().collect());
+    let xor=assembly.sew_xor_shells(&b,&trimmed,&target,&rays,Default::default()).unwrap();
+    assert_eq!(xor.components.len(),4);
+    for (is_xor, expected) in [(false,49077./160.+9.-7.12625),(true,49077./160.+9.-2.*7.12625)] {
+        let [lo,hi]=assembly.combined_volume_bounds(0.01,1_000_000,is_xor).unwrap();
+        assert!(lo<=expected && expected<=hi && hi-lo<=0.01);
+    }
+    let exterior_volume=assembly.source_difference_volume_bounds(0.01,262144).unwrap();
+    assert!(exterior_volume[0]<=49077./160.-7.12625 && exterior_volume[1]>=49077./160.-7.12625);
+    let wall_patches = assembly.exterior_planar_walls(1e-8,4096).unwrap();
+    assert_eq!(wall_patches.len(),8);
+    for patch in &wall_patches {
+        for (i,e) in patch.boundary.iter().enumerate() {
+            assert_eq!(e.ends[1],patch.boundary[(i+1)%patch.boundary.len()].ends[0]);
+        }
+    }
+    let exterior = assembly.exterior_roof_regions(&trimmed,&target,&rays,Default::default()).unwrap();
+    let mut visited = [[false;3];2];
+    for i in 0..31 {
+        for j in 0..3 {
+            let uv = [(i as f64+0.3)/31.,(j as f64+0.41)/3.];
+            let h = roof.evaluate(uv[0],uv[1]).unwrap().point[2];
+            let mut kept = 0;
+            for (side,(faces,selected)) in exterior.iter().enumerate() {
+                let region = faces.contours.region_at(uv,64).unwrap();
+                let index = faces.faces.iter().position(|f| f.region==region).unwrap();
+                visited[side][index]=true;
+                kept += usize::from(selected[index]);
+            }
+            assert_eq!(kept,usize::from(h < -1. || h > 0.));
+        }
+    }
+    assert_eq!(visited,[[true;3];2]);
+    let difference = assembly.sew_target_difference_shell(&b,&trimmed,&target,&rays,Default::default()).unwrap();
+    assert_eq!(difference.components.len(),2);
+    let difference_volume = assembly.target_difference_volume_bounds(0.01,65_536).unwrap();
+    assert!(difference_volume[0] <= 9.-7.12625 && difference_volume[1] >= 9.-7.12625);
+    let volume=assembly.intersection_volume_bounds(0.01,65_536).unwrap();
+    assert!(7.11689<=volume[0] && volume[0]<=7.12625 && volume[1]>=7.12625 && volume[1]<=7.13559,
+        "full clipped graph volume {volume:?}");
+    let euler = sewn.vertex_count as isize - sewn.edge_count as isize
+        + sewn.faces.iter().map(|f|2-f.loops.len() as isize).sum::<isize>();
+    assert_eq!(euler,0,"The through-hole gives the connected shell genus one");
+    let uncut=assembly.uncut_intersection_walls(4096).unwrap();
+    assert_eq!(uncut.len(),2);
+    for wall in uncut {
+        let x=target.model().faces[wall.target_face].surface.control_points[0][0][0];
+        assert_eq!(wall.retained,x==3.);
+    }
+    let patch=assembly.intersection_roof_annulus(&trimmed,&target,&rays,Default::default()).unwrap();
+    assert_eq!((patch.outer,patch.hole),(0,1));
+    let [u,v]=patch.witness;
+    let z=source.model().faces[faces[0]].surface.evaluate(u,v).unwrap().point[2];
+    assert!(z > -1. && z < 0.);
+    assert_eq!(trimmed.hole_in_path, trimmed.retained_path);
+    assert!(!trimmed.retain_disk);
+    assert_eq!(trimmed.wall_ends, order);
+    trimmed.oval.reverify().unwrap();
+    let (complete, swapped) = lower_arc.complete_partition(discovery).unwrap();
+    assert!(swapped);
+    assert_eq!(complete.closed_branches().branches().len(), 1);
+    let oval = nurbs_core::ss_intersection::order_closed_fiber_cycle(
+        complete.closed_branches(),0,Default::default(),
+    ).unwrap().to_second_transposed_wire(lower_arc.source(),Default::default()).unwrap();
+    assert_eq!(oval.edges()[0].curve().source().second(), &target.model().faces[0].surface);
+    oval.reverify().unwrap();
+    for (uv, expected_inside, inside_oval) in [
+        ([0.0625, 0.5],false,false), ([0.375,0.5],true,false),
+        ([0.6875,0.5],false,true), ([0.875,0.5],true,false),
+    ] {
+        assert_eq!(!complete.on_positive_side_of_other(1,uv).unwrap(),expected_inside);
+        let winding = nurbs_core::ss_intersection::qualify_original_ss_winding(&oval,1,[uv[1],uv[0]],Default::default()).unwrap();
+        assert_eq!(winding.winding()!=0,inside_oval);
+    }
+    assert_ne!(order[0],order[1]);
+    for e in &assembly.opposite_rim[assembly.inside_opposite_rim] {
+        for node in e.nodes {
+            if let brep_core::face_cut::WallNode::Vertex(id) = node {
+                assert_eq!(target.model().vertices[id].point[0], 3.);
+                assert_eq!(target.model().vertices[id].point[2], -1.);
+            }
+        }
+    }
+    let midpoint=lower_arc.station(0.5,96).unwrap();
+    assert_eq!(midpoint[0],midpoint[3]);
+    assert_eq!(midpoint[1],midpoint[2]);
+    for port in &assembly.opposite_ports {
+        assert_eq!(port.face, 0);
+        assert_eq!(target.model().loops[port.wire].coedges[port.coedge].edge, port.edge);
+        assert_eq!(port.uv[0][0], port.uv[0][1]); // y is U on the bottom cap
+        assert!(port.uv[1][0] > num_rational::BigRational::from_integer(0.into()) && port.uv[1][1] < num_rational::BigRational::from_integer(1.into()));
+    }
+    for (partition, join) in assembly.walls.into_iter().zip(assembly.joins) {
+        assert!(selected[join.cap_daughter] && partition.inside_source_face[join.wall_loop]);
+        assert_eq!(partition.loops[join.wall_loop][join.wall_use].operand, 1);
+        assert_ne!(partition.inside_source_face[0], partition.inside_source_face[1]);
+        let retained = &partition.loops[usize::from(!partition.inside_source_face[0])];
+        for edge in retained {
+            for node in edge.nodes {
+                if let brep_core::face_cut::WallNode::Vertex(id) = node {
+                    assert_eq!(target.model().vertices[id].point[0], 3.);
+                }
+            }
+        }
+        let station = &partition.stations.crossings[partition.branch_station];
+        assert!(target.model().loops[target.model().faces[faces[1]].outer].coedges.iter()
+            .any(|c| c.edge == station.edges[1]));
+        for walk in &partition.loops {
+            assert_eq!(walk.len(), 4);
+            assert_eq!(walk.iter().filter(|e| e.operand == 0).count(), 1);
+            assert_eq!(walk.last().unwrap().nodes[1], walk[0].nodes[0]);
+        }
+        let intervals = partition.stations;
+        assert_eq!(intervals.inside_face, [false,true,false]);
+        let hits = intervals.crossings;
+        assert_eq!(hits.len(), 2);
+        assert_ne!(hits[0].edges[1], hits[1].edges[1]);
+    }
+    for (daughters, model) in [(a,source.model()), (b,target.model())] {
+        assert_eq!(daughters.into_shell(0).unwrap().faces.len(), model.faces.len() + 2);
+    }
+}
+
+#[test]
+fn periodic_cylinder_half_cut_material_is_invariant_under_half_turn_of_seam() {
+    let source = full_periodic_cylinder::source();
+    let shifted = brep_core::transform::affine(&source, [
+        [-1., 0., 0., 0.], [0., -1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.],
+    ]).unwrap();
+    let cutter = brep_core::cuboid([0., -2., -1.], [2., 2., 3.]).unwrap();
+    for (seam, cylinder) in [("positive x", &source), ("negative x", &shifted)] {
+        for (op, sign) in [("intersection", 1.), ("difference", -1.)] {
+            let result = brep_core::operations::boolean(cylinder, &cutter, op)
+                .unwrap_or_else(|err| panic!("{seam} {op}: {err}"));
+            let body = solid::qualify(result, policy()).unwrap().into_solid().unwrap();
+            body.reverify().unwrap();
+            let volume = body.volume_bounds(solid::VolumeLimits {
+                axis: 2, origin: 1., absolute_error: 0.06, cells: 100_000,
+                spans: 200_000, domain_cells: 200_000, algebra: Default::default(),
+            }).unwrap();
+            let [lo, hi] = volume.positive_volume.expect(volume.reason);
+            assert!((lo..=hi).contains(&std::f64::consts::PI) && hi - lo <= 0.06,
+                "{seam} {op}: {lo}..{hi}");
+            for x in [-0.875, 0.875] {
+                for y in [-0.125, 0.125] {
+                    let hit = body.classify_point([x, y, 1.], &[[0., 0., 1.]], 10_000, 100_000).unwrap();
+                    assert_eq!(hit.parity, Some(x * sign > 0.), "{seam} {op}: ({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn capped_half_cylinder_keeps_material_between_original_rim_and_new_section() {
+    let source = full_periodic_cylinder::source();
+    let cutter = brep_core::cuboid([0., -2., -1.], [2., 2., 1.]).unwrap();
+    for sign in [1., -1.] {
+        let cylinder = brep_core::transform::affine(&source, [
+            [sign, 0., 0., 0.], [0., sign, 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.],
+        ]).unwrap();
+        let result = brep_core::operations::boolean(&cylinder, &cutter, "intersection").unwrap();
+        let body = solid::qualify(result, policy()).unwrap().into_solid().unwrap();
+        body.reverify().unwrap();
+        let volume = body.volume_bounds(solid::VolumeLimits {
+            axis: 2, origin: 0., absolute_error: 0.06, cells: 100_000,
+            spans: 200_000, domain_cells: 200_000, algebra: Default::default(),
+        }).unwrap();
+        let [lo, hi] = volume.positive_volume.expect(volume.reason);
+        assert!((lo..=hi).contains(&std::f64::consts::FRAC_PI_2) && hi-lo <= 0.06);
+        for y in [-0.125, 0.125] {
+            for (x,z,expected) in [(0.875,0.5,true),(-0.875,0.5,false),(0.875,1.5,false)] {
+                let point = [x,y,z];
+                let hit = body.classify_point(point, &[[0.,0.,1.]], 10_000, 100_000).unwrap();
+                assert_eq!(hit.parity, Some(expected), "seam {sign}, point {point:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn short_ruled_operand_extends_past_opposite_hull_before_cap_trim() {
+    let [base, transverse] = full_periodic_cylinder::orthogonal_cylinders();
+    let finite = brep_core::transform::affine(&base, [
+        [1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,0.0625,1.], [0.,0.,0.,1.],
+    ]).unwrap();
+    let cut = brep_core::operations::intersect_with_algebraic_cap(&finite, &transverse, 1e-8, 100_000)
+        .unwrap().expect("thin cap intersects the transverse solid");
+    let volume = cut.volume_bounds(solid::VolumeLimits {
+        axis: 0, origin: 0., absolute_error: 0.06, cells:100_000, spans:200_000,
+        domain_cells:200_000, algebra:Default::default(),
+    }).unwrap();
+    let c = 0.875_f64;
+    let r = (1. - c*c).sqrt();
+    let reference = 2.*r.powi(3)/3. + 2.*r - 2.*c*c.acos();
+    let [lo,hi] = volume.positive_volume.expect(volume.reason);
+    assert!(lo > 0. && (lo..=hi).contains(&reference) && hi-lo <= 0.06);
+}
+
+#[test]
+fn unequal_cylinder_implicit_branch_crosses_the_periodic_seam() {
+    use nurbs_core::ss_intersection as ss;
+    let [a,b] = full_periodic_cylinder::orthogonal_cylinders();
+    let a = brep_core::transform::affine(&a, [
+        [1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,0.5,1.25], [0.,0.,0.,1.],
+    ]).unwrap();
+    let b = brep_core::transform::affine(&b, [
+        [1.,0.,0.,0.], [0.,0.75,0.,0.], [0.,0.,0.75,0.], [0.,0.,0.,1.],
+    ]).unwrap();
+    let source = ss::FiberSources::new(&a.faces[0].surface, &b.faces[0].surface).unwrap();
+    // At (1,0,3/4), the first wall crosses its seam and the second
+    // wall crosses an internal rational knot. Certify both shores together.
+    let chart = [[-0.01,0.01],[0.24,0.26],[1.965,2.035],[0.74,0.76]];
+    let fiber = source.certify_quotient(chart, ss::FiberAxis::FirstU, Default::default())
+        .unwrap().into_fiber().expect("regular implicit wall intersection across seam");
+    let curve = std::sync::Arc::new(ss::OriginalSsRootCurve::from_quotient(fiber));
+    let station = ss::OriginalSsRootPoint::new(curve, 0.).unwrap();
+    let enclosure = station.enclose(Default::default()).unwrap();
+    for (bounds, exact) in enclosure.world.iter().zip([1.,0.,0.75]) {
+        assert!(bounds[0] <= exact && exact <= bounds[1]);
+    }
+}
+
+#[test]
+fn unequal_transverse_cylinders_sew_implicit_edges_to_cap_and_bound_volume() {
+    let [a,b] = full_periodic_cylinder::orthogonal_cylinders();
+    let a = brep_core::transform::affine(&a, [
+        [1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,0.5,1.25], [0.,0.,0.,1.],
+    ]).unwrap();
+    let b = brep_core::transform::affine(&b, [
+        [1.,0.,0.,0.], [0.,0.75,0.,0.], [0.,0.,0.75,0.], [0.,0.,0.,1.],
+    ]).unwrap();
+    let body = brep_core::operations::intersect_capped_transverse_profiles(&a,&b,0.002)
+        .unwrap().expect("closed implicit profile boundary");
+    let t=body.topology();
+    assert_eq!((t.bodies.len(),t.shells.len(),t.faces.len(),t.edges.len(),t.vertices.len()),(1,1,4,6,4));
+    assert!(t.shells[0].closed && t.bodies[0].inner_shells.is_empty());
+    let mut uses = vec![[0;2];t.edges.len()];
+    for usage in &t.shells[0].faces {
+        for c in &t.loops[t.faces[usage.face].outer].coedges {
+            uses[c.edge][usize::from(c.reversed ^ usage.reversed)]+=1;
+        }
+    }
+    assert!(uses.iter().all(|u| *u==[1,1]));
+    for (id,e) in t.edges.iter().enumerate() {
+        for (clock,&v) in [0.,1.].into_iter().zip(&e.vertices) {
+            let point=body.edge_point_bounds(id,clock).unwrap();
+            for (a,b) in point.iter().zip(t.vertices[v].point) {
+                assert!(a[0]<=b[1] && b[0]<=a[1], "edge {id}, vertex {v}");
+                assert!(a[1]-a[0]<1e-7);
+            }
+        }
+    }
+    for (id, x) in [(4,1.),(5,-1.)] {
+        let mid=body.edge_point_bounds(id,0.5).unwrap();
+        for (d,v) in mid.iter().zip([x,0.,0.75]) { assert!(d[0]<=v && v<=d[1]); }
+    }
+    use brep_core::operations::ProfileMaterial as M;
+    let va = 2.*std::f64::consts::PI;
+    let vb = 2.25*std::f64::consts::PI;
+    let vi = 0.96955;
+    for (left,op,right,expected,bodies) in [
+        (M::VERTICAL,"union",M::TRANSVERSE,va+vb-vi,1),
+        (M::VERTICAL,"difference",M::TRANSVERSE,va-vi,1),
+        (M::TRANSVERSE,"difference",M::VERTICAL,vb-vi,1),
+        (M::VERTICAL,"xor",M::TRANSVERSE,va+vb-2.*vi,2),
+        (M::COMMON,"union",M::VERTICAL,va,1),
+        (M::COMMON,"union",M::TRANSVERSE,vb,1),
+        (M::COMMON,"difference",M::VERTICAL,0.,0),
+    ] {
+        let mask=left.boolean(right,op).unwrap();
+        let out=body.select_material(mask,0.005).unwrap();
+        assert_eq!(out.topology.bodies.len(),bodies);
+        let [lo,hi]=out.volume_bounds;
+        assert!(lo<=expected && expected<=hi && hi-lo<=0.005,"{op} {lo} {hi}");
+        let mut uses=vec![[0;2];out.topology.edges.len()];
+        for shell in &out.topology.shells {
+            assert!(shell.closed);
+            for usage in &shell.faces {
+                for c in &out.topology.loops[out.topology.faces[usage.face].outer].coedges {
+                    uses[c.edge][usize::from(c.reversed ^ usage.reversed)]+=1;
+                }
+            }
+        }
+        assert!(uses.iter().all(|pair| *pair==[1,1]));
+        for (point,cell) in [([0.,0.,1.5],1),([1.5,0.,0.],2),([0.,0.,0.5],4),([3.,0.,0.],0)] {
+            assert_eq!(body.material_contains(mask,point).unwrap(),Some(mask.bits() & cell !=0));
+        }
+    }
+    let [lo,hi]=body.volume_bounds();
+    assert!(lo<=0.96950493 && 0.96959042<=hi && hi-lo<=0.002, "volume {lo}..{hi}");
 }

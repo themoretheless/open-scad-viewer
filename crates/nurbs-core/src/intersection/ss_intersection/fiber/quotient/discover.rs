@@ -37,17 +37,35 @@ pub struct QuotientDiscoveryReport {
 }
 pub struct QuotientDiscoveryResult {
     report: QuotientDiscoveryReport,
-    coverage: Option<QualifiedQuotientCoverage>,
+    geometry: DiscoveredCharts,
+}
+enum DiscoveredCharts {
+    Complete(QualifiedQuotientCoverage),
+    Local(Vec<QualifiedQuotientFiber>),
 }
 impl QuotientDiscoveryResult {
+    /// Independently certified local root graphs, also available when the
+    /// product census is incomplete. Different graphs can cover the same branch.
+    pub fn charts(&self) -> &[QualifiedQuotientFiber] {
+        match &self.geometry {
+            DiscoveredCharts::Complete(coverage) => coverage.fibers(),
+            DiscoveredCharts::Local(charts) => charts,
+        }
+    }
     pub fn report(&self) -> &QuotientDiscoveryReport {
         &self.report
     }
     pub fn coverage(&self) -> Option<&QualifiedQuotientCoverage> {
-        self.coverage.as_ref()
+        match &self.geometry {
+            DiscoveredCharts::Complete(coverage) => Some(coverage),
+            DiscoveredCharts::Local(_) => None,
+        }
     }
     pub fn into_coverage(self) -> Option<QualifiedQuotientCoverage> {
-        self.coverage
+        match self.geometry {
+            DiscoveredCharts::Complete(coverage) => Some(coverage),
+            DiscoveredCharts::Local(_) => None,
+        }
     }
 }
 struct Work {
@@ -84,7 +102,7 @@ fn normalized(source: &FiberSources, p: [f64; 4]) -> [f64; 4] {
     let n = natural(source);
     std::array::from_fn(|k| (p[k] - n[k][0]) / (n[k][1] - n[k][0]))
 }
-fn interior_seed(source: &FiberSources, k: usize, index: usize) -> f64 {
+fn interior_seeds(source: &FiberSources, k: usize) -> [f64; 3] {
     let s = if k < 2 {
         source.first()
     } else {
@@ -98,9 +116,18 @@ fn interior_seed(source: &FiberSources, k: usize, index: usize) -> f64 {
     let spans = (p..n)
         .filter(|&i| knots[i] < knots[i + 1])
         .collect::<Vec<_>>();
-    let at = spans[((2 * index + 1) * spans.len() / 6).min(spans.len() - 1)];
-    let point = knots[at] * 0.5 + knots[at + 1] * 0.5;
-    (point - knots[p]) / (knots[n] - knots[p])
+    let chosen: [usize; 3] = std::array::from_fn(|index| {
+        spans[((2 * index + 1) * spans.len() / 6).min(spans.len() - 1)]
+    });
+    std::array::from_fn(|index| {
+        let span = chosen[index];
+        // Preserve the first midpoint. Repeated selections of the same span
+        // must explore distinct starting points under the shared seed budget.
+        let prior = chosen[..index].iter().filter(|&&s| s == span).count();
+        let t = [0.5, 0.25, 0.75][prior];
+        let point = (1. - t) * knots[span] + t * knots[span + 1];
+        (point - knots[p]) / (knots[n] - knots[p])
+    })
 }
 fn try_seed(
     source: &FiberSources,
@@ -136,8 +163,13 @@ fn try_seed(
             return Ok(());
         }
     }
-    for h in [0.125, 0.0625, 0.03125, 0.015625, 0.0078125] {
-        let Some(d) = proposals::chart(source, x, free, h, work)? else {
+    // Try the tight transverse tube first; near a stationary parameter
+    // an interval certificate can need more clearance than the fitted slope.
+    let widths = [0.125, 0.0625, 0.03125, 0.015625, 0.0078125];
+    for (h, clearance) in widths.into_iter().map(|h| (h, 0.)).chain(
+        widths.into_iter().chain([0.00390625, 0.001953125]).map(|h| (h, h))
+    ) {
+        let Some(d) = proposals::chart(source, x, free, h, clearance, work)? else {
             return Ok(());
         };
         if work.report.proposal_rectangles == work.limits.proposal_rectangles {
@@ -205,6 +237,7 @@ pub fn discover_quotient_fiber_surfaces(
         },
     };
     let mut charts = Vec::new();
+    let seeds: [[f64; 3]; 4] = std::array::from_fn(|k| interior_seeds(source, k));
     let mut stations = (0..=limits.seed_steps).collect::<Vec<_>>();
     stations.sort_by_key(|&i| (i.abs_diff(limits.seed_steps / 2), i));
     'search: for station in stations {
@@ -225,7 +258,7 @@ pub fn discover_quotient_fiber_surfaces(
                 x[free] = station as f64 / limits.seed_steps as f64;
                 let mut n = seed;
                 for &k in &unknown {
-                    x[k] = interior_seed(source, k, n % 3);
+                    x[k] = seeds[k][n % 3];
                     n /= 3;
                 }
                 try_seed(source, x, free, &mut charts, &mut work, true)?;
@@ -244,7 +277,7 @@ pub fn discover_quotient_fiber_surfaces(
             work.report.reason = "complete-original-quotient-root-census";
             return Ok(QuotientDiscoveryResult {
                 report: work.report,
-                coverage: Some(coverage),
+                geometry: DiscoveredCharts::Complete(coverage),
             });
         }
         work.report.reason = "original-quotient-census-remains-unproved";
@@ -265,6 +298,6 @@ pub fn discover_quotient_fiber_surfaces(
     }
     Ok(QuotientDiscoveryResult {
         report: work.report,
-        coverage: None,
+        geometry: DiscoveredCharts::Local(charts),
     })
 }

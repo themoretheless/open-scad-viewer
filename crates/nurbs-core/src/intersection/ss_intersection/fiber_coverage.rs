@@ -6,7 +6,7 @@ mod construct_trace;
 mod mixed;
 mod world_trace;
 pub use components::{
-    DiscoveredMixedFiberComponents, FiberBridgeSpec, FiberComponentsResult, FiberPointConnection,
+    DiscoveredMixedFiberComponents, OrientedFiberSpan, OrientedOpenFiberPath, FiberBoundaryWitness, FiberBridgeSpec, FiberComponentsResult, FiberPointConnection,
     FiberSeparation, MixedComponentDiscoveryLimits, MixedComponentDiscoveryResult,
     MixedTransitionSearch, QualifiedFiberComponents, connect_mixed_fiber_cover,
     connect_mixed_fiber_cover_automatic,
@@ -20,7 +20,7 @@ mod transition;
 use crate::{Result, check, surface::Surface};
 pub(super) use mixed::cover_graph_fiber_box;
 pub(in crate::intersection::ss_intersection) use mixed::{
-    AffineGraphExclusion, equivalent_multispan_affine_surface,
+    AffineGraphExclusion, GraphStripArc, equivalent_multispan_affine_surface, outward_scalar,
 };
 pub use mixed::{
     exclude_shared_frame_graph_contact, shared_frame_graph_contact_corners,
@@ -736,7 +736,7 @@ pub use closed_branches::{
     ClosedFiberCycleLimits,ClosedFiberRootPort,OrderedClosedFiberArc,OrderedClosedFiberCycle,order_closed_fiber_cycle,
     ClosedFiberTraceLimits,ClosedFiberTraceSegment,QualifiedClosedFiberTrace,construct_closed_fiber_trace,
     ClosedFiberBranchLimits, OriginalClosedFiberBranch, OriginalClosedFiberTrim,
-    QualifiedClosedFiberBranches, assemble_closed_fiber_branches,
+    QualifiedClosedFiberBranches, assemble_closed_fiber_branches, interior_component_root_wire,
 };
 pub use physical_branches::{
     OriginalPhysicalFiberBranch, OriginalPhysicalFiberTrim, OriginalPhysicalFiberVertex,
@@ -747,3 +747,6 @@ pub use physical_branches::{
 
 mod trace_atlas;
 pub use trace_atlas::{QualifiedFiberTraceAtlas, qualify_fiber_trace_atlas};
+
+#[cfg(test)]
+pub(super) use mixed::BilinearExclusion;

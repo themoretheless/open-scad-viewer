@@ -64,13 +64,6 @@ export function validFrozenGraphBody(value:unknown,expected:FrozenGraphExpectati
 }
 
 export interface FrozenGraphDisplay extends FrozenGraphBody {display:{method:'native-exact-graph-edges/1';segments:number;edges:{edge:number;root:number;points:[number,number,number][]}[];sampleStorageErrorUpperMm:number;polylineDeviationCertified:false}}
-export function displayFrozenGraphBody(artifact:unknown,segments=8,options:FrozenGraphRestoreOptions={},checkAbort?:()=>void):FrozenGraphDisplay {
- checkAbort?.();const expected=frozenGraphExpectation(artifact,options),{maxBytes,maxWork,maxPairs}=expected
- const result=callNurbsRust<FrozenGraphDisplay>('brep_frozen_graph_body_display',{artifact,segments,maxBytes,maxWork,maxPairs})
- checkAbort?.()
- if(!validFrozenGraphDisplay(result,expected,segments))throw Error('Invalid frozen graph body display receipt')
- return result
-}
 export function displayFrozenGraphBody(
   artifact: unknown,
   segments = 8,
@@ -79,8 +72,8 @@ export function displayFrozenGraphBody(
 ): FrozenGraphDisplay {
   checkAbort?.()
   const expected = frozenGraphExpectation(artifact, options),
-    { geometryText: _, format: __, ...limits } = expected
-  const result = callNurbsRust<FrozenGraphDisplay>('brep_frozen_graph_body_display', { artifact, segments, ...limits })
+    { maxWork, maxPairs, maxBytes } = expected
+  const result = callNurbsRust<FrozenGraphDisplay>('brep_frozen_graph_body_display', { artifact, segments, maxWork, maxPairs, maxBytes })
   checkAbort?.()
   if (!validFrozenGraphDisplay(result, expected, segments)) throw Error('Invalid frozen graph body display receipt')
   return result

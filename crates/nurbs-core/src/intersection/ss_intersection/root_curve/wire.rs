@@ -141,24 +141,40 @@ impl OriginalSsRootEdge {
     }
 
     pub fn enclose(&self, limits: OriginalSsCurveLimits) -> Result<OriginalSsCurveBounds> {
-        let bounds = self.parameter_bounds();
+        self.enclose_clock(self.parameter_bounds(), limits)
+    }
+
+    fn enclose_clock(&self, bounds: [Q; 2], limits: OriginalSsCurveLimits) -> Result<OriginalSsCurveBounds> {
         let natural = self.curve().parameter_domain();
-        let mut d = [0.; 2];
-        for k in 0..2 {
-            let x = bounds[k]
-                .to_f64()
-                .filter(|x| x.is_finite())
-                .ok_or_else(|| crate::input("Root-valued edge clock overflow"))?;
-            let q = Q::from_float(x).unwrap();
-            d[k] = if k == 0 {
-                if q > bounds[k] { x.next_down() } else { x }
-            } else {
-                if q < bounds[k] { x.next_up() } else { x }
+        let [lo, hi] = bounds;
+        self.curve().enclose([
+            frames::outward(lo)?[0].max(natural[0]),
+            frames::outward(hi)?[1].min(natural[1]),
+        ], limits)
+    }
+
+    /// Cover consecutive portions in edge traversal order. Interior cuts lie
+    /// between both endpoint isolators, hence on the physical edge for every
+    /// admissible value of either algebraic endpoint.
+    pub fn enclose_subarcs(&self, count: usize, limits: OriginalSsCurveLimits)
+        -> Result<Vec<OriginalSsCurveBounds>> {
+        check((1..=64).contains(&count), "Invalid root edge subdivision")?;
+        let (low, high) = if self.forward {
+            (self.start.parameter_bounds(), self.end.parameter_bounds())
+        } else {
+            (self.end.parameter_bounds(), self.start.parameter_bounds())
+        };
+        let mut previous = low[0].clone();
+        let mut boxes = Vec::with_capacity(count);
+        for i in 1..=count {
+            let next = if i == count { high[1].clone() } else {
+                &low[1] + (&high[0] - &low[1]) * Q::new(i.into(), count.into())
             };
+            boxes.push(self.enclose_clock([previous, next.clone()], limits)?);
+            previous = next;
         }
-        d[0] = d[0].max(natural[0]);
-        d[1] = d[1].min(natural[1]);
-        self.curve().enclose(d, limits)
+        if !self.forward { boxes.reverse(); }
+        Ok(boxes)
     }
     pub fn reverify(&self) -> Result<()> {
         self.start.reverify()?;
@@ -233,6 +249,98 @@ impl OriginalSsRootWire {
             cycles.push(Self::new(cycle)?);
         }
         Ok(cycles)
+    }
+
+    /// Order unoriented fragments into closed traces before material-side
+    /// selection. Every exact vertex must have degree two. The first input
+    /// edge of each component fixes its traversal direction.
+    pub fn assemble_unoriented_cycles(edges: Vec<OriginalSsRootEdge>) -> Result<Vec<Self>> {
+        check((1..=256).contains(&edges.len()), "Expected 1..256 SS trace fragments")?;
+        let mut vertices: Vec<Arc<OriginalSsRootPoint>> = Vec::new();
+        let mut incident: Vec<Vec<usize>> = Vec::new();
+        let mut ends = Vec::with_capacity(edges.len());
+        for (index, edge) in edges.iter().enumerate() {
+            let ids = [edge.start(), edge.end()].map(|port| {
+                let point = port.point();
+                let id = vertices.iter().position(|v| v.same_selector(point)).unwrap_or_else(|| {
+                    vertices.push(point.clone());
+                    incident.push(Vec::new());
+                    vertices.len() - 1
+                });
+                incident[id].push(index);
+                id
+            });
+            ends.push(ids);
+        }
+        check(incident.iter().all(|at| at.len() == 2), "Open or branching SS trace vertex")?;
+        let mut used = vec![false; edges.len()];
+        let mut cycles = Vec::new();
+        for first in 0..edges.len() {
+            if used[first] { continue; }
+            let mut cycle = Vec::new();
+            let mut edge = first;
+            let start = ends[first][0];
+            let mut vertex = start;
+            loop {
+                check(!used[edge], "Repeated SS trace fragment")?;
+                used[edge] = true;
+                let source = &edges[edge];
+                let [a, b] = ends[edge];
+                if vertex == a {
+                    cycle.push(source.clone());
+                    vertex = b;
+                } else {
+                    cycle.push(OriginalSsRootEdge::new(source.end().clone(), source.start().clone())?);
+                    vertex = a;
+                }
+                if vertex == start { break; }
+                let [one, two] = [incident[vertex][0], incident[vertex][1]];
+                edge = if edge == one { two } else { one };
+            }
+            if let [a, b] = cycle.as_slice() {
+                if a.curve().same_definition(b.curve())? {
+                    check(a.parameter_bounds() != b.parameter_bounds(),
+                        "Duplicated SS trace interval")?;
+                }
+            }
+            cycles.push(Self::new(cycle)?);
+        }
+        Ok(cycles)
+    }
+
+    /// Assemble independently computed restrictions after proving endpoint
+    /// identity. The limit counts nonliteral port-rebinding attempts. A
+    /// failure to certify a candidate never authorizes a join.
+    pub fn assemble_reconciled_cycles(
+        edges: Vec<OriginalSsRootEdge>, limits: SsAlgebraicClockLimits, max_attempts: usize,
+    ) -> Result<Vec<Self>> {
+        check((1..=256).contains(&edges.len()), "Expected 1..256 SS trace fragments")?;
+        let mut owners: Vec<Arc<OriginalSsRootPoint>> = Vec::new();
+        let mut remaining = max_attempts;
+        let mut canonical = |port: &QualifiedOriginalSsPort| -> Result<QualifiedOriginalSsPort> {
+            if owners.iter().any(|p| p.same_selector(port.point())) {
+                return Ok(port.clone());
+            }
+            let source = port.point().curve().source();
+            for point in &owners {
+                let other = point.curve().source();
+                if source.first() != other.first() || source.second() != other.second() {
+                    continue;
+                }
+                remaining = remaining.checked_sub(1)
+                    .ok_or_else(|| crate::input("Independent SS endpoint comparison budget exhausted"))?;
+                if let Ok(joined) = port.rebind_equivalent(point.clone(), limits) {
+                    return Ok(joined);
+                }
+            }
+            owners.push(port.point().clone());
+            Ok(port.clone())
+        };
+        let mut joined = Vec::with_capacity(edges.len());
+        for edge in edges {
+            joined.push(OriginalSsRootEdge::new(canonical(edge.start())?, canonical(edge.end())?)?);
+        }
+        Self::assemble_unoriented_cycles(joined)
     }
 
     /// Reconcile independent endpoint owners by exact original graph/root

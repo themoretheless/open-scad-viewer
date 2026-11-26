@@ -1,6 +1,8 @@
 //! Exact extrusion of retained planar trim curves and conservative recognition
 //! of XY prisms. Display meshes never participate in either operation.
 use crate::*;
+mod legacy_caps;
+pub(crate) use legacy_caps::recover as recover_legacy_caps;
 
 pub const MAX_PROFILE_LOOPS: usize = 64;
 pub const MAX_PROFILE_CURVES: usize = 254;
@@ -233,6 +235,21 @@ fn extrude_impl(
         if (0..2).any(|i| bounds[1][i] <= bounds[0][i]) {
             return Err(unsupported("Prism profile has degenerate bounds"));
         }
+        // Keep the unit chart only when its binary64 pcurve controls lift
+        // exactly onto the authored Cartesian controls on the affine plane.
+        let exact_caps = exact_caps || {
+            use num_rational::BigRational as Q;
+            let q = |x: f64| Q::from_float(x).expect("validated finite profile coordinate");
+            let origin = bounds[0].map(q);
+            let span = std::array::from_fn::<_,2,_>(|k| q(bounds[1][k]) - &origin[k]);
+            members.iter().flat_map(|&i| &profile[i]).flat_map(|c| &c.control_points).any(|p| {
+                (0..2).any(|k| {
+                    if p[k] == bounds[0][k] || p[k] == bounds[1][k] { return false; }
+                    let uv = (p[k] - bounds[0][k]) / (bounds[1][k] - bounds[0][k]);
+                    q(uv) * &span[k] + &origin[k] != q(p[k])
+                })
+            })
+        };
         let cap_curve = |curve: &Curve| {
             if exact_caps { curve.clone() } else { cap_pcurve(curve, bounds) }
         };
@@ -873,3 +890,73 @@ pub fn recognize(model: &Model) -> Result<Option<ProfilePrism>> {
 #[cfg(test)]
 #[path = "../tests/prism_imported_caps.rs"]
 mod imported_cap_tests;
+
+/// Materialize a coordinate-plane section perpendicular to the extrusion.
+/// Cyclic permutations preserve handedness and all binary64 coordinates.
+pub fn materialize_axial_cut(
+    source: &Model,
+    axis: usize,
+    level: f64,
+    above: bool,
+) -> Result<Option<Model>> {
+    if axis >= 3 || !level.is_finite() {
+        return Err(Error::new(
+            "BREP_INVALID_INPUT",
+            "Expected coordinate axis and finite cut level",
+        ));
+    }
+    fn permute(mut out: Model, shift: usize) -> Model {
+        for v in &mut out.vertices {
+            v.point.rotate_left(shift);
+        }
+        for e in &mut out.edges {
+            for p in &mut e.curve.control_points {
+                p.rotate_left(shift);
+            }
+        }
+        for f in &mut out.faces {
+            for p in f.surface.control_points.iter_mut().flatten() {
+                p.rotate_left(shift);
+            }
+        }
+        out
+    }
+    let shift = (axis + 1) % 3;
+    let local;
+    let source = if shift == 0 {
+        source
+    } else {
+        source.validate()?;
+        local = permute(source.clone(), shift);
+        &local
+    };
+    let Some(profile) = recognize(source)? else {
+        return Ok(None);
+    };
+    if !(profile.z_min < level && level < profile.z_max) {
+        return Ok(None);
+    }
+    // Recognition tolerates roundoff. Reproduce every carrier and incidence
+    // exactly before using the profile to reconstruct the clipped solid.
+    let mut build: fn(&[Vec<Curve>], f64, f64) -> Result<Model> = extrude;
+    if build(&profile.loops, profile.z_min, profile.z_max)?.0 != source.0 {
+        build = extrude_exact_profile;
+        if build(&profile.loops, profile.z_min, profile.z_max)?.0 != source.0 {
+            return Ok(None);
+        }
+    }
+    let (lo, hi) = if above {
+        (level, profile.z_max)
+    } else {
+        (profile.z_min, level)
+    };
+    if hi - lo < 1e-5 {
+        return Ok(None);
+    }
+    let cut = build(&profile.loops, lo, hi)?;
+    Ok(Some(if shift == 0 {
+        cut
+    } else {
+        permute(cut, 3 - shift)
+    }))
+}

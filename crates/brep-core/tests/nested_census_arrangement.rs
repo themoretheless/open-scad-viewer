@@ -606,6 +606,20 @@ fn automatic_census_limits() -> mixed::ClosedSsCensusLimits {
 }
 
 #[test]
+fn rational_material_query_proves_separation_before_rounding() {
+    use num_rational::BigRational as Q;
+    let box_model = brep_core::cuboid([0.; 3], [1.; 3]).unwrap();
+    let solid = solid::qualify(box_model, policy::policy()).unwrap().into_solid().unwrap();
+    let third = Q::new(1.into(), 3.into());
+    let query = |x, budget| solid.classify_rational_point(
+        &[x, third.clone(), third.clone()], &[[1.,0.,0.]], 10000, 100000, budget);
+    assert_eq!(query(third.clone(), 10000).unwrap().parity, Some(true));
+    assert!(query(third.clone(), 0).is_err());
+    let just_outside = Q::from_integer(1.into()) + Q::new(1.into(), (1_u64 << 55).into());
+    assert!(query(just_outside, 128).is_err());
+}
+
+#[test]
 fn one_graph_solid_changes_material_across_both_the_circle_and_line() {
     // The lower graph is 36 (x - 1/2) ((x - 1/2)^2 + (y - 1/2)^2 - (5/16)^2).
     // Its section at z=0 has two four-valent vertices on the same finite face.
@@ -634,12 +648,664 @@ fn one_graph_solid_changes_material_across_both_the_circle_and_line() {
     }
 }
 
+fn retained_ruled_sides(graph: &brep_core::Model, stock_solid: &solid::QualifiedClosedSolid)
+    -> (Vec<brep_core::Model>, Vec<usize>) {
+    let mut patches = Vec::new();
+    let mut walks = Vec::new();
+    for id in 0..graph.faces.len() {
+        if let Some(section) = brep_core::face_domain::ruled_face_arrangement(
+            graph, id, 2, 0., 128, 1e-12).unwrap() {
+            walks.push(section.cycles.cycles().len());
+            let dispositions = section.sector_dispositions(stock_solid,
+                solid::BooleanMaterialOp::Intersection, solid::BooleanSourceSide::Second,
+                &[[0.,0.,1.],[1.,0.317,0.173]], Default::default(), 1e-8).unwrap();
+            let selected: Vec<_> = dispositions.iter().map(|d| *d == solid::BooleanFaceDisposition::Keep).collect();
+            if selected.iter().any(|&keep| keep) {
+                let patch = brep_core::planar_cap::build_selected_surface_sheet(
+                    &section.cycles, &selected, &section.surface, 1e-8, 1_000_000).unwrap();
+                assert_eq!(patch.faces.len(), 1);
+                patches.push(patch);
+            }
+        }
+    }
+    (patches, walks)
+}
+
+#[test]
+fn cut_wall_xor_retains_both_orientations() {
+    use solid::BooleanMaterialOp::*;
+    let graph = graph::above_graph(true);
+    let stock = brep_core::cuboid([-1.,-1.,-10.], [2.,2.,0.]).unwrap();
+    let other = solid::qualify(stock, policy::policy()).unwrap().into_solid().unwrap();
+    for id in 0..graph.faces.len() {
+        let Some(section) = brep_core::face_domain::ruled_face_arrangement(
+            &graph, id, 2, 0., 128, 1e-12).unwrap() else { continue; };
+        let sheets = |op| section.boolean_sheets(&other, op, solid::BooleanSourceSide::Second,
+            &[[0.,0.,1.],[1.,0.317,0.173]], Default::default(), 1e-8, 1e-8).unwrap();
+        let xor = sheets(Xor);
+        if xor.len() != 2 { continue; }
+        let union = sheets(Union);
+        let difference = sheets(Difference);
+        let intersection = sheets(Intersection);
+        assert_eq!(union.len(), 1);
+        assert_eq!(difference.len(), 1);
+        assert_eq!(intersection.len(), 1);
+        assert_eq!(xor[0].loops, union[0].loops);
+        assert_eq!(xor[0].shells, union[0].shells);
+        assert_eq!(xor[1].loops, difference[0].loops);
+        assert_eq!(xor[1].shells, difference[0].shells);
+        assert_eq!(difference[0].loops, intersection[0].loops);
+        assert_eq!(difference[0].edges, intersection[0].edges);
+        assert_ne!(difference[0].shells[0].faces[0].reversed, intersection[0].shells[0].faces[0].reversed);
+        return;
+    }
+    panic!("Expected a wall with both inside and outside sectors");
+}
+
+#[test]
+fn separated_nested_component_retains_all_inner_faces() {
+    let boxes = [([-2.;3], [2.;3]), ([-1.;3], [1.;3])].map(|(lo, hi)|
+        solid::qualify(brep_core::cuboid(lo, hi).unwrap(), policy::policy()).unwrap().into_solid().unwrap());
+    let patches = mixed::MixedBrep::uncut_intersection_patches([&boxes[0], &boxes[1]],
+        &[[1.,0.317,0.173]], 36, Default::default(), 4096).unwrap();
+    assert_eq!(patches.len(), 1);
+    assert_eq!(patches[0].faces, boxes[1].model().faces);
+    assert_eq!(patches[0].loops, boxes[1].model().loops);
+    assert_eq!(patches[0].vertices, boxes[1].model().vertices);
+}
+
+#[test]
+fn nested_uncut_boolean_preserves_outer_and_reverses_cavity_faces() {
+    use solid::BooleanMaterialOp::*;
+    let boxes = [([-2.;3], [2.;3]), ([-1.;3], [1.;3])].map(|(lo,hi)|
+        solid::qualify(brep_core::cuboid(lo,hi).unwrap(), policy::policy()).unwrap().into_solid().unwrap());
+    for (op, expected) in [(Union, vec![(0,false)]), (Intersection, vec![(1,false)]),
+        (Difference, vec![(0,false),(1,true)]), (Xor, vec![(0,false),(1,true)])] {
+        let patches = mixed::MixedBrep::uncut_boolean_patches([&boxes[0], &boxes[1]], op,
+            &[[1.,0.317,0.173]], 36, Default::default(), 4096).unwrap();
+        assert_eq!(patches.len(), expected.len());
+        for (patch,(index,reverse)) in patches.iter().zip(expected) {
+            let source = boxes[index].model();
+            assert_eq!(patch.vertices, source.vertices);
+            assert_eq!(patch.faces, source.faces);
+            assert_eq!(patch.shells[0].faces.len(), source.shells[0].faces.len());
+            for (result,original) in patch.shells[0].faces.iter().zip(&source.shells[0].faces) {
+                assert_eq!(result.face, original.face);
+                assert_eq!(result.reversed, original.reversed ^ reverse);
+            }
+        }
+    }
+}
+
+#[test]
+fn ruled_section_clips_both_native_trim_axes() {
+    let mut side = rational_source_patch([[0., 1.]; 3]);
+    side.knots_u = vec![2., 2., 6., 6.];
+    side.knots_v = vec![-2., -2., 2., 2.];
+    side.weights = vec![vec![1.; 2]; 2];
+    side.control_points = [0., 1.].map(|u|
+        [0., 1.].map(|v| vec![u, 0., u + v]).to_vec()).to_vec();
+    let section = |v| ss::ruled_height_world_segments_in_domain(
+        &side, 2, 1., 32, Some([[3.,5.], v])).unwrap().unwrap();
+    let point = |x| [x, 0., 1.].map(|v| num_rational::BigRational::from_float(v).unwrap());
+    assert_eq!(section([0.,2.]), [[point(0.25), point(0.5)]]);
+    assert_eq!(section([1.,2.]), [[point(0.25), point(0.25)]]);
+    assert!(section([1.5,2.]).is_empty());
+}
+
+#[test]
+fn crossing_graph_side_faces_share_the_plane_section_endpoints() {
+    use std::collections::BTreeMap;
+    let stock = brep_core::cuboid([-1., -1., -10.], [2., 2., 0.]).unwrap();
+    let plane = &stock.faces.iter().find(|f| f.surface.control_points.iter()
+        .flatten().all(|p| p[2] == 0.)).unwrap().surface;
+    let graph = graph::above_graph(true);
+    let mut lengths = Vec::new();
+    for face in &graph.faces {
+        if let Some(section) = ss::ruled_height_section(&face.surface, 2, 0., 128).unwrap() {
+            lengths.push(section.intervals.iter().map(|[a,b]| b-a).sum::<num_rational::BigRational>());
+        }
+    }
+    use num_traits::ToPrimitive;
+    let mut count = 0;
+    for face in &graph.faces {
+        let Some(arcs) = ss::ruled_height_native_arcs(&face.surface, 2, 0., 128).unwrap() else { continue; };
+        let segments = ss::ruled_height_world_segments(&face.surface, 2, 0., 128).unwrap().unwrap();
+        assert_eq!(arcs.len(), segments.len());
+        for (poles, [a,b]) in arcs.into_iter().zip(segments) {
+            count += usize::from(poles.len() > 1);
+            for t in [0., 0.25, 0.5, 0.75, 1.] {
+                let t = num_rational::BigRational::from_float(t).unwrap();
+                let mut row = poles.clone();
+                while row.len() > 1 {
+                    row = row.windows(2).map(|pair| std::array::from_fn(|k|
+                        &pair[0][k] + &t * (&pair[1][k] - &pair[0][k]))).collect();
+                }
+                let [u,v,w] = &row[0];
+                let p = face.surface.evaluate((u/w).to_f64().unwrap(), (v/w).to_f64().unwrap()).unwrap();
+                for k in 0..3 {
+                    let expected = &a[k] + &t * (&b[k] - &a[k]);
+                    assert!((p.point[k] - expected.to_f64().unwrap()).abs() < 1e-12);
+                }
+            }
+        }
+    }
+    assert_eq!(count, 3);
+    let stock_solid = solid::qualify(stock.clone(), policy::policy()).unwrap().into_solid().unwrap();
+    let (walls, mut walks) = retained_ruled_sides(&graph, &stock_solid);
+    assert_eq!(walls.len(), 3);
+    walks.sort();
+    assert_eq!(walks, [2,3,3,3]);
+    lengths.sort();
+    assert_eq!(lengths, [0.,0.5,0.5,1.].map(|v| num_rational::BigRational::from_float(v).unwrap()));
+    let mut endpoints = BTreeMap::new();
+    for face in &graph.faces {
+        if let Some(segments) = ss::ruled_height_world_segments(&face.surface, 2, 0., 128).unwrap() {
+            for [a, b] in segments {
+                if a != b {
+                    for point in [a, b] {
+                        *endpoints.entry(point).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+    }
+    let q = |v| num_rational::BigRational::from_float(v).unwrap();
+    assert_eq!(endpoints, BTreeMap::from([
+        ([0.,0.,0.].map(q), 2), ([0.,1.,0.].map(q), 2),
+        ([0.5,0.,0.].map(q), 1), ([0.5,1.,0.].map(q), 1),
+    ]));
+    let mut uses = BTreeMap::new();
+    let mut counts = Vec::new();
+    for face in 0..graph.faces.len() {
+        let events = brep_core::face_domain::face_rim_plane_crossings(&graph, face, plane, 1e-8, 100000).unwrap();
+        counts.push(events.len());
+        for event in events {
+            assert_eq!(graph.loops[event.wire].coedges[event.coedge].edge, event.edge);
+            uses.entry(event.edge).or_insert_with(Vec::new).push(event.crossing.curve_parameter);
+        }
+    }
+    counts.sort();
+    assert_eq!(counts, [0,0,2,2,2,2]);
+    assert_eq!(uses.len(), 4);
+    for intervals in uses.values() {
+        assert_eq!(intervals.len(), 2);
+        assert_eq!(intervals[0], intervals[1]);
+    }
+}
+
+#[test]
+fn nested_selected_wires_group_holes_and_islands() {
+    use brep_core::profile_certificate::*;
+    use nurbs_core::curve::Curve;
+    use num_rational::BigRational as Q;
+    use num_traits::Signed;
+    let mut sources = Vec::new();
+    for extent in [4., 2., 1.] {
+        let ring = [[-extent,-extent], [extent,-extent], [extent,extent],
+            [-extent,extent], [-extent,-extent]];
+        for edge in ring.windows(2) {
+            sources.push(Curve::from_polyline(edge.iter().map(|p| p.to_vec()).collect()).unwrap());
+        }
+    }
+    let atlas = assemble_original_contact_atlas(&sources, 1e-12, Default::default()).unwrap();
+    let carriers = own_original_carriers(Arc::new(atlas)).unwrap();
+    let graph = own_original_carrier_graph(Arc::new(carriers)).unwrap();
+    let cycles = own_original_carrier_cycles(Arc::new(graph), Default::default()).unwrap();
+    let labels: Vec<_> = cycles.left_sector_points(Default::default()).unwrap().iter().map(|p| {
+        let level = p[0].abs().max(p[1].abs());
+        [1,2,4].iter().filter(|&&r| level < Q::from_integer(r.into())).count() % 2 == 1
+    }).collect();
+    let mut counts: Vec<_> = cycles.selected_face_wires(&labels, Default::default()).unwrap()
+        .into_iter().map(|wires| wires.len()).collect();
+    counts.sort();
+    assert_eq!(counts, [1, 2]);
+    let sheet = brep_core::planar_cap::build_selected_sheet(&cycles, &labels, 3., 1e-8, 100000).unwrap();
+    let mut hole_counts: Vec<_> = sheet.faces.iter().map(|f| f.holes.len()).collect();
+    hole_counts.sort();
+    assert_eq!(hole_counts, [0, 1]);
+    assert!(sheet.vertices.iter().all(|v| v.point[2] == 3.));
+
+}
+#[test]
+fn complete_face_candidates_preserve_vertex_contacts_in_both_orders() {
+    let cube = |a, b| solid::qualify(brep_core::cuboid(a, b).unwrap(), policy::policy())
+        .unwrap().into_solid().unwrap();
+    let left = cube([0.;3], [1.;3]);
+    let right = cube([1.;3], [2.;3]);
+    let pairs = mixed::MixedBrep::contact_candidates([&left, &right], 36).unwrap();
+    assert_eq!(pairs.len(), 9);
+    let mut reversed = mixed::MixedBrep::contact_candidates([&right, &left], 36).unwrap()
+        .into_iter().map(|[b,a]| [a,b]).collect::<Vec<_>>();
+    reversed.sort();
+    assert_eq!(pairs, reversed);
+    let far = cube([2.;3], [3.;3]);
+    assert!(mixed::MixedBrep::contact_candidates([&left, &far], 36).unwrap().is_empty());
+}
+
+#[test]
+fn both_crossing_nodes_admit_original_line_and_circle_arcs() {
+    use num_rational::BigRational as Q;
+    let q = |v| Q::from_float(v).unwrap();
+    let stock = brep_core::cuboid([-1., -1., -10.], [2., 2., 0.]).unwrap();
+    let graph = graph::above_graph(true);
+    let stock_solid = solid::qualify(stock.clone(), policy::policy()).unwrap().into_solid().unwrap();
+    let mut admission = policy::policy();
+    admission.geometry.boundary.contacts.cells_per_pair = 1024;
+    admission.geometry.boundary.contacts.domain_cells_per_pair = 10000;
+    let operand = solid::qualify(graph.clone(), admission).unwrap().into_solid().unwrap();
+    let pair = mixed::MixedBrep::discover_singular_face_pair([&stock_solid, &operand],
+        automatic_census_limits().discovery, 36, 1).unwrap();
+    let [stock_face, graph_face] = pair.faces;
+    let plane = &stock.faces[stock_face].surface;
+    assert!(plane.control_points.iter().flatten().all(|p| p[2] == 0.));
+    let [sheet, curved] = pair.intersection_sheets([&stock_solid, &operand],
+        &[[0.,0.,1.], [1.,0.317,0.173]], Default::default(), 36, 128, 1e-12, 1e-8).unwrap();
+    let sewn = pair.sew_intersection_contact([&stock_solid, &operand],
+        &[[0.,0.,1.], [1.,0.317,0.173]], Default::default(), 36, 128, 1e-12, 1e-8).unwrap();
+    let source = pair.source;
+    let parts = pair.coverage;
+    let neighborhoods: Vec<_> = parts.iter().filter_map(|part| match part {
+        ss::SsCoveragePart::Node { neighborhood, .. } => Some(neighborhood),
+        _ => None,
+    }).collect();
+    assert_eq!(neighborhoods.len(), 2);
+    let nodes = [neighborhoods[0].node(), neighborhoods[1].node()];
+    let strata = ss::qualify_ss_rank_strata(nodes[0].source(), Default::default()).unwrap();
+    let network = strata.rational_arc_graph(Default::default()).unwrap().unwrap();
+    assert_eq!((network.vertices.len(), network.edges.len()), (6, 7));
+    for support in 0..2 {
+        let walks = network.sector_walks(support).unwrap();
+        let mut sizes: Vec<_> = walks.iter().map(Vec::len).collect();
+        sizes.sort();
+        assert_eq!(sizes, [3, 3, 8]);
+        let darts: std::collections::BTreeSet<_> = walks.into_iter().flatten().collect();
+        assert_eq!(darts.len(), 2 * network.edges.len());
+    }
+    let mut degree = vec![0; network.vertices.len()];
+    for (ends, _) in &network.edges {
+        for &vertex in ends { degree[vertex] += 1; }
+    }
+    for (p, n) in network.vertices.iter().zip(degree) {
+        let expected = if nodes.iter().any(|node| node.center() == p) { 4 }
+            else if p[3] == q(0.) || p[3] == q(1.) { 1 } else { 2 };
+        assert_eq!(n, expected);
+    }
+    let links = strata.affine_node_links(Default::default()).unwrap().unwrap();
+    assert_eq!(links, vec![nodes.map(|node| node.center().clone())]);
+    let extended = strata.affine_links_to_span_boundary(Default::default()).unwrap().unwrap();
+    let ideal = nodes[0].source().original().original();
+    assert!(ideal.height_is_diameter_line_times_circle(1, [0,1], &q(0.),
+        nodes.map(|n| n.center()), Default::default()).unwrap());
+    assert!(!ideal.height_is_diameter_line_times_circle(1, [0,1], &q(0.01),
+        nodes.map(|n| n.center()), Default::default()).unwrap());
+    let world = network.planar_world_curves(ideal, 0, [0, 1], Default::default()).unwrap();
+    let native = network.native_pcurves(ideal, 1).unwrap();
+    assert_eq!(world.len(), 7);
+    for (edge, uv) in world.iter().zip(native) {
+        assert_eq!(edge.weights, uv.weights);
+        assert_eq!(edge.knots, uv.knots);
+        for (xyz, xy) in edge.control_points.iter().zip(uv.control_points) {
+            assert_eq!(xyz, &[xy[0], xy[1], 0.]);
+        }
+    }
+    let cycles = brep_core::face_domain::rational_ss_face_cycles(
+        &graph, graph_face, ideal, 1, &network, None, 1e-12).unwrap();
+    assert_eq!(cycles.cycles().len(), 5);
+    let decisions = stock_solid.face_sector_dispositions(&operand, graph_face, &cycles,
+        solid::BooleanMaterialOp::Intersection, solid::BooleanSourceSide::Second,
+        &[[0.,0.,1.], [1.,0.317,0.173]], Default::default()).unwrap();
+    let graph_labels: Vec<_> = decisions.iter().map(|d| *d == solid::BooleanFaceDisposition::Keep).collect();
+    for (p, &keep) in cycles.left_sector_points(Default::default()).unwrap().iter().zip(&graph_labels) {
+        let x = &p[0] - q(0.5);
+        let y = &p[1] - q(0.5);
+        let expected = p.iter().all(|v| v >= &q(0.) && v <= &q(1.))
+            && &x * (&x * &x + &y * &y - q(0.3125).pow(2)) < q(0.);
+        assert_eq!(keep, expected);
+    }
+    assert_eq!(curved.faces.len(), 2);
+    assert!(curved.faces.iter().all(|f| f.surface == graph.faces[graph_face].surface));
+    assert!(curved.edges.iter().any(|e| e.curve.control_points.iter().any(|p| p[2] < 0.)));
+    let cycles = brep_core::face_domain::rational_ss_face_cycles(
+        &stock, stock_face, ideal, 0, &network, Some([0,1]), 1e-12).unwrap();
+    let mut lengths: Vec<_> = cycles.cycles().iter().map(Vec::len).collect();
+    lengths.sort();
+    assert_eq!(lengths, [3,3,4,4,8]);
+    let operands = [&stock_solid, &operand];
+    assert!(mixed::MixedBrep::contact_candidates(operands, 35).is_err());
+    let sections = mixed::MixedBrep::supplemental_plane_sections(
+        operands, [stock_face, graph_face], 0, [0,1], 36, 128).unwrap();
+    let reversed = mixed::MixedBrep::supplemental_plane_sections(
+        [&operand, &stock_solid], [graph_face, stock_face], 1, [0,1], 36, 128).unwrap();
+    assert_eq!(sections, reversed);
+    assert_eq!(sections.len(), 3);
+    let closed = brep_core::face_domain::rational_ss_face_cycles_with_sections(
+        &stock, stock_face, ideal, 0, &network, Some([0,1]), &sections, 1e-12).unwrap();
+    assert_eq!(closed.cycles().len(), 6);
+    let witnesses = closed.left_sector_points(Default::default()).unwrap();
+    assert_eq!(witnesses.len(), 6);
+    let outside = witnesses.iter().filter(|p|
+        p.iter().any(|v| v < &q(-1.) || v > &q(2.))).count();
+    assert_eq!(outside, 1);
+    // Independent exact sign of the operand's lower surface at each sector.
+    let decisions = operand.projected_plane_sector_dispositions(&stock_solid, stock_face, &closed,
+        [0,1], solid::BooleanMaterialOp::Intersection, solid::BooleanSourceSide::First,
+        &[[0.,0.,1.], [1.,0.317,0.173]], Default::default()).unwrap();
+    let selected: Vec<_> = decisions.iter().map(|d| *d == solid::BooleanFaceDisposition::Keep).collect();
+    for ([px, py], &keep) in witnesses.iter().zip(&selected) {
+        let x = px - q(0.5);
+        let y = py - q(0.5);
+        let radial = &x * &x + &y * &y - q(0.3125).pow(2);
+        let expected = [px, py].iter().all(|v| **v >= q(0.) && **v <= q(1.))
+            && x * radial < q(0.);
+        let point = [px.clone(), py.clone(), q(0.)];
+        let result = operand.classify_rational_point(&point, &[[0.,0.,1.], [1.,0.317,0.173]],
+            10000, 100000, 10000).unwrap();
+        assert_eq!(result.parity, Some(expected), "sector at {point:?}");
+        assert_eq!(keep, expected);
+    }
+    let boundaries = closed.selected_boundaries(&selected).unwrap();
+    assert_eq!(boundaries.len(), 2);
+    let darts: std::collections::BTreeSet<_> = boundaries.iter().flatten().copied().collect();
+    assert_eq!(darts.len(), 10); // Seven graph arcs and three side sections.
+    for &dart in &darts {
+        assert!(!darts.contains(&(dart ^ 1)));
+    }
+    let wires = closed.selected_pcurve_wires(&selected).unwrap();
+    for wire in &wires {
+        for (edge, next) in wire.iter().zip(wire.iter().cycle().skip(1)) {
+            assert_eq!(edge.control_points.last(), next.control_points.first());
+        }
+    }
+    assert_eq!(wires.iter().map(Vec::len).sum::<usize>(), 10);
+    let faces = closed.selected_face_wires(&selected, Default::default()).unwrap();
+    assert_eq!(faces.len(), 2);
+    assert!(faces.iter().all(|wires| wires.len() == 1));
+    assert_eq!((sheet.faces.len(), sheet.edges.len(), sheet.loops.len()), (2, 10, 2));
+    assert!(sheet.shells.iter().all(|s| !s.closed));
+    let complemented: std::collections::BTreeSet<_> = closed.selected_boundaries(
+        &selected.iter().map(|v| !v).collect::<Vec<_>>(),
+    ).unwrap().into_iter().flatten().collect();
+    assert_eq!(complemented, darts.iter().map(|h| h ^ 1).collect());
+    assert!(closed.selected_boundaries(&vec![true; selected.len()]).unwrap().is_empty());
+
+
+    assert_eq!(sewn.faces.len(), 7);
+    assert!(sewn.shells.iter().all(|shell| shell.closed));
+    assert!(sewn.boundary_edges().is_empty());
+    let boundary = brep_core::boundary_embedding::inspect_with_linear(
+        &sewn, admission.tolerance_uv, admission.geometry.boundary, admission.max_linear_cells,
+    ).unwrap();
+    assert!(boundary.agreement.all_equal && boundary.trim.all_valid
+        && boundary.intersections.faces.all_faces_injective,
+        "sewn geometry: agreement {}, trim {}, injectivity {}",
+        boundary.agreement.all_equal, boundary.trim.all_valid, boundary.intersections.faces.all_faces_injective);
+    assert_eq!(sewn.shells.len(), 2);
+    let contacts = brep_core::shell_relation::coincident_edge_endpoints(&sewn, [0,1]).unwrap();
+    assert_eq!(contacts, [[0.5, 0.1875, 0.], [0.5, 0.8125, 0.]]);
+    let shell_of = |face| sewn.shells.iter().position(|s|
+        s.faces.iter().any(|u| u.face == face)).unwrap();
+    let (within, between): (Vec<_>, Vec<_>) = boundary.intersections.pairs.pairs.iter()
+        .filter(|p| p.reason == "pair-unresolved").map(|p| p.faces)
+        .partition(|&[a,b]| shell_of(a) == shell_of(b));
+    eprintln!("unresolved within shells {within:?}; between shells {between:?}");
+    let cap_graph_pairs: Vec<_> = (0..sheet.faces.len()).flat_map(|cap|
+        (sheet.faces.len()..sheet.faces.len()+curved.faces.len()).map(move |graph| [cap,graph]))
+        .filter(|&[cap,graph]| shell_of(cap) == shell_of(graph)).collect();
+    let mates = brep_core::shared_boundary::match_section_edges(&sewn, &cap_graph_pairs, &world)
+        .unwrap().expect("every original SS arc must be a complete shared edge");
+    assert_eq!(mates.len(), 7);
+    let owned = brep_core::shared_boundary::section_edges_by_face_pair(
+        &sewn, &cap_graph_pairs, &world, [0,1], 100000).unwrap().unwrap();
+    let mut counts: Vec<_> = owned.iter().map(Vec::len).collect();
+    counts.sort();
+    assert_eq!(counts, [3,4]);
+    let mut altered = world.clone();
+    let arc = altered.iter_mut().find(|c| c.degree == 2).unwrap();
+    arc.control_points[1][0] += 1./1024.;
+    assert!(brep_core::shared_boundary::match_section_edges(&sewn, &cap_graph_pairs, &altered).unwrap().is_none());
+    for wall in 4..7 {
+        let pair = boundary.intersections.pairs.pairs.iter().find(|p| p.faces == [3,wall]).unwrap();
+        assert!(pair.boundary.is_some(), "missing shared row for wall {wall}: {}", pair.reason);
+    }
+    for faces in between {
+        let vertices = brep_core::face_contacts::endpoint_contact_vertices(&sewn, faces, [0,1], 100000)
+            .unwrap().expect("all contacts bind to local face vertices");
+        assert_eq!(vertices.len(), 2);
+        let points: Vec<_> = vertices.into_iter().map(|[a,b]| {
+            assert_eq!(sewn.vertices[a].point, sewn.vertices[b].point);
+            sewn.vertices[a].point
+        }).collect();
+        assert!(contacts.iter().all(|p| points.contains(p)));
+    }
+    let imported = mixed::MixedBrep::from_active_edge_model(&sewn).unwrap();
+    let mut total = [0_f64; 2];
+    for shell in 0..sewn.shells.len() {
+        let report = imported.signed_trim_shell_flux(shell, 1e-8, mixed::RootBoundaryVolumeLimits {
+            absolute_error: 0.009 / sewn.shells.len() as f64, cells: 65536, spans: 131072,
+            ..Default::default()
+        }).unwrap();
+        assert!(report.accuracy_proven, "shell {shell}: {report:?}");
+        let [lo, hi] = report.signed_bounds.unwrap();
+        assert!(lo > 0., "shell {shell}: {lo} .. {hi}");
+        total = [(total[0] + lo).next_down(), (total[1] + hi).next_up()];
+    }
+    assert!((total[0]..=total[1]).contains(&(18195./32768.)) && total[1]-total[0] <= 0.01,
+        "signed shell sum {total:?}");
+    let quarters = ideal.projected_circle_quarters(nodes.map(|n| n.center()), Default::default())
+        .unwrap().expect("both semicircles on the original carriers");
+    for i in 0..4 {
+        let controls = quarters[i].clone();
+        let next = &quarters[(i+1)%4][0];
+        for k in 0..4 {
+            assert_eq!(&controls[2][k] * &next[4], &next[k] * &controls[2][4]);
+        }
+        if i % 2 == 0 {
+            assert_eq!(&controls[0][..4], nodes[i/2].center());
+        }
+        assert!(ideal.contains_rational_bezier(&controls, Default::default()).unwrap());
+        let mut damaged = controls;
+        damaged[1][2] += q(1./1024.);
+        assert!(!ideal.contains_rational_bezier(&damaged, Default::default()).unwrap());
+    }
+    let third = Q::new(1.into(), 3.into());
+    let start = [q(0.5), third.clone(), q(0.5), q(0.)];
+    let end = [q(0.5), q(2.) * third, q(0.5), q(1.)];
+    assert_eq!(extended, vec![[start, links[0][0].clone()], links[0].clone(), [links[0][1].clone(), end]]);
+    for (neighborhood, y) in neighborhoods.into_iter().zip([0.1875, 0.8125]) {
+        assert_eq!(neighborhood.node().world(), &[q(0.5), q(y), q(0.)]);
+        let mut proven = Vec::new();
+        let unresolved = [[0.5; 2], [0.39575385923186934, 0.39575448012328707],
+            [0.5; 2], [0.1872615776956081, 0.1872634403698612]];
+        assert_eq!(neighborhood.contains_native_box(unresolved), y == 0.1875);
+        let cut = neighborhood.partition_native_box(&source, unresolved).unwrap();
+        if y == 0.1875 {
+            assert_eq!(cut.unwrap(), (unresolved, vec![]));
+        } else {
+            assert!(cut.is_none());
+        }
+        let (owned, slabs) = neighborhood.partition_native_box(&source, [[0., 1.]; 4]).unwrap().unwrap();
+        assert!(neighborhood.contains_native_box(owned));
+        assert_eq!(slabs.len(), 8);
+        let mut restored = owned;
+        for slab in slabs.into_iter().rev() {
+            let changed: Vec<_> = (0..4).filter(|&k| slab[k] != restored[k]).collect();
+            assert_eq!(changed.len(), 1);
+            let axis = changed[0];
+            assert!(slab[axis][1] == restored[axis][0] || slab[axis][0] == restored[axis][1]);
+            restored[axis] = [slab[axis][0].min(restored[axis][0]), slab[axis][1].max(restored[axis][1])];
+        }
+        assert_eq!(restored, [[0., 1.]; 4]);
+        let swapped = ss::FiberSources::new(source.second(), source.first()).unwrap();
+        assert!(neighborhood.partition_native_box(&swapped, unresolved).is_err());
+        // Stretch the stock u interval out of the node cube while keeping
+        // graph u strictly inside: projection excludes the exterior slabs.
+        let mut probe = [[0.5 - 1e-5, 0.5 + 1e-5]; 4];
+        probe[1] = [(1. + y) / 3. - 1e-5, (1. + y) / 3. + 1e-5];
+        probe[3] = [y - 1e-5, y + 1e-5];
+        probe[0] = [0.49, 0.51];
+        let coverage = ss::cover_stratified_ss_box(&source, probe, std::slice::from_ref(neighborhood),
+            automatic_census_limits().discovery).unwrap();
+        assert_eq!(coverage.len(), 3);
+        assert!(matches!(coverage[0], ss::SsCoveragePart::Node { .. }));
+        assert!(coverage[1..].iter().all(|part| matches!(part, ss::SsCoveragePart::Excluded(_))));
+        for (radial, branches) in neighborhood.exits().iter().enumerate() {
+            for exits in branches {
+                for port in exits {
+                    port.reverify().unwrap();
+                    assert_eq!(port.kind(), ss::OriginalSsPortKind::OriginalParameterRoot);
+                }
+                proven.push(radial);
+            }
+        }
+        let edges = neighborhood.outgoing_edges(Default::default()).unwrap();
+        let vertex = edges[2][0][0].start().point();
+        for (groups, exits) in edges.iter().zip(neighborhood.exits()) {
+            for (pair, ports) in groups.iter().zip(exits) {
+                assert!(!pair[0].forward() && pair[1].forward());
+                for (edge, exit) in pair.iter().zip(ports) {
+                    edge.reverify().unwrap();
+                    assert!(Arc::ptr_eq(edge.start().point(), vertex));
+                    assert!(Arc::ptr_eq(edge.end().point(), exit.point()));
+                }
+            }
+        }
+        let continued = neighborhood.continued_outgoing_edges(Default::default()).unwrap();
+        assert_eq!(continued.len(), 2);
+        for branch in continued {
+            for [radial, regular] in branch {
+                assert!(Arc::ptr_eq(radial.end().point(), regular.start().point()));
+                assert_eq!(radial.forward(), regular.forward());
+                regular.reverify().unwrap();
+            }
+        }
+        assert_eq!(proven, [2, 3]);
+    }
+    let line_box = [[0.49843750000000003, 0.5015624999999999], [0., 0.39427083333333335], [0.,1.], [0.,1.]];
+    let line = ss::cover_stratified_ss_box(&source, line_box, &[], automatic_census_limits().discovery).unwrap();
+    let [ss::SsCoveragePart::AxialSegment { endpoints, .. }] = line.as_slice() else { panic!("expected exact line"); };
+    for end in endpoints { assert_eq!(end[2], q(0.5)); }
+    assert_eq!(endpoints[0][3], q(0.));
+    assert_eq!(endpoints[1][3], q(line_box[1][1]) * q(3.) - q(1.));
+    assert_eq!(parts.iter().filter(|p| matches!(p, ss::SsCoveragePart::Node { .. })).count(), 2);
+    assert!(parts.iter().any(|p| matches!(p, ss::SsCoveragePart::Regular(_))));
+    assert!(parts.iter().any(|p| matches!(p, ss::SsCoveragePart::AxialSegment { .. })));
+}
+
+#[test]
+fn crossing_primary_sheets_match_boolean_material_sides() {
+    use solid::BooleanMaterialOp::*;
+    let mut admission = policy::policy();
+    admission.geometry.boundary.contacts.cells_per_pair = 1024;
+    admission.geometry.boundary.contacts.domain_cells_per_pair = 10000;
+    let models = [brep_core::cuboid([-1.,-1.,-10.], [2.,2.,0.]).unwrap(), graph::above_graph(true)];
+    let solids = models.map(|model| solid::qualify(model, admission).unwrap().into_solid().unwrap());
+    let operands = [&solids[0], &solids[1]];
+    let pair = mixed::MixedBrep::discover_singular_face_pair(operands,
+        automatic_census_limits().discovery, 36, 1).unwrap();
+    let components = pair.sew_xor_components(operands, &[[0.,0.,1.],[1.,0.317,0.173]],
+        Default::default(), 36, 128, 1e-12, 1e-8).unwrap();
+    let node = pair.coverage.iter().find_map(|part| match part {
+        ss::SsCoveragePart::Node { neighborhood, .. } => Some(neighborhood.node()),
+        _ => None,
+    }).unwrap();
+    let strata = ss::qualify_ss_rank_strata(node.source(), Default::default()).unwrap();
+    let world = strata.rational_arc_graph(Default::default()).unwrap().unwrap()
+        .planar_world_curves(node.source().original().original(), 0, [0,1], Default::default()).unwrap();
+    for (component, source_volume) in components.iter().zip([90., 10.]) {
+        assert!(!component.faces.is_empty());
+        assert!(component.shells.iter().all(|shell| shell.closed));
+        assert!(component.boundary_edges().is_empty());
+        assert!(component.non_manifold_edges().is_empty());
+        let audit = brep_core::boundary_embedding::inspect_with_linear(component, admission.tolerance_uv,
+            admission.geometry.boundary, admission.max_linear_cells).unwrap();
+        assert!(audit.agreement.all_equal && audit.agreement.all_joins_exact && audit.trim.all_valid);
+        for face in &audit.intersections.faces.faces {
+            if face.absence_proven() { continue; }
+            let surface = &component.faces[face.face].surface;
+            assert!(solids.iter().any(|s| s.proves_carrier_injective(surface)));
+            let mut changed = surface.clone();
+            changed.control_points[0][0][2] += 1./1024.;
+            assert!(!solids.iter().any(|s| s.proves_carrier_injective(&changed)));
+        }
+        let mut owners = Vec::new();
+        for (id, cap) in component.faces.iter().enumerate() {
+            if !cap.surface.control_points.iter().flatten().all(|p| p[2] == 0.) { continue; }
+            for (j, graph) in component.faces.iter().enumerate() {
+                if graph.surface == solids[1].model().faces[pair.faces[1]].surface {
+                    owners.push([id,j]);
+                }
+            }
+        }
+        let edges = brep_core::shared_boundary::section_edges_by_face_pair(component, &owners,
+            &world, [0,1], 100000).unwrap();
+        let groups = edges.expect("each complete section arc must have one owning pair");
+        assert_eq!(groups.len(), 4);
+        assert!(groups.iter().all(|group| !group.is_empty()));
+        assert_eq!(groups.iter().flatten().count(), world.len());
+        assert_eq!(groups.iter().flatten().collect::<std::collections::BTreeSet<_>>().len(), 7);
+        let mixed = mixed::MixedBrep::from_active_edge_model(component).unwrap();
+        let mut bounds = [0_f64; 2];
+        for shell in 0..component.shells.len() {
+            let report = mixed.signed_trim_shell_flux(shell, 1e-8, mixed::RootBoundaryVolumeLimits {
+                absolute_error: 0.009 / component.shells.len() as f64,
+                cells: 65_536, spans: 131_072, ..Default::default()
+            }).unwrap();
+            assert!(report.accuracy_proven, "source {source_volume}, shell {shell}: {report:?}");
+            let [lo, hi] = report.signed_bounds.unwrap();
+            bounds = [(bounds[0]+lo).next_down(), (bounds[1]+hi).next_up()];
+        }
+        let expected = source_volume - 18195. / 32768.;
+        assert!(bounds[0] <= expected && expected <= bounds[1] && bounds[1]-bounds[0] <= 0.01,
+            "source {source_volume}: {bounds:?}, expected {expected}");
+    }
+    let sheets = |op| pair.boolean_sheets(operands, op, &[[0.,0.,1.],[1.,0.317,0.173]],
+        Default::default(), 36, 128, 1e-12, 1e-8).unwrap();
+    let intersection = sheets(Intersection);
+    let difference = sheets(Difference);
+    let union = sheets(Union);
+    let xor = sheets(Xor);
+    for side in 0..2 {
+        assert_eq!(intersection[side].len(), 1);
+        assert_eq!(union[side].len(), 1);
+        assert_eq!(difference[side].len(), 1);
+        assert_eq!(xor[side].len(), 2);
+        assert_eq!(xor[side][0].loops, union[side][0].loops);
+        assert_eq!(xor[side][0].shells, union[side][0].shells);
+        assert_eq!(xor[side][1].edges, intersection[side][0].edges);
+        let original = &intersection[side][0].shells;
+        for (rev, src) in xor[side][1].shells.iter().zip(original) {
+            assert_ne!(rev.faces[0].reversed, src.faces[0].reversed);
+        }
+        assert_eq!(difference[side][0].loops, xor[side][side].loops);
+        assert_eq!(difference[side][0].shells, xor[side][side].shells);
+    }
+}
+
 #[test]
 fn public_boolean_intersects_crossing_circle_and_line_from_two_solids() {
+    check_crossing_circle_and_line(solid::BooleanMaterialOp::Intersection);
+}
+
+#[test]
+fn public_boolean_subtracts_crossing_circle_and_line_from_two_solids() {
+    check_crossing_circle_and_line(solid::BooleanMaterialOp::Difference);
+}
+
+#[test]
+fn public_boolean_unites_crossing_circle_and_line_from_two_solids() {
+    check_crossing_circle_and_line(solid::BooleanMaterialOp::Union);
+}
+
+fn check_crossing_circle_and_line(operation: solid::BooleanMaterialOp) {
     let stock = brep_core::cuboid([-1., -1., -10.], [2., 2., 0.]).unwrap();
     let mut admission = policy::policy();
     admission.geometry.boundary.contacts.cells_per_pair = 1024;
     admission.geometry.boundary.contacts.domain_cells_per_pair = 10000;
+    // The larger directed difference has 36 face pairs after sewing.
+    // Reserve the per-pair allowance for a full result census.
+    admission.geometry.boundary.contacts.cells = 100_000;
+    admission.geometry.boundary.contacts.domain_cells = 360_000;
     let limits = mixed::ClosedSsBooleanLimits {
         census: automatic_census_limits(),
         volume: mixed::RootBoundaryVolumeLimits {
@@ -647,16 +1313,27 @@ fn public_boolean_intersects_crossing_circle_and_line_from_two_solids() {
         },
         ..Default::default()
     };
-    let (result, [lo, hi]) = mixed::MixedBrep::boolean_from_models(
-        [stock, graph::above_graph(true)], solid::BooleanMaterialOp::Intersection,
-        [admission; 2], &[[0., 0., 1.], [1., 0.317, 0.173]], limits,
-        Default::default(), 4096, 1e-9,
-    ).unwrap();
-    assert!(result.topology().boundary_edges().is_empty());
-    // Reflect across x=1/2, then integrate 36 x |x²+y²-r²| on the half-square.
-    // The sign correction on the half-disk contributes 36 * 8 r^5 / 15.
-    let volume = 18195. / 32768.;
-    assert!((lo..=hi).contains(&volume) && hi - lo <= limits.volume.absolute_error);
+    let graph = graph::above_graph(true);
+    for (operands, left_volume) in [([graph.clone(), stock.clone()], 10.), ([stock, graph], 90.)] {
+        let (result, [lo, hi]) = mixed::MixedBrep::boolean_from_models(
+            operands, operation,
+            [admission; 2], &[[0., 0., 1.], [1., 0.317, 0.173]], limits,
+            Default::default(), 4096, 1e-9,
+        ).unwrap();
+        let components = if operation == solid::BooleanMaterialOp::Intersection { 2 } else { 1 };
+        let union = operation == solid::BooleanMaterialOp::Union;
+        assert_eq!(result.topology().shells.len(), if union { 2 } else { components });
+        if union {
+            assert_eq!(result.topology().bodies[0].inner_shells.len(), 1);
+        }
+        assert_eq!(result.topology().bodies.len(), components);
+        assert!(result.topology().boundary_edges().is_empty());
+        // Reflect across x=1/2, then integrate 36 x |x²+y²-r²| on the half-square.
+        // The sign correction on the half-disk contributes 36 * 8 r^5 / 15.
+        let overlap = 18195. / 32768.;
+        let volume = if operation == solid::BooleanMaterialOp::Intersection { overlap } else if union { 100. - overlap } else { left_volume - overlap };
+        assert!((lo..=hi).contains(&volume) && hi - lo <= limits.volume.absolute_error);
+    }
 }
 
 #[test]
@@ -2457,4 +3134,212 @@ fn check_strict_root_booleans(
     assert!(mixed::QualifiedRootBoolean::qualify(nested.clone(), Union, f64::NAN).is_err());
     eprintln!("all four root Boolean operations and reversed operands qualified");
     mixed::QualifiedRootBoolean::qualify(nested.clone(), Difference, 0.002).unwrap()
+}
+
+#[test]
+fn public_boolean_keeps_nested_and_vertex_touching_components() {
+    use solid::BooleanMaterialOp::*;
+    let cube = |lo, hi| brep_core::cuboid([lo; 3], [hi; 3]).unwrap();
+    let host = brep_core::operations::boolean(&cube(0., 5.), &cube(1., 4.), "difference").unwrap();
+    let inserts = brep_core::operations::boolean(&cube(2., 3.), &cube(5., 6.), "union").unwrap();
+    for (left, right, remaining, cavities) in [(&host, &inserts, 98., 1), (&inserts, &host, 2., 0)] {
+        for (op, expected, bodies, holes) in [
+            (Union, 100., 3, 1), (Intersection, 0., 0, 0),
+            (Xor, 100., 3, 1), (Difference, remaining, left.bodies.len(), cavities),
+        ] {
+            let (result, [lo, hi]) = mixed::MixedBrep::boolean_from_models(
+                [left.clone(), right.clone()], op, [policy::policy(); 2],
+                &[[1., 0.317, 0.173]], Default::default(), Default::default(), 4096, 1e-9,
+            ).unwrap();
+            let topology = result.topology();
+            assert_eq!(topology.bodies.len(), bodies);
+            assert_eq!(topology.shells.len(), bodies + holes);
+            assert_eq!(topology.bodies.iter().map(|b| b.inner_shells.len()).sum::<usize>(), holes);
+            assert!(topology.boundary_edges().is_empty());
+            assert!((lo..=hi).contains(&expected) && hi - lo <= 1e-4);
+        }
+    }
+}
+
+#[test]
+fn compound_difference_cuts_crossing_network_and_retains_remote_body() {
+    let stock = brep_core::cuboid([-1., -1., -10.], [2., 2., 0.]).unwrap();
+    let remote = brep_core::cuboid([20.; 3], [21.; 3]).unwrap();
+    let compound = brep_core::operations::boolean(&stock, &remote, "union").unwrap();
+    let mut admission = policy::policy();
+    admission.geometry.boundary.contacts.cells = 100_000;
+    admission.geometry.boundary.contacts.domain_cells = 360_000;
+    admission.geometry.boundary.contacts.cells_per_pair = 1024;
+    admission.geometry.boundary.contacts.domain_cells_per_pair = 10_000;
+    let limits = mixed::ClosedSsBooleanLimits {
+        census: automatic_census_limits(),
+        volume: mixed::RootBoundaryVolumeLimits {
+            absolute_error: 0.03, cells: 131_072, spans: 262_144, ..Default::default()
+        },
+        ..Default::default()
+    };
+    let (model, [lo, hi]) = mixed::MixedBrep::boolean_from_models(
+        [compound, graph::above_graph(true)], solid::BooleanMaterialOp::Difference, [admission; 2],
+        &[[0., 0., 1.], [1., 0.317, 0.173]], limits, Default::default(), 4096, 1e-9,
+    ).unwrap();
+    let result = model.into_rational_model().unwrap();
+    assert_eq!(result.bodies.len(), 2);
+    assert!(result.boundary_edges().is_empty());
+    assert!(result.vertices.iter().any(|v| v.point == [21.; 3]));
+    assert!((lo..=hi).contains(&(91. - 18195. / 32768.)) && hi - lo <= 0.03);
+}
+
+#[test]
+fn two_crossing_networks_cut_the_same_stock_face() {
+    check_two_crossing_networks(false, solid::BooleanMaterialOp::Intersection);
+}
+
+#[test]
+fn subtracts_one_stock_from_two_crossing_components() {
+    check_two_crossing_networks(false, solid::BooleanMaterialOp::Difference);
+}
+
+#[test]
+fn subtracts_two_crossing_networks_from_one_stock() {
+    check_two_crossing_networks(true, solid::BooleanMaterialOp::Difference);
+}
+
+#[test]
+fn unites_two_crossing_components_through_one_stock() {
+    check_two_crossing_networks(true, solid::BooleanMaterialOp::Union);
+}
+
+#[test]
+fn xor_two_crossing_components_with_one_stock() {
+    check_two_crossing_networks(true, solid::BooleanMaterialOp::Xor);
+}
+
+#[test]
+fn xor_shared_stock_with_operands_reversed() {
+    check_two_crossing_networks(false, solid::BooleanMaterialOp::Xor);
+}
+
+fn check_two_crossing_networks(stock_first: bool, op: solid::BooleanMaterialOp) {
+    let (stock, first, second) = shifted_crossing_operands();
+    let graphs = brep_core::operations::boolean(&first, &second, "union").unwrap();
+    let mut admission = policy::policy();
+    let contacts = &mut admission.geometry.boundary.contacts;
+    contacts.cells = 100_000;
+    contacts.domain_cells = 360_000;
+    contacts.cells_per_pair = 1024;
+    contacts.domain_cells_per_pair = 10_000;
+    let limits = mixed::ClosedSsBooleanLimits {
+        census: automatic_census_limits(),
+        volume: mixed::RootBoundaryVolumeLimits {
+            absolute_error: 0.03, cells: 131_072, spans: 262_144, ..Default::default()
+        },
+        ..Default::default()
+    };
+    let overlap = 2. * 18195. / 32768.;
+    let (bodies, expected) = if op == solid::BooleanMaterialOp::Union { (1, 140. - overlap) }
+        else if op == solid::BooleanMaterialOp::Xor { (3, 140. - 2.*overlap) }
+        else if op == solid::BooleanMaterialOp::Intersection { (4, overlap) }
+        else if stock_first { (1, 120. - overlap) }
+        else { (2, 20. - overlap) };
+    let operands = if stock_first { [stock.clone(), graphs.clone()] } else { [graphs.clone(), stock.clone()] };
+    let (result, [lo, hi]) = mixed::MixedBrep::boolean_from_models(
+        operands, op, [admission; 2],
+        &[[0., 0., 1.], [1., 0.317, 0.173]], limits, Default::default(), 4096, 1e-9,
+    ).unwrap();
+    let topology = result.topology();
+    mixed::MixedBrep::from_topology(topology.clone()).unwrap();
+    let cavities = if op == solid::BooleanMaterialOp::Union { 2 } else { 0 };
+    assert_eq!(topology.bodies.len(), bodies);
+    assert_eq!(topology.shells.len(), bodies + cavities);
+    assert_eq!(topology.bodies.iter().map(|body| body.inner_shells.len()).sum::<usize>(), cavities);
+    assert!(topology.shells.iter().all(|shell| shell.closed));
+    assert!(topology.boundary_edges().is_empty());
+    assert!((lo..=hi).contains(&expected) && hi - lo <= limits.volume.absolute_error);
+}
+
+fn shifted_crossing_operands() -> (brep_core::Model, brep_core::Model, brep_core::Model) {
+    let stock = brep_core::cuboid([-1., -1., -10.], [3., 2., 0.]).unwrap();
+    let first = graph::above_graph(true);
+    let second = brep_core::transform::affine(&first, [
+        [1., 0., 0., 1.5], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.],
+    ]).unwrap();
+    (stock, first, second)
+}
+
+#[test]
+fn two_curved_diameter_networks_share_the_original_saddle() {
+    let (stock,first,translated)=shifted_crossing_operands();
+    let bend=|mut surface:nurbs_core::surface::Surface|{
+        for p in surface.control_points.iter_mut().flatten(){p[2]+=p[0]*p[1]/8.;}
+        surface
+    };
+    let saddle=bend(stock.faces[1].surface.clone());
+    for body in [first,translated] {
+        let curved=bend(body.faces[1].surface.clone());
+        let source=ss::FiberSources::new(&curved,&saddle).unwrap();
+        let coverage=ss::discover_stratified_ss_coverage(&source,Default::default(),1).unwrap();
+        let [ss::SsCoveragePart::CurvedDiameterSection{graph,ideal,ends,..}]=coverage.as_slice() else{
+            panic!("Expected a curved line-and-circle section");
+        };
+        assert_eq!((graph.vertices.len(),graph.edges.len()),(6,7));
+        for (_,edge) in &graph.edges {assert!(ideal.contains_rational_bezier(edge,Default::default()).unwrap());}
+        let mut changed=saddle.clone();
+        changed.control_points[1][1][2]+=0.125;
+        let off=ss::FiberSources::new(&curved,&changed).unwrap();
+        let off=ss::qualify_original_ss_ideal(&off,ideal.spans(),Default::default()).unwrap();
+        assert!(!off.height_gap_is_diameter_line_times_circle([0,1],[&ends[0],&ends[1]],Default::default()).unwrap());
+    }
+}
+
+#[test]
+fn stratified_coverage_retains_the_translated_diameter_section() {
+    let (stock, _, translated) = shifted_crossing_operands();
+    let plane = stock.faces.iter().find(|face| face.surface.control_points.iter()
+        .flatten().all(|p| p[2] == 0.)).unwrap();
+    let source = ss::FiberSources::new(&plane.surface, &translated.faces[1].surface).unwrap();
+    let coverage = ss::discover_stratified_ss_coverage(&source, Default::default(), 1).unwrap();
+    assert_eq!(coverage.iter().filter(|part| matches!(part, ss::SsCoveragePart::Node { .. })).count(), 2);
+    assert!(coverage.iter().any(|part| matches!(part, ss::SsCoveragePart::DiameterSection { plane: 0, .. })));
+}
+
+#[test]
+fn sewn_crossing_difference_readmits_from_its_own_curves() {
+    let (stock, cutter, _) = shifted_crossing_operands();
+    let mut admission = policy::policy();
+    let contacts = &mut admission.geometry.boundary.contacts;
+    contacts.cells = 100_000;
+    contacts.domain_cells = 360_000;
+    contacts.cells_per_pair = 1024;
+    contacts.domain_cells_per_pair = 10_000;
+    let limits = mixed::ClosedSsBooleanLimits {
+        census: automatic_census_limits(),
+        volume: mixed::RootBoundaryVolumeLimits {
+            absolute_error: 0.01, cells: 65_536, spans: 131_072, ..Default::default()
+        }, ..Default::default()
+    };
+    let (cut, _) = mixed::MixedBrep::boolean_from_models([stock, cutter],
+        solid::BooleanMaterialOp::Difference, [admission; 2],
+        &[[0.,0.,1.], [1.,0.317,0.173]], limits, Default::default(), 4096, 1e-9).unwrap();
+    let audit = solid::qualify(cut.into_rational_model().unwrap(), admission).unwrap();
+    assert!(audit.solid().is_some());
+    let pairs = &audit.geometry().boundary.intersections.pairs.pairs;
+    assert!(pairs.iter().any(|p| matches!(&p.boundary,
+        Some(brep_core::face_contacts::SharedBoundary::ProjectedEndpointVertices(points)) if points.len() == 2)));
+    let arc_count: usize = pairs.iter().filter_map(|p| match &p.boundary {
+        Some(brep_core::face_contacts::SharedBoundary::CompletePlaneSection(edges)) => Some(edges.len()),
+        _ => None,
+    }).sum();
+    assert_eq!(arc_count, 7);
+}
+
+#[test]
+fn crossing_plane_sections_partition_one_original_wall() {
+    let model = brep_core::cuboid([-1., -1., -2.], [1., 1., 2.]).unwrap();
+    let id = model.faces.iter().position(|face| face.surface.control_points.iter()
+        .flatten().all(|p| p[1] == -1.)).unwrap();
+    let section = brep_core::face_domain::ruled_face_plane_arrangement(
+        &model, id, &[([-1., 0., 1.], 0.), ([1., 0., 1.], 0.)], 64, 1e-10,
+    ).unwrap().unwrap();
+    // Four bounded regions and the outer face of the arrangement.
+    assert_eq!(section.cycles.cycles().len(), 5);
 }

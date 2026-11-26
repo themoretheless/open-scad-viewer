@@ -7,6 +7,9 @@ import {RUNTIME_GEOMETRY_EVIDENCE_V10} from './runtimeGeometryEvidenceV10'
 import {RUNTIME_GEOMETRY_EVIDENCE_V11} from './runtimeGeometryEvidenceV11'
 import {RUNTIME_GEOMETRY_EVIDENCE_V12} from './runtimeGeometryEvidenceV12'
 import {RUNTIME_GEOMETRY_EVIDENCE_V13} from './runtimeGeometryEvidenceV13'
+import {RUNTIME_GEOMETRY_EVIDENCE_V14} from './runtimeGeometryEvidenceV14'
+import {RUNTIME_GEOMETRY_EVIDENCE_V15} from './runtimeGeometryEvidenceV15'
+import {RUNTIME_GEOMETRY_EVIDENCE_V16} from './runtimeGeometryEvidenceV16'
 import {CURRENT_RUNTIME_GEOMETRY_EVIDENCE} from './currentRuntimeGeometryEvidence'
 import { RUNTIME_GEOMETRY_EVIDENCE_V3 } from './runtimeGeometryEvidenceV3'
 import { RUNTIME_GEOMETRY_EVIDENCE_V4 } from './runtimeGeometryEvidenceV4'
@@ -508,10 +511,25 @@ const brepClosedRuntimeV12 = bindCurrentRuntime(
 const ownRustCadRuntimeV13 = bindCurrentRuntime(ownRustCadManifestV1, 'own-rust-node-v13', 'own-rust-cad-v13', RUNTIME_GEOMETRY_EVIDENCE_V13)
 const brepClosedRuntimeV13 = bindCurrentRuntime(brepClosedManifestV1, 'brep-closed-v13', 'rust-brep-closed-v13', RUNTIME_GEOMETRY_EVIDENCE_V13)
 
-const ownRustCadRuntimeV14 = bindCurrentRuntime(ownRustCadManifestV1, 'own-rust-node-v14', 'own-rust-cad-v14', CURRENT_RUNTIME_GEOMETRY_EVIDENCE)
-const brepClosedRuntimeV14 = bindCurrentRuntime(brepClosedManifestV1, 'brep-closed-v14', 'rust-brep-closed-v14', CURRENT_RUNTIME_GEOMETRY_EVIDENCE)
+const ownRustCadRuntimeV14 = bindCurrentRuntime(ownRustCadManifestV1, 'own-rust-node-v14', 'own-rust-cad-v14', RUNTIME_GEOMETRY_EVIDENCE_V14)
+const brepClosedRuntimeV14 = bindCurrentRuntime(brepClosedManifestV1, 'brep-closed-v14', 'rust-brep-closed-v14', RUNTIME_GEOMETRY_EVIDENCE_V14)
+
+const ownRustCadRuntimeV15 = bindCurrentRuntime(ownRustCadManifestV1, 'own-rust-node-v15', 'own-rust-cad-v15', RUNTIME_GEOMETRY_EVIDENCE_V15)
+const brepClosedRuntimeV15 = bindCurrentRuntime(brepClosedManifestV1, 'brep-closed-v15', 'rust-brep-closed-v15', RUNTIME_GEOMETRY_EVIDENCE_V15)
+
+const ownRustCadRuntimeV16 = bindCurrentRuntime(ownRustCadManifestV1, 'own-rust-node-v16', 'own-rust-cad-v16', RUNTIME_GEOMETRY_EVIDENCE_V16)
+const brepClosedRuntimeV16 = bindCurrentRuntime(brepClosedManifestV1, 'brep-closed-v16', 'rust-brep-closed-v16', RUNTIME_GEOMETRY_EVIDENCE_V16)
+
+const ownRustCadRuntimeV17 = bindCurrentRuntime(ownRustCadManifestV1, 'own-rust-node-v17', 'own-rust-cad-v17', CURRENT_RUNTIME_GEOMETRY_EVIDENCE)
+const brepClosedRuntimeV17 = bindCurrentRuntime(brepClosedManifestV1, 'brep-closed-v17', 'rust-brep-closed-v17', CURRENT_RUNTIME_GEOMETRY_EVIDENCE)
 
 export const GEOMETRY_MANIFEST_ARCHIVE = deepFreeze({
+  'own-rust-node-v17': ownRustCadRuntimeV17,
+  'brep-closed-v17': brepClosedRuntimeV17,
+  'own-rust-node-v16': ownRustCadRuntimeV16,
+  'brep-closed-v16': brepClosedRuntimeV16,
+  'own-rust-node-v15': ownRustCadRuntimeV15,
+  'brep-closed-v15': brepClosedRuntimeV15,
   'own-rust-node-v14': ownRustCadRuntimeV14,
   'brep-closed-v14': brepClosedRuntimeV14,
   'own-rust-node-v13': ownRustCadRuntimeV13,
@@ -596,8 +614,8 @@ export const GEOMETRY_MANIFEST_ARCHIVE = deepFreeze({
 } satisfies Record<string, GeometryEngineStaticManifest>)
 
 export const CURRENT_GEOMETRY_MANIFEST_VERSIONS = Object.freeze({
-  mesh: 'own-rust-node-v14',
-  brep: 'brep-closed-v14',
+  mesh: 'own-rust-node-v17',
+  brep: 'brep-closed-v17',
 } as const)
 
 export type GeometryProviderAdmissionMode = 'legacy-grandfathered' | 'qualified' | 'denied'

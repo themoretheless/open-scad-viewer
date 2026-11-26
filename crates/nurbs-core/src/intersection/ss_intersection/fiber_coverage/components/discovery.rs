@@ -56,6 +56,7 @@ impl DiscoveredMixedFiberComponents {
                 && self.rectangles == other.rectangles
                 && self.core.specs == other.core.specs
                 && self.core.components == other.core.components
+                && self.core.graph_separations == other.core.graph_separations
                 && self.core.separations == other.core.separations
                 && self.core.rectangles == other.core.rectangles
                 && self.core.max_rectangles == other.core.max_rectangles
@@ -164,6 +165,7 @@ pub fn connect_mixed_fiber_cover_automatic(
         reason: "automatic-transitions-unproven",
         unresolved_pair: None,
     };
+    let bilinear = std::cell::OnceCell::new();
     let proposal_cap = limits.max_rectangles / 2;
     loop {
         candidates.retain(|p| labels[p[0]] != labels[p[1]]);
@@ -185,6 +187,22 @@ pub fn connect_mixed_fiber_cover_automatic(
             if allowance == 0 {
                 stopped = true;
                 break;
+            }
+            let pair_allowance = allowance;
+            let mut allowance = allowance;
+            if let Some(proof) = bilinear.get_or_init(|| mixed::BilinearExclusion::new(fs[i].source())).as_ref().filter(|_| allowance > 1) {
+                let common = std::array::from_fn(|k| [
+                    boxes[i][k][0].max(boxes[j][k][0]), boxes[i][k][1].min(boxes[j][k][1]),
+                ]);
+                allowance -= 1;
+                if proof.excludes_by_gap(common) {
+                    out.rectangles += 1;
+                    out.searches.push(MixedTransitionSearch {
+                        charts: [i, j], reason: "bilinear-overlap-excluded".into(),
+                        attempts: Vec::new(), rectangles: 1, point_domain: None, point_rectangles: 0,
+                    });
+                    continue;
+                }
             }
             let r = discover_fiber_transition(
                 &fs[i],
@@ -269,6 +287,7 @@ pub fn connect_mixed_fiber_cover_automatic(
             } else {
                 None
             };
+            search.rectangles += pair_allowance - allowance;
             out.rectangles += search.rectangles;
             out.searches.push(search);
             if let Some(domain) = domain {

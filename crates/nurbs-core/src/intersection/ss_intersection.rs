@@ -65,7 +65,7 @@ pub use fiber_coverage::{
     exclude_shared_frame_graph_contact, shared_frame_graph_contact_corners,
     ClosedFiberBranchLimits, ClosedFiberCycleLimits, ClosedFiberRootPort, ClosedFiberTraceLimits,
     ClosedFiberTraceSegment, CoverageLimits, DiscoveredFiberTransition,
-    DiscoveredMixedFiberComponents, FiberAtlasCoverageResult, FiberBridgeSpec,
+    DiscoveredMixedFiberComponents, FiberAtlasCoverageResult, OrientedFiberSpan, OrientedOpenFiberPath, FiberBoundaryWitness, FiberBridgeSpec,
     FiberComponentsResult, FiberCoverageKind, FiberCoverageNode, FiberCoverageReport,
     FiberCoverageResult, FiberCoverageStatus, FiberPointConnection, FiberSeparation,
     FiberTraceBuild, FiberTraceBuildLimits, FiberTransitionDiscoveryLimits,
@@ -77,7 +77,7 @@ pub use fiber_coverage::{
     QualifiedFiberAtlasCoverage, QualifiedFiberComponents, QualifiedFiberCoverage,
     QualifiedFiberTraceAtlas, QualifiedFiberTransition, QualifiedFiberWorldTrace,
     QualifiedMixedFiberCoverage, TransitionAttempt, TransitionOrientation,
-    assemble_closed_fiber_branches, connect_mixed_fiber_cover, connect_mixed_fiber_cover_automatic,
+    assemble_closed_fiber_branches, interior_component_root_wire, connect_mixed_fiber_cover, connect_mixed_fiber_cover_automatic,
     construct_closed_fiber_trace, construct_fiber_trace, cover_fiber_atlas_box,
     cover_fiber_atlas_surfaces, cover_fiber_box, cover_fiber_surfaces, cover_graph_fiber_surfaces,
     cover_mixed_fiber_box, cover_mixed_fiber_surfaces, discover_fiber_transition,
@@ -772,12 +772,13 @@ mod quadratic_graph;
 pub use quadratic_graph::{QuadraticGraphSSLimits, QuadraticGraphSSKind, OriginalGraphSSPoint, OriginalGraphSSVertex, OriginalGraphSSEdgeGeometry, OriginalGraphSSEdge, OriginalGraphSSBranch, OriginalGraphSSTrim, OriginalGraphSSStation, OriginalGraphSSRange, QualifiedQuadraticGraphSS, qualify_quadratic_graph_ss};
 
 mod qualified_dispatch;
-pub use qualified_dispatch::{
+pub use qualified_dispatch::{AxialConicSection, discover_axial_conic_section, certify_graph_crossing_node, discover_separated_ss_branches,
+    SsCoveragePart, cover_stratified_ss_box, discover_stratified_ss_coverage,
     PeriodicSSBuildLimits,PeriodicPlaneSSKind,QualifiedPeriodicPlaneSS,qualify_periodic_plane_ss,
     QualifiedConvexGraphContact, discover_convex_graph_contact, qualify_convex_graph_contact,
     ClosedSSBuildLimits, ExactIsolatedGraphContactSpec, IsolatedGraphContactSpec, QualifiedIsolatedGraphContact,
-    QualifiedSSBuildLimits, QualifiedSurfaceIntersection, construct_qualified_closed_ss_branches,
-    construct_qualified_closed_ss_branches_in_box,
+    QualifiedOriginalStripArc, QualifiedSeparatedSsBranches, QualifiedSSBuildLimits, qualify_ruled_sections, QualifiedRuledSections, QualifiedSurfaceIntersection, construct_qualified_closed_ss_branches,
+    construct_qualified_closed_ss_branches_in_box, discover_regular_ss_components,
     construct_qualified_ss_branches, qualify_exact_isolated_graph_contact, qualify_isolated_graph_contact, discover_isolated_graph_contact,
 };
 
@@ -792,9 +793,12 @@ mod algebraic;
 pub use algebraic::{SsThirdSurfaceBranchLimits,SsThirdSurfaceBranchEntry,QualifiedSsThirdSurfaceBranchCensus,SsThirdSurfaceExclusionKind,QualifiedSsThirdSurfaceExclusion,SsThirdSurfaceMembershipLimits,QualifiedSsThirdSurfacePoint,QualifiedSsThirdSurfaceCandidates,qualify_ss_third_surface_candidates,QualifiedPoleSsRootArc,qualify_pole_ss_root_arc,DeflatedSsFiberLimits,DeflatedSsFiberReport,QualifiedDeflatedSsFiber,DeflatedSsFiberResult,qualify_deflated_ss_fiber,QualifiedSsPoleStratum,QualifiedSsPoleSaturation,qualify_ss_pole_stratum,qualify_ss_pole_saturation,ExactSsDeflationProof,QualifiedSsDeflatedSystem,qualify_ss_deflated_system,ExactSsGroebnerLimits,QualifiedSsGroebnerBasis,qualify_ss_groebner_basis,ExactSsAlgebraLimits,ExactSsPolynomial,QualifiedOriginalSsIdeal,qualify_original_ss_ideal};
 mod root_curve;
 pub use root_curve::{compare_original_ss_outgoing_turn, walk_original_ss_sectors};
-pub use root_curve::{SsRootEdgePartitionLimits, QualifiedOriginalSsEdgePartition, SsAlgebraicRootCensusLimits, QualifiedSsAlgebraicRootCensus, QualifiedOriginalSsJoint, QualifiedOriginalSsGraphWindow, OriginalSsRootEdge, OriginalSsRootWire, OriginalSsPortKind, QualifiedOriginalSsPort, bind_original_ss_port, bind_original_ss_third_port, bind_original_ss_third_port_with_phase, OriginalSsRootCurve, OriginalSsRootPoint, SsAlgebraicClockLimits, SsAlgebraicClockEnclosure, QualifiedSsAlgebraicClock, SsAlgebraicPointLimits, SsAlgebraicPointBounds, OriginalSsAlgebraicPoint, QualifiedSsAlgebraicPort, OriginalSsAlgebraicEdge, OriginalSsCurveLimits, OriginalSsCurveBounds, QualifiedOriginalSsKnotJoint, QualifiedOriginalSsWireJoint};
+pub use root_curve::{SsRootEdgePartitionLimits, QualifiedOriginalSsEdgePartition, SsAlgebraicRootCensusLimits, QualifiedSsAlgebraicRootCensus, QualifiedOriginalSsJoint, QualifiedOriginalSsGraphWindow, OriginalSsRootEdge, OriginalSsRootWire, OriginalSsPortKind, QualifiedOriginalSsPort, QualifiedSsNodeNeighborhood, bind_original_ss_port, bind_original_ss_third_port, bind_original_ss_third_port_with_phase, OriginalSsRootCurve, OriginalSsRootPoint, SsAlgebraicClockLimits, SsAlgebraicClockEnclosure, QualifiedSsAlgebraicClock, SsAlgebraicPointLimits, SsAlgebraicPointBounds, OriginalSsAlgebraicPoint, QualifiedSsAlgebraicPort, OriginalSsAlgebraicEdge, OriginalSsCurveLimits, OriginalSsCurveBounds, QualifiedOriginalSsKnotJoint, QualifiedOriginalSsWireJoint};
 pub use root_curve::{OriginalSsWindingLimits,QualifiedOriginalSsWinding,qualify_original_ss_winding};
-pub use algebraic::{QualifiedSsRootNode,QualifiedSsBlowupChart,QualifiedSsBlowupRootArc,qualify_ss_root_node,qualify_ss_blowup_chart,qualify_ss_blowup_root_arc};
+pub use algebraic::{RuledHeightSection, RuledPlaneSpan, PairedRuledSection, complete_ruled_bisector_sections, discover_ruled_bisector_sections, paired_ruled_plane_sections, ruled_plane_span_arcs, ruled_plane_native_arcs, ruled_height_native_arcs, ruled_height_world_segments, ruled_height_world_segments_in_domain, ruled_height_section, QualifiedSsRootNode,QualifiedSsBlowupChart,QualifiedSsBlowupRootArc,qualify_ss_root_node,qualify_ss_blowup_chart,qualify_ss_blowup_root_arc};
 pub use root_curve::{OriginalSsPathLimits,QualifiedOriginalSsPathParity,qualify_original_ss_path_box_parity,qualify_original_ss_path_parity};
-pub use algebraic::{SsRankStrataLimits,ExactSsRankLocation,QualifiedSsRankStrata,qualify_ss_rank_strata};
+pub use algebraic::{SsRankStrataLimits,ExactSsRankLocation,RationalSsArcGraph, QualifiedSsRankStrata,qualify_ss_rank_strata};
 pub(crate) use algebraic::original_polynomial_flux;
+
+#[cfg(test)]
+mod rational_stock_fixture;

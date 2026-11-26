@@ -86,7 +86,7 @@ impl QualifiedClosedFiberBranches {
             .ok_or_else(|| crate::input("Owned closed-branch point remains unproved"))
     }
     pub fn reverify(&self) -> Result<()> {
-        let fresh = assemble_closed_fiber_branches_impl(self.owner.clone(), self.limits, false)?;
+        let fresh = assemble_closed_fiber_branches_impl(self.owner.clone(), self.limits, false, None)?;
         check(
             self.branches == fresh.branches
                 && self.trims == fresh.trims
@@ -168,20 +168,36 @@ pub fn assemble_closed_fiber_branches(
     owner: Arc<DiscoveredMixedFiberComponents>,
     limits: ClosedFiberBranchLimits,
 ) -> Result<QualifiedClosedFiberBranches> {
-    assemble_closed_fiber_branches_impl(owner, limits, true)
+    assemble_closed_fiber_branches_impl(owner, limits, true, None)
 }
 
 pub(crate) fn assemble_closed_fiber_branches_in_box(
     owner: Arc<DiscoveredMixedFiberComponents>,
     limits: ClosedFiberBranchLimits,
 ) -> Result<QualifiedClosedFiberBranches> {
-    assemble_closed_fiber_branches_impl(owner, limits, false)
+    assemble_closed_fiber_branches_impl(owner, limits, false, None)
+}
+
+/// Traverse just one interior component of a mixed census. Only the bound
+/// wire leaves this function; the other components keep their original roles.
+pub fn interior_component_root_wire(
+    owner: &DiscoveredMixedFiberComponents,
+    component: usize,
+    physical: ClosedFiberBranchLimits,
+    traversal: ClosedFiberCycleLimits,
+    binding: crate::ss_intersection::OriginalSsCurveLimits,
+) -> Result<crate::ss_intersection::OriginalSsRootWire> {
+    let branches = assemble_closed_fiber_branches_impl(
+        Arc::new(owner.clone()), physical, false, Some(component),
+    )?;
+    order_closed_fiber_cycle(&branches, 0, traversal)?.to_root_wire(binding)
 }
 
 fn assemble_closed_fiber_branches_impl(
     owner: Arc<DiscoveredMixedFiberComponents>,
     limits: ClosedFiberBranchLimits,
     require_natural_domain: bool,
+    selected: Option<usize>,
 ) -> Result<QualifiedClosedFiberBranches> {
     check(
         (1..=65536).contains(&limits.max_branches)
@@ -208,22 +224,37 @@ fn assemble_closed_fiber_branches_impl(
     let [first, second] = sources.evaluation_surfaces();
     c1_source(first, [product[0], product[1]])?;
     c1_source(second, [product[2], product[3]])?;
+    if let Some(component) = selected {
+        let ports = core.complete_simple_boundary_ports()
+            .ok_or_else(|| crate::input("Incomplete original boundary census"))?;
+        check(ports.get(component).is_some_and(Vec::is_empty),
+            "Selected component has no proof of closure")?;
+    }
     let roots = cover
         .fibers()
         .iter()
         .map(root_enclosure)
         .collect::<Result<Vec<_>>>()?;
-    check(
-        roots.iter().all(|b| {
+    let interior = roots.iter().all(|b| {
             (0..4).all(|k| {
                 b[k].iter().all(|x| x.is_finite())
                     && product[k][0] < b[k][0]
                     && b[k][0] <= b[k][1]
                     && b[k][1] < product[k][1]
             })
-        }),
-        "Closed branches need strictly interior original root enclosures; boundary arcs are separate",
-    )?;
+        });
+    if selected.is_none() && !interior {
+        let mut contacts = Vec::new();
+        for axis in [FiberAxis::FirstU, FiberAxis::FirstV, FiberAxis::SecondU, FiberAxis::SecondV] {
+            for upper in [false, true] {
+                let components = core.components_reaching_boundary(axis, upper);
+                if !components.is_empty() {
+                    contacts.push((axis, if upper { "max" } else { "min" }, components));
+                }
+            }
+        }
+        return Err(crate::input(&format!("Closed branches need strictly interior original root enclosures; boundary arcs are separate; certified boundary components: {contacts:?}")));
+    }
     let mut injections = vec![];
     for (s, uv) in [
         (first, [product[0], product[1]]),
@@ -261,6 +292,7 @@ fn assemble_closed_fiber_branches_impl(
         .components()
         .iter()
         .enumerate()
+        .filter(|(id, _)| selected.is_none_or(|component| component == *id))
         .map(|(component, charts)| OriginalClosedFiberBranch {
             component,
             charts: charts.clone(),

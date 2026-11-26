@@ -10,7 +10,8 @@ pub enum FiberAxis {
     SecondV,
 }
 impl FiberAxis {
-    pub(super) fn index(self) -> usize {
+    /// Coordinate in the paired native parameter box [first U, first V, second U, second V].
+    pub fn index(self) -> usize {
         match self {
             Self::FirstU => 0,
             Self::FirstV => 1,
@@ -694,4 +695,53 @@ pub(super) fn original_pair_jacobian(
         let [c, d] = second[row];
         [a, b, I { lo: -c.hi, hi: -c.lo }, I { lo: -d.hi, hi: -d.lo }]
     }))
+}
+
+impl FiberSources {
+    /// Intersect outward world enclosures from both original carriers.
+    pub fn root_world_bounds(&self, uv: [[f64; 2]; 4]) -> Result<[[f64; 2]; 3]> {
+        use crate::interval_eval::{Interval, evaluate_surface_interval};
+        let lift = |surface, offset: usize| {
+            let [u, v] = [uv[offset], uv[offset + 1]];
+            evaluate_surface_interval(
+                surface,
+                Interval::new(u[0], u[1])?,
+                Interval::new(v[0], v[1])?,
+            )
+        };
+        let a = lift(self.first(), 0)?;
+        let b = lift(self.second(), 2)?;
+        let bounds: [[f64; 2]; 3] =
+            std::array::from_fn(|k| [a[k].lo.max(b[k].lo), a[k].hi.min(b[k].hi)]);
+        crate::check(
+            bounds.iter().all(|r| r[0] <= r[1]),
+            "Original SS spatial enclosures are disjoint",
+        )?;
+        Ok(bounds)
+    }
+}
+
+
+impl QualifiedFiber {
+    /// Cofactor direction of the free clock for the certified residual system.
+    /// The scaled contraction gives ||I - RJ|| < 1 at the root. The segment
+    /// from I to RJ is nonsingular, hence det(RJ)>0 and det(J) has det(R)'s sign.
+    pub(super) fn positive_clock_cofactor(&self) -> Result<bool> {
+        use num_rational::BigRational as Q;
+        use num_traits::{Signed, Zero};
+        let report = self.report();
+        check(report.contraction_upper.is_some_and(|q| q >= 0. && q < 1.), "Missing chart contraction")?;
+        let operator = report.operator.as_ref().ok_or_else(|| crate::input("Missing chart preconditioner"))?;
+        let [a,b,c] = operator.preconditioner().map(|row| row.map(|v| Q::from_float(v).expect("finite certified preconditioner")));
+        let determinant = &a[0]*(&b[1]*&c[2]-&b[2]*&c[1]) - &a[1]*(&b[0]*&c[2]-&b[2]*&c[0])
+            + &a[2]*(&b[0]*&c[1]-&b[1]*&c[0]);
+        check(!determinant.is_zero(), "Singular chart preconditioner")?;
+        Ok(determinant.is_positive() ^ (self.free_axis().index() % 2 == 1))
+    }
+
+    pub(super) fn aligned_clock_at_shared_root(&self, other: &Self) -> Result<bool> {
+        check(self.source().equation_surfaces()? == other.source().equation_surfaces()?,
+            "Chart clocks refer to different residual systems")?;
+        Ok(self.positive_clock_cofactor()? == other.positive_clock_cofactor()?)
+    }
 }

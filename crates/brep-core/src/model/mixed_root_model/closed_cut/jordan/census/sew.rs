@@ -2,6 +2,8 @@
 //! literal common root boundary. Outward material orientation remains separate.
 use super::*;
 mod patch_shells;
+mod vertex_touch;
+mod material_sets;
 pub use patch_shells::RetainedFaceMap;
 
 type RegionSeed = [[f64; 2]; 2];
@@ -226,7 +228,7 @@ fn complete_isolated_open_networks<'s, 'i, 'p, 'r, 'a>(
     )
 }
 
-fn classify_uncut_faces(
+pub(super) fn classify_uncut_faces(
     solids: [&crate::closed_solid::QualifiedClosedSolid; 2],
     is_cut: impl Fn(usize) -> bool,
     tolerance_uv: f64,
@@ -1449,17 +1451,170 @@ impl MixedBrep {
         max_rim_pairs: usize,
         tolerance_mm: f64,
     ) -> Result<(Self, [f64; 2])> {
+        let mut graph_refusal=None;
+        if operands.iter().any(|m|m.bodies.len()>1) {
+            for side in 0..2 {
+                if let Ok((id,ids))=crate::face_domain::discover_shared_singular_faces(&operands[side],&operands[1-side]) {
+                    let attempt=(|| -> Result<(Self,[f64;2])> {
+                    let qualify=|i:usize|crate::closed_solid::qualify_boolean_operand(operands[i].clone(),admission[i])?
+                        .into_solid().ok_or_else(||unproved("Unqualified shared graph operand"));
+                    let target=qualify(side)?;
+                    let other=qualify(1-side)?;
+                    let tol=admission[0].tolerance_uv.min(admission[1].tolerance_uv);
+                    let assemble = |op, swapped, volume_limits| {
+                        let shell=crate::face_domain::boolean_shared_graphs(&target,&other,id,&ids,tol,op,swapped)?;
+                        let policy=admission[side];
+                        let repaired=crate::closed_solid::rebuild_even_odd_shells(&shell,crate::closed_solid::ShellRepairPolicy{
+                            establish_forest:policy,establish_orientation:policy,readmit:policy,
+                        });
+                        let Some(solid) = repaired.solid() else {
+                            let initial = repaired.attempts().first().ok_or_else(||
+                                repaired.refusal().cloned().unwrap_or_else(||
+                                    unproved("Shared graph shells lack a boundary audit")))?;
+                            let owners = crate::face_domain::shared_graph_edge_owners(
+                                &shell, &target.model().faces[id].surface,
+                                ids.iter().map(|&i| &other.model().faces[i].surface),
+                                policy.geometry.boundary.contacts.domain_cells_per_pair)?;
+                            return vertex_touch::admit(&owners, &shell,
+                                [&target, &other], &initial.boundary, policy, directions,
+                                volume_limits, max_rim_pairs);
+                        };
+                        let body=Self::from_active_edge_model(solid.model())?;
+                        let roles:Vec<_>=solid.geometry().orientations.iter().map(|s|usize::from(!s.expected_outward)).collect();
+                        let (bounds,reverse)=volume::nested_material_flux(&body,&roles,tol,volume_limits)?;
+                        if reverse.contains(&true){return Err(unproved("Shared graph flux contradicts material orientation"));}
+                        Ok((body,bounds))
+                    };
+                    use crate::closed_solid::BooleanMaterialOp::{Difference, Xor};
+                    if operation == Xor {
+                        let half = RootBoundaryVolumeLimits {
+                            absolute_error: closed_limits.volume.absolute_error / 2.1,
+                            ..closed_limits.volume
+                        };
+                        return patch_shells::combine_boolean_differences(
+                            assemble(Difference, side != 0, half)?,
+                            assemble(Difference, side == 0, half)?,
+                            closed_limits.volume,
+                        );
+                    }
+                    assemble(operation, side != 0, closed_limits.volume)
+                    })();
+                    match attempt {Ok(found)=>return Ok(found),Err(err)=>graph_refusal=Some(err)}
+                }
+            }
+        }
+        if operands.iter().any(|model| model.bodies.len() > 1) {
+            let joint_error = match material_sets::boolean(operands.each_ref(), operation, admission, directions,
+                closed_limits, open_limits, max_rim_pairs, tolerance_mm) {
+                Ok(result) => return Ok(result),
+                Err(error) => graph_refusal.unwrap_or(error),
+            };
+            return Self::boolean_joint_models(operands, operation, admission, directions,
+                closed_limits, open_limits, max_rim_pairs, tolerance_mm).map_err(|fallback|
+                crate::Error::new(joint_error.code, format!(
+                    "{} (whole-set fallback: {})", joint_error.message, fallback.message)));
+        }
+        Self::boolean_joint_models(operands, operation, admission, directions, closed_limits,
+            open_limits, max_rim_pairs, tolerance_mm)
+    }
+
+    fn boolean_joint_models(
+        operands: [crate::Model; 2], operation: crate::closed_solid::BooleanMaterialOp,
+        admission: [crate::closed_solid::AdmissionPolicy; 2], directions: &[[f64; 3]],
+        closed_limits: ClosedSsBooleanLimits, open_limits: crate::closed_solid::BooleanFaceSeedLimits,
+        max_rim_pairs: usize, tolerance_mm: f64,
+    ) -> Result<(Self, [f64; 2])> {
         let [a, b] = operands;
         let [a_policy, b_policy] = admission;
         let qualify = |model: crate::Model, policy| {
-            crate::closed_solid::qualify(model, policy)?
-                .into_solid()
-                .ok_or_else(|| crate::Error::new("BREP_CLOSED_SOLID_UNPROVED", "Mixed SS Boolean operand is not a qualified solid"))
+            let audit = crate::closed_solid::qualify_boolean_operand(model, policy)?;
+            if audit.solid().is_none() {
+                let boundary = &audit.geometry().boundary;
+                let pairs = &boundary.intersections.pairs;
+                return Err(crate::Error::new(
+                    "BREP_CLOSED_SOLID_UNPROVED", format!(
+                        "Operand admission unresolved: exact curves {}, valid trims {}, injective faces {}, pair census {}/{}, first unresolved pair {:?}, nesting checked {}",
+                        boundary.agreement.all_equal, boundary.trim.all_valid,
+                        boundary.intersections.faces.all_faces_injective,
+                        pairs.pairs.len() + pairs.grouped_pairs, pairs.total_pairs,
+                        pairs.pairs.iter().find(|p| p.reason == "pair-unresolved").map(|p| p.faces),
+                        audit.geometry().nesting.is_some(),
+                    ),
+                ));
+            }
+            Ok(audit.into_solid().unwrap())
         };
         let a = qualify(a, a_policy)?;
         let b = qualify(b, b_policy)?;
-        QualifiedInteriorSsCensus::assemble_discovered_mixed_ss_boolean(
-            [&a, &b], operation, directions, closed_limits, open_limits, max_rim_pairs, tolerance_mm,
-        )
+        let solids = [&a, &b];
+        let regular = QualifiedInteriorSsCensus::assemble_discovered_mixed_ss_boolean(
+            solids, operation, directions, closed_limits, open_limits, max_rim_pairs, tolerance_mm,
+        );
+        if regular.is_ok() {
+            return regular;
+        }
+        // Elimination order and Boolean operand roles are independent.
+        let discover = |ordered| Self::discover_singular_face_pair(ordered,
+            closed_limits.census.discovery, closed_limits.max_pair_attempts, closed_limits.max_carrier_cells);
+        let (solids, pair, swapped_roles) = match discover(solids) {
+            Ok(pair) => (solids, pair, false),
+            Err(_) => {
+                let swapped = [&b, &a];
+                let Ok(pair) = discover(swapped) else { return regular; };
+                (swapped, pair, true)
+            }
+        };
+        let tolerance_uv = a_policy.tolerance_uv.min(b_policy.tolerance_uv);
+        let admit = |sewn: crate::Model, volume: RootBoundaryVolumeLimits| {
+            let repaired = crate::closed_solid::rebuild_even_odd_shells(&sewn, crate::closed_solid::ShellRepairPolicy {
+                establish_forest: a_policy, establish_orientation: a_policy, readmit: a_policy,
+            });
+            let Some(solid) = repaired.solid() else {
+                // The first audit uses the original sewn faces. Later repair attempts
+                // can fail on ray orientation; the flux proof below re-establishes
+                // both orientation and material volume from those original faces.
+                if let Some(initial) = repaired.attempts().first()
+                    && (1..=64).contains(&sewn.shells.len()) {
+                    let owners = pair.section_edge_owners(&sewn, a_policy.geometry.boundary.contacts.domain_cells_per_pair)?;
+                    return vertex_touch::admit(&owners, &sewn, solids, &initial.boundary, a_policy,
+                        directions, volume, max_rim_pairs);
+                }
+                return Err(repaired.refusal().cloned()
+                    .unwrap_or_else(|| unproved("Singular Boolean shells failed material admission")));
+            };
+            let v = volume;
+            let report = solid.volume_bounds(crate::closed_solid::VolumeLimits {
+                axis: v.axis, origin: v.origin, absolute_error: v.absolute_error, cells: v.cells,
+                spans: v.spans, domain_cells: open_limits.domain_cells, algebra: Default::default(),
+            })?;
+            let model = Self::from_active_edge_model(solid.model())?;
+            if let Some(bounds) = report.positive_volume.filter(|[lo,hi]| hi-lo <= v.absolute_error) {
+                return Ok((model, bounds));
+            }
+            // Admission already established the role and orientation of every shell.
+            // Reuse that evidence to integrate all retained faces under one budget.
+            let roles: Vec<_> = solid.geometry().orientations.iter()
+                .map(|shell| usize::from(!shell.expected_outward)).collect();
+            let (bounds, reverse) = volume::nested_material_flux(&model, &roles, tolerance_uv, v)?;
+            if reverse.contains(&true) {
+                return Err(unproved("Shell flux contradicts admitted material orientation"));
+            }
+            Ok((model, bounds))
+        };
+        use crate::closed_solid::BooleanMaterialOp::Xor;
+        if operation == Xor {
+            let volume = RootBoundaryVolumeLimits {
+                absolute_error: closed_limits.volume.absolute_error / 2.1, ..closed_limits.volume
+            };
+            let [first, second] = pair.sew_xor_components(solids, directions, open_limits,
+                max_rim_pairs, closed_limits.max_carrier_cells, tolerance_uv, tolerance_mm)?;
+            return patch_shells::combine_boolean_differences(
+                admit(first, volume)?, admit(second, volume)?,
+                closed_limits.volume,
+            );
+        }
+        let sewn = pair.sew_boolean_contact_ordered(solids, operation, swapped_roles, directions,
+            open_limits, max_rim_pairs, closed_limits.max_carrier_cells, tolerance_uv, tolerance_mm)?;
+        admit(sewn, closed_limits.volume)
     }
 }

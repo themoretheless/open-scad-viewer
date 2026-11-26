@@ -1,6 +1,6 @@
 use super::*;
 use num_traits::ToPrimitive;
-fn coefficient(c: &Q) -> Result<I> {
+pub(super) fn coefficient(c: &Q) -> Result<I> {
     let value = c.to_f64().filter(|x| x.is_finite()).ok_or_else(|| {
         crate::input("Exact SS coefficient does not have a finite interval image")
     })?;

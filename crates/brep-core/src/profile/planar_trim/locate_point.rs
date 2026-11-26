@@ -320,7 +320,7 @@ pub fn boolean(
     use std::collections::BTreeMap;
     let mut a_events = vec![BTreeMap::<u64, Vec<usize>>::new(); a.spans.len()];
     let mut b_events = vec![BTreeMap::<u64, Vec<usize>>::new(); b.spans.len()];
-    let mut event = 0;
+    let mut event_points = Vec::new();
     for (i, sa) in a.spans.iter().enumerate() {
         for (j, sb) in b.spans.iter().enumerate() {
             for p in intersections(sa, sb, epsilon, tolerance)? {
@@ -336,9 +336,17 @@ pub fn boolean(
                 // Tangencies keep the ordinary material-side and loop rules;
                 // the shared event only breaks a transverse sewing ambiguity.
                 if cross(da, db).abs() > 1e-10 * norm(da) * norm(db) {
+                    let event = event_points.len();
+                    // Preserve the authored pole when the crossing lands on a span end.
+                    let endpoint = [(sa, ta), (sb, tb)].into_iter().find_map(|(span, t)| {
+                        let [lo, hi] = span.curve.domain();
+                        let poles = &span.curve.control_points;
+                        let pole = if t == lo { poles.first() } else if t == hi { poles.last() } else { None }?;
+                        Some([pole[0], pole[1]])
+                    });
+                    event_points.push(endpoint.unwrap_or_else(|| add(p, origin)));
                     a_events[i].entry(ta.to_bits()).or_default().push(event);
                     b_events[j].entry(tb.to_bits()).or_default().push(event);
-                    event += 1;
                 }
             }
         }
@@ -402,6 +410,30 @@ pub fn boolean(
                     });
                 }
             }
+        }
+    }
+    // For transverse contacts, try a common world endpoint on both clamped
+    // restrictions. Positive rational weights bound the curve displacement by
+    // the largest pole displacement. Recheck the carriers and assembled loops.
+    if !event_points.is_empty() {
+        let mut sewn = fragments.clone();
+        let mut changed = false;
+        for fragment in &mut sewn {
+            let poles = &mut fragment.span.curve.control_points;
+            let last = poles.len() - 1;
+            for (ids, pole) in fragment.contact_events.iter().zip([0, last]) {
+                let [event] = ids.as_slice() else { continue };
+                let target = event_points[*event];
+                let p = &mut poles[pole];
+                let old = [p[0], p[1]];
+                if old != target && distance(old, target) <= tolerance {
+                    p.copy_from_slice(&target);
+                    changed = true;
+                }
+            }
+        }
+        if changed && let Ok(loops) = sew_planar_fragments(&sewn, epsilon, tolerance) {
+            return Ok(loops);
         }
     }
     sew_planar_fragments(&fragments, epsilon, tolerance)

@@ -166,54 +166,117 @@ export interface FaceContacts {
   limits: FaceContactLimits
   pairs: FaceContactPair[]
 }
-export function faceContactExpectation(model:NurbsBrep,toleranceUv:number,limits:FaceContactLimits){
- return {toleranceUv,limits:{...limits},domains:model.faces.map(f=>({carrierKey:JSON.stringify(f.surface),uv:[[f.surface.knotsU[f.surface.degreeU],f.surface.knotsU[f.surface.controlPoints.length]],[f.surface.knotsV[f.surface.degreeV],f.surface.knotsV[f.surface.controlPoints[0].length]]] as UV,edges:[...new Set([f.outer,...f.holes].flatMap(l=>model.loops[l].coedges.map(c=>c.edge)))],vertices:[...new Set([f.outer,...f.holes].flatMap(l=>model.loops[l].coedges.flatMap(c=>model.edges[c.edge].vertices)))],periodic:!!(f.surface.periodicU||f.surface.periodicV)}))}
-}
-const integer=(x:unknown,max=Number.MAX_SAFE_INTEGER):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0&&x<=max
-const interval=(x:unknown):x is Interval=>Array.isArray(x)&&x.length===2&&x.every(Number.isFinite)&&x[0]<=x[1]
-export function validFaceContacts(e:ReturnType<typeof faceContactExpectation>,value:unknown,exactBoundaryAdmitted=false,localContactFaces?:ReadonlySet<number>):value is FaceContacts {
- const r=value as FaceContacts
- if(!r||r.method!=='interval-trimmed-face-contacts'||r.scope!=='distinct-face-pairs'||r.solidGeometryStatus!=='not-certified'||r.toleranceUv!==e.toleranceUv||!r.limits||!Object.keys(e.limits).every(k=>r.limits[k as keyof FaceContactLimits]===e.limits[k as keyof FaceContactLimits])||!Array.isArray(r.pairs))return false
- const total=e.domains.length*(e.domains.length-1)/2
- if(r.totalPairs!==total||r.visitedPairs!==r.pairs.length||r.pairs.length>Math.min(total,e.limits.maxPairs)||r.unvisitedPairs!==total-r.pairs.length)return false
- let a=0,b=1,cells=0,domainCells=0,contacts=0,disjoint=0,shared=0,boxes=0,exported=0
- const uv=(x:unknown,face:number):x is UV=>Array.isArray(x)&&x.length===2&&x.every((d,k)=>interval(d)&&d[0]>=e.domains[face].uv[k][0]&&d[1]<=e.domains[face].uv[k][1])
- for(const p of r.pairs){
-  if(!p||!Array.isArray(p.faces)||p.faces.length!==2||p.faces[0]!==a||p.faces[1]!==b||!integer(p.cells,e.limits.cellsPerPair)||!integer(p.domainCells,e.limits.domainCellsPerPair)||!integer(p.unresolvedBoxCount,p.cells+1)||!Array.isArray(p.unresolvedBoxes))return false
-  const periodic=e.domains[a].periodic||e.domains[b].periodic
-  const sourceCells=p.sourceChartCells??0,hullCells=p.hullCells??0
-  if(!integer(sourceCells,e.limits.cellsPerPair)||!integer(hullCells,e.limits.cellsPerPair))return false
-  // Native pair.cells excludes independently reported source/hull proof work;
-  // all three components contribute to the aggregate work total.
-  const pairCells=p.cells+sourceCells+hullCells
-  if(p.volumeSeparation){
-   const v=p.volumeSeparation
-   if(!exactBoundaryAdmitted||v.certified!==true||p.status!=='pair-disjoint'||!Array.isArray(v.faces)||v.faces.length!==2||v.faces[0]!==a||v.faces[1]!==b||!Array.isArray(v.sourceFaces)||v.sourceFaces.length!==4||new Set(v.sourceFaces).size!==4||!v.sourceFaces.includes(a)||!v.sourceFaces.includes(b)||!v.sourceFaces.every(f=>integer(f,e.domains.length-1))||!integer(v.cells,sourceCells)||v.cells===0||!Array.isArray(v.projection)||v.projection.length!==3||!v.projection.every(row=>Array.isArray(row)&&row.length===3&&row.every(Number.isFinite))||!Array.isArray(v.principalMinorLower)||v.principalMinorLower.length!==3||!v.principalMinorLower.every(x=>Number.isFinite(x)&&x>0))return false
+export function faceContactExpectation(model: NurbsBrep, toleranceUv: number, limits: FaceContactLimits) {
+  return {
+    toleranceUv,
+    limits: { ...limits },
+    domains: model.faces.map(f => ({
+      carrierKey: JSON.stringify(f.surface),
+      uv: [
+        [f.surface.knotsU[f.surface.degreeU], f.surface.knotsU[f.surface.controlPoints.length]],
+        [f.surface.knotsV[f.surface.degreeV], f.surface.knotsV[f.surface.controlPoints[0]!.length]],
+      ] as UV,
+      edges: [...new Set([f.outer, ...f.holes].flatMap(l => model.loops[l]!.coedges.map(c => c.edge)))],
+      vertices: [
+        ...new Set(
+          [f.outer, ...f.holes].flatMap(l => model.loops[l]!.coedges.flatMap(c => model.edges[c.edge]!.vertices)),
+        ),
+      ],
+      periodic: !!(f.surface.periodicU || f.surface.periodicV),
+    })),
   }
-  if(p.status!=='shared-boundary'&&p.sharedBoundary!==null)return false
-  if(p.status==='shared-boundary'){
-   const c=p.sharedBoundary
-   if(periodic||!c||p.cells!==0||p.domainCells!==0||p.unresolvedBoxCount!==0||p.witness!==null)return false
-   if(c.kind==='projected-trim-network'){
-    if(!exactBoundaryAdmitted||c.certified!==true||!Array.isArray(c.faces)||c.faces.length!==2||c.faces[0]!==a||c.faces[1]!==b||!integer(c.cells,sourceCells)||c.cells===0||!Array.isArray(c.axes)||c.axes.length!==2||!c.axes.every(x=>integer(x,2))||c.axes[0]===c.axes[1]||!Array.isArray(c.determinantSigns)||c.determinantSigns.length!==2||!c.determinantSigns.every(x=>x===-1||x===1)||!Array.isArray(c.edges)||c.edges.length<2||new Set(c.edges).size!==c.edges.length||!c.edges.every(edge=>integer(edge)&&e.domains[a].edges.includes(edge)&&e.domains[b].edges.includes(edge))||!Array.isArray(c.vertices)||c.vertices.length===0||new Set(c.vertices).size!==c.vertices.length||!c.vertices.every(vertex=>integer(vertex)&&e.domains[a].vertices.includes(vertex)&&e.domains[b].vertices.includes(vertex)))return false
-   }else if(c.kind==='projected-trim-partition'){
-    if(!exactBoundaryAdmitted||c.certified!==true||!Array.isArray(c.faces)||c.faces.length!==2||c.faces[0]!==a||c.faces[1]!==b||!integer(c.cells,sourceCells)||c.cells===0||(c.edge===null)===(c.vertex===null)||!Array.isArray(c.axes)||c.axes.length!==2||!c.axes.every(x=>integer(x,2))||c.axes[0]===c.axes[1]||!Array.isArray(c.determinantSigns)||c.determinantSigns.length!==2||!c.determinantSigns.every(x=>x===-1||x===1))return false
-    if(c.edge!==null){if(!integer(c.edge)||!e.domains[a].edges.includes(c.edge)||!e.domains[b].edges.includes(c.edge))return false}
-    else if(!integer(c.vertex)||!e.domains[a].vertices.includes(c.vertex)||!e.domains[b].vertices.includes(c.vertex))return false
-   }else if(c.kind==='same-support-partition'){
-    if(!exactBoundaryAdmitted||c.certified!==true||e.domains[a].carrierKey!==e.domains[b].carrierKey||!Array.isArray(c.faces)||c.faces.length!==2||c.faces[0]!==a||c.faces[1]!==b||!integer(c.cells,sourceCells)||c.cells===0||(c.edge===null)===(c.vertex===null)||!Array.isArray(c.projection)||c.projection.length!==2||!c.projection.every(row=>Array.isArray(row)&&row.length===3&&row.every(x=>Number.isSafeInteger(x)&&Math.abs(x)<=16))||!Array.isArray(c.rowWeights)||c.rowWeights.length!==2||!c.rowWeights.every(x=>Number.isFinite(x)&&x>0))return false
-    const [u,v]=c.projection
-    if(![u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]].some(x=>x!==0))return false
-    if(c.edge!==null){if(!integer(c.edge)||!e.domains[a].edges.includes(c.edge)||!e.domains[b].edges.includes(c.edge))return false}
-    else if(!integer(c.vertex)||!e.domains[a].vertices.includes(c.vertex)||!e.domains[b].vertices.includes(c.vertex))return false
-   }else if(c.kind==='exact-hull'){
-    if((!exactBoundaryAdmitted&&!(localContactFaces?.has(a)&&localContactFaces.has(b)))||!Array.isArray(c.faces)||c.faces.length!==2||c.faces[0]!==a||c.faces[1]!==b||!Array.isArray(c.edges)||new Set(c.edges).size!==c.edges.length||!c.edges.every(edge=>integer(edge)&&e.domains[a].edges.includes(edge)&&e.domains[b].edges.includes(edge))||!Array.isArray(c.contactEnclosure)||c.contactEnclosure.length!==3||!c.contactEnclosure.every(interval))return false
-    if(c.vertex!==null&&(!integer(c.vertex)||!e.domains[a].vertices.includes(c.vertex)||!e.domains[b].vertices.includes(c.vertex)))return false
-    if(c.edges.length===0&&c.vertex===null)return false
-    if([c.joinedProof,c.polarJoin,c.sourceJoin].filter(v=>v!=null).length>1)return false
-    if(c.polarJoin!=null){
-     const j=c.polarJoin
-     if(c.edges.length===0||!validPolarProofEvidence(j)||![-1,1].some(z=>sameFrame(j.coordinates,[[1,0,0,0],[0,1,0,0],[0,0,z,0]])))return false
+}
+const integer = (x: unknown, max = Number.MAX_SAFE_INTEGER): x is number =>
+  typeof x === 'number' && Number.isSafeInteger(x) && x >= 0 && x <= max
+const interval = (x: unknown): x is Interval =>
+  Array.isArray(x) && x.length === 2 && x.every(Number.isFinite) && x[0] <= x[1]
+export function validFaceContacts(
+  e: ReturnType<typeof faceContactExpectation>,
+  value: unknown,
+  exactBoundaryAdmitted = false,
+  localContactFaces?: ReadonlySet<number>,
+): value is FaceContacts {
+  const r = value as FaceContacts
+  if (
+    !r ||
+    r.method !== 'interval-trimmed-face-contacts' ||
+    r.scope !== 'distinct-face-pairs' ||
+    r.solidGeometryStatus !== 'not-certified' ||
+    r.toleranceUv !== e.toleranceUv ||
+    !r.limits ||
+    !Object.keys(e.limits).every(
+      k => r.limits[k as keyof FaceContactLimits] === e.limits[k as keyof FaceContactLimits],
+    ) ||
+    !Array.isArray(r.pairs)
+  )
+    return false
+  const total = (e.domains.length * (e.domains.length - 1)) / 2
+  if (
+    r.totalPairs !== total ||
+    r.visitedPairs !== r.pairs.length ||
+    r.pairs.length > Math.min(total, e.limits.maxPairs) ||
+    r.unvisitedPairs !== total - r.pairs.length
+  )
+    return false
+  let a = 0,
+    b = 1,
+    cells = 0,
+    domainCells = 0,
+    contacts = 0,
+    disjoint = 0,
+    shared = 0,
+    boxes = 0,
+    exported = 0
+  const uv = (x: unknown, face: number): x is UV =>
+    Array.isArray(x) &&
+    x.length === 2 &&
+    x.every((d, k) => interval(d) && d[0] >= e.domains[face]!.uv[k]![0] && d[1] <= e.domains[face]!.uv[k]![1])
+  for (const p of r.pairs) {
+    if (
+      !p ||
+      !Array.isArray(p.faces) ||
+      p.faces.length !== 2 ||
+      p.faces[0] !== a ||
+      p.faces[1] !== b ||
+      !integer(p.cells, e.limits.cellsPerPair) ||
+      !integer(p.domainCells, e.limits.domainCellsPerPair) ||
+      !integer(p.unresolvedBoxCount, p.cells + 1) ||
+      !Array.isArray(p.unresolvedBoxes)
+    )
+      return false
+    const periodic = e.domains[a]!.periodic || e.domains[b]!.periodic
+    const sourceCells = p.sourceChartCells ?? 0,
+      hullCells = p.hullCells ?? 0
+    if (!integer(sourceCells, e.limits.cellsPerPair) || !integer(hullCells, e.limits.cellsPerPair)) return false
+    // Native pair.cells excludes independently reported source/hull proof work;
+    // all three components contribute to the aggregate work total.
+    const pairCells = p.cells + sourceCells + hullCells
+    if (p.volumeSeparation) {
+      const v = p.volumeSeparation
+      if (
+        !exactBoundaryAdmitted ||
+        v.certified !== true ||
+        p.status !== 'pair-disjoint' ||
+        !Array.isArray(v.faces) ||
+        v.faces.length !== 2 ||
+        v.faces[0] !== a ||
+        v.faces[1] !== b ||
+        !Array.isArray(v.sourceFaces) ||
+        v.sourceFaces.length !== 4 ||
+        new Set(v.sourceFaces).size !== 4 ||
+        !v.sourceFaces.includes(a) ||
+        !v.sourceFaces.includes(b) ||
+        !v.sourceFaces.every(f => integer(f, e.domains.length - 1)) ||
+        !integer(v.cells, sourceCells) ||
+        v.cells === 0 ||
+        !Array.isArray(v.projection) ||
+        v.projection.length !== 3 ||
+        !v.projection.every(row => Array.isArray(row) && row.length === 3 && row.every(Number.isFinite)) ||
+        !Array.isArray(v.principalMinorLower) ||
+        v.principalMinorLower.length !== 3 ||
+        !v.principalMinorLower.every(x => Number.isFinite(x) && x > 0)
+      )
+        return false
     }
     if (p.status !== 'shared-boundary' && p.sharedBoundary !== null) return false
     if (p.status === 'shared-boundary') {
@@ -322,7 +385,7 @@ export function validFaceContacts(e:ReturnType<typeof faceContactExpectation>,va
           return false
       } else if (c.kind === 'exact-hull') {
         if (
-          !exactBoundaryAdmitted ||
+          (!exactBoundaryAdmitted && !(localContactFaces?.has(a) && localContactFaces.has(b))) ||
           !Array.isArray(c.faces) ||
           c.faces.length !== 2 ||
           c.faces[0] !== a ||

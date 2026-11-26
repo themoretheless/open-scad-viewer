@@ -100,6 +100,40 @@ impl MixedBrep {
             tolerance_mm: model.tolerance_mm,
         })
     }
+    /// Export an entirely rational result without fitting any implicit edges.
+    pub fn into_rational_model(self) -> Result<crate::Model> {
+        let source = self.topology;
+        let mut model = crate::Model::empty(source.tolerance_mm)?;
+        for vertex in source.vertices {
+            let MixedVertex::Rational(point) = vertex.point else { return Err(unproved("Implicit vertex requires mixed storage")); };
+            model.vertices.push(brep_topology::Vertex { point });
+        }
+        for edge in source.edges {
+            let MixedEdge::Rational(curve) = edge.curve else { return Err(unproved("Implicit edge requires mixed storage")); };
+            model.edges.push(brep_topology::Edge { vertices: edge.vertices, degenerate: edge.degenerate, curve });
+        }
+        for wire in source.loops {
+            let mut coedges = Vec::with_capacity(wire.coedges.len());
+            for coedge in wire.coedges {
+                let trim = coedge.trim();
+                let restricted = coedge.edge_interval().is_some();
+                let MixedPcurve::Rational(curve) = coedge.pcurve else { return Err(unproved("Implicit pcurve requires mixed storage")); };
+                let mut use_ = brep_topology::Coedge::new(coedge.edge, coedge.reversed, curve);
+                if let Some(trim) = trim {
+                    use_ = if restricted { use_.with_edge_interval(trim)? } else { use_.with_trim(trim)? };
+                }
+                coedges.push(use_);
+            }
+            model.loops.push(brep_topology::Loop { coedges });
+        }
+        model.faces = source.faces;
+        model.shells = source.shells;
+        model.bodies = source.bodies;
+        model.rebuild_topology_ids();
+        model.validate_active_edge_geometry()?;
+        Ok(model)
+    }
+
     pub fn from_topology(topology: MixedTopology) -> Result<Self> {
         topology.validate_topology_with_vertices(|v| match v {
             MixedVertex::Rational(p) if !p.iter().all(|x| x.is_finite()) => {
@@ -111,6 +145,16 @@ impl MixedBrep {
             _ => Ok(()),
         })?;
         topology.edge_intervals()?;
+        let mut incident_selectors = std::collections::BTreeMap::new();
+        for edge in &topology.edges {
+            if let MixedEdge::RestrictedRim(rim) = &edge.curve {
+                for (i, selector) in rim.incident_selectors.iter().enumerate() {
+                    if let Some(selector) = selector {
+                        incident_selectors.entry(edge.vertices[i]).or_insert_with(Vec::new).push(selector);
+                    }
+                }
+            }
+        }
         for e in &topology.edges {
             match &e.curve {
                 MixedEdge::Rational(c) => {
@@ -132,7 +176,9 @@ impl MixedBrep {
                     }
                     for (i, port) in [root.start(), root.end()].into_iter().enumerate() {
                         match &topology.vertices[e.vertices[i]].point {
-                            MixedVertex::Root(p) if port.point().same_selector(p) => (),
+                            MixedVertex::Root(p) if port.point().same_selector(p)
+                                || incident_selectors.get(&e.vertices[i]).is_some_and(|aliases|
+                                    aliases.iter().any(|alias| port.point().same_selector(alias))) => (),
                             _ => {
                                 return Err(unproved(
                                     "Root edge is not bound to its exact shared vertex",
@@ -206,7 +252,7 @@ impl MixedBrep {
 }
 mod closed_cut;
 pub use closed_cut::{
-    PairedRootSolidAdmission, QualifiedPairedRootSolid, QualifiedRootBoolean, SeparatedRootBoolean, QualifiedRootShellForest, RootRelationKind, RootRelationLimits, RootRelationWork, QualifiedRootRelation, RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits, RootCavityCoverageWork, QualifiedRootCavitySolid, RootSurfaceMaterialLimits, QualifiedRootSurfaceMaterialBox, RootMaterialBoxLimits, RootMaterialBoxWork, QualifiedRootMaterialBox, RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport, RootBoundaryVolumeLimits, RootBoundaryVolumeReport, PairedBooleanPatches, RetainedFaceMap, QualifiedPairedRootBoundary, QualifiedArrangementMaterialRectangle, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, QualifiedCensusMaterialRectangle, InteriorCensusAnchor, InteriorCensusLimits, QualifiedInteriorSsCensus, qualify_interior_ss_census, InteriorLoopLimits, QualifiedInteriorSsLoop, qualify_paired_interior_loop, qualify_loop_neighborhoods, ClosedSsBooleanLimits, ClosedSsCensusLimits,
+    PairedRootSolidAdmission, QualifiedPairedRootSolid, QualifiedRootBoolean, SeparatedRootBoolean, QualifiedRootShellForest, RootRelationKind, RootRelationLimits, RootRelationWork, QualifiedRootRelation, RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits, RootCavityCoverageWork, QualifiedRootCavitySolid, RootSurfaceMaterialLimits, QualifiedRootSurfaceMaterialBox, RootMaterialBoxLimits, RootMaterialBoxWork, QualifiedRootMaterialBox, RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport, RootBoundaryVolumeLimits, RootBoundaryVolumeReport, PairedBooleanPatches, RetainedFaceMap, QualifiedPairedRootBoundary, QualifiedArrangementMaterialRectangle, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, QualifiedCensusMaterialRectangle, SingularFacePair, InteriorCensusAnchor, InteriorCensusLimits, QualifiedInteriorSsCensus, qualify_interior_ss_census, InteriorLoopLimits, QualifiedInteriorSsLoop, qualify_paired_interior_loop, qualify_loop_neighborhoods, ClosedSsBooleanLimits, ClosedSsCensusLimits,
     CrossedHoleCut, split_contour_crossing_iso_hole, RefinedCutShell, ClosedCutCandidate, ClosedCutLimits, CutMaterialLimits, CutRectangleLimits, CutRectangleReport,
     QualifiedCutMaterialRectangle, split_closed_contour_candidate, RimEvent, RimEventLimits, RimEdgePartition, RimEdgeFragment, RimUseFragment, IsoRimSplit, discover_iso_rim_events, discover_open_ss_rim_events, split_ss_wire_at_open_ss_rims, split_ss_wire_at_iso_rims, partition_iso_rim_edges, split_iso_rims_and_ss_wire,
 };
@@ -264,3 +310,5 @@ pub use rim_topology::{
     qualify_open_ss_child_material, qualify_paired_open_ss_child_faces, split_open_ss_descendant,
     split_paired_open_ss_descendants,
 };
+
+pub(crate) use rim_topology::{store_section_rims,store_path_patch,restricted_uv_clocks};

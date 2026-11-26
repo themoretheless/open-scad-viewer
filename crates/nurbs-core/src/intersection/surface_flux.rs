@@ -1,5 +1,70 @@
 //! Outward flux bounds for F_axis = S_axis - origin, whose divergence is one.
 use crate::{Result, check, interval_eval::Interval as I, surface::Surface};
+mod graph_density;
+pub use graph_density::GraphDensity;
+/// A single global reference height on the two transverse spatial axes.
+#[derive(Clone, Copy)]
+pub struct FluxHeight {
+    origin: f64,
+    anchor: [f64; 2],
+    slopes: [f64; 3],
+}
+impl FluxHeight {
+    pub fn constant(origin: f64) -> Self {
+        Self {
+            origin,
+            anchor: [0.; 2],
+            slopes: [0.; 3],
+        }
+    }
+    /// Choose a bilinear field from the four poles of an axis-aligned graph.
+    /// Rounded slopes still define a divergence-one field when shared by every face.
+    pub fn from_bilinear(s: &Surface, axis: usize) -> Option<Self> {
+        if axis >= 3
+            || s.degree_u != 1
+            || s.degree_v != 1
+            || s.validate().is_err()
+            || s.control_points.len() != 2
+            || s.control_points[0].len() != 2
+            || s.control_points[0][0].len() != 3
+        {
+            return None;
+        }
+        let p = &s.control_points;
+        let [x, y] = [(axis + 1) % 3, (axis + 2) % 3];
+        let a = &p[0][0];
+        let d = &p[1][1];
+        let (b, c) = if p[1][0][y] == a[y] {
+            (&p[1][0], &p[0][1])
+        } else {
+            (&p[0][1], &p[1][0])
+        };
+        if b[y] != a[y] || c[x] != a[x] || d[x] != b[x] || d[y] != c[y] {
+            return None;
+        }
+        let (dx, dy) = (b[x] - a[x], c[y] - a[y]);
+        let slopes = [
+            (b[axis] - a[axis]) / dx,
+            (c[axis] - a[axis]) / dy,
+            ((d[axis] - b[axis]) - (c[axis] - a[axis])) / dx / dy,
+        ];
+        slopes.iter().all(|v| v.is_finite()).then_some(Self {
+            origin: a[axis],
+            anchor: [a[x], a[y]],
+            slopes,
+        })
+    }
+    fn shift(self, x: I, y: I) -> Result<I> {
+        if self.slopes == [0.; 3] {
+            return Ok(I::point(0.));
+        }
+        let x = x.sub(I::point(self.anchor[0]))?;
+        let y = y.sub(I::point(self.anchor[1]))?;
+        x.mul(I::point(self.slopes[0]))?
+            .add(y.mul(I::point(self.slopes[1]))?)?
+            .add(x.mul(y)?.mul(I::point(self.slopes[2]))?)
+    }
+}
 pub struct Bound {
     pub density: [f64; 2],
     pub integral: [f64; 2],
@@ -122,12 +187,41 @@ fn flux_derivative(
     }
     Ok(result)
 }
+// The midpoint remainder uses only pure first and second derivatives of height.
+// Projected-coordinate derivatives and the projected Jacobian remain unchanged.
+fn subtract_height_jets(
+    j: &mut crate::surface_measure::jets::Jets,
+    base: &[f64],
+    axis: usize,
+    height: FluxHeight,
+) -> Result<()> {
+    if height.slopes == [0.; 3] {
+        return Ok(());
+    }
+    let x = (axis + 1) % 3;
+    let y = (axis + 2) % 3;
+    let px = j[0][0][x].add(I::point(base[x]).sub(I::point(height.anchor[0]))?)?;
+    let py = j[0][0][y].add(I::point(base[y]).sub(I::point(height.anchor[1]))?)?;
+    let [a, b, c] = height.slopes.map(I::point);
+    j[0][0][axis] = j[0][0][axis].sub(a.mul(px)?.add(b.mul(py)?)?.add(c.mul(px)?.mul(py)?)?)?;
+    let hx = a.add(c.mul(py)?)?;
+    let hy = b.add(c.mul(px)?)?;
+    for (u, v) in [(1, 0), (0, 1)] {
+        let first = j[u][v];
+        j[u][v][axis] = first[axis].sub(hx.mul(first[x])?.add(hy.mul(first[y])?)?)?;
+        let second = j[2 * u][2 * v];
+        let mixed = I::point(2.).mul(c)?.mul(first[x])?.mul(first[y])?;
+        j[2 * u][2 * v][axis] =
+            second[axis].sub(hx.mul(second[x])?.add(hy.mul(second[y])?)?.add(mixed)?)?;
+    }
+    Ok(())
+}
 fn taylor_integral(
     s: &Surface,
     span: [usize; 2],
     section: [[f64; 2]; 2],
     axis: usize,
-    origin: f64,
+    height: FluxHeight,
 ) -> Result<I> {
     let full = std::array::from_fn::<_, 2, _>(|a| {
         let knots = if a == 0 { &s.knots_u } else { &s.knots_v };
@@ -145,11 +239,14 @@ fn taylor_integral(
             .div(I::point(2.))?;
         midpoint[a] = [m.lo.max(section[a][0]), m.hi.min(section[a][1])];
     }
-    let jets = crate::surface_measure::jets::calculate_partial_stable(s, span, section, [None; 2])?;
-    let center =
+    let mut jets =
+        crate::surface_measure::jets::calculate_partial_stable(s, span, section, [None; 2])?;
+    let mut center =
         crate::surface_measure::jets::calculate_partial_stable(s, span, midpoint, [None; 2])?;
-    let offset = I::point(s.control_points[span[0] - s.degree_u][span[1] - s.degree_v][axis])
-        .sub(I::point(origin))?;
+    let base = &s.control_points[span[0] - s.degree_u][span[1] - s.degree_v];
+    subtract_height_jets(&mut jets, base, axis, height)?;
+    subtract_height_jets(&mut center, base, axis, height)?;
+    let offset = I::point(base[axis]).sub(I::point(height.origin))?;
     let f = flux_derivative(&center, axis, offset, [0, 0])?;
     let hessian = [[2, 0], [0, 2]].map(|d| flux_derivative(&jets, axis, offset, d));
     let error = I::point(magnitude(hessian[0].clone()?))
@@ -179,18 +276,28 @@ pub fn bound(
     origin: f64,
     max_spans: usize,
 ) -> Result<Report> {
+    bound_with_height(s, rectangle, axis, FluxHeight::constant(origin), max_spans)
+}
+
+pub fn bound_with_height(
+    s: &Surface,
+    rectangle: [[f64; 2]; 2],
+    axis: usize,
+    height: FluxHeight,
+    max_spans: usize,
+) -> Result<Report> {
+    let origin = height.origin;
     s.validate()?;
     check(
-        axis < 3
-            && origin.is_finite()
-            && max_spans <= 100000
-            && s.control_points[0][0].len() == 3,
+        axis < 3 && origin.is_finite() && max_spans <= 100000 && s.control_points[0][0].len() == 3,
         "Choose an original 3D chart and finite flux inputs",
     )?;
-    for (axis,periodic) in [s.periodic_u,s.periodic_v].into_iter().enumerate() {
+    for (axis, periodic) in [s.periodic_u, s.periodic_v].into_iter().enumerate() {
         if periodic {
-            check(crate::periodic_trim::verify_surface_seam_identity(s,axis)?.is_some(),
-                "Original periodic flux requires exact native seam identity")?;
+            check(
+                crate::periodic_trim::verify_surface_seam_identity(s, axis)?.is_some(),
+                "Original periodic flux requires exact native seam identity",
+            )?;
         }
     }
     let knots = [&s.knots_u, &s.knots_v];
@@ -238,14 +345,19 @@ pub fn bound(
             let b = (axis + 1) % 3;
             let c = (axis + 2) % 3;
             let normal = j[b][0].mul(j[c][1])?.sub(j[c][0].mul(j[b][1])?)?;
+            let shift = height.shift(
+                I::new(position[b][0], position[b][1])?,
+                I::new(position[c][0], position[c][1])?,
+            )?;
             let f = I::new(position[axis][0], position[axis][1])?
                 .sub(I::point(origin))?
+                .sub(shift)?
                 .mul(normal)?;
             let area = I::point(section[0][1])
                 .sub(I::point(section[0][0]))?
                 .mul(I::point(section[1][1]).sub(I::point(section[1][0]))?)?;
             let coarse = f.mul(area)?;
-            let refined = taylor_integral(s, indices, section, axis, origin)?;
+            let refined = taylor_integral(s, indices, section, axis, height)?;
             total = total.add(coarse.intersect(refined.lo, refined.hi)?)?;
             density[0] = density[0].min(f.lo);
             density[1] = density[1].max(f.hi);
@@ -277,6 +389,48 @@ mod tests {
             periodic_v: false,
         }
     }
+    #[test]
+    fn bilinear_reference_encloses_signed_flux_on_a_nonunit_chart() {
+        let mut reference = plane();
+        for point in reference.control_points.iter_mut().flatten() {
+            point[2] = 3. + point[0] * point[1];
+        }
+        let height = FluxHeight::from_bilinear(&reference, 2).unwrap();
+        let rect = [[2., 4.], [3., 7.]];
+        for (s, expected) in [(reference.clone(), 0.), (plane(), 3.)] {
+            let graph = GraphDensity::with_height(&s, 2, height)
+                .unwrap()
+                .bound(rect)
+                .unwrap();
+            assert!(graph.integral[0] <= expected && expected <= graph.integral[1]);
+            assert!(graph.integral[1] - graph.integral[0] < 1e-10);
+            let bound = bound_with_height(&s, rect, 2, height, 1)
+                .unwrap()
+                .bound
+                .unwrap();
+            assert!(bound.integral[0] <= expected && expected <= bound.integral[1]);
+        }
+        // Positive unequal weights reparameterize this plane without changing
+        // its rectangular footprint or the independently known integral.
+        let mut rational = plane();
+        rational.weights[1][1] = 1.25;
+        let mut sum = I::point(0.);
+        for i in 0..8 {
+            for j in 0..8 {
+                let u = 2. + f64::from(i) * 0.25;
+                let v = 3. + f64::from(j) * 0.5;
+                let b = bound_with_height(&rational, [[u, u + 0.25], [v, v + 0.5]], 2, height, 1)
+                    .unwrap()
+                    .bound
+                    .unwrap();
+                sum = sum
+                    .add(I::new(b.integral[0], b.integral[1]).unwrap())
+                    .unwrap();
+            }
+        }
+        assert!(sum.lo <= 3. && 3. <= sum.hi);
+    }
+
     #[test]
     fn taylor_bounds_enclose_independent_polynomial_integrals_on_nonunit_domains() {
         let mut s = crate::polynomial::graph(
@@ -402,7 +556,18 @@ mod tensor_midpoint_tests;
 /// Exact polynomial integration is optional. Arithmetic/work refusal returns
 /// no integral and reports the actual consumed allowance; no partial sum is a
 /// full-patch enclosure. Varying original weights use rational interval flux.
-pub struct PolynomialFluxReport {pub integral:Option<[f64;2]>,pub work:usize,pub spans:usize}
-pub fn polynomial_bound(s:&Surface,rectangle:[[f64;2];2],axis:usize,origin:f64,max_spans:usize,limits:crate::ss_intersection::ExactSsAlgebraLimits)->Result<PolynomialFluxReport> {
-    crate::ss_intersection::original_polynomial_flux(s,rectangle,axis,origin,max_spans,limits)
+pub struct PolynomialFluxReport {
+    pub integral: Option<[f64; 2]>,
+    pub work: usize,
+    pub spans: usize,
+}
+pub fn polynomial_bound(
+    s: &Surface,
+    rectangle: [[f64; 2]; 2],
+    axis: usize,
+    origin: f64,
+    max_spans: usize,
+    limits: crate::ss_intersection::ExactSsAlgebraLimits,
+) -> Result<PolynomialFluxReport> {
+    crate::ss_intersection::original_polynomial_flux(s, rectangle, axis, origin, max_spans, limits)
 }

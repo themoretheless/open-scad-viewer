@@ -537,33 +537,13 @@ impl QualifiedRootShellCharts {
 
 impl QualifiedRootShellCharts {
     pub(super) fn exclude_world_box(&self, world: [[f64; 2]; 3], max_cells: usize) -> Result<()> {
-        use nurbs_core::interval_eval::{Interval, evaluate_surface_interval};
-        let mut remaining = max_cells;
-        for (face, &domain) in self.source.topology().faces.iter().zip(&self.bounds) {
-            let mut pending = vec![domain];
-            while let Some(mut cell) = pending.pop() {
-                remaining = remaining.checked_sub(1)
-                    .ok_or_else(|| unproved("Root witness separation budget exhausted"))?;
-                let [[u0, u1], [v0, v1]] = cell;
-                let enclosure = evaluate_surface_interval(
-                    &face.surface, Interval::new(u0, u1)?, Interval::new(v0, v1)?,
-                )?;
-                if enclosure.iter().zip(world).any(|(v, [lo, hi])| v.hi < lo || hi < v.lo) {
-                    continue;
-                }
-                let axis = usize::from(v1 - v0 > u1 - u0);
-                let [lo, hi] = cell[axis];
-                let mid = lo * 0.5 + hi * 0.5;
-                if !(lo < mid && mid < hi) {
-                    return Err(unproved("Root witness separation remains unresolved"));
-                }
-                let mut upper = cell;
-                cell[axis][1] = mid;
-                upper[axis][0] = mid;
-                pending.extend([upper, cell]);
-            }
-        }
-        Ok(())
+        crate::closed_solid::exclude_surface_box(
+            self.source.topology().faces.iter().zip(&self.bounds)
+                .map(|(face, &domain)| (&face.surface, domain)),
+            world, max_cells,
+            || unproved("Root witness separation budget exhausted"),
+            || unproved("Root witness separation remains unresolved"),
+        )
     }
 
     pub(super) fn prove_cross_shell_separation(&self, other: &Self, max_cells: usize) -> Result<()> {

@@ -1,6 +1,9 @@
 //! Read-only native intersection queries; reports never authorize topology edits.
 use super::{Result, Value, encode, field, input};
 use nurbs_intersect::{self as queries, Options, SurfaceTrace};
+mod mixed_branches;
+mod singular_network;
+mod mixed_faces;
 pub(crate) mod self_surface;
 pub(crate) mod surface_iso_target;
 pub(crate) mod original_patch_contacts;
@@ -8,6 +11,15 @@ pub(crate) mod quadric_carrier;
 pub(crate) mod quadric_graph;
 
 pub fn dispatch(v: Value) -> Result<Value> {
+    if v["op"] == "brep_intersect_surface_surface" && v["representation"] == "singularArcNetwork" {
+        return singular_network::run(v);
+    }
+    if v["op"].as_str() == Some("brep_intersect_surface_surface") && matches!(v["representation"].as_str(),Some("mixedFaceContours"|"mixedFaceMembership")) {
+        return mixed_faces::run(v);
+    }
+    if v["op"].as_str() == Some("brep_intersect_surface_surface") && v["representation"].as_str() == Some("mixedBranchCensus") {
+        return mixed_branches::run(v);
+    }
     if v["op"].as_str() == Some("brep_intersection_trace_curve_segments") {
         let trace: SurfaceTrace = field(&v, "trace")?;
         return encode(trace.to_curve_segments()?);

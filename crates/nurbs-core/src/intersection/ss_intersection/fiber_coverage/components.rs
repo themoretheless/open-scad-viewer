@@ -2,6 +2,8 @@
 //! Physical world branches, periodic quotients and branch topology differ.
 use super::*;
 mod discovery;
+mod open_path;
+pub use open_path::{OrientedFiberSpan, OrientedOpenFiberPath};
 pub use discovery::{
     DiscoveredMixedFiberComponents, MixedComponentDiscoveryLimits, MixedComponentDiscoveryResult,
     MixedTransitionSearch, connect_mixed_fiber_cover_automatic,
@@ -49,6 +51,17 @@ struct GraphFiberSeparation {
     charts: [usize; 2],
     common_root_box: Box4,
 }
+/// A source-certified point on a product boundary. Several charts can
+/// witness the same point; chart witnesses are not a count of physical ports.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FiberBoundaryWitness {
+    pub axis: FiberAxis,
+    pub upper: bool,
+    pub component: usize,
+    pub chart: usize,
+    pub parameters: [[f64; 2]; 4],
+}
+
 #[derive(Clone, Debug)]
 pub struct QualifiedFiberComponents {
     coverage: QualifiedMixedFiberCoverage,
@@ -73,6 +86,102 @@ impl QualifiedFiberComponents {
     }
     pub fn components(&self) -> &[Vec<usize>] {
         &self.components
+    }
+    /// Compare the source point to the oriented bilinear carrier at the same
+    /// projection. Material orientation of a shell is a separate input.
+    pub fn compare_bilinear_carrier_side(&self, support: usize, uv: [f64; 2]) -> Option<std::cmp::Ordering> {
+        mixed::BilinearExclusion::new(self.coverage.fibers()[0].source())?.oriented_side(support, uv)
+    }
+
+    pub fn simple_iso_segment_crossings(&self, support: usize, from: [f64; 2], to: [f64; 2]) -> Option<usize> {
+        mixed::BilinearExclusion::new(self.coverage.fibers()[0].source())?.segment_count(support, from, to)
+    }
+
+    /// Independent count of simple roots at each native product boundary
+    /// when a bilinear implicitization certifies all eight counts.
+    pub fn simple_boundary_root_counts(&self) -> Option<[[usize; 2]; 4]> {
+        if !self.coverage.covers_entire_surfaces() { return None; }
+        mixed::BilinearExclusion::new(self.coverage.fibers()[0].source())?.boundary_counts()
+    }
+
+    /// Assign every simple boundary port to a connected component. Distinct
+    /// components witness distinct roots. Equality with the independent shore
+    /// count proves that no witness or port on that shore was omitted.
+    pub fn complete_simple_boundary_ports(&self) -> Option<Vec<Vec<FiberBoundaryWitness>>> {
+        let counts = self.simple_boundary_root_counts()?;
+        let mut ports = vec![Vec::new(); self.components.len()];
+        for axis in [FiberAxis::FirstU, FiberAxis::FirstV, FiberAxis::SecondU, FiberAxis::SecondV] {
+            for upper in [false, true] {
+                let mut witnesses = self.boundary_witnesses(axis, upper);
+                witnesses.dedup_by_key(|w| w.component);
+                if witnesses.len() != counts[axis.index()][usize::from(upper)] { return None; }
+                for witness in witnesses {
+                    ports[witness.component].push(witness);
+                }
+            }
+        }
+        Some(ports)
+    }
+
+    /// Components with a certified root on the given product boundary.
+    /// A uniform fiber contains a root at every station of its closed free
+    /// interval, including its endpoints. A dependent-coordinate interval
+    /// merely touching the boundary supplies no such existence witness.
+    pub fn components_reaching_boundary(&self, axis: FiberAxis, upper: bool) -> Vec<usize> {
+        let mut components: Vec<_> = self.boundary_witnesses(axis, upper)
+            .into_iter().map(|w| w.component).collect();
+        components.dedup();
+        components
+    }
+
+    /// UV enclosures on both original supports, in original parameter order.
+    pub fn boundary_witnesses(&self, axis: FiberAxis, upper: bool) -> Vec<FiberBoundaryWitness> {
+        let end = usize::from(upper);
+        let k = axis.index();
+        let boundary = self.coverage.domain()[k][end];
+        let mut witnesses = Vec::new();
+        for (component, charts) in self.components.iter().enumerate() {
+            for &chart in charts {
+                let fiber = &self.coverage.fibers()[chart];
+                if fiber.free_axis() != axis || fiber.domain()[k][end] != boundary {
+                    continue;
+                }
+                // Uniform existence and uniqueness apply to both closed clock
+                // endpoints. The full chart box is valid even without a tighter image.
+                let mut parameters = fiber.domain();
+                if let Some(bounds) = root_box(fiber) {
+                    for (range, image) in parameters.iter_mut().zip(bounds) {
+                        range[0] = range[0].max(image[0]);
+                        range[1] = range[1].min(image[1]);
+                    }
+                }
+                parameters[k] = [boundary; 2];
+                witnesses.push(FiberBoundaryWitness { axis, upper, component, chart, parameters });
+            }
+        }
+        witnesses
+    }
+    /// Rebuild a singleton root on the original carriers for trim endpoint use.
+    pub fn qualify_boundary_point(
+        &self, witness: &FiberBoundaryWitness, limits: FiberLimits,
+    ) -> Result<QualifiedFiber> {
+        check(self.boundary_witnesses(witness.axis, witness.upper).contains(witness),
+            "Boundary witness does not match this component census")?;
+        let chart = &self.coverage.fibers()[witness.chart];
+        let clock = witness.axis.index();
+        let mut domain = chart.domain();
+        domain[clock] = witness.parameters[clock];
+        chart.source().certify(domain, witness.axis, limits)?.into_fiber()
+            .ok_or_else(|| crate::input("Boundary endpoint singleton root remains unproved"))
+    }
+
+    /// Bounds of every root of a certified chart, intersected with its own domain.
+    pub fn chart_root_bounds(&self, index: usize) -> Option<[[f64; 2]; 4]> {
+        let chart = self.coverage.fibers().get(index)?;
+        let image = root_box(chart)?;
+        Some(std::array::from_fn(|k| [
+            chart.domain()[k][0].max(image[k][0]), chart.domain()[k][1].min(image[k][1]),
+        ]))
     }
     pub fn separations(&self) -> &[FiberSeparation] {
         &self.separations
@@ -275,6 +384,7 @@ pub fn connect_mixed_fiber_cover(
     let mut separations = Vec::new();
     let mut graph_separations = Vec::new();
     let mut affine = None;
+    let bilinear = std::cell::OnceCell::new();
     for i in 0..fs.len() {
         for j in i + 1..fs.len() {
             if labels[i] != labels[j] {
@@ -299,6 +409,13 @@ pub fn connect_mixed_fiber_cover(
                             .unwrap_or((false, allowance))
                     });
                     work.used += used;
+                    let separated = separated || (work.used < work.max && {
+                        let proof = bilinear.get_or_init(|| mixed::BilinearExclusion::new(fs[i].source()));
+                        proof.as_ref().is_some_and(|proof| {
+                            work.used += 1;
+                            proof.excludes(common_root_box)
+                        })
+                    });
                     out.rectangles = work.used;
                     if !separated {
                         out.unresolved_pair = Some([i, j]);

@@ -30,23 +30,47 @@ pub(crate) fn certify(s: &Surface, work: &mut usize, limit: usize) -> Option<[us
             return None;
         }
     }
-    let [m, n] = degree;
+    // A height coordinate may have the longest chord even on a chart
+    // whose XY projection is a rectangular homeomorphism. Prove the rails
+    // and determinant on each candidate with the same work ledger.
     let origin = &s.control_points[0][0];
-    let end = [&s.control_points[m][0], &s.control_points[0][n]];
-    // A coordinate-aligned rectangle has exactly one changing projected
-    // coordinate along each boundary direction. Try the longest chords.
-    let axes = end.map(|p| {
+    let preferred = [
+        &s.control_points[degree[0]][0],
+        &s.control_points[0][degree[1]],
+    ]
+    .map(|end| {
         (0..3)
             .max_by(|&a, &b| {
-                (p[a] - origin[a])
+                (end[a] - origin[a])
                     .abs()
-                    .total_cmp(&(p[b] - origin[b]).abs())
+                    .total_cmp(&(end[b] - origin[b]).abs())
             })
             .unwrap()
     });
-    if axes[0] == axes[1] {
-        return None;
+    if preferred[0] != preferred[1] && certify_axes(s, degree, preferred, &mut spend).is_some() {
+        return Some(preferred);
     }
+    for axes in [[0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1]] {
+        if axes == preferred {
+            continue;
+        }
+        spend(1)?;
+        if certify_axes(s, degree, axes, &mut spend).is_some() {
+            return Some(axes);
+        }
+    }
+    None
+}
+
+fn certify_axes(
+    s: &Surface,
+    degree: [usize; 2],
+    axes: [usize; 2],
+    spend: &mut impl FnMut(usize) -> Option<()>,
+) -> Option<()> {
+    let [m, n] = degree;
+    let origin = &s.control_points[0][0];
+    let end = [&s.control_points[m][0], &s.control_points[0][n]];
     let start = axes.map(|k| origin[k]);
     let end = std::array::from_fn::<_, 2, _>(|i| end[i][axes[i]]);
     if (0..2).any(|i| start[i] == end[i]) {
@@ -108,14 +132,14 @@ pub(crate) fn certify(s: &Surface, work: &mut usize, limit: usize) -> Option<[us
         y.push(yrow);
     }
 
-    positive_jacobian(&x, &y, &weights, &mut spend)?;
+    positive_jacobian(&x, &y, &weights, spend)?;
     // Strict rail pole ordering makes every boundary side a homeomorphism.
     // The positive weights and in-rectangle poles send the open parameter
     // rectangle to the open image rectangle. The nonzero Jacobian makes
     // this a proper local diffeomorphism, hence a covering. The target
     // interior is simply connected and the source interior connected, so
     // the covering has one sheet. Boundary and interior images are disjoint.
-    Some(axes)
+    Some(())
 }
 
 /// Sign of the projected rational Jacobian from the original homogeneous nets.
@@ -176,6 +200,18 @@ mod tests {
         assert!(super::super::rational_rails::certify(&surface, &mut 0, 1000).is_none());
         assert!(super::super::rational_cones::certify(&surface, &mut 0, 1000).is_none());
         assert_eq!(certify(&surface, &mut 0, 1000), Some([0, 2]));
+        // A steep height changes chord lengths without changing XZ.
+        for row in &mut surface.control_points {
+            for p in row {
+                p[1] = 12. * p[0] + 17. * p[2];
+            }
+        }
+        assert_eq!(certify(&surface, &mut 0, 1000), Some([0, 2]));
+        for row in &mut surface.control_points {
+            for p in row {
+                p[1] = 0.;
+            }
+        }
         // A boundary that doubles back cannot supply the homeomorphism.
         surface.control_points[0][1][2] = 20.;
         assert!(surface.evaluate(0., 0.25).unwrap().point[2] > 4.);

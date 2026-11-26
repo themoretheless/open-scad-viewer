@@ -4,8 +4,8 @@ use crate::*;
 mod closed_ss;
 
 const OPS: &[&str] = &[
-    "brep_partition_closed_ss", "brep_partition_all_closed_ss",
-    "brep_audit_exact_periodic_trim_contour",
+    "brep_sew_section_boolean", "brep_partition_closed_ss", "brep_partition_all_closed_ss",
+    "brep_audit_solid", "brep_audit_exact_periodic_trim_contour",
     "brep_measure_exact_periodic_trim_range",
     "brep_locate_exact_periodic_trim_contour_station",
     "brep_build_exact_periodic_trim_sheet",
@@ -13,8 +13,11 @@ const OPS: &[&str] = &[
     "brep_build_exact_periodic_trim_sheet_with_input_bindings",
     "brep_qualify_periodic_band", "brep_intersect_periodic_stock_band",
     "brep_qualify_isolated_ss_contact",
-    "brep_assemble_closed_ss_boolean", "brep_assemble_closed_ss_network_boolean",
-    "brep_sew_exact_patches",
+    "brep_shared_singular_face_cycles", "brep_read_mixed_trim", "brep_boolean_from_models", "brep_assemble_closed_ss_boolean", "brep_assemble_closed_ss_network_boolean",
+    "brep_algebraic_trim_boolean_box",
+    "brep_ruled_plane_regions",
+    "brep_clip_ruled_plane_region",
+    "brep_sew_exact_patches", "brep_mixed_annular_component", "brep_mixed_wall_partition",
     "brep_profile_normalize","brep_profile_cleanup","brep_nurbs_bezier_profiles_extrude",
     "minkowski_3d_certify",
     "minkowski_3d_verify",
@@ -91,6 +94,14 @@ pub(crate) fn route(v: Value) -> Routed {
 
 fn handle(v: Value) -> Result<Value> {
     match v["op"].as_str().unwrap_or("") {
+        "brep_audit_solid" => {
+            let model: brep_core::Model = field(&v, "model")?;
+            model.validate_active_edge_geometry()?;
+            let audit = brep_core::solid_audit::audit_solid(&model)?;
+            Ok(json!({"admitted": audit.ok, "bodyCount": audit.body_count,
+                "shellCount": audit.shell_count, "selfIntersectionComplete": audit.self_intersection_complete}))
+        }
+        "brep_sew_section_boolean" => closed_ss::section_boolean(v),
         "brep_partition_closed_ss" => closed_ss::partition(v),
         "brep_locate_exact_periodic_trim_contour_station" => brep::exact_periodic_trim_contour_station_request(&v),
         "brep_measure_exact_periodic_trim_range" => brep::exact_periodic_trim_range_length_request(&v),
@@ -101,8 +112,16 @@ fn handle(v: Value) -> Result<Value> {
         "brep_qualify_periodic_band" => closed_ss::qualify_periodic_band(v),
         "brep_intersect_periodic_stock_band" => closed_ss::intersect_periodic_stock_band(v),
         "brep_qualify_isolated_ss_contact" => closed_ss::qualify_isolated_contact(v),
+        "brep_shared_singular_face_cycles" => closed_ss::shared_singular_face_cycles(v),
+        "brep_read_mixed_trim" => closed_ss::read_mixed_trim(v),
+        "brep_boolean_from_models" => closed_ss::assemble_boolean(v, true),
         "brep_assemble_closed_ss_boolean" => closed_ss::assemble_boolean(v, false),
         "brep_assemble_closed_ss_network_boolean" => closed_ss::assemble_boolean(v, true),
+        "brep_clip_ruled_plane_region" => closed_ss::clip_ruled_plane_region(v),
+        "brep_ruled_plane_regions" => closed_ss::ruled_plane_regions(v),
+        "brep_algebraic_trim_boolean_box" => closed_ss::algebraic_trim_boolean_box(v),
+        "brep_mixed_wall_partition" => closed_ss::wall_partition(v),
+        "brep_mixed_annular_component" => closed_ss::annular_component(v),
         "brep_sew_exact_patches" => closed_ss::sew_exact_patches(v),
         "brep_partition_all_closed_ss" => closed_ss::network(v),
         "brep_boundary_certificate" => cad_boundary_certificate::inspect(v),

@@ -80,6 +80,17 @@ pub(crate) fn same_curve(source: &Curve, target: &Curve, reversed: bool, remaini
     } else {
         target
     };
+    // On an active span i the de Boor recurrence reads knots i-p+1
+    // through i+p. The first and last entries of a validated knot vector
+    // therefore cannot affect any native span (or its one-sided limits).
+    if normalized.degree > 0
+        && normalized.degree == target.degree
+        && normalized.control_points == target.control_points
+        && normalized.weights == target.weights
+        && normalized.knots[1..normalized.knots.len() - 1] == target.knots[1..target.knots.len() - 1]
+    {
+        return Ok(true);
+    }
     if *remaining == 0 {
         return Err(rim_unproved("Exact rim curve proof work exhausted"));
     }
@@ -98,5 +109,28 @@ pub(crate) fn same_curve(source: &Curve, target: &Curve, reversed: bool, remaini
         cad_predicates::BezierIdentity::Indeterminate(_) => {
             Err(rim_unproved("Exact rim curve identity remains unresolved"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exterior_knots_do_not_consume_rim_identity_budget() {
+        let original = Curve {
+            degree: 2,
+            knots: vec![-1., 0., 0., 1., 1., 2.],
+            control_points: vec![vec![1., 0., 0.], vec![1., 1., 0.], vec![0., 1., 0.]],
+            weights: vec![1., 0.75, 1.],
+            periodic: false,
+        };
+        let mut clamped = original.clone();
+        clamped.knots[0] = 0.;
+        clamped.knots[5] = 1.;
+        let mut budget = 0;
+        assert!(same_curve(&original, &clamped, false, &mut budget).unwrap());
+        clamped.control_points[1][2] = 0.5;
+        assert!(same_curve(&original, &clamped, false, &mut budget).is_err());
     }
 }

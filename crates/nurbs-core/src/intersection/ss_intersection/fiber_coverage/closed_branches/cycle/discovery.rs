@@ -99,13 +99,18 @@ fn walk(
         let axis = f.free_axis().index();
         let incoming = ports.last().unwrap().bounds;
         if !arcs.is_empty()
-            && inside(ports[0].bounds, f.domain(), true)
+            && inside(ports[0].bounds, f.domain(), false)
             && before(incoming, ports[0].bounds, axis, forward)
         {
-            let Some(close) = transition(owner, [chart_ids[current], chart_ids[0]], f, &pool[0], w)? else {
-                return Ok(None);
+            let (close, agrees) = match CycleJoin::SharedPoint.agrees(f, &pool[0], &ports[0]) {
+                Ok(aligned) => (CycleJoin::SharedPoint, aligned),
+                Err(_) => {
+                    let Some(t) = transition(owner, [chart_ids[current], chart_ids[0]], f, &pool[0], w)?
+                        else { return Ok(None) };
+                    let aligned = orientation(&t, f, &pool[0]).unwrap();
+                    (CycleJoin::Overlap(t), aligned)
+                }
             };
-            let agrees = orientation(&close, f, &pool[0]).unwrap();
             if (if agrees { forward } else { !forward }) != start_forward {
                 return Ok(None);
             }
@@ -157,8 +162,25 @@ fn walk(
             }
         }
         let mut chosen = None;
-        'handoff: for t in clocks {
-            let endpoint = point(f, t, w)?;
+        // At a mixed-axis join the singleton clock can belong to the
+        // other chart. Reuse that selector without re-rounding its clock.
+        let joins = owner.owner().proof().point_connections().iter()
+            .filter(|connection| connection.charts().contains(&chart_ids[current]))
+            .map(|connection| Err(connection.point()));
+        'handoff: for station in clocks.into_iter().map(Ok).chain(joins) {
+            let endpoint = match station {
+                Ok(t) => point(f, t, w)?,
+                Err(selector) => {
+                    let bounds = point_bounds(selector)?;
+                    if !inside(bounds, f.domain(), false) { continue; }
+                    let cost = selector.report().rectangles;
+                    if cost > w.max - w.used {
+                        return Err(crate::resource("Closed traversal shared-point budget exhausted"));
+                    }
+                    w.used += cost;
+                    ClosedFiberRootPort { point: selector.clone(), bounds }
+                }
+            };
             if !before(incoming, endpoint.bounds, axis, forward) {
                 continue;
             }
@@ -171,7 +193,7 @@ fn walk(
                 continue;
             }
             let mut candidates: Vec<_> = (0..pool.len())
-                .filter(|i| *i != current && inside(endpoint.bounds, pool[*i].domain(), true))
+                .filter(|i| *i != current && inside(endpoint.bounds, pool[*i].domain(), false))
                 .collect();
             let margin = |i: usize| {
                 (0..4)
@@ -191,16 +213,21 @@ fn walk(
                     ));
                 }
                 w.candidates += 1;
-                let Some(tr) = transition(owner, [chart_ids[current], chart_ids[next]], f, &pool[next], w)? else {
-                    continue;
-                };
-                let agrees = orientation(&tr, f, &pool[next]).unwrap();
+                let tr = if !inside(endpoint.bounds, pool[next].domain(), true) {
+                    CycleJoin::SharedPoint
+                } else if let Some(t) = transition(owner, [chart_ids[current], chart_ids[next]], f, &pool[next], w)? {
+                    CycleJoin::Overlap(t)
+                } else { CycleJoin::SharedPoint };
+                let Ok(agrees) = tr.agrees(f, &pool[next], &endpoint) else { continue };
                 let direction = if agrees { forward } else { !forward };
                 let p0 = ports[0].bounds;
                 let domain = pool[next].domain();
                 let next_axis = pool[next].free_axis().index();
+                let exit = domain[next_axis][usize::from(direction)];
+                let entry_bound = endpoint.bounds[next_axis][usize::from(direction)];
+                if (direction && exit <= entry_bound) || (!direction && exit >= entry_bound) { continue; }
                 let closes =
-                    inside(p0, domain, true) && before(endpoint.bounds, p0, next_axis, direction);
+                    inside(p0, domain, false) && before(endpoint.bounds, p0, next_axis, direction);
                 if !closes && visited[next] {
                     continue;
                 }

@@ -153,3 +153,17 @@ fn reversed_plane_axes_keep_original_nonunit_uv_domains() {
         }
     }
 }
+
+#[test]
+fn endpoint_uv_enclosures_follow_reversed_axes_and_native_knots() {
+    use nurbs_core::intersection::rectangular_plane_uv_bounds as project;
+    let mut chart = plane();
+    chart.control_points.reverse();
+    let uv = project(&chart, [[0., 1.], [-1., 0.], [0., 0.]]).unwrap().unwrap();
+    for (range, expected) in uv.into_iter().zip([[2.75, 3.5], [-0.5, 2.]]) {
+        assert!(range[0] <= expected[0] && range[1] >= expected[1]);
+        assert!(expected[0] - range[0] < 1e-12 && range[1] - expected[1] < 1e-12);
+    }
+    assert!(project(&chart, [[3., 4.], [0., 0.], [0., 0.]]).unwrap().is_none());
+    assert!(project(&chart, [[0., 0.], [0., 0.], [1., 1.]]).unwrap().is_none());
+}

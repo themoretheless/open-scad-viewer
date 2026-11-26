@@ -79,7 +79,7 @@ impl PeriodicRectangleDomain {
         if !periodic {
             return Ok(None);
         }
-        let Some(relocated) = relocate_audit_chart(model, face_ref)? else {
+        let Some(relocated) = quotient_audit_chart(model, face_ref)? else {
             return Ok(None);
         };
         let audit = nurbs_core::trim_region_audit::inspect(
@@ -259,6 +259,60 @@ pub(super) fn relocate_audit_chart(model: &Model, face: &crate::Face) -> Result<
         }
     }
     Ok(Some(relocated))
+}
+
+/// A planar audit surrogate for a singly periodic rectangle: each hole is
+/// embedded in its own axial band, and is narrower than one exact period.
+/// Enlarging only the audit rectangle therefore preserves hole interactions.
+pub(super) fn quotient_audit_chart(model: &Model, face: &crate::Face) -> Result<Option<Vec<Vec<Curve>>>> {
+    if let Some(chart) = relocate_audit_chart(model, face)? {
+        return Ok(Some(chart));
+    }
+    let surface = &face.surface;
+    let axis = match (surface.periodic_u, surface.periodic_v) {
+        (true, false) => 0, (false, true) => 1, _ => return Ok(None),
+    };
+    let axial = 1 - axis;
+    let mut chart = std::iter::once(face.outer).chain(face.holes.iter().copied())
+        .map(|id| wire_pcurves(surface, &model.loops[id])).collect::<Result<Vec<_>>>()?;
+    let Some(mut bounds) = rectangle_closure::inspect(&chart[0]) else { return Ok(None) };
+    let (knots, degree, count) = if axis == 0 {
+        (&surface.knots_u, surface.degree_u, surface.control_points.len())
+    } else { (&surface.knots_v, surface.degree_v, surface.control_points[0].len()) };
+    if bounds[axis] != [knots[degree], knots[count]]
+        || nurbs_core::periodic_trim::verify_surface_seam_identity(surface, axis)?.is_none() {
+        return Ok(None);
+    }
+    let exact = |v| BigRational::from_float(v).unwrap();
+    let period = exact(bounds[axis][1]) - exact(bounds[axis][0]);
+    let mut bands = Vec::new();
+    for hole in &chart[1..] {
+        let mut hull = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
+        for point in hole.iter().flat_map(|curve| &curve.control_points) {
+            for k in 0..2 {
+                hull[k][0] = hull[k][0].min(point[k]);
+                hull[k][1] = hull[k][1].max(point[k]);
+            }
+        }
+        if !hull.iter().flatten().all(|v| v.is_finite())
+            || exact(hull[axis][1]) - exact(hull[axis][0]) >= period
+            || hull[axial][0] <= bounds[axial][0] || hull[axial][1] >= bounds[axial][1] {
+            return Ok(None);
+        }
+        bands.push(hull[axial]);
+        bounds[axis][0] = bounds[axis][0].min(hull[axis][0] - (knots[count] - knots[degree]));
+        bounds[axis][1] = bounds[axis][1].max(hull[axis][1] + (knots[count] - knots[degree]));
+    }
+    bands.sort_by(|a,b| a[0].total_cmp(&b[0]));
+    if bands.windows(2).any(|w| w[0][1] >= w[1][0]) || !bounds[axis].iter().all(|v| v.is_finite()) {
+        return Ok(None);
+    }
+    // Keep authored winding and subdivision of the outer rectangle.
+    for point in chart[0].iter_mut().flat_map(|curve| &mut curve.control_points) {
+        if point[axis] == knots[degree] { point[axis] = bounds[axis][0]; }
+        else if point[axis] == knots[count] { point[axis] = bounds[axis][1]; }
+    }
+    Ok(Some(chart))
 }
 
 #[cfg(test)]

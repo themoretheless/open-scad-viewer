@@ -254,6 +254,25 @@ fn composition_polynomials(p:&[Poly],patch:SurfacePatch<'_>,
             basis.push(parts);
         }
         let mut composed:Vec<Poly>=(0..4).map(|_|Vec::new()).collect();
+        if nu >= 4 && nv >= 4 {
+            // Contract each control row before multiplying by its U basis.
+            // Exact cancellation in V can reduce the row degree substantially.
+            for (i, controls) in s.chunks_exact(nv).enumerate() {
+                for axis in 0..4 {
+                    if axis < 3 && constant_axes[axis] { continue; }
+                    let mut row = Poly::new();
+                    for (control, v_basis) in controls.iter().zip(&basis[1]) {
+                        let factor = if axis == 3 { control[3].clone() }
+                            else { control[axis].mul(&control[3], ctx)? };
+                        add_scaled(&mut row, v_basis, &factor, ctx)?;
+                    }
+                    trim(&mut row);
+                    let term = mul(&basis[0][i], &row, ctx)?;
+                    add_scaled(&mut composed[axis], &term, &Expansion::scalar(1.), ctx)?;
+                }
+            }
+            return Ok(composed);
+        }
         for i in 0..nu {for j in 0..nv {
             let basis=mul(&basis[0][i],&basis[1][j],ctx)?;let control=&s[i*nv+j];
             for axis in 0..4 {
@@ -521,16 +540,32 @@ mod tests {
     fn run_weighted(c:&[[f64;4]],p:&[[f64;3]],domain:[[f64;2];2],limits:Limits,w:f64)->BezierIdentity {
         // Separable rational bilinear graph, over the supplied chart domain.
         let s=[[[0.,0.,0.,1.],[0.,1.,0.,w]],[[1.,0.,0.,w],[1.,1.,1.,w*w]]];
+        run_patch(c, p, domain, limits, &s)
+    }
+    fn run_patch<const U: usize, const V: usize>(c: &[[f64;4]], p: &[[f64;3]],
+        domain: [[f64;2];2], limits: Limits, s: &[[[f64;4];V];U]) -> BezierIdentity {
         let source=SourceArena::authored("composition-test",1,c.iter().flatten().chain(p.iter().flatten())
             .chain(s.iter().flatten().flatten()).chain(domain.iter().flatten())
             .map(|x|AuthoredScalar::Binary64Bits(x.to_bits())).collect()).unwrap();
         let mut next=0;
         let cc:Vec<[LeafRef;4]>=(0..c.len()).map(|_|std::array::from_fn(|_|{let r=source.leaf(next).unwrap();next+=1;r})).collect();
         let pp:Vec<[LeafRef;3]>=(0..p.len()).map(|_|std::array::from_fn(|_|{let r=source.leaf(next).unwrap();next+=1;r})).collect();
-        let ss:Vec<Vec<[LeafRef;4]>>=(0..2).map(|_|(0..2).map(|_|std::array::from_fn(|_|{let r=source.leaf(next).unwrap();next+=1;r})).collect()).collect();
+        let ss:Vec<Vec<[LeafRef;4]>>=(0..U).map(|_|(0..V).map(|_|std::array::from_fn(|_|{let r=source.leaf(next).unwrap();next+=1;r})).collect()).collect();
         let dd=std::array::from_fn(|_|std::array::from_fn(|_|{let r=source.leaf(next).unwrap();next+=1;r}));
         let tolerance=ToleranceContext::default_valid();let mut ctx=PredicateContext::new(&source,&tolerance,limits,None);
         rational_bezier_composition_identity(&mut ctx,&cc,&pp,&ss,dd).unwrap().outcome
+    }
+    #[test]
+    fn bicubic_rational_rows_preserve_interior_controls() {
+        let mut patch: [[[f64; 4]; 4]; 4] = std::array::from_fn(|i| std::array::from_fn(|j| {
+            [i as f64, j as f64, (i*j) as f64, (1 << (i+j)) as f64]
+        }));
+        let diagonal = [[0.,0.,1.],[1.,1.,1.]];
+        let curve = [[0.,0.,0.,1.],[1.5,1.5,0.,2.],[3.,3.,9.,4.]];
+        let check = |patch: &[[[f64; 4]; 4]; 4]| run_patch(&curve, &diagonal, [[0.,1.];2], Limits::default(), patch);
+        assert_eq!(check(&patch), BezierIdentity::Equal);
+        patch[1][2][2] = patch[1][2][2].next_up();
+        assert_eq!(check(&patch), BezierIdentity::Different);
     }
     #[test]
     fn diagonal_graph_composition_is_exact_for_polynomial_and_rational_pcurves() {

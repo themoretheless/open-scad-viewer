@@ -74,4 +74,4 @@ mod planar_curve_curve;
 pub use planar_curve_curve::{CertifiedCurveCrossing, CertifiedCurveIntersection, intersect_curve_curve_certified_report, intersect_distinct_spans_certified_report, intersect_self_curve_certified_report, intersect_surface_iso_certified_report, intersect_surface_iso_at_certified_report};
 mod certified_curve_plane;
 pub mod certified_curve_surface;
-pub use certified_curve_plane::{CertifiedPlaneCrossing, CertifiedCurvePlaneIntersection, intersect_curve_plane_certified_report};
+pub use certified_curve_plane::{CertifiedPlaneCrossing, CertifiedCurvePlaneIntersection, intersect_curve_plane_certified_report, rectangular_plane_uv_bounds};

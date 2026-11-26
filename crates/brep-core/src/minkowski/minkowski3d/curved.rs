@@ -712,7 +712,7 @@ pub(crate) use same_carrier::{same_carrier_boundary, seam_model_id};
 
 mod intersection_graph;
 pub use intersection_graph::{
-    ExactMixedBooleanShell, ExactMixedShellCoedge, ExactMixedShellFace, certify_mixed_boolean_shell, author_mixed_boolean_model,
+    ExactMixedBooleanShell, ExactMixedShellCoedge, ExactMixedShellFace, certify_mixed_boolean_shell, author_mixed_boolean_model, author_mixed_boolean_with_flux,
     ExactMixedCoedge, ExactMixedCoedgeOrigin, ExactMixedContour, ExactMixedFaceContours, ExactMixedFaceRegion, certify_mixed_face_contours, certify_mixed_face_regions, ExactMixedRegionMaterial, certify_mixed_region_material,
     ExactMixedEndpoint, ExactMixedFaceCut, ExactMixedFaceCutEnd, certify_mixed_face_cut_paths, OriginalMixedArcEvent, OriginalMixedArcPiece, OriginalMixedEndpoint, OriginalMixedIntersectionNetwork,
     OriginalMixedNetworkArc, OriginalMixedNetworkVertex, certify_mixed_intersection_network,

@@ -28,7 +28,7 @@ pub(super) fn diagnostic(cell: &Cell, domain: Box4) -> Result<Box4> {
     }
     Ok(out)
 }
-pub(super) fn outward(exact: &Q, upper: bool) -> Result<f64> {
+pub(in crate::intersection::ss_intersection) fn outward(exact: &Q, upper: bool) -> Result<f64> {
     let v = exact
         .to_f64()
         .filter(|x| x.is_finite())

@@ -11,14 +11,14 @@ fn unsupported(message: &str) -> Error {
     Error::new("BREP_UNSUPPORTED_OPERATION", message)
 }
 
-fn representable(value: &Q) -> Result<f64> {
+pub(crate) fn representable(value: &Q) -> Result<f64> {
     value
         .to_f64()
         .filter(|&v| Q::from_float(v).as_ref() == Some(value))
         .ok_or_else(|| unsupported("Exact pcurve coefficient exceeds the BRep representation"))
 }
 
-fn gcd(mut a: BigInt, mut b: BigInt) -> BigInt {
+pub(crate) fn gcd(mut a: BigInt, mut b: BigInt) -> BigInt {
     while !b.is_zero() {
         let remainder = a % &b;
         a = b;
@@ -27,7 +27,7 @@ fn gcd(mut a: BigInt, mut b: BigInt) -> BigInt {
     a
 }
 
-fn represented_weights(poles: &[Point]) -> Result<Vec<f64>> {
+pub(crate) fn represented_weights(poles: &[Point]) -> Result<Vec<f64>> {
     let weights = || poles.iter().map(|p| &p[2]);
     let accepted = |weight: &Q| {
         representable(weight).and_then(|value| {
@@ -64,6 +64,8 @@ fn represented_weights(poles: &[Point]) -> Result<Vec<f64>> {
 
 pub(crate) fn materialize_span(curve: &Curve, fragment: &[Point], interval: &[Q]) -> Result<Curve> {
     let mut piece = curve.clone();
+    // A single clamped Bernstein span has its own two parameter endpoints.
+    piece.periodic = false;
     piece.weights = represented_weights(fragment)?;
     piece.control_points.truncate(fragment.len());
     // Affine reclocking preserves the exact homogeneous

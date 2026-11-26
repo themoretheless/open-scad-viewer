@@ -8,8 +8,11 @@ mod source_volume_contact;
 mod same_support_contact;
 #[path = "projected_trim_contact.rs"]
 mod projected_trim_contact;
+pub use projected_trim_contact::{endpoint_contact_projection, endpoint_contacts_world, endpoint_contact_vertices};
 #[path = "projected_trim_network.rs"]
 mod projected_trim_network;
+mod plane_sections;
+pub(crate) use plane_sections::sewn_plane_section;
 use crate::face_contact_groups::Certificate as DisjointGroup;
 use crate::{Error, Model, Result, face_domain::FaceDomain};
 use nurbs_core::surface_contact_search::{self, Report as Search};
@@ -38,6 +41,8 @@ pub enum SharedBoundary {
     JoinedSourceCharts(boundary_stitched_contact::Certificate),
     SourceVolumeBoundary(source_volume_contact::Certificate),
     OwnedVertex(crate::trimmed_vertex_contact::Certificate),
+    ProjectedEndpointVertices(Vec<usize>),
+    CompletePlaneSection(Vec<usize>),
     SameSupportPartition(same_support_contact::Certificate),
     ProjectedTrimPartition(projected_trim_contact::Certificate),
     ProjectedTrimNetwork(projected_trim_network::Certificate),
@@ -465,6 +470,9 @@ impl Inspector {
                 self.report.pairs.len() + self.report.grouped_pairs,
                 self.report.total_pairs
             );
+            if self.joint_exact_domain && !self.report.all_pairs_classified {
+                plane_sections::complete(&model, &mut self.report, self.limits);
+            }
             self.done = true;
         }
         Ok(used)
@@ -675,7 +683,44 @@ impl PairContext<'_> {
             self.source_volume_chart(&mut work, out)?;
         }
         self.closed_graph(&mut work, out);
+        if self.joint_exact_domain && work.unresolved() && !work.periodic {
+            self.projected_endpoint_vertices(&mut work, out)?;
+        }
         self.trimmed_search(work, sa, sb, out)
+    }
+    fn projected_endpoint_vertices(&self, work: &mut PairWork, out: &mut Report) -> Result<()> {
+        let [a, b] = work.faces.map(|i| &self.model.faces[i].surface);
+        let z = a.control_points[0][0][2];
+        if a != b && ![a,b].iter().all(|s| s.control_points.iter().flatten().all(|p| p[2] == z)) {
+            return Ok(());
+        }
+        let face_edges = |id: usize| {
+            let face = &self.model.faces[id];
+            std::iter::once(face.outer).chain(face.holes.iter().copied())
+                .flat_map(|wire| self.model.loops[wire].coedges.iter().map(|usage| usage.edge))
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        let [left, right] = work.faces.map(face_edges);
+        if !left.is_disjoint(&right) { return Ok(()); }
+        let vertices: std::collections::BTreeSet<_> = left.iter()
+            .flat_map(|&edge| self.model.edges[edge].vertices).collect();
+        if !right.iter().flat_map(|&e| self.model.edges[e].vertices).any(|v| vertices.contains(&v)) {
+            return Ok(());
+        }
+        let allowance = self.limits.domain_cells_per_pair.min(self.limits.domain_cells - out.domain_cells) / 2;
+        if allowance == 0 { return Ok(()); }
+        // Projection and world lifting each have their own allowance.
+        let proof = projected_trim_contact::endpoint_contact_vertices(self.model, work.faces, [0,1], allowance);
+        out.domain_cells += 2 * allowance;
+        match proof {
+            Ok(Some(points)) if !points.is_empty() && points.iter().all(|[a,b]| a == b) => {
+                work.boundary = Some(SharedBoundary::ProjectedEndpointVertices(
+                    points.into_iter().map(|[a,_]| a).collect()));
+            }
+            Err(error) if error.code != "BREP_PROFILE_CERTIFICATE_UNPROVEN" => return Err(error),
+            _ => {}
+        }
+        Ok(())
     }
     fn surface(&self, face: usize) -> Result<&crate::Surface> {
         self.model
@@ -804,7 +849,9 @@ impl PairContext<'_> {
                 .min(HULL_SEPARATION_CELLS);
             let cached = if allowance > 0 {
                 let cached = self.cover.and_then(|c| c.pair_separated(a, b));
-                if cached == Some(true) || !self.joint_exact_domain {
+                if cached == Some(true) || crate::control_hull_separation::separated_at_axis_contact(sa, sb) {
+                    Some(true)
+                } else if !self.joint_exact_domain {
                     cached
                 } else {
                     Some(crate::boundary_hull_contact::trimmed_axis_separated(self.model, [a, b]))

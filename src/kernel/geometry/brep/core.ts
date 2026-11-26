@@ -453,6 +453,133 @@ export const generalNurbsBoolean=(a:NurbsBrep,b:NurbsBrep,operation:BrepBooleanO
 /** Model-only compatibility projection delegates to the strict product operation. */
 export const generalNurbsBooleanModel=(a:NurbsBrep,b:NurbsBrep,operation:BrepBooleanOperation):NurbsBrep=>generalNurbsBoolean(a,b,operation).model
 export const booleanNurbsBrep=(a:NurbsBrep,b:NurbsBrep,operation:BrepBooleanOperation):NurbsBrep=>callGeometryRust('brep_nurbs_boolean',{a,b,operation})
+
+type TrimRange = [number, number]
+type TrimEdge = {sourceEdge: number} | {sectionArc: number} | {commonLine: number}
+type TrimPcurve = {sourceLoop: number; sourceUse: number}
+  | {wallArc: number; reversed: boolean} | {capArc: number; reversed: boolean} | {commonLine: number; reversed: boolean}
+
+export interface AlgebraicTrimIntersection {
+  model: {
+    representation: 'algebraicTrim'
+    upperLevel?: number
+    upperArcStart?: number
+    source: NurbsBrep
+    axis: number
+    level: number
+    above: boolean
+    arcs: {
+      sourceFace: number
+      rulingAxis: number
+      heightBernstein: [string[], string[]]
+      faceUvBounds: [[TrimRange, TrimRange], [TrimRange, TrimRange]]
+      start: {
+        sourceEdge: number
+        edgePolynomial: string[]
+        isolator: [string, string]
+        worldBounds: [TrimRange, TrimRange, TrimRange]
+        capUvBounds: [TrimRange, TrimRange]
+      }
+    }[]
+    topology: Omit<BrepModel<TrimEdge, NurbsSurface, TrimPcurve>, 'vertices'> & {
+      vertices: {point: {sourceVertex: number} | {sectionPort: number} | {segment: number; end: number}}[]
+    }
+  }
+  volumeBoundsMm3: TrimRange
+}
+
+/** Intersect a finite extrusion using native algebraic trim edges and vertices. */
+export const intersectNurbsBrepWithAlgebraicCap = (
+  a: NurbsBrep, b: NurbsBrep, volumeErrorMm3: number,
+): AlgebraicTrimIntersection => callGeometryRust('brep_nurbs_boolean', {
+  a, b, operation: 'intersection', representation: 'algebraicTrim', volumeErrorMm3,
+})
+
+export interface RuledPlaneRegions {
+  source: NurbsBrep
+  plane: NurbsSurface
+  above: boolean
+  arcs: AlgebraicTrimIntersection['model']['arcs']
+  topology: AlgebraicTrimIntersection['model']['topology']
+  cycleStarts: number[]
+  totalVolumeBoundsMm3?: TrimRange
+}
+
+export const cutRuledPlaneRegions = (
+  source: NurbsBrep, plane: NurbsSurface, above: boolean, volumeErrorMm3?: number,
+): RuledPlaneRegions => callGeometryRust('brep_ruled_plane_regions', {
+  source, plane, above, ...(volumeErrorMm3 === undefined ? {} : {volumeErrorMm3}),
+})
+
+export const cutRuledPlaneRegionsAsNurbs = (
+  source: NurbsBrep, plane: NurbsSurface, above: boolean, volumeErrorMm3?: number,
+): RuledPlaneRegions & {nurbsModel: NurbsBrep} => callGeometryRust('brep_ruled_plane_regions', {
+  source, plane, above, materializeNurbs: true, ...(volumeErrorMm3 === undefined ? {} : {volumeErrorMm3}),
+})
+
+export interface RuledPlaneSlab extends Omit<RuledPlaneRegions, 'above' | 'plane'> {
+  planes: [NurbsSurface, NurbsSurface]
+  upperCycleStart: number
+  totalVolumeBoundsMm3: TrimRange
+}
+
+export const clipRuledPlaneRegion = (
+  region: RuledPlaneRegions, level: number, volumeErrorMm3: number,
+): RuledPlaneSlab => callGeometryRust('brep_clip_ruled_plane_region', {region, level, volumeErrorMm3})
+
+interface SectionLineEndpoint {
+  sourceFace: number
+  faceUvBounds: [TrimRange, TrimRange]
+  worldBounds: [TrimRange, TrimRange, TrimRange]
+  incidence: [[number, number], [number, number]]
+}
+
+interface ClippedTraceEndpoint {
+  worldBounds: [TrimRange, TrimRange, TrimRange]
+  faceUvBounds: [TrimRange, TrimRange]
+  capUvBounds: [TrimRange, TrimRange]
+}
+
+interface ClippedSectionTrace {
+  edge: number
+  vertices: [number, number]
+  plane: number
+  cycle: number
+  arc: number
+  sourceFace: number
+  endpoints: [ClippedTraceEndpoint, ClippedTraceEndpoint]
+}
+
+export interface RuledTransverseRegion extends Omit<RuledPlaneSlab, 'upperCycleStart'> {
+  above: [boolean, boolean]
+  commonLineSegments: [SectionLineEndpoint, SectionLineEndpoint][]
+  secondCycleStart: number
+  clippedTraces?: ClippedSectionTrace[]
+  volumeSplit?: {
+    axis: number
+    level: number
+    /** Material below and above level within the retained region, in that order. */
+    volumeBoundsMm3: [TrimRange, TrimRange]
+  }
+}
+
+export const intersectRuledPlaneRegion = (
+  region: RuledPlaneRegions, plane: NurbsSurface, above: boolean, volumeErrorMm3: number,
+  volumeSplitLevel?: number,
+): RuledTransverseRegion => callGeometryRust('brep_clip_ruled_plane_region', {
+  region, plane, above, volumeErrorMm3,
+  ...(volumeSplitLevel === undefined ? {} : {volumeSplitLevel}),
+})
+
+export const booleanAlgebraicTrimBox = (
+  model: AlgebraicTrimIntersection['model'],
+  min: [number, number, number], max: [number, number, number],
+  operation: 'intersection' | 'difference', volumeErrorMm3: number,
+): {bodies: AlgebraicTrimIntersection[]} => callGeometryRust('brep_algebraic_trim_boolean_box', {
+  model, min, max, operation, volumeErrorMm3,
+})
+
+
 export const chamferNurbsBrep=(model:NurbsBrep,edge:number,size:number):NurbsBrep=>callGeometryRust('brep_nurbs_chamfer',{model,edge,size})
 export const chamferNurbsBrepEdges=(model:NurbsBrep,edges:number[],size:number):NurbsBrep=>callGeometryRust('brep_nurbs_chamfer_edges',{model,edges,size})
 export const filletNurbsBrep=(model:NurbsBrep,edge:number,radius:number,segments=12):NurbsBrep=>callGeometryRust('brep_nurbs_fillet',{model,edge,radius,segments})

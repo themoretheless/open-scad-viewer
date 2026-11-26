@@ -25,6 +25,21 @@ pub(super) fn native_period(source: &FiberSources, coordinate: usize) -> Result<
     Ok(Some(q(knots[count])? - q(knots[degree])?))
 }
 
+fn native_point_bounds(curve: &OriginalSsRootCurve, uv: [[f64; 2]; 4], clock: [Q; 2]) -> Result<[[Q; 2]; 4]> {
+    let mut bounds = std::array::from_fn(|_| [Q::zero(), Q::zero()]);
+    for (out, [lo, hi]) in bounds.iter_mut().zip(uv) {
+        *out = [q(lo)?, q(hi)?];
+    }
+    // The strict-transform clock lives before blowdown. Its mapped UV
+    // enclosure already includes that coordinate on the original surface.
+    if !matches!(curve.carrier, Carrier::Blowup(_)) {
+        let fixed = curve.free_axis().index();
+        let frame = frames::frame(curve)?;
+        bounds[fixed] = clock.map(|value| &frame[fixed][0] + &frame[fixed][1] * value);
+    }
+    Ok(bounds)
+}
+
 pub(super) fn infer_phase(
     point: &OriginalSsRootPoint,
     target: &OriginalSsRootCurve,
@@ -36,20 +51,13 @@ pub(super) fn infer_phase(
         source.first() == other.first() && source.second() == other.second(),
         "Original SS endpoint carriers or ordered roles differ",
     )?;
-    let image = point.enclose(limits)?.uv;
-    let fixed = point.curve.free_axis().index();
-    let clock = point.clock_bounds()?;
-    let frame = frames::frame(&point.curve)?;
+    let image = native_point_bounds(&point.curve, point.enclose(limits)?.uv, point.clock_bounds()?)?;
     let target_frame = frames::frame(target)?;
     let domain = target.coordinate_domain();
     let mut phase = [0; 4];
     for k in 0..4 {
         check(target_frame[k][1] > Q::zero(), "Original SS endpoint frame is not increasing")?;
-        let bounds = if k == fixed {
-            clock.each_ref().map(|value| &frame[k][0] + &frame[k][1] * value)
-        } else {
-            [q(image[k][0])?, q(image[k][1])?]
-        };
+        let bounds = &image[k];
         let target_bounds = [
             &target_frame[k][0] + &target_frame[k][1] * q(domain[k][0])?,
             &target_frame[k][0] + &target_frame[k][1] * q(domain[k][1])?,
@@ -85,20 +93,13 @@ pub(crate) fn bind_bounds(
         a.first() == b.first() && a.second() == b.second(),
         "Original SS endpoint carriers or ordered roles differ",
     )?;
-    let frame = frames::frame(source)?;
     let target_frame = frames::frame(target)?;
     check(
-        frame.iter().chain(&target_frame).all(|x| x[1] > Q::zero()),
+        target_frame.iter().all(|x| x[1] > Q::zero()),
         "Original SS endpoint frame is not increasing",
     )?;
     let domain = target.coordinate_domain();
-    let mut target_box: [[Q; 2]; 4] =
-        std::array::from_fn(|k| [q(bounds.uv[k][0]).unwrap(), q(bounds.uv[k][1]).unwrap()]);
-    let fixed = source.free_axis().index();
-    target_box[fixed] = [
-        &frame[fixed][0] + &frame[fixed][1] * &clock[0],
-        &frame[fixed][0] + &frame[fixed][1] * &clock[1],
-    ];
+    let mut target_box = native_point_bounds(source, bounds.uv, clock)?;
     let free = target.free_axis().index();
     for k in 0..4 {
         let shift = if phase[k] == 0 {

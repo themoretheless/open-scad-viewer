@@ -100,6 +100,16 @@ impl QualifiedSsBlowupRootArc {
             .as_ref()
             .map(|(p, _)| p[self.axis.index()].clone())
     }
+    /// The lowest dominant axis owns this local branch. At the exceptional
+    /// point the transverse coordinate encodes (delta[k]/delta[radial]+2)/4.
+    /// Thus 1/4 and 3/4 identify exact ties, including opposite signs.
+    pub(crate) fn owns_node_direction(&self) -> Option<bool> {
+        let (point, _) = self.node_preimage.as_ref()?;
+        let radial = self.source.radial_axis();
+        let lo = Q::new(1.into(), 4.into());
+        let hi = Q::new(3.into(), 4.into());
+        Some(point[..radial].iter().all(|v| v != &lo && v != &hi))
+    }
     pub fn bind_node_preimage(
         mut self,
         point: [Q; 4],

@@ -106,4 +106,38 @@ export function buildSolidSurface(document:DirectDocument,p:SolidSurfaceBuildOpt
    }
    return {document:{...document,surfaces:[...document.surfaces??[],...surfaces]},error:'',report:null,runoutReport:result.report}
   }
+  if(p.kind==='nurbs-sweep'&&p.body)return {document:applySolidSweepBody(document,{...p.body,profileId:p.ids[0]??'',pathId:p.ids[1]??'',reversed:p.reversed,id:p.id}),error:'',report:null}
+    let source = document
+    const patchReports: CoonsBoundaryPreparation['report'][] = []
+    if (p.kind === 'nurbs-patch' && p.patchPreparation?.enabled) {
+      source = {
+        ...document,
+        ...(document.curves
+          ? {
+              curves: document.curves.map(item => {
+                const role = p.ids.indexOf(item.id)
+                if (role < 0) return item
+                const result = prepareCoonsBoundaryWeights(item.curve, p.patchPreparation!.maxError)
+                patchReports.push(result.report)
+                if (!result.report.accepted) throw Error(`PATCH_BUDGET:${role}`)
+                return { ...item, curve: result.curve }
+              }),
+            }
+          : {}),
+      }
+    }
+    const surface = constructSolidSurface(source, p.ids, p.kind, p.id, p.group, p.reversed, p.sweep, value => {
+      report = value
+    })
+    return {
+      document: { ...document, surfaces: [...(document.surfaces ?? []), surface] },
+      error: '',
+      report,
+      ...(patchReports.length ? { patchReports } : {}),
+    }
+  } catch (error) {
+    // Coded input refusals cross the worker boundary with their field and target ids; the sweep budget keeps its report.
+    if (error instanceof DirectInputError && error.code !== 'DIRECT_SWEEP_DEVIATION') throw error
+    return { document: null, error: error instanceof Error ? error.message : String(error), report }
+  }
 }

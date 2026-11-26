@@ -169,6 +169,41 @@ export const intersectNurbsSurfaceSurface = (
 ): IntersectionReport<SurfaceSurfaceIntersection> =>
   callGeometryRust('brep_intersect_surface_surface', { first, second, options })
 
+type Bounds<T> = [T, T]
+interface MixedBranchLocation<T> {
+  worldBounds: [Bounds<number>, Bounds<number>, Bounds<number>]
+  firstUv: [Bounds<T>, Bounds<T>]
+  secondUv: [Bounds<T>, Bounds<T>]
+}
+interface MixedBranchContour {
+  ports: MixedBranchLocation<number>[]
+  edges: {
+    start: number
+    end: number
+    clock: number
+    forward: boolean
+    nativeDomain: [Bounds<number>, Bounds<number>, Bounds<number>, Bounds<number>]
+  }[]
+}
+type OpenBranchStation = MixedBranchLocation<string> & {fraction: number}
+export interface MixedSurfaceBranchCensus {
+  representation: 'mixedBranchCensus'
+  coversEntireSurfaces: true
+  open: {endpoints: [OpenBranchStation, OpenBranchStation]; stations: OpenBranchStation[]}[]
+  closed: {
+    component: number
+    charts: (MixedBranchLocation<number> & {chart: number})[]
+    contour?: MixedBranchContour
+  }[]
+}
+
+/** The optional contour shares its cyclic endpoints on both original surfaces. */
+export const intersectMixedSurfaceBranches = (
+  first: NurbsSurface, second: NurbsSurface, stations: number[], orderedContours = false,
+): MixedSurfaceBranchCensus => callGeometryRust('brep_intersect_surface_surface', {
+  first, second, stations, orderedContours, representation: 'mixedBranchCensus',
+})
+
 /** One canonical sphere patch's share of the lifted intersection circle in that patch's UV. */ export interface SpherePatchCircleLift {
   patch: number
   arcs: NurbsCurve[]

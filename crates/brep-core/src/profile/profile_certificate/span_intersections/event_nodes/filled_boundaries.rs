@@ -17,7 +17,7 @@ type BoundaryData = (
     Vec<Option<usize>>,
     Vec<Vec<usize>>,
 );
-const MESSAGES: filled_selection::Messages = filled_selection::Messages {
+pub(super) const MESSAGES: filled_selection::Messages = filled_selection::Messages {
     product_overflow: "Filled winding product overflow",
     total_overflow: "Filled winding total overflow",
     sectors: "Exact vertex sectors disagree with source-side winding labels",

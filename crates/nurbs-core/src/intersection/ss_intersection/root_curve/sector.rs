@@ -151,6 +151,10 @@ pub fn walk_original_ss_sectors(
             next[out ^ 1] = vertex[(i + vertex.len() - 1) % vertex.len()];
         }
     }
+    walk_successors(&next)
+}
+
+fn walk_successors(next: &[usize]) -> Result<Vec<Vec<(usize, bool)>>> {
     let mut visited = vec![false; next.len()];
     let mut walks = Vec::new();
     for first in 0..next.len() {
@@ -215,4 +219,44 @@ fn order_rays(rays: &[[I; 2]]) -> Result<Vec<usize>> {
         order.insert(place, i);
     }
     Ok(order)
+}
+
+impl RationalSsArcGraph {
+    /// Walk the left-hand sectors in one span projection. Bridges may be
+    /// traversed on both sides in the exterior walk until face rims are added.
+    pub fn sector_walks(&self, support: usize) -> Result<Vec<Vec<(usize, bool)>>> {
+        check(support < 2, "Invalid rational SS sector support")?;
+        let mut vertices = vec![Vec::new(); self.vertices.len()];
+        let mut rays = Vec::new();
+        for (edge, (ends, controls)) in self.edges.iter().enumerate() {
+            check(controls.len() >= 2 && controls.iter().all(|p| p[4] > Q::zero()),
+                "Invalid rational SS sector edge")?;
+            for (side, &vertex) in ends.iter().enumerate() {
+                let count = controls.len();
+                let (p, neighbor) = if side == 0 { (&controls[0], &controls[1]) }
+                    else { (&controls[count-1], &controls[count-2]) };
+                check(vertex < vertices.len() && (0..4).all(|k| &self.vertices[vertex][k] * &p[4] == p[k]),
+                    "Rational SS sector endpoint differs from vertex")?;
+                let tangent = |k: usize| -> Result<I> {
+                    let value = &neighbor[k] * &p[4] - &p[k] * &neighbor[4];
+                    let [lo,hi] = frames::outward(value)?;
+                    I::new(lo,hi)
+                };
+                rays.push([tangent(2*support)?, tangent(2*support+1)?]);
+                vertices[vertex].push(2*edge+side);
+            }
+        }
+        let mut next = vec![0; rays.len()];
+        for vertex in vertices {
+            if vertex.is_empty() { continue; }
+            let order = if vertex.len() > 2 {
+                let directions = vertex.iter().map(|&id| rays[id]).collect::<Vec<_>>();
+                order_rays(&directions)?
+            } else { (0..vertex.len()).collect() };
+            for (i,&index) in order.iter().enumerate() {
+                next[vertex[index]^1] = vertex[order[(i+order.len()-1)%order.len()]];
+            }
+        }
+        walk_successors(&next)
+    }
 }

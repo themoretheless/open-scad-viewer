@@ -589,15 +589,20 @@ fn multispan_intersection_imprints_three_regions_on_each_bounded_face() {
     for (support, x) in [0.5, 0.375].into_iter().enumerate() {
         let model = &out.models[support];
         model.validate().unwrap();
-        let domains: Vec<_> = out.faces[support].iter().map(|&face| {
-            brep_core::face_domain::FaceDomain::new(model, face, 1e-8).unwrap()
-        }).collect();
+        let domains: Vec<_> = out.faces[support]
+            .iter()
+            .map(|&face| brep_core::face_domain::FaceDomain::new(model, face, 1e-8).unwrap())
+            .collect();
         let mut owners = Vec::new();
         for y in [0.0625, 0.375, 0.875] {
-            let indices: Vec<_> = domains.iter().enumerate().filter_map(|(i, domain)| {
-                let decision = domain.classify([[x, x], [y, y]], 1_000).unwrap();
-                (decision.location == nurbs_core::trim_domain::Location::Inside).then_some(i)
-            }).collect();
+            let indices: Vec<_> = domains
+                .iter()
+                .enumerate()
+                .filter_map(|(i, domain)| {
+                    let decision = domain.classify([[x, x], [y, y]], 1_000).unwrap();
+                    (decision.location == nurbs_core::trim_domain::Location::Inside).then_some(i)
+                })
+                .collect();
             assert_eq!(indices.len(), 1);
             owners.push(indices[0]);
         }
@@ -667,11 +672,7 @@ fn open_ss_automatic_binding_supports_nonlinear_pcurves_and_bounds_inversions() 
             let [a, b] = old.domain();
             let p = old.control_points[0].clone();
             let q = old.control_points[1].clone();
-            let middle = p
-                .iter()
-                .zip(&q)
-                .map(|(&a, &b)| a + (b - a) * 0.5)
-                .collect();
+            let middle = p.iter().zip(&q).map(|(&a, &b)| a + (b - a) * 0.5).collect();
             c.pcurve = Curve {
                 degree: 2,
                 knots: vec![a, a, a, b, b, b],
@@ -722,10 +723,9 @@ fn open_ss_automatic_binding_supports_nonlinear_pcurves_and_bounds_inversions() 
         trimmed.loops[0].coedges[slot] = c.with_trim(window).unwrap();
         trimmed.validate().unwrap();
         let before = trimmed.clone();
-        let out = face_cut::partition_open_ss_components_automatic(
-            &trimmed, 0, &plane, 0, limits(),
-        )
-        .unwrap();
+        let out =
+            face_cut::partition_open_ss_components_automatic(&trimmed, 0, &plane, 0, limits())
+                .unwrap();
         let retained: Vec<_> = out.models[0]
             .loops
             .iter()
@@ -772,4 +772,158 @@ fn open_ss_automatic_binding_supports_nonlinear_pcurves_and_bounds_inversions() 
         face_cut::partition_open_ss_components_automatic(&partial, 0, &plane, 0, limits()).is_err()
     );
     assert_eq!(partial, before);
+}
+
+#[path = "../../nurbs-core/tests/support/mixed_open_closed.rs"]
+mod mixed_fixture;
+
+#[test]
+fn mixed_ports_keep_original_edge_clock_on_reversed_rim() {
+    use num_rational::BigRational as Q;
+    for (graph, plane) in [
+        mixed_fixture::curved_arc_and_oval(),
+        mixed_fixture::rational_arc_and_oval(),
+    ] {
+        let mut reflected = plane.clone();
+        reflected.control_points.reverse();
+        reflected.weights.reverse();
+        let pair = ss::FiberSources::new(&graph, &reflected).unwrap();
+        let ss::QualifiedSurfaceIntersection::SeparatedOpenAndClosed(mirrored) =
+            ss::construct_qualified_ss_branches(&pair, Default::default()).unwrap()
+        else {
+            panic!("expected reflected branches")
+        };
+        assert_eq!(mirrored.closed_shore(0).unwrap().1, 1);
+        assert_eq!(mirrored.closed_shore(1).unwrap().1, 0);
+        let reflected_face = fixture::sheet(reflected);
+        let reflected_contours =
+            face_cut::mixed_face_contours(&reflected_face, 0, &mirrored, 1, 64).unwrap();
+        assert_eq!(reflected_contours.hole_in_walk(), 1);
+        assert_eq!(
+            reflected_contours.region_at([0.3125, 0.53125], 64).unwrap(),
+            face_cut::MixedFaceRegion::InteriorCycle
+        );
+        let reflected_faces = reflected_contours.into_faces_automatic().unwrap();
+        assert_eq!(reflected_faces.faces[1].holes.len(), 1);
+        assert_eq!(
+            reflected_faces.positive_sides(false).unwrap(),
+            [true, false, true]
+        );
+        assert!(
+            mirrored
+                .on_positive_side_of_other(0, [0.6875, 0.53125])
+                .unwrap()
+        );
+        let source = ss::FiberSources::new(&graph, &plane).unwrap();
+        let ss::QualifiedSurfaceIntersection::SeparatedOpenAndClosed(owner) =
+            ss::construct_qualified_ss_branches(&source, Default::default()).unwrap()
+        else {
+            panic!("expected mixed branches")
+        };
+        for (support, model) in [fixture::sheet(graph), fixture::sheet(plane)]
+            .iter()
+            .enumerate()
+        {
+            assert!(face_cut::bind_mixed_port(model, 0, &owner, 1 - support, false, 64).is_err());
+            let contours = face_cut::mixed_face_contours(model, 0, &owner, support, 64).unwrap();
+            assert_eq!(contours.hole_in_walk(), 0);
+            use face_cut::MixedFaceRegion::{InteriorCycle, OuterWalk};
+            for (x, region) in [
+                (0.08, OuterWalk(1)),
+                (0.35, OuterWalk(0)),
+                (0.6875, InteriorCycle),
+            ] {
+                let u = x;
+                assert_eq!(contours.region_at([u, 0.53125], 64).unwrap(), region);
+            }
+            let split = contours.rim();
+            for (i, expected) in [[0, 1, 2], [2, 3, 0]].into_iter().enumerate() {
+                let walk = &split.walks[i];
+                assert_eq!(walk.iter().map(|f| f.edge).collect::<Vec<_>>(), expected);
+                assert_eq!(walk[0].ends[0], face_cut::MixedRimNode::Port(i));
+                assert_eq!(walk[2].ends[1], face_cut::MixedRimNode::Port(1 - i));
+                assert!(walk.windows(2).all(|w| w[0].ends[1] == w[1].ends[0]));
+            }
+            for (last, edge) in [(false, 0), (true, 2)] {
+                let port = face_cut::bind_mixed_port(model, 0, &owner, support, last, 64).unwrap();
+                assert_eq!(port.edge, edge);
+                let exact = Q::new(1.into(), 6.into());
+                let [lo, hi] = port.edge_parameter;
+                assert!(lo <= exact && exact <= hi);
+                assert!(hi - lo <= Q::new(1.into(), (1u128 << 60).into()));
+            }
+            let result = contours.into_faces_automatic().unwrap();
+            let above = support == 1;
+            assert_eq!(
+                result.positive_sides(false).unwrap(),
+                [!above, above, above]
+            );
+            let [a, b, c] = &result.faces;
+            assert_eq!(a.holes.len(), 1);
+            assert!(b.holes.is_empty() && c.holes.is_empty());
+            assert_eq!(
+                a.outer.last().unwrap().edge,
+                face_cut::MixedBoundaryEdge::OpenArc
+            );
+            assert_eq!(
+                b.outer.last().unwrap().edge,
+                face_cut::MixedBoundaryEdge::OpenArc
+            );
+            assert_ne!(
+                a.outer.last().unwrap().reversed,
+                b.outer.last().unwrap().reversed
+            );
+            assert_eq!(a.holes[0].len(), c.outer.len());
+            for (hole, outer) in a.holes[0].iter().zip(c.outer.iter().rev()) {
+                assert_eq!(hole.edge, outer.edge);
+                assert_ne!(hole.reversed, outer.reversed);
+            }
+        }
+    }
+}
+
+#[test]
+fn mixed_cut_shares_split_edges_with_box_walls() {
+    let (graph, _) = mixed_fixture::curved_arc_and_oval();
+    let cube = brep_core::cuboid([0., 0., -2.], [3., 3., 0.]).unwrap();
+    let source = ss::FiberSources::new(&graph, &cube.faces[1].surface).unwrap();
+    let ss::QualifiedSurfaceIntersection::SeparatedOpenAndClosed(owner) =
+        ss::construct_qualified_ss_branches(&source, Default::default()).unwrap()
+    else {
+        panic!("mixed cut on box lid")
+    };
+    let result = face_cut::mixed_face_contours(&cube, 1, &owner, 1, 64)
+        .unwrap()
+        .into_faces_automatic()
+        .unwrap();
+    // At the oval centre the graph is below z=0. Its normal points up.
+    assert_eq!(result.positive_sides(false).unwrap(), [false, true, true]);
+    assert_eq!(result.positive_sides(true).unwrap(), [true, false, false]);
+    let adjacent = result.neighbouring_rims(0).unwrap();
+    assert_eq!(adjacent.len(), 4);
+    let mut seen = std::collections::BTreeSet::new();
+    for (k, n) in adjacent.iter().enumerate() {
+        assert_eq!(n.face, k + 2);
+        assert_eq!(n.fragments.len(), if k % 2 == 0 { 2 } else { 1 });
+        for &id in &n.fragments {
+            assert!(seen.insert(id));
+            let f = &result.contours.rim().walks[id.0][id.1];
+            assert_eq!(f.edge, cube.loops[n.wire].coedges[n.coedge].edge);
+            assert_ne!(f.reversed, n.reversed);
+        }
+    }
+    let expected = num_rational::BigRational::new(5.into(), 6.into());
+    let bounds = &result.contours.rim().ports[1].edge_parameter;
+    assert!(bounds[0] <= expected && expected <= bounds[1]);
+    let shell = result.into_shell(0).unwrap();
+    assert_eq!(shell.faces.len(), 8);
+    assert_eq!(
+        shell.faces.iter().filter(|f| f.daughter.is_some()).count(),
+        3
+    );
+    assert_eq!(shell.faces.iter().filter(|f| f.loops.len() == 2).count(), 1);
+    for wall in [2, 4] {
+        let face = shell.faces.iter().find(|f| f.source_face == wall).unwrap();
+        assert_eq!(face.loops[0].len(), 5);
+    }
 }
