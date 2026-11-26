@@ -17,7 +17,7 @@ pub use chord_error::curve_affine_error_upper;
 
 /// Outward-rounded binary64 interval, promoted from the shared distance
 /// machinery for public use.
-pub use crate::distance_bounds::Interval;
+pub use crate::distance_bounds::{Interval, box_distance};
 
 /// Certified per-coordinate enclosure of `curve` over the parameter interval
 /// `u`. The result contains `curve.evaluate(t).point` for every `t ∈ u`.

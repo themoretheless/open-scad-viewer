@@ -1,0 +1,179 @@
+{
+  "browser": "151.0.7922.34",
+  "renderer": "CPU/SVG",
+  "scope": "Warm invalid-to-valid setback changes, through two animation frame callbacks after a filled preview polygon appears.",
+  "samples": [
+    {
+      "setbackMm": 1,
+      "inputToFrameMs": 527.7000000476837,
+      "inputToSendMs": 1.7000000476837158,
+      "roundTripMs": 522.7000000476837,
+      "replyToFrameMs": 3.299999952316284,
+      "worker": {
+        "warmupMs": 0,
+        "executeMs": 472.3000000715256,
+        "prepareMs": 0
+      }
+    },
+    {
+      "setbackMm": 1.1,
+      "inputToFrameMs": 606,
+      "inputToSendMs": 1.899999976158142,
+      "roundTripMs": 549,
+      "replyToFrameMs": 55.10000002384186,
+      "worker": {
+        "warmupMs": 0,
+        "executeMs": 544.8999999761581,
+        "prepareMs": 0
+      }
+    },
+    {
+      "setbackMm": 1.2,
+      "inputToFrameMs": 666.1000000238419,
+      "inputToSendMs": 2,
+      "roundTripMs": 604.8999999761581,
+      "replyToFrameMs": 59.200000047683716,
+      "worker": {
+        "warmupMs": 0,
+        "executeMs": 600.5,
+        "prepareMs": 0
+      }
+    },
+    {
+      "setbackMm": 1,
+      "inputToFrameMs": 649.6000000238419,
+      "inputToSendMs": 2,
+      "roundTripMs": 643.1000000238419,
+      "replyToFrameMs": 4.5,
+      "worker": {
+        "warmupMs": 0,
+        "executeMs": 590.2999999523163,
+        "prepareMs": 0
+      }
+    },
+    {
+      "setbackMm": 1.1,
+      "inputToFrameMs": 590.6999999284744,
+      "inputToSendMs": 1.899999976158142,
+      "roundTripMs": 587.1000000238419,
+      "replyToFrameMs": 1.6999999284744263,
+      "worker": {
+        "warmupMs": 0,
+        "executeMs": 536.8000000715256,
+        "prepareMs": 0
+      }
+    },
+    {
+      "setbackMm": 1.2,
+      "inputToFrameMs": 557.5,
+      "inputToSendMs": 1.7000000476837158,
+      "roundTripMs": 554.1000000238419,
+      "replyToFrameMs": 1.6999999284744263,
+      "worker": {
+        "warmupMs": 0,
+        "executeMs": 505.3000000715256,
+        "prepareMs": 0
+      }
+    },
+    {
+      "setbackMm": 1,
+      "inputToFrameMs": 552.7000000476837,
+      "inputToSendMs": 1.600000023841858,
+      "roundTripMs": 549.3999999761581,
+      "replyToFrameMs": 1.7000000476837158,
+      "worker": {
+        "warmupMs": 0,
+        "executeMs": 502.39999997615814,
+        "prepareMs": 0
+      }
+    },
+    {
+      "setbackMm": 1.1,
+      "inputToFrameMs": 549.6999999284744,
+      "inputToSendMs": 1.5999999046325684,
+      "roundTripMs": 546.5,
+      "replyToFrameMs": 1.600000023841858,
+      "worker": {
+        "warmupMs": 0,
+        "executeMs": 497.7999999523163,
+        "prepareMs": 0.10000002384185791
+      }
+    },
+    {
+      "setbackMm": 1.2,
+      "inputToFrameMs": 555.5,
+      "inputToSendMs": 1.7999999523162842,
+      "roundTripMs": 551.8999999761581,
+      "replyToFrameMs": 1.8000000715255737,
+      "worker": {
+        "warmupMs": 0,
+        "executeMs": 501.89999997615814,
+        "prepareMs": 0
+      }
+    },
+    {
+      "setbackMm": 1,
+      "inputToFrameMs": 578.8000000715256,
+      "inputToSendMs": 1.600000023841858,
+      "roundTripMs": 575.5,
+      "replyToFrameMs": 1.7000000476837158,
+      "worker": {
+        "warmupMs": 0,
+        "executeMs": 525.2999999523163,
+        "prepareMs": 0
+      }
+    },
+    {
+      "setbackMm": 1.1,
+      "inputToFrameMs": 573.3999999761581,
+      "inputToSendMs": 1.7999999523162842,
+      "roundTripMs": 569.8999999761581,
+      "replyToFrameMs": 1.7000000476837158,
+      "worker": {
+        "warmupMs": 0,
+        "executeMs": 521.8000000715256,
+        "prepareMs": 0
+      }
+    },
+    {
+      "setbackMm": 1.2,
+      "inputToFrameMs": 576.8000000715256,
+      "inputToSendMs": 1.7000000476837158,
+      "roundTripMs": 573.5,
+      "replyToFrameMs": 1.600000023841858,
+      "worker": {
+        "warmupMs": 0,
+        "executeMs": 524.1000000238419,
+        "prepareMs": 0
+      }
+    }
+  ],
+  "wasmSha256": "3c1c08cd8278b053fb3ed3449dcbb57b70c780a577089310bb7245f071034a30",
+  "indexSha256": "62e9246676247ff17469d69c0e81522b5250167df589f79499ab2fe95e459cf8",
+  "summaryMs": {
+    "inputToFrameMs": {
+      "median": 575.1,
+      "max": 666.1
+    },
+    "inputToSendMs": {
+      "median": 1.75,
+      "max": 2
+    },
+    "roundTripMs": {
+      "median": 562.0,
+      "max": 643.1
+    },
+    "replyToFrameMs": {
+      "median": 1.7,
+      "max": 59.2
+    },
+    "worker.executeMs": {
+      "median": 522.95,
+      "max": 600.5
+    },
+    "worker.warmupMs": {
+      "median": 0.0,
+      "max": 0
+    }
+  }
+}

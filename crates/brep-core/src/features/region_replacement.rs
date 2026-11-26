@@ -650,7 +650,7 @@ pub use six_edge_corner::{QualifiedSixEdgeBody,build_six_edge_corner_radii};
 mod qualified_contacts;
 pub use qualified_contacts::{ContactQualificationLimits, QualifiedContactBody, trim_and_replace_contacts_g2};
 mod end_runout;
-pub use end_runout::{QualifiedEndRunout, build_g2_end_runout};
+pub use end_runout::{CappedRunoutShell, QualifiedEndRunout, RunoutCapFace, cap_normal_path_lower_mm, build_g2_end_runout};
 mod patch_set;
 pub use patch_set::{
     PatchReplacement, SewPatch, SewnPatchSet, sew_g2_patch_set, sew_g2_patch_set_with_graph_work,
@@ -670,3 +670,16 @@ pub use contact_patch_body::{ContactPatchBody, ContactPatchFailure, sew_contact_
 #[path = "region_replacement/contact_end_normals.rs"]
 mod contact_end_normals;
 pub use contact_end_normals::{ContactEndNormals, EndNormalDiagnostic, EndNormalDecision, inspect_contact_end_normals};
+
+mod open_rim_frame;
+mod rational_taper;
+pub use open_rim_frame::{OpenRimFrame, RimSupport, open_rim_frame, open_rim_g2_strip, open_rim_g2_strip_with_setbacks};
+
+#[path = "region_replacement/open_rim_body.rs"]
+mod open_rim_body;
+pub use open_rim_body::sew_open_rim_g2;
+
+mod rounded_rim;
+mod rounded_rim_support;
+mod rounded_rim_meridian;
+pub use rounded_rim::rounded_rim_g2_candidate;

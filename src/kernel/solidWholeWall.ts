@@ -20,6 +20,7 @@ export interface WholeWallPair {
     | 'planar-self-excluded'
     | 'coplanar-chord-excluded'
     | 'endpoint-normal-excluded'
+    | 'outward-normal-opposition-excluded'
     | 'self-pair-unresolved'
     | 'distance-work-limit'
     | 'complete-face-distance-bound'
@@ -120,6 +121,8 @@ export function validWholeWall(e: ReturnType<typeof wholeWallExpectation>, value
       if (a !== b || p.lowerBoundMm !== null) return false
     } else if (p.reason === 'coplanar-chord-excluded' || p.reason === 'endpoint-normal-excluded') {
       if (a === b || p.lowerBoundMm !== null) return false
+    } else if (p.reason === 'outward-normal-opposition-excluded') {
+      if (p.lowerBoundMm !== null) return false
     } else if (p.reason === 'self-pair-unresolved') {
       if (a !== b || p.lowerBoundMm !== 0) return false
     } else if (p.reason === 'distance-work-limit') {

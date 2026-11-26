@@ -5,8 +5,8 @@ import { en } from './appStrings/en'
 export type Language = 'ru' | 'en'
 
 export const APP_STRINGS: Record<Language, Record<string, string>> = {
-  ru,
-  en,
+  get ru() { return ru },
+  get en() { return en },
 }
 
 export type TranslateParams = Readonly<Record<string, string | number>>

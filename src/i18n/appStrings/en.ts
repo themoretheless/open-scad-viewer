@@ -189,6 +189,8 @@ export const en = {
   exportSplitByGroups: 'Split by groups',
   exportSplitByGroupsHint: 'Save each part group as a separate file instead of merging into one',
   exportSplitSummary: 'Files: {files} · groups: {groups} · elements: {elements}',
+  exportAsZip: 'Single ZIP archive',
+  exportAsZipHint: 'Download all group files packed in one .zip instead of multiple downloads',
   exportQualityViewport: 'Viewport',
   exportQualityViewportHint: 'instant (current mesh)',
   exportQualityHigh: 'High',

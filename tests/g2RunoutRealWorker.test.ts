@@ -152,3 +152,19 @@ it('cancels the old realm and accepts a verified retry from a replacement', asyn
   expect(r.error).toBe('')
   expect(r.runoutReport?.withinTolerance).toBe(true)
 }, 60_000)
+
+it('retries a curvature refusal on the same worker using the unchanged source document', async () => {
+  const c = client()
+  const retry = job(0.5)
+  const invalid = { ...job(0.01), document: retry.document }
+  const source = structuredClone(invalid.document)
+  const refusal = await c.run(invalid)
+  expect(refusal.error).toBe('RUNOUT_CURVATURE_LIMIT')
+  expect(refusal.document).toBeNull()
+  const accepted = await c.run(retry)
+  expect(accepted.error).toBe('')
+  expect(accepted.runoutReport?.withinTolerance).toBe(true)
+  expect(accepted.document?.surfaces).toHaveLength(3)
+  expect(invalid.document).toEqual(source)
+  expect(workers).toHaveLength(1)
+}, 60_000)

@@ -543,6 +543,30 @@ export const exactConvexChamfer = (model: NurbsBrep, edges: number[], distance: 
 /** Exact cylindrical rounds on selected longitudinal edges of a rigidly placed convex prism. */
 export const exactConvexPrismFillet = (model: NurbsBrep, edges: number[], radius: number): AuditedBrepFeature =>
   callGeometryRust('brep_nurbs_exact_convex_prism_fillet', { model, edges, radius })
+export interface AxialG2BodyInputs {
+  supports: [NurbsSurface, NurbsSurface]
+  walls: [NurbsSurface, NurbsSurface]
+  along: [number, number]
+  at: [number, number]
+  gains: [number, number]
+  projection: [[number, number, number], [number, number, number]]
+  toleranceMm: number
+}
+export const axialG2Body = (inputs: AxialG2BodyInputs): NurbsBrep =>
+  callGeometryRust('brep_nurbs_axial_g2_body', { ...inputs })
+
+export const roundedRimG2Body = (model: NurbsBrep, edge: number): NurbsBrep =>
+  callGeometryRust('brep_rounded_rim_g2_body', { model, edge })
+
+export const roundedRimG2Candidate = (model: NurbsBrep, edge: number): NurbsBrep =>
+  callGeometryRust('brep_rounded_rim_g2_candidate', { model, edge })
+
+export const openRimG2Body = (model: NurbsBrep, edge: number, setbacks: [number, number]): NurbsBrep =>
+  callGeometryRust('brep_nurbs_open_rim_g2_body', { model, edge, setbacks })
+
+export const openRimG2Strip = (model: NurbsBrep, edge: number, setback: number): NurbsSurface =>
+  callGeometryRust('brep_nurbs_open_rim_g2_strip', { model, edge, setback })
+
 export const exactSimplePrismFillet = (model: NurbsBrep, edges: number[], radius: number): AuditedBrepFeature =>
   callGeometryRust('brep_nurbs_exact_simple_prism_fillet', { model, edges, radius })
 /** Exact linear radius law on one vertical cuboid edge; constant-radius pairs refuse. */

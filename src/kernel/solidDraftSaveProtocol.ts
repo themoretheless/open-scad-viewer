@@ -94,7 +94,11 @@ export async function saveSolidDraft(
     return result
   }
   const conflict = async (): Promise<never> => {
-    await io.writeConflict(key, text).catch(() => {})
+    try {
+      await io.writeConflict(key, text)
+    } catch (cause) {
+      throw new Error('DRAFT_CONFLICT_COPY_FAILED', { cause })
+    }
     throw Error('DRAFT_CONFLICT')
   }
   return io.lock(key, async () => {

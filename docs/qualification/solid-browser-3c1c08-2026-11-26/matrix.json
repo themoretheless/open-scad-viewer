@@ -1,0 +1,381 @@
+{
+  "wasmSha256": "3c1c08cd8278b053fb3ed3449dcbb57b70c780a577089310bb7245f071034a30",
+  "indexSha256": "cd88eb8d80b2df8f8d72c740a643d5bd8e5bbac9e880048de3466018fe397eda",
+  "runs": [
+    {
+      "part": "bracket",
+      "input": "mouse",
+      "renderer": "webgpu",
+      "tabs": 0,
+      "verifiedUndoStates": 20,
+      "verifiedRedoStates": 20,
+      "reloadMatches": true,
+      "stepSha256": "32a29cd4fa29b64c02b8c4852f5239613c941231d1cf6ef4e359e4b85ca189f7"
+    },
+    {
+      "part": "flange",
+      "input": "mouse",
+      "renderer": "webgpu",
+      "tabs": 0,
+      "verifiedUndoStates": 20,
+      "verifiedRedoStates": 20,
+      "reloadMatches": true,
+      "stepSha256": "7fe197dd1ebc7ac3f7b6cc69fe315608221105220cb52a65f29feeccd7d440e0"
+    },
+    {
+      "part": "enclosure",
+      "input": "mouse",
+      "renderer": "webgpu",
+      "tabs": 0,
+      "verifiedUndoStates": 20,
+      "verifiedRedoStates": 20,
+      "reloadMatches": true,
+      "stepSha256": "f8e20fdfd7cdf6f3714d21a5b734d6fb621bd50d21d46e55bf7f78d6a189fe67"
+    },
+    {
+      "part": "bracket",
+      "input": "keyboard",
+      "renderer": "webgpu",
+      "tabs": 5673,
+      "verifiedUndoStates": 20,
+      "verifiedRedoStates": 20,
+      "reloadMatches": true,
+      "stepSha256": "32a29cd4fa29b64c02b8c4852f5239613c941231d1cf6ef4e359e4b85ca189f7"
+    },
+    {
+      "part": "flange",
+      "input": "keyboard",
+      "renderer": "webgpu",
+      "tabs": 6101,
+      "verifiedUndoStates": 20,
+      "verifiedRedoStates": 20,
+      "reloadMatches": true,
+      "stepSha256": "7fe197dd1ebc7ac3f7b6cc69fe315608221105220cb52a65f29feeccd7d440e0"
+    },
+    {
+      "part": "enclosure",
+      "input": "keyboard",
+      "renderer": "webgpu",
+      "tabs": 6616,
+      "verifiedUndoStates": 20,
+      "verifiedRedoStates": 20,
+      "reloadMatches": true,
+      "stepSha256": "f8e20fdfd7cdf6f3714d21a5b734d6fb621bd50d21d46e55bf7f78d6a189fe67"
+    }
+  ],
+  "dimensions": {
+    "schema": "cad-browser-direct-independent-dimensions/1",
+    "source": "Direct STEP downloads after browser reload",
+    "oracle": "OpenCascade original STEP faces and exact line intersections",
+    "scope": "Specified walls, bore and radius-1 corner/fillet sections of the declared 20-edit specimens; not whole-body thickness coverage",
+    "passed": true,
+    "parts": [
+      {
+        "name": "bracket-browser",
+        "stepSha256": "32a29cd4fa29b64c02b8c4852f5239613c941231d1cf6ef4e359e4b85ca189f7",
+        "gauges": [
+          {
+            "gauge": "horizontal web 5 mm",
+            "origin": [
+              27,
+              -10,
+              13
+            ],
+            "direction": [
+              0,
+              1,
+              0
+            ],
+            "expectedParametersMm": [
+              10,
+              15
+            ],
+            "actualParametersMm": [
+              10.0,
+              15.0
+            ],
+            "maxErrorMm": 0.0,
+            "passed": true
+          },
+          {
+            "gauge": "upright web 5 mm",
+            "origin": [
+              -10,
+              20,
+              13
+            ],
+            "direction": [
+              1,
+              0,
+              0
+            ],
+            "expectedParametersMm": [
+              17,
+              22
+            ],
+            "actualParametersMm": [
+              17.0,
+              22.0
+            ],
+            "maxErrorMm": 0.0,
+            "passed": true
+          },
+          {
+            "gauge": "corner radius 1 mm",
+            "origin": [
+              -10,
+              0.5,
+              13
+            ],
+            "direction": [
+              1,
+              0,
+              0
+            ],
+            "expectedParametersMm": [
+              17.133974596215563,
+              63
+            ],
+            "actualParametersMm": [
+              17.133974596215563,
+              63.0
+            ],
+            "maxErrorMm": 0.0,
+            "passed": true
+          }
+        ],
+        "passed": true
+      },
+      {
+        "name": "flange-browser",
+        "stepSha256": "7fe197dd1ebc7ac3f7b6cc69fe315608221105220cb52a65f29feeccd7d440e0",
+        "gauges": [
+          {
+            "gauge": "bore radius 6.5 mm and outside radius 20 mm",
+            "origin": [
+              7,
+              0,
+              6
+            ],
+            "direction": [
+              1,
+              0,
+              0
+            ],
+            "expectedParametersMm": [
+              6.5,
+              20
+            ],
+            "actualParametersMm": [
+              6.5,
+              20.0
+            ],
+            "maxErrorMm": 0.0,
+            "passed": true
+          },
+          {
+            "gauge": "outer fillet radius 1 mm",
+            "origin": [
+              7,
+              0,
+              11.5
+            ],
+            "direction": [
+              1,
+              0,
+              0
+            ],
+            "expectedParametersMm": [
+              6.5,
+              19.866025403784437
+            ],
+            "actualParametersMm": [
+              6.5,
+              19.866025403784434
+            ],
+            "maxErrorMm": 3.552713678800501e-15,
+            "passed": true
+          }
+        ],
+        "passed": true
+      },
+      {
+        "name": "enclosure-browser",
+        "stepSha256": "f8e20fdfd7cdf6f3714d21a5b734d6fb621bd50d21d46e55bf7f78d6a189fe67",
+        "gauges": [
+          {
+            "gauge": "opposing walls 1.4 mm",
+            "origin": [
+              -10,
+              15,
+              13
+            ],
+            "direction": [
+              1,
+              0,
+              0
+            ],
+            "expectedParametersMm": [
+              17,
+              18.4,
+              55.6,
+              57
+            ],
+            "actualParametersMm": [
+              17.0,
+              18.4,
+              55.6,
+              57.0
+            ],
+            "maxErrorMm": 0.0,
+            "passed": true
+          },
+          {
+            "gauge": "bottom thickness 2 mm",
+            "origin": [
+              27,
+              15,
+              -10
+            ],
+            "direction": [
+              0,
+              0,
+              1
+            ],
+            "expectedParametersMm": [
+              10,
+              12
+            ],
+            "actualParametersMm": [
+              10.0,
+              12.0
+            ],
+            "maxErrorMm": 0.0,
+            "passed": true
+          },
+          {
+            "gauge": "corner radius 1 mm",
+            "origin": [
+              -10,
+              0.5,
+              13
+            ],
+            "direction": [
+              1,
+              0,
+              0
+            ],
+            "expectedParametersMm": [
+              17.133974596215563,
+              57
+            ],
+            "actualParametersMm": [
+              17.133974596215563,
+              57.0
+            ],
+            "maxErrorMm": 0.0,
+            "passed": true
+          }
+        ],
+        "passed": true
+      }
+    ]
+  },
+  "shapeChecks": {
+    "schema": "cad-roadmap-occt/1",
+    "oracle": "OpenCascade via cadquery-ocp",
+    "version": "8.0.1.0.0",
+    "scope": "Independent STEP read, solid validity, optional unique topology counts, exact bounding box, volume and OCCT tessellation. Does not certify all STEP inputs.",
+    "previewProduced": false,
+    "passed": true,
+    "parts": [
+      {
+        "name": "bracket-browser",
+        "stepSha256": "32a29cd4fa29b64c02b8c4852f5239613c941231d1cf6ef4e359e4b85ca189f7",
+        "valid": true,
+        "solids": 1,
+        "faces": 9,
+        "uniqueEdges": 21,
+        "uniqueVertices": 14,
+        "topologyPassed": null,
+        "topologyExpectations": {},
+        "boundsMm": [
+          [
+            6.999999899999999,
+            -1.0000000001102229e-07,
+            -1e-07
+          ],
+          [
+            53.0000001,
+            30.0000001,
+            26.000000100000005
+          ]
+        ],
+        "volumeMm3": 9224.420352966017,
+        "maxBoundsErrorMm": 1.0000000472132342e-07,
+        "volumeErrorMm3": 7.176822691690177e-07,
+        "volumeIntegrationRelativeError": 2.580760948638253e-14,
+        "passed": true,
+        "previewTriangles": 96
+      },
+      {
+        "name": "flange-browser",
+        "stepSha256": "7fe197dd1ebc7ac3f7b6cc69fe315608221105220cb52a65f29feeccd7d440e0",
+        "valid": true,
+        "solids": 1,
+        "faces": 20,
+        "uniqueEdges": 40,
+        "uniqueVertices": 20,
+        "topologyPassed": null,
+        "topologyExpectations": {},
+        "boundsMm": [
+          [
+            -13.000000100000005,
+            -20.00000010000001,
+            -1e-07
+          ],
+          [
+            27.00000010000001,
+            20.00000010000001,
+            12.000000100000005
+          ]
+        ],
+        "volumeMm3": 13460.190788436712,
+        "maxBoundsErrorMm": 1.000000082740371e-07,
+        "volumeErrorMm3": 3.152990757371299e-06,
+        "volumeIntegrationRelativeError": 4.478967313678575e-16,
+        "passed": true,
+        "previewTriangles": 7286
+      },
+      {
+        "name": "enclosure-browser",
+        "stepSha256": "f8e20fdfd7cdf6f3714d21a5b734d6fb621bd50d21d46e55bf7f78d6a189fe67",
+        "valid": true,
+        "solids": 1,
+        "faces": 18,
+        "uniqueEdges": 41,
+        "uniqueVertices": 27,
+        "topologyPassed": null,
+        "topologyExpectations": {},
+        "boundsMm": [
+          [
+            6.999999899999999,
+            -1e-07,
+            -1e-07
+          ],
+          [
+            47.0000001,
+            30.0000001,
+            26.000000100000005
+          ]
+        ],
+        "volumeMm3": 7981.620353157276,
+        "maxBoundsErrorMm": 1.0000000472132342e-07,
+        "volumeErrorMm3": 9.089453669730574e-07,
+        "volumeIntegrationRelativeError": 5.2920633864819044e-14,
+        "passed": true,
+        "previewTriangles": 158
+      }
+    ]
+  }
+}

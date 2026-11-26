@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'svet'
+import { computed, ref } from 'svet'
 import Modal from './Modal.svt'
 import { MESH_EXPORT_FORMATS, MESH_FORMAT_LABELS, type MeshExportFormat } from '../exchange/meshFormats'
 import type { ExportMeshQualityPreset } from '../exchange/meshConvert'
@@ -17,12 +17,23 @@ defineProps<{
 const format = defineModel<MeshExportFormat>('format', { required: true })
 const quality = defineModel<ExportMeshQualityPreset>('quality', { required: true })
 const splitByGroups = defineModel<boolean>('splitByGroups', { required: true })
+const asZip = defineModel<boolean>('asZip', { required: true })
 const emit = defineEmits<{ close: []; convert: []; confirm: [] }>()
 const qualities = [
   ['viewport', 'exportQualityViewport'],
   ['high', 'exportQualityHigh'],
   ['ultra', 'exportQualityUltra'],
 ] as const
+const qualityIndex = computed(() => {
+  const idx = qualities.findIndex(([option]) => option === quality.value)
+  return idx >= 0 ? idx : 1
+})
+const activeQualityKey = computed(() => qualities[qualityIndex.value]?.[1] ?? 'exportQualityHigh')
+function onQualityInput(event: Event) {
+  const raw = Number((event.target as HTMLInputElement).value)
+  const entry = qualities[Math.max(0, Math.min(qualities.length - 1, Math.round(raw)))]
+  if (entry) quality.value = entry[0]
+}
 const modalRef = ref<{ dialog: HTMLElement | null } | null>(null)
 function initialFocus() {
   const dialog = modalRef.value?.dialog
@@ -52,18 +63,48 @@ function initialFocus() {
         <small>{{ option === 'obj' || option === 'ply' || option === 'off' ? t('forCad') : t('forPrinting') }}</small>
       </label>
     </fieldset>
-    <fieldset class="format-grid quality-grid" :disabled="conversionPending">
-      <legend>{{ t('exportQuality') }}</legend>
-      <label v-for="[option, key] in qualities" :key="option" class="format-card" :class="{ active: quality === option }">
-        <input v-model="quality" type="radio" name="export-quality" :value="option">
-        <span class="format-name">{{ t(key) }}</span>
-        <small>{{ t(`${key}Hint`) }}</small>
-      </label>
+    <fieldset class="quality-control" :disabled="conversionPending">
+      <div class="quality-header">
+        <label for="export-quality-slider" class="quality-label">{{ t('exportQuality') }}</label>
+        <span class="quality-value">
+          <strong>{{ t(activeQualityKey) }}</strong>
+          <small>{{ t(`${activeQualityKey}Hint`) }}</small>
+        </span>
+      </div>
+      <div class="quality-slider-box">
+        <input
+          id="export-quality-slider"
+          class="quality-slider"
+          type="range"
+          min="0"
+          :max="qualities.length - 1"
+          step="1"
+          :value="qualityIndex"
+          :aria-valuetext="`${t(activeQualityKey)} — ${t(`${activeQualityKey}Hint`)}`"
+          @input="onQualityInput"
+        >
+        <div class="quality-ticks">
+          <button
+            v-for="([option, key], idx) in qualities"
+            :key="option"
+            type="button"
+            class="quality-tick"
+            :class="{ active: quality === option }"
+            :style="{ textAlign: idx === 0 ? 'left' : idx === qualities.length - 1 ? 'right' : 'center' }"
+            :disabled="conversionPending"
+            @click="quality = option"
+          >{{ t(key) }}</button>
+        </div>
+      </div>
     </fieldset>
     <div v-if="groupCount > 1" class="dialog-note" style="display:flex;flex-direction:column;gap:6px">
       <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer">
         <input v-model="splitByGroups" type="checkbox" :disabled="conversionPending" style="margin-top:2px">
         <span><strong>{{ t('exportSplitByGroups') }}</strong><br><small>{{ splitByGroups ? t('exportSplitSummary').replace('{files}', String(groupCount)).replace('{groups}', String(groupCount)).replace('{elements}', String(elementCount)) : t('exportSplitByGroupsHint') }}</small></span>
+      </label>
+      <label v-if="splitByGroups" style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;margin-left:22px">
+        <input v-model="asZip" type="checkbox" :disabled="conversionPending" style="margin-top:2px">
+        <span><strong>{{ t('exportAsZip') }}</strong><br><small>{{ t('exportAsZipHint') }}</small></span>
       </label>
       <details v-if="splitByGroups && groups.length" style="margin-left:22px;font-size:12px">
         <summary style="cursor:pointer;color:var(--accent);user-select:none">{{ t('exportSplitSummary').replace('{files}', String(groupCount)).replace('{groups}', String(groupCount)).replace('{elements}', String(elementCount)) }}</summary>
@@ -82,7 +123,7 @@ function initialFocus() {
       <button class="btn" type="button" :disabled="conversionPending" :title="t('convertFileHelp')" @click="emit('close'); emit('convert')">{{ t('convertFile') }}</button>
       <span class="statusbar-spacer" aria-hidden="true" />
       <button class="btn" type="button" @click="emit('close')">{{ t('cancel') }}</button>
-      <button class="btn btn-primary" type="button" :disabled="!canExport || conversionPending" @click="emit('confirm')">{{ t('download') }} {{ splitByGroups && groupCount > 1 ? `${groupCount} × ` : '' }}{{ MESH_FORMAT_LABELS[format] }}</button>
+      <button class="btn btn-primary" type="button" :disabled="!canExport || conversionPending" @click="emit('confirm')">{{ t('download') }} {{ splitByGroups && groupCount > 1 ? (asZip ? `ZIP (${groupCount} × ${MESH_FORMAT_LABELS[format]})` : `${groupCount} × ${MESH_FORMAT_LABELS[format]}`) : MESH_FORMAT_LABELS[format] }}</button>
     </footer>
   </Modal>
 </template>

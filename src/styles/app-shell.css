@@ -1349,9 +1349,86 @@ summary:focus-visible,
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
 }
-.format-grid.quality-grid {
-  padding-top: 8px;
+.quality-control {
+  margin: 0;
+  padding: 8px 18px 6px;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.quality-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.quality-label {
+  color: var(--text-dim);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.quality-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+}
+.quality-value strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+.quality-value small {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.quality-slider-box {
+  padding: 10px 12px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.quality-slider {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.quality-slider:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.quality-ticks {
+  display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.quality-tick {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: color 0.12s ease;
+}
+.quality-tick:hover:not(:disabled) {
+  color: var(--text);
+}
+.quality-tick.active {
+  color: var(--text);
+  font-weight: 600;
+}
+.quality-tick:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 .format-grid legend {
   padding: 0;

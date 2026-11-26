@@ -49,11 +49,14 @@ pub(crate) fn fields(s:&Surface,end:bool,gain:f64,reverse:bool,order:usize)->Res
     fields_at(s,v,gain,reverse,order)
 }
 pub(crate) fn fields_at(s:&Surface,v:f64,gain:f64,reverse:bool,order:usize)->Result<Vec<Curve>> {
+    let scale = s.weights.iter().flatten().copied().fold(0_f64, f64::max);
+    scaled_fields_at(s, v, gain, reverse, order, scale)
+}
+fn scaled_fields_at(s:&Surface,v:f64,gain:f64,reverse:bool,order:usize,scale:f64)->Result<Vec<Curve>> {
     s.validate()?;
     let nv=s.control_points[0].len();
     let basis=crate::curve::basis(s.degree_v,&s.knots_v,nv,v,s.periodic_v)?;
     let derivatives=[basis.basis,basis.d1,basis.d2];
-    let scale=s.weights.iter().flatten().copied().fold(0_f64,f64::max);
     let mut result=Vec::with_capacity((order+1)*2);
     for k in 0..=order {
         let factor=if k==0 {1.} else if k==1 {gain} else {gain*gain};

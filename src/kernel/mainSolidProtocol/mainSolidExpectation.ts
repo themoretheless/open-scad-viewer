@@ -65,7 +65,7 @@ export function mainSolidExpectation(job: MainSolidJob): MainSolidExpectation {
       }),
     }
   if (job.kind === 'surfaceBuild')
-    return { kind: job.kind, ...(job.options.kind === 'nurbs-runout' ? { runoutId: job.options.id } : {}) }
+    return { kind: job.kind, ...(job.options.kind === 'nurbs-runout' ? (job.options.axialBody ? { axialBodyId: job.options.id } : { runoutId: job.options.id }) : {}) }
   if (job.kind === 'frozenGraphBodyDisplay')
     return { kind: job.kind, expected: frozenGraphExpectation(job.artifact, job.options), segments: job.segments }
   if (job.kind === 'frozenGraphBodyRestore')

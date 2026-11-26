@@ -1080,19 +1080,19 @@
     }
     #[test]
     fn root_partition_of_shared_edge_preserves_closed_shell_and_original_definitions() {
-        root_partition_control(false, false, false);
+        root_partition_control(false, false, false, false);
     }
     #[test]
     fn irrational_root_partition_preserves_closed_body_and_exact_source_topology() {
-        root_partition_control(true, false, false);
+        root_partition_control(true, false, false, false);
     }
     #[test]
     fn curved_shell_preserves_roots_and_replays_inverse_contacts_volume() {
-        root_partition_control(true, true, false);
+        root_partition_control(true, true, false, false);
     }
     #[test]
     fn mapped_root_partitions_qualify_complete_chain_without_complete_fragments() {
-        root_partition_control(false, false, true);
+        root_partition_control(false, false, true, false);
     }
     fn assert_projective_root_exchange(
         regions: &[crate::source_contour_proposal::SourceRegion],
@@ -1235,7 +1235,12 @@
                 .is_none()
         );
     }
-    fn root_partition_control(irrational: bool, curved: bool, mapped: bool) {
+    #[test]
+    fn two_irrational_cuts_share_three_segments_on_a_closed_curved_shell() {
+        root_partition_control(true, true, false, true);
+    }
+
+    fn root_partition_control(irrational: bool, curved: bool, mapped: bool, double_cut: bool) {
         use crate::source_boundary_fragment::Role;
         let (mut faces, mut pairs) = tetrahedron();
         if curved {
@@ -1495,16 +1500,36 @@
                     .split_boundary(address.wire, address.edge, &p, Role::Contact)
                     .is_err()
             );
-            regions[address.face] = regions[address.face]
-                .split_boundary(address.wire, address.edge, &p, Role::Boundary)
-                .unwrap();
             let parts = edge.split_at(&p, Role::Boundary).unwrap();
             assert_eq!(parts[0].curve(), c);
             assert_eq!(parts[1].curve(), c);
             let mut edges = faces[address.face][address.wire].edges().to_vec();
             edges.splice(address.edge..address.edge + 1, parts);
+            if double_cut {
+                // Translate the cutter in the local normal direction: t² - 1/8.
+                let mut lower = cutter.clone();
+                for control in &mut lower.control_points {
+                    for axis in 0..2 {
+                        control[axis] += 0.375 * normal[axis];
+                    }
+                }
+                let interval = if i == 0 { [0.35, 0.36] } else { [0.64, 0.65] };
+                let result = crate::source_contact_point::qualify(
+                    edge.surface(), c, &lower, [interval, [0.35, 0.36]], 10000,
+                ).unwrap();
+                let root = result.point.expect(result.reason);
+                let index = address.edge + i;
+                regions[address.face] = regions[address.face]
+                    .split_boundary_roots(address.wire, address.edge, &[(&p, Role::Boundary), (&root, Role::Boundary)]).unwrap();
+                let split = edges[index].split_at(&root, Role::Boundary).unwrap();
+                edges.splice(index..=index, split);
+            } else {
+                regions[address.face] = regions[address.face]
+                    .split_boundary(address.wire, address.edge, &p, Role::Boundary).unwrap();
+            }
             faces[address.face][address.wire] = Wire::new(&edges).unwrap();
         }
+        let cuts = if double_cut { 2 } else { 1 };
         for pair in &mut pairs {
             for address in &mut pair.uses {
                 for split in old.uses {
@@ -1512,36 +1537,23 @@
                         && address.wire == split.wire
                         && address.edge > split.edge
                     {
-                        address.edge += 1;
+                        address.edge += cuts;
                     }
                 }
             }
         }
         let [a, b] = old.uses;
-        pairs.push(Pair {
-            uses: [
-                a,
-                Address {
-                    edge: b.edge + 1,
-                    ..b
-                },
-            ],
-            world: old.world.clone(),
-            world_reversed: old.world_reversed,
-            cutters: [None, None],
-        });
-        pairs.push(Pair {
-            uses: [
-                Address {
-                    edge: a.edge + 1,
-                    ..a
-                },
-                b,
-            ],
-            world: old.world,
-            world_reversed: old.world_reversed,
-            cutters: [None, None],
-        });
+        for segment in 0..=cuts {
+            pairs.push(Pair {
+                uses: [
+                    Address { edge: a.edge + segment, ..a },
+                    Address { edge: b.edge + cuts - segment, ..b },
+                ],
+                world: old.world.clone(),
+                world_reversed: old.world_reversed,
+                cutters: [None, None],
+            });
+        }
         let r = if mapped {
             let maps = pairs
                 .iter()
@@ -1568,10 +1580,32 @@
         }
         crate::source_shell_restore::assert_replay(&shell);
         assert_eq!(shell.regions().unwrap().len(), 4);
-        let network = crate::source_boundary_network::inspect(&shell, 14, 14).unwrap();
-        assert_eq!(network.vertices.len(), 5);
-        assert_eq!(network.endpoints, 14);
-        assert_eq!(network.spans, 14);
+        if double_cut {
+            assert_eq!(shell.edges().len(), 8);
+            let network = crate::source_boundary_network::inspect(&shell, 16, 16).unwrap();
+            assert_eq!(network.endpoints, 16);
+            assert_eq!(network.vertices.len(), 6);
+            assert_eq!(network.vertices.iter().filter(|v| v.ends.len() == 2).count(), 2);
+            let segments: Vec<_> = (shell.edges().len()-3..shell.edges().len()).collect();
+            for address in old.uses {
+                assert!(crate::source_allowed_contact::complete_shared_chain(&shell, &segments, address.face));
+                assert!(!crate::source_allowed_contact::complete_shared_chain(&shell, &segments[..2], address.face));
+            }
+            // Keep every face use present, but swap the opposite incidences of
+            // two fragments. The same world carrier cannot justify that weld.
+            let middle = segments[1];
+            let last = segments[2];
+            let opposite = pairs[middle].uses[1];
+            pairs[middle].uses[1] = pairs[last].uses[1];
+            pairs[last].uses[1] = opposite;
+            let invalid = assemble_regions(&regions, &pairs, 100_000_000).unwrap();
+            assert!(invalid.shell.is_none());
+        }
+        let endpoints = 2 * (6 + cuts);
+        let network = crate::source_boundary_network::inspect(&shell, endpoints, endpoints).unwrap();
+        assert_eq!(network.vertices.len(), 4 + cuts);
+        assert_eq!(network.endpoints, endpoints);
+        assert_eq!(network.spans, endpoints);
         let root_vertex = network.vertices.iter().find(|v| v.ends.len() == 2).unwrap();
         if !curved {
             let halves = root_vertex.ends.iter().map(|e| e[0]).collect::<Vec<_>>();
@@ -1600,8 +1634,8 @@
                     .all(|face| face[0].edges()[0].surface().degree_u == 2)
             );
             assert!(shell.edges().iter().any(|edge| edge.world().degree == 2));
-            let display = crate::source_boundary_display::prepare(&shell, 8, 14, 14).unwrap();
-            assert_eq!(display.edges.len(), 7);
+            let display = crate::source_boundary_display::prepare(&shell, 8, endpoints, endpoints).unwrap();
+            assert_eq!(display.edges.len(), 6 + cuts);
             for [edge, end] in &root_vertex.ends {
                 let bounds = shell.edges()[*edge].uses()[0].parameter_bounds();
                 assert!(bounds.iter().any(|b| b[0] < b[1]));
@@ -1724,7 +1758,7 @@
                 100_000_000,
             )
             .unwrap();
-            assert_eq!(inverse.root_checks, 2);
+            assert_eq!(inverse.root_checks, 2 * cuts);
             let inverse = inverse.shell.expect(inverse.reason);
             assert_eq!(inverse.vertices(), shell.vertices());
             assert_eq!(inverse.faces().len(), shell.faces().len());
@@ -1733,7 +1767,7 @@
                 inverse,
                 crate::source_shell_geometry::Limits {
                     tolerance_uv: 1e-8,
-                    corners: 14,
+                    corners: endpoints,
                     spans: 1000,
                     linear_cells: 1000,
                     pairs: crate::face_contacts::Limits {
@@ -1776,7 +1810,7 @@
                 },
                 embedding: crate::source_shell_geometry::Limits {
                     tolerance_uv: 1e-8,
-                    corners: 14,
+                    corners: endpoints,
                     spans: 1000,
                     linear_cells: 1000,
                     pairs: crate::face_contacts::Limits {
@@ -1807,7 +1841,7 @@
                 primary,
                 crate::source_shell_geometry::Limits {
                     tolerance_uv: 1e-8,
-                    corners: 14,
+                    corners: endpoints,
                     spans: 1000,
                     linear_cells: 1000,
                     pairs: crate::face_contacts::Limits {
@@ -1860,6 +1894,8 @@
             assert_eq!(native_body.reverse_orientation(),body.reverse_orientation());
             assert_eq!(native_body.geometry().shell().vertices(),body.geometry().shell().vertices());
             assert!(native_body.geometry().inverse_shear().is_some());
+            let edge_count = body.geometry().shell().edges().len();
+            let endpoint_count = 2 * edge_count;
 
             for endpoint in body
                 .geometry()
@@ -1898,8 +1934,8 @@
                     replay_mapping_per_use: 10000,
                     exact_work: 1,
                     driver_cells: 10000,
-                    spans: 14,
-                    endpoints: 14,
+                    spans: endpoint_count,
+                    endpoints: endpoint_count,
                 },
             )
             .unwrap();
@@ -1914,8 +1950,8 @@
                         replay_mapping_per_use: 10000,
                         exact_work: 100_000_000,
                         driver_cells: 10000,
-                        spans: 14,
-                        endpoints: 13,
+                        spans: endpoint_count,
+                        endpoints: endpoint_count - 1,
                     }
                 )
                 .is_err()
@@ -1929,8 +1965,8 @@
                     replay_mapping_per_use: 10000,
                     exact_work: 100_000_000,
                     driver_cells: 10000,
-                    spans: 14,
-                    endpoints: 14,
+                    spans: endpoint_count,
+                    endpoints: endpoint_count,
                 },
             )
             .unwrap();
@@ -1938,8 +1974,8 @@
             assert!(endpoints.belongs_to(&body));
             #[cfg(feature="codec")]
             assert_eq!(endpoints.original(), &body.definition().unwrap());
-            assert_eq!(endpoints.vertices().len(), 5);
-            assert_eq!(endpoints.restrictions().len(), 7);
+            assert_eq!(endpoints.vertices().len(), 4 + cuts);
+            assert_eq!(endpoints.restrictions().len(), edge_count);
             for vertex in endpoints.vertices() {
                 assert!(vertex.error_upper <= 1e-7);
                 for axis in 0..3 {
@@ -1958,7 +1994,7 @@
             let trims = crate::source_exchange_trims::prepare(&body, &endpoints, 1e-7, 100000)
                 .unwrap()
                 .expect("bounded trim endpoints");
-            assert_eq!(trims.edges().len(), 7);
+            assert_eq!(trims.edges().len(), edge_count);
             for edge in trims.edges() {
                 assert!(edge.canonical()[0] < edge.canonical()[1]);
                 assert!(edge.error_upper().iter().flatten().all(|e| *e <= 1e-7));
@@ -1982,15 +2018,25 @@
                     replay_mapping_per_use: 10000,
                     exact_work: 100_000_000,
                     driver_cells: 10000,
-                    spans: 14,
-                    endpoints: 14,
+                    spans: endpoint_count,
+                    endpoints: endpoint_count,
                 },
                 100000,
             )
             .unwrap()
             .expect("source STEP candidate");
-            assert_eq!((step.vertices, step.edges, step.faces), (5, 7, 4));
+            assert_eq!((step.vertices, step.edges, step.faces), (4 + cuts, edge_count, 4));
             assert!(step.endpoint_error_upper <= 1e-7);
+            if double_cut {
+                let middle = &trims.edges()[edge_count - 2];
+                let [start, end] = middle.canonical();
+                assert!(0. < start && start < end && end < 1.);
+                #[cfg(feature = "codec")]
+                if let Some(path) = std::env::var_os("CAD_DOUBLE_CUT_DEFINITION_OUTPUT") {
+                    std::fs::write(path, value_codec::to_string(&body.definition().unwrap()).unwrap()).unwrap();
+                }
+                return;
+            }
             #[cfg(feature="codec")]
             {
             let definition = body.definition().unwrap();

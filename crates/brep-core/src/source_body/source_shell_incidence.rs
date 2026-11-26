@@ -653,6 +653,7 @@ mod projective_qualification;
 
 #[path = "source_shell_incidence/replay.rs"]
 mod replay;
+pub use replay::assemble_regions_with_bound_edges;
 
 #[path="source_shell_incidence/inspect_face_charts.rs"]
 mod inspect_face_charts;

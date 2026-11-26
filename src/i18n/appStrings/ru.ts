@@ -189,6 +189,8 @@ export const ru = {
   exportSplitByGroups: 'Разбить по группам',
   exportSplitByGroupsHint: 'Сохранить каждую группу деталей отдельным файлом вместо объединения в один',
   exportSplitSummary: 'Файлов: {files} · групп: {groups} · элементов: {elements}',
+  exportAsZip: 'Одним ZIP-архивом',
+  exportAsZipHint: 'Скачать все файлы групп внутри одного .zip вместо нескольких загрузок',
   exportQualityViewport: 'Экранное',
   exportQualityViewportHint: 'мгновенно (как во вьюпорте)',
   exportQualityHigh: 'Высокое',

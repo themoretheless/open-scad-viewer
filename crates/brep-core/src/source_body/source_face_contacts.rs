@@ -68,7 +68,7 @@ pub struct PairReport<E = crate::source_shared_edge::SharedEdge> {
 }
 impl<E> PairReport<E> {
     /// Diagnostic completeness only. Reports never authorize a source owner.
-    pub(crate) fn qualification_proven(&self) -> bool {
+    pub fn qualification_proven(&self) -> bool {
         self.curved_boundary.is_some()
             || self.paired_projection.is_some()
             || self.allowed.is_some()

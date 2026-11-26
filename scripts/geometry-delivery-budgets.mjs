@@ -337,6 +337,22 @@ const profiles=Object.freeze({
     }),
     exactJsChunkBytes:Object.freeze({'assets/DSjI2jWL.js':204_000,'assets/DwdnO0M6.js':175_500,'assets/3w0WDN7d.js':130_000,'assets/mainSolid.worker-CwR78fQ9.js':180_500}),
   }),
+  // Open-rim G2 preview: 19,255,581 raw bytes and 6,873,518 packed bytes.
+  '3c1c08cd8278b053fb3ed3449dcbb57b70c780a577089310bb7245f071034a30':Object.freeze({
+    version:49,geometryChunkBytes:6_875_000,totalAssetBytes:13_870_000,rawGeometryBytes:19_260_000,
+    namedJsChunkBytes:Object.freeze({
+      index:275_500,DirectModeler:500_600,geometryBuildEngine:352_000,wasmStreaming:185_800,
+    }),
+    exactJsChunkBytes:Object.freeze({'assets/CAiMuhIt.js':204_000,'assets/PbuaW7px.js':175_500,'assets/3w0WDN7d.js':130_000,'assets/mainSolid.worker-1HWSZlwA.js':180_500}),
+  }),
+  // Open-rim seam proof: 6,901,553 packed bytes, 13,891,253 total.
+  '83cb6e2ddfc068f6e078e8de77d3d6ac518759561f62d270c6f6cb3500a0a5ad':Object.freeze({
+    version:50,geometryChunkBytes:6_903_000,totalAssetBytes:13_900_000,rawGeometryBytes:19_345_000,
+    namedJsChunkBytes:Object.freeze({
+      index:275_500,DirectModeler:501_000,geometryBuildEngine:352_000,wasmStreaming:185_800,
+    }),
+    exactJsChunkBytes:Object.freeze({'assets/C6vX21tW.js':204_000,'assets/BpofzeEy.js':175_500,'assets/3w0WDN7d.js':130_000,'assets/mainSolid.worker-CFkGCSoz.js':180_500}),
+  }),
 })
 
 export function selectGeometryDeliveryBudget(wasmSha256){

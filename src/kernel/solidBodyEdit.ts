@@ -1,5 +1,6 @@
 import { parseDirectDocument, type DirectDocument } from '../app/directModeling'
 import { pushPullFace, bevelBrepBody, shellSolid, splitSolid } from '../app/directSolidTools'
+import { openRimG2Body, openRimG2Strip, roundedRimG2Body, roundedRimG2Candidate, tessellateNurbsBrep } from './geometry/brep'
 import { solidExactEdgeFeature } from './solidExactEdgeFeature'
 import { stringifyMeshJson } from '../exchange/meshJson'
 import type { SolidBodyEditOperation } from './solidBodyEditOperation'
@@ -14,7 +15,8 @@ export interface SolidBodyEditOptions {
   distance: number
   radius: number
   endRadius: number
-  filletMode: 'constant' | 'variable' | 'corner'
+  previewSurfaceId?: string
+  filletMode: 'constant' | 'variable' | 'corner' | 'open-rim-g2-preview' | 'open-rim-g2-body' | 'rounded-rim-g2-preview' | 'rounded-rim-g2-body'
   axis: 'x' | 'y' | 'z'
 }
 /** Worker-owned snapshot; the source document and its body identities are preserved. */
@@ -29,6 +31,28 @@ export function applySolidBodyEdit(document: DirectDocument, p: SolidBodyEditOpt
       break
     case 'chamfer':
     case 'edge-fillet': {
+      if (p.filletMode === 'rounded-rim-g2-preview' || p.filletMode === 'rounded-rim-g2-body') {
+        if (p.operation !== 'edge-fillet' || !b.brep || p.edges.length !== 1)
+          throw Error('Select a contact rail of a rounded rim')
+        const rebuild = p.filletMode === 'rounded-rim-g2-body' ? roundedRimG2Body : roundedRimG2Candidate
+        const brep = rebuild(b.brep, p.edges[0]!)
+        d.bodies[index] = { ...b, brep, mesh: tessellateNurbsBrep(brep, 12) }
+        break
+      }
+      if (p.filletMode === 'open-rim-g2-body') {
+        if (p.operation !== 'edge-fillet' || !b.brep || p.edges.length !== 1)
+          throw Error('Select one open B-rep edge for the G2 body.')
+        const brep = openRimG2Body(b.brep, p.edges[0]!, [p.radius, p.endRadius])
+        d.bodies[index] = { ...b, brep, mesh: tessellateNurbsBrep(brep, 12) }
+        break
+      }
+      if (p.filletMode === 'open-rim-g2-preview') {
+        if (p.operation !== 'edge-fillet' || !b.brep || p.edges.length !== 1 || !p.previewSurfaceId)
+          throw Error('Select one open B-rep edge for the G2 preview.')
+        const surface = openRimG2Strip(b.brep, p.edges[0]!, p.radius)
+        d.surfaces = [...(d.surfaces ?? []), { id: p.previewSurfaceId, name: 'G2', surface, segmentsU: 12, segmentsV: 32 }]
+        break
+      }
       const kind = p.operation === 'chamfer' ? 'chamfer' : 'fillet'
       d.bodies[index] = b.brep
         ? solidExactEdgeFeature(b, p.edges, p.radius, kind, 'brep', { mode: p.filletMode, endRadius: p.endRadius }).body

@@ -334,7 +334,7 @@ const files = useWorkspaceFileActions({
   buildCounters, performanceSamples, markFitNextRender, showNotice, translate: t
 })
 const {
-  fileInputRef, convertInputRef, exportDialogOpen, additionalExportFormat, exportMeshQuality, exportSplitByGroups, exportElementCount, exportGroups, exportGroupCount, conversionPending, conversionProgress, conversionOperation,
+  fileInputRef, convertInputRef, exportDialogOpen, additionalExportFormat, exportMeshQuality, exportSplitByGroups, exportAsZip, exportElementCount, exportGroups, exportGroupCount, conversionPending, conversionProgress, conversionOperation,
   cancelConversion, openExportDialog, confirmExport, triggerOpen, openSelectedFile, handleDrop, triggerConvert, convertSelectedFile, saveSource, exportStl,
   exportPerformance, exportObj, shareSource
 } = files
@@ -463,9 +463,6 @@ onMounted(async () => {
       await loadMechanicalModel(generateSpinnerSafe(SPINNER_SAFE_DEFAULTS), 'spinner.r')
     }
     await resolveWorkspaceConflict(true)
-  } else if (!generatorQuery) {
-    const defaultSkadisParams = SKADIS_VORONOI_PRESETS.find(p => p.id === 'skadis_mod_l_sm')?.params ?? SKADIS_VORONOI_BOX_DEFAULTS
-    await loadMechanicalModel(generateSkadisVoronoiBox(defaultSkadisParams, lang.value), 'skadis-voronoi-box.scad')
   }
 })
 
@@ -982,7 +979,7 @@ const { startResize, moveResize, stopResize, resizeEditorWithKeyboard } = useEdi
     </FormaRegion>
 
     <ExportDialog
-      v-model:format="additionalExportFormat" v-model:quality="exportMeshQuality" v-model:split-by-groups="exportSplitByGroups" :group-count="exportGroupCount" :element-count="exportElementCount" :groups="exportGroups" :open="exportDialogOpen" :t="t" :can-export="canExport" :conversion-pending="conversionPending"
+      v-model:format="additionalExportFormat" v-model:quality="exportMeshQuality" v-model:split-by-groups="exportSplitByGroups" v-model:as-zip="exportAsZip" :group-count="exportGroupCount" :element-count="exportElementCount" :groups="exportGroups" :open="exportDialogOpen" :t="t" :can-export="canExport" :conversion-pending="conversionPending"
       :summary="`${fileName} · ${t('meshes')} ${formatNumber(meshCount)} · ${t('triangles')} ${formatNumber(triangleCount)}`"
       @close="exportDialogOpen = false" @convert="triggerConvert" @confirm="confirmExport"
     />

@@ -375,6 +375,37 @@ impl SourceRegion {
         };
         Ok(out)
     }
+    /// Partition one source restriction at independently qualified roots, in
+    /// traversal order. Each split rechecks ownership and strict separation.
+    pub fn split_boundary_roots(
+        &self,
+        loop_index: usize,
+        edge_index: usize,
+        roots: &[(&crate::source_contact_point::SourcePoint, Role)],
+    ) -> Result<Self> {
+        let wire = self.loops.get(loop_index)
+            .ok_or_else(|| Error::new("BREP_SOURCE_REGION", "Unknown source loop"))?;
+        let edge = wire.get(edge_index)
+            .ok_or_else(|| Error::new("BREP_SOURCE_REGION", "Unknown source boundary address"))?;
+        if roots.len() > 256usize.saturating_sub(wire.len()) {
+            return Err(Error::new("BREP_SOURCE_REGION", "Source boundary partition work limit"));
+        }
+        let mut ordered = roots.to_vec();
+        ordered.sort_by(|(a, ra), (b, rb)| {
+            let start = |p: &crate::source_contact_point::SourcePoint, role| {
+                p.root_parameters()[usize::from(role == Role::Contact)][0]
+            };
+            start(a, *ra).total_cmp(&start(b, *rb))
+        });
+        if edge.reversed() {
+            ordered.reverse();
+        }
+        let mut region = self.clone();
+        for (offset, (point, role)) in ordered.into_iter().enumerate() {
+            region = region.split_boundary(loop_index, edge_index + offset, point, role)?;
+        }
+        Ok(region)
+    }
     /// Preserve the qualified region while partitioning an original boundary
     /// at an explicit parameter. This never approximates a crossing root.
     pub fn split_boundary_parameter(

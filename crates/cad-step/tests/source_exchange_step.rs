@@ -149,12 +149,19 @@ fn original_annular_poles_are_preserved_in_step_exchange() {
 /// (from `crates/`; the test binary runs with the crate directory as cwd).
 #[test]
 fn curved_tetrahedron_body_exports_a_bounded_candidate() {
-    let definition: value_codec::Value = value_codec::from_str(include_str!(
-        "../../../tests/fixtures/cad-step/curved-tetrahedron-body.definition.json"
-    ))
-    .unwrap();
-    let restored =
-        brep_core::source_body_restore::restore(definition, replay_body_limits()).unwrap();
+    export_curved_fixture(include_str!("../../../tests/fixtures/cad-step/curved-tetrahedron-body.definition.json"), 7, "CAD_SOURCE_CURVED_STEP_OUTPUT");
+}
+
+#[test]
+fn doubly_trimmed_curved_tetrahedron_exports_both_root_vertices() {
+    export_curved_fixture(include_str!("../../../tests/fixtures/cad-step/double-cut-tetrahedron.definition.json"), 8, "CAD_DOUBLE_CUT_STEP_OUTPUT");
+}
+
+fn export_curved_fixture(source: &str, edges: usize, output_variable: &str) {
+    let definition = value_codec::from_str(source).unwrap();
+    let mut limits = replay_body_limits();
+    limits.embedding.corners = 2 * edges;
+    let restored = brep_core::source_body_restore::restore(definition, limits).unwrap();
     let body = restored.body().expect(restored.reason());
     let step = cad_step::source_exchange_step::prepare(
         body,
@@ -165,16 +172,16 @@ fn curved_tetrahedron_body_exports_a_bounded_candidate() {
             replay_mapping_per_use: 10000,
             exact_work: 100_000_000,
             driver_cells: 10000,
-            spans: 14,
-            endpoints: 14,
+            spans: 2 * edges,
+            endpoints: 2 * edges,
         },
         100000,
     )
     .unwrap()
     .expect("source STEP candidate");
-    assert_eq!((step.vertices, step.edges, step.faces), (5, 7, 4));
+    assert_eq!((step.vertices, step.edges, step.faces), (edges - 2, edges, 4));
     assert!(step.endpoint_error_upper <= 1e-7);
-    if let Ok(path) = std::env::var("CAD_SOURCE_CURVED_STEP_OUTPUT") {
+    if let Ok(path) = std::env::var(output_variable) {
         std::fs::write(path, step.text).unwrap();
     }
 }

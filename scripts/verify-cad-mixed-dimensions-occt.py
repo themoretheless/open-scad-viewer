@@ -35,9 +35,9 @@ def gauges(name):
     raise ValueError('Unsupported acceptance specimen: ' + name)
 
 
-def main(directory, service=False, current_history=False):
-    if service and current_history:
-        raise ValueError("Choose service or archived-history acceptance")
+def main(directory, service=False, current_history=False, browser=False, browser_history_part=None):
+    if sum((service, current_history, browser, browser_history_part is not None)) > 1:
+        raise ValueError("Choose a single acceptance mode")
     manifest = json.loads((directory / 'manifest.json').read_text())
     marker = '-mixed20-' if service else '-ui20-'
     expected_names = {name + marker + str(cycle) for name in ['bracket', 'flange', 'enclosure'] for cycle in range(2)}
@@ -45,11 +45,18 @@ def main(directory, service=False, current_history=False):
         marker = '-current-'
         expected_names = {f'{interaction}-{name}{marker}{cycle}' for interaction in ['mouse', 'keyboard']
                           for name in ['bracket', 'flange', 'enclosure'] for cycle in range(2)}
+    if browser:
+        marker = '-browser'
+        expected_names = {name + marker for name in ['bracket', 'flange', 'enclosure']}
+    if browser_history_part:
+        if browser_history_part not in ('bracket', 'flange', 'enclosure'):
+            raise ValueError('Unknown browser history specimen')
+        expected_names = {f'{browser_history_part}-{stage}' for stage in ('before-history', 'browser')}
     if len(manifest['parts']) != len(expected_names) or {part['name'] for part in manifest['parts']} != expected_names:
-        raise ValueError('Expected all three declared specimens and both STEP cycles')
+        raise ValueError('Manifest does not cover the required specimens and cycles for this mode')
     results = []
     for part in manifest['parts']:
-        if marker not in part['name']:
+        if not browser_history_part and marker not in part['name']:
             raise ValueError('Expected the declared STEP cycle names')
         file = directory / part['file']
         digest = hashlib.sha256(file.read_bytes()).hexdigest()
@@ -60,7 +67,7 @@ def main(directory, service=False, current_history=False):
             raise ValueError('Independent STEP import failed')
         shape = reader.OneShape()
         rows = []
-        specimen = part['name'].split(marker)[0]
+        specimen = browser_history_part or part['name'].split(marker)[0]
         if current_history:
             specimen = specimen.split('-', 1)[1]
         for label, origin, direction, expected in gauges(specimen):
@@ -81,8 +88,8 @@ def main(directory, service=False, current_history=False):
                              maxErrorMm=error, passed=passed))
         results.append(dict(name=part['name'], stepSha256=digest, gauges=rows,
                             passed=all(row['passed'] for row in rows)))
-    report = dict(schema='cad-current-history-independent-dimensions/1' if current_history else 'cad-mixed-service-independent-dimensions/1' if service else 'cad-mixed-ui-independent-dimensions/1',
-                  source='Current WASM re-exports of archived mouse/keyboard final documents' if current_history else '20-edit service exports' if service else '20-edit browser exports',
+    report = dict(schema='cad-browser-history-dimensions/1' if browser_history_part else 'cad-browser-direct-independent-dimensions/1' if browser else 'cad-current-history-independent-dimensions/1' if current_history else 'cad-mixed-service-independent-dimensions/1' if service else 'cad-mixed-ui-independent-dimensions/1',
+                  source='Direct STEP downloads before history replay and after reload' if browser_history_part else 'Direct STEP downloads after browser reload' if browser else 'Current WASM re-exports of archived mouse/keyboard final documents' if current_history else '20-edit service exports' if service else '20-edit browser exports',
                   oracle='OpenCascade original STEP faces and exact line intersections',
                   scope='Specified walls, bore and radius-1 corner/fillet sections of the declared 20-edit specimens; not whole-body thickness coverage',
                   passed=all(row['passed'] for row in results), parts=results)
@@ -93,4 +100,11 @@ def main(directory, service=False, current_history=False):
 
 
 if __name__ == '__main__':
-    sys.exit(main(Path(sys.argv[1]).resolve(), '--service' in sys.argv[2:], '--current-history' in sys.argv[2:]))
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('directory', type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    for name in ('service', 'current-history', 'browser'):
+        mode.add_argument('--' + name, action='store_true')
+    mode.add_argument('--browser-history-part', choices=('bracket', 'flange', 'enclosure'))
+    sys.exit(main(**vars(parser.parse_args())))

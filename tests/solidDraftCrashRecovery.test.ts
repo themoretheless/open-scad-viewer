@@ -149,6 +149,21 @@ describe('two tabs', () => {
     })
   }
 
+  it('reports an unsaved conflict copy and retains the winner when conflict storage fails', async () => {
+    const io = profile()
+    const winner = tab(io), other = tab(io)
+    await winner.save('winner', 100)
+    const failure = vi.spyOn(io, 'writeConflict').mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'))
+    await expect(other.save('local', 100)).rejects.toMatchObject({
+      message: 'DRAFT_CONFLICT_COPY_FAILED', cause: { name: 'QuotaExceededError' },
+    })
+    expect(failure).toHaveBeenCalledWith(key, 'local')
+    expect((await recoverSolidDraft(io, key))?.text).toBe('winner')
+    expect(await listSolidDraftConflicts(key)).toHaveLength(0)
+    await expect(other.save('local', 100)).rejects.toThrow('DRAFT_CONFLICT')
+    expect((await listSolidDraftConflicts(key)).map(row => row.text)).toEqual(['local'])
+  })
+
   it('serializes simultaneous saves without Web Locks: one wins, the other is a recoverable conflict', async () => {
     const io = profile('none')
     expect(globalThis.navigator.locks).toBeUndefined()

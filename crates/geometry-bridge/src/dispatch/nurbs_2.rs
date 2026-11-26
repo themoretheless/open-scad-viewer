@@ -2,6 +2,11 @@
 use crate::*;
 
 const OPS: &[&str] = &[
+    "brep_nurbs_open_rim_g2_strip",
+    "brep_nurbs_open_rim_g2_body",
+    "brep_rounded_rim_g2_candidate",
+    "brep_rounded_rim_g2_body",
+    "brep_nurbs_axial_g2_body",
     "nurbs_curve_axis_motion",
     "nurbs_curve_directional_travel_full",
     "nurbs_curve_directional_travel_signed",
@@ -38,6 +43,42 @@ pub(crate) fn route(v: Value) -> Routed {
 
 fn handle(mut v: Value) -> Result<Value> {
     match v["op"].as_str().unwrap_or("") {
+        "brep_nurbs_axial_g2_body" => {
+            use brep_core::region_replacement::{CappedRunoutShell, ContactQualificationLimits, build_g2_end_runout};
+            use nurbs_core::surface_blend::{Options, Trace};
+            require_exact_fields(&v, &["op", "supports", "walls", "along", "at", "gains", "projection", "toleranceMm"], "axial G2 body")?;
+            let supports: [nurbs_core::surface::Surface; 2] = field(&v, "supports")?;
+            let at: [f64; 2] = field(&v, "at")?;
+            let along = field(&v, "along")?;
+            let tolerance = field(&v, "toleranceMm")?;
+            let strip = build_g2_end_runout(
+                supports.each_ref(), at.map(|at| Trace { at, along }),
+                Options { gains: field(&v, "gains")?, max_patches: 1, ..Default::default() },
+                field(&v, "projection")?, tolerance, 1e-8, ContactQualificationLimits::default(),
+            )?;
+            let shell = CappedRunoutShell::from_axial_walls(&strip, field(&v, "walls")?)?;
+            encode(shell.axial_body_model(tolerance)?)
+        }
+        "brep_rounded_rim_g2_candidate" | "brep_rounded_rim_g2_body" => {
+            require_exact_fields(&v, &["op", "model", "edge"], "rounded rim G2 preview")?;
+            encode(brep_core::region_replacement::rounded_rim_g2_candidate(
+                &field(&v, "model")?, field(&v, "edge")?,
+            )?)
+        }
+        "brep_nurbs_open_rim_g2_body" => {
+            require_exact_fields(&v, &["op", "model", "edge", "setbacks"], "open rim G2 body")?;
+            let (model, _) = brep_core::region_replacement::sew_open_rim_g2(
+                &field(&v, "model")?, field(&v, "edge")?, field(&v, "setbacks")?,
+            )?;
+            encode(model)
+        }
+        "brep_nurbs_open_rim_g2_strip" => {
+            require_exact_fields(&v, &["op", "model", "edge", "setback"], "open rim G2 preview")?;
+            let (_, strip) = brep_core::region_replacement::open_rim_g2_strip(
+                &field(&v, "model")?, field(&v, "edge")?, field(&v, "setback")?,
+            )?;
+            encode(strip)
+        }
         "nurbs_curve_axis_motion" => curve_axis_motion(&v),
         "nurbs_curve_directional_travel_full"
         | "nurbs_curve_directional_travel_signed"

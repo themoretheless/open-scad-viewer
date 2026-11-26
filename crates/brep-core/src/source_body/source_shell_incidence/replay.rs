@@ -60,65 +60,93 @@ impl Shell {
     /// Cached face wires, vertex IDs and direction/range flags give no authority.
     pub fn requalify(&self, limits: &Limits) -> Result<Report> {
         let regions = regions(self, limits, false)?;
-        let mut pairs = Vec::new();
-        let mut planes = Vec::new();
-        let mut maps = Vec::new();
-        let mut candidates = Vec::new();
-        for (index, (edge, &uses)) in self.edges.iter().zip(&self.uses).enumerate() {
-            recorded(
-                &regions,
-                uses,
-                edge.uses().each_ref(),
-                limits.regions.mapping_cells,
-            )?;
-            let (world_reversed, cutters, root_planes) = match edge.original_recipe() {
-                crate::source_shared_edge::OriginalRecipe::Direct {
-                    world_reversed,
-                    cutters,
-                    planes,
-                } => (*world_reversed, cutters.clone(), *planes),
-                crate::source_shared_edge::OriginalRecipe::Mapped {
-                    ranges,
-                    planes,
-                    candidates: roots,
-                } => {
-                    maps.push(AffineMaps {
-                        pair: index,
-                        ranges: *ranges,
-                    });
-                    candidates.push(RootCandidates {
-                        pair: index,
-                        candidates: *roots,
-                    });
-                    ([false; 2], [None, None], *planes)
-                }
-            };
-            planes.push(RootPlanes {
-                pair: index,
-                planes: root_planes,
-            });
-            pairs.push(Pair {
-                uses,
-                world: edge.world().clone(),
-                world_reversed,
-                cutters,
-            });
-        }
-        assemble_regions_with_pole_inputs(
+        assemble_regions_with_bound_edges(
             &regions,
-            AffineInputs {
-                pairs: &pairs,
-                planes: &planes,
-                maps: &maps,
-                candidates: &candidates,
-                poles: &poles(self),
-            },
+            &self.edges,
+            &self.uses,
+            &poles(self),
+            limits.regions.mapping_cells,
             AssemblyWork {
                 max_work: limits.exact_work,
                 max_driver_cells: limits.driver_cells,
             },
         )
     }
+}
+
+/// Sew qualified material regions from previously bound canonical edges. Every
+/// use must own the addressed contour. The original map and endpoint proofs
+/// run again under a shared shell budget before topology is admitted.
+pub fn assemble_regions_with_bound_edges(
+    regions: &[SourceRegion],
+    edges: &[SharedEdge],
+    addresses: &[[Address; 2]],
+    poles: &[Pole],
+    mapping_cells: usize,
+    work: AssemblyWork,
+) -> Result<Report> {
+    if edges.len() != addresses.len()
+        || edges.len() > 32768
+        || poles.len() > 65536
+        || !(2..=4096).contains(&regions.len())
+        || !(1..=100000).contains(&mapping_cells)
+        || !(1..=100_000_000).contains(&work.max_work)
+        || work.max_driver_cells > 100000
+    {
+        return Err(invalid(
+            "Choose bounded regions, matching edge addresses and shell work",
+        ));
+    }
+    let mut pairs = Vec::new();
+    let mut planes = Vec::new();
+    let mut maps = Vec::new();
+    let mut candidates = Vec::new();
+    for (index, (edge, &uses)) in edges.iter().zip(addresses).enumerate() {
+        recorded(regions, uses, edge.uses().each_ref(), mapping_cells)?;
+        let (world_reversed, cutters, root_planes) = match edge.original_recipe() {
+            crate::source_shared_edge::OriginalRecipe::Direct {
+                world_reversed,
+                cutters,
+                planes,
+            } => (*world_reversed, cutters.clone(), *planes),
+            crate::source_shared_edge::OriginalRecipe::Mapped {
+                ranges,
+                planes,
+                candidates: roots,
+            } => {
+                maps.push(AffineMaps {
+                    pair: index,
+                    ranges: *ranges,
+                });
+                candidates.push(RootCandidates {
+                    pair: index,
+                    candidates: *roots,
+                });
+                ([false; 2], [None, None], *planes)
+            }
+        };
+        planes.push(RootPlanes {
+            pair: index,
+            planes: root_planes,
+        });
+        pairs.push(Pair {
+            uses,
+            world: edge.world().clone(),
+            world_reversed,
+            cutters,
+        });
+    }
+    assemble_regions_with_pole_inputs(
+        regions,
+        AffineInputs {
+            pairs: &pairs,
+            planes: &planes,
+            maps: &maps,
+            candidates: &candidates,
+            poles,
+        },
+        work,
+    )
 }
 impl Shell<crate::source_projective_edge::Edge> {
     /// Fresh rational maps and endpoint candidates share one shell work budget.

@@ -32,6 +32,18 @@ const INTERNAL_CSG_MODULES = new Set([
   'floor_lattice_raw_2d',
   'floor_open_domain_2d',
   'wall_openings_2d',
+  'liner_convex_domain_2d',
+  'liner_hull_outer',
+  'liner_hull_inner',
+  'liner_strip_box_2d',
+  'liner_strips_cut_2d',
+  'liner_lip_outer_2d',
+  'liner_tabs_up_trim',
+  'liner_tabs_in_keep',
+  'rim_notch_cut_2d',
+  'rim_notch_shield_2d',
+  'front_rim_notches_2d',
+  'front_rim_shields_2d',
 ])
 
 const CLUSTER_GAP_MM = 0.35

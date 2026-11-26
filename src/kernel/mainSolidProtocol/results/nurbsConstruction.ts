@@ -206,6 +206,12 @@ export function validSurfaceBuildResult(
   ) {
     return false
   }
+  if (job.axialBodyId && v.document) {
+    const body = v.document.bodies.find(item => item.id === job.axialBodyId)
+    if (!body?.brep || body.brep.bodies.length !== 1 || body.brep.shells.length !== 1 ||
+        !body.brep.shells[0]?.closed || body.brep.faces.length !== 7 || body.brep.edges.length !== 15 ||
+        body.brep.vertices.length !== 10 || !body.mesh.indices.length) return false
+  }
   if (r === null) return true
   if (
     !r ||

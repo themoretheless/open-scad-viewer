@@ -8,7 +8,7 @@ import {createServer} from 'node:http'
 import {readFile,mkdir,writeFile,mkdtemp,unlink} from 'node:fs/promises'
 import path from 'node:path'
 import {loadQualificationPlaywrightPackage} from './qualificationPlaywrightPackage.mjs'
-const root=path.resolve('dist'),directory=path.resolve(process.argv[2]??'/tmp/solid-profile-offset')
+const root=path.resolve(process.env.CAD_DIST_DIR ?? 'dist'),directory=path.resolve(process.argv[2]??'/tmp/solid-profile-offset')
 const keyboard=process.argv.includes('--keyboard'),theme=process.argv.find(a=>a.startsWith('--theme='))?.slice(8)??'system'
 assert.ok(['system','dark','light','nord','solarized'].includes(theme))
 await mkdir(directory,{recursive:true})
@@ -28,7 +28,7 @@ try{
  const {playwright}=await loadQualificationPlaywrightPackage()
  async function launch(){
   await unlink(path.join(profile,'DevToolsActivePort')).catch(()=>{})
-  child=spawn(playwright.chromium.executablePath(),['--headless=new','--no-sandbox','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile],{stdio:'ignore'})
+  child=spawn(process.env.CHROMIUM_EXECUTABLE??playwright.chromium.executablePath(),['--headless=new','--no-sandbox','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile],{stdio:'ignore'})
   exit=once(child,'exit')
   let port
   for(let attempt=0;attempt<200;attempt++){
@@ -43,10 +43,11 @@ try{
  }
  async function kill(){const pid=child.pid;assert.ok(pid);assert.equal(child.kill('SIGKILL'),true);const [code,signal]=await exit;assert.equal(signal,'SIGKILL');browser=null;return {pid,code,signal}}
  const region=()=>page.getByRole('region',{name:'Solid — CAD-лепка',exact:true})
- const menu=()=>region().locator('summary[title="Файл"]')
- async function importDoc(doc){if(await menu().evaluate(e=>!e.parentElement.open))await menu().click();await region().locator('input[accept=".json,application/json"]').setInputFiles({name:'model.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(doc))})}
- async function saved(){await region().getByRole('status',{name:'history-restore',exact:true}).waitFor({state:'hidden'});await region().getByRole('status',{name:'primitive-build',exact:true}).waitFor({state:'hidden'});await region().getByRole('status',{name:'Сохранено в браузере',exact:true}).waitFor();await page.waitForFunction(()=>!document.body.innerText.includes('Восстанавливаю геометрию'))}
- async function exportDoc(file){if(await menu().evaluate(e=>!e.parentElement.open))await menu().click();const pending=page.waitForEvent('download');await region().getByRole('button',{name:'Скачать проект JSON',exact:true}).click();const item=await pending;await item.saveAs(path.join(directory,file));return JSON.parse(await readFile(path.join(directory,file),'utf8'))}
+ const topbar=()=>page.locator('#solid-topbar-slot')
+ const menu=()=>topbar().locator('summary[title="Файл"]')
+ async function importDoc(doc){if(await menu().evaluate(e=>!e.parentElement.open))await menu().click();await topbar().locator('input[accept=".json,application/json"]').setInputFiles({name:'model.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(doc))})}
+ async function saved(){await region().getByRole('status',{name:'history-restore',exact:true}).waitFor({state:'hidden'});await region().getByRole('status',{name:'primitive-build',exact:true}).waitFor({state:'hidden'});await topbar().getByRole('status',{name:'Сохранено в браузере',exact:true}).waitFor();await page.waitForFunction(()=>!document.body.innerText.includes('Восстанавливаю геометрию'))}
+ async function exportDoc(file){if(await menu().evaluate(e=>!e.parentElement.open))await menu().click();const pending=page.waitForEvent('download');await topbar().getByRole('button',{name:'Скачать проект JSON',exact:true}).click();const item=await pending;await item.saveAs(path.join(directory,file));return JSON.parse(await readFile(path.join(directory,file),'utf8'))}
  let context=await launch()
  const fixturePath=process.env.CAD_CRASH_FIXTURE??'docs/qualification/cad-roadmap-2026-09-28/async-scene-edit/mouse/before.json'
  const fixtureBytes=await readFile(fixturePath)
@@ -74,9 +75,29 @@ try{
   assert.ok(matches,'Process crash recovery differs from the published document; see process-crash-browser.json')
  }
  if(await menu().evaluate(e=>e.parentElement.open))await menu().click()
+ // A fresh tab must also recover from the durable head and publish its next edit.
+ const recoveredTab=page
+ page=await context.newPage()
+ await page.goto(origin);await saved()
+ assert.deepEqual(await exportDoc('new-tab-before-edit.json'),large)
+ const next=structuredClone(large)
+ next.bodies[0].name+=' (after recovery)'
+ await recoveredTab.evaluate(key=>{
+   window.nextDraftPublication=new Promise(resolve=>{
+     function published(event){if(event.key===key){window.removeEventListener('storage',published);resolve(true)}}
+     window.addEventListener('storage',published)
+   })
+ },key)
+ await importDoc(next)
+ await recoveredTab.waitForFunction(()=>window.nextDraftPublication)
+ await saved()
+ const edited=await exportDoc('post-crash-edit.json')
+ assert.deepEqual(edited,next)
+ await recoveredTab.reload();page=recoveredTab;await saved()
+ assert.deepEqual(await exportDoc('other-tab-reloaded.json'),edited)
  await page.screenshot({path:path.join(directory,'recovered-after-process-crash.png')})
  const wasm=await context.request.get(new URL('/wasm/geometry-kernel.wasm',origin).href)
  assert.ok(wasm.ok())
- const report={passed:true,browser:browser.version(),profile,origin,fixturePath,fixtureSha256:createHash('sha256').update(fixtureBytes).digest('hex'),wasmSha256:createHash('sha256').update(await wasm.body()).digest('hex'),phases,persistentProfileReopened:true,legacyDraftMigrated:true,scope:'Owned Chromium process SIGKILL before/after IndexedDB head publication, reopened persistent test profile and exact document recovery. No user browser process is killed.'}
+ const report={passed:true,freshTabCanEditRecoveredHead:true,originalTabLoadsNextRevision:true,browser:browser.version(),profile,origin,fixturePath,fixtureSha256:createHash('sha256').update(fixtureBytes).digest('hex'),wasmSha256:createHash('sha256').update(await wasm.body()).digest('hex'),phases,persistentProfileReopened:true,legacyDraftMigrated:true,scope:'Owned Chromium process SIGKILL before/after IndexedDB head publication, reopened persistent test profile and exact document recovery. No user browser process is killed.'}
  await writeFile(path.join(directory,'process-crash-browser.json'),JSON.stringify(report,null,2)+'\n');console.log(report)
 }catch(error){if(page&&!page.isClosed()){await page.screenshot({path:path.join(directory,'failure.png'),timeout:3000}).catch(()=>{})}throw error}finally{if(child&&child.exitCode===null&&!child.signalCode){child.kill('SIGKILL');await exit}await new Promise(resolve=>server.close(resolve))}

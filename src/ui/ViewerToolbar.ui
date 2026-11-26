@@ -1,5 +1,5 @@
 component ViewerToolbar {
-    tokens { gap: "4px"; }
+    tokens { gap: "2px"; }
     Row {
         class: state.toolbarClass; gap: tokens.gap;
         IconButton { class: "view-btn icon-only"; ariaLabel: state.fitLabel; title: state.fitLabel; text: "⊡"; clicked -> actions.fitView(); }

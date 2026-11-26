@@ -1,5 +1,5 @@
 //! Interior isoparametric runout proposals, qualified on immutable supports.
-use super::{Boundary, Options, Order, Report, build_fields, canonical, fields_at};
+use super::{Boundary, Options, Order, Report, build_fields, canonical, scaled_fields_at};
 use crate::{
     Result, check,
     curve::Curve,
@@ -79,6 +79,20 @@ pub(super) fn construct(
         tolerances.iter().all(|t| t.is_finite() && *t >= 0.) && tolerances[1] <= 2.,
         "Invalid interior blend tolerances",
     )?;
+    let maxima = supports.map(|s| s.weights.iter().flatten().copied().fold(0_f64, f64::max));
+    // A common power-of-two scale preserves representable weight ratios on
+    // both supports without changing the relative scale of the two jet fields.
+    let scales = if maxima[0] == maxima[1] && maxima[0].is_normal() {
+        let bits = maxima[0].to_bits();
+        let floor = bits & (0x7ff_u64 << 52);
+        let ceiling = floor + (u64::from(bits != floor) << 52);
+        let scale = f64::from_bits(ceiling);
+        if scale.is_finite() && supports.iter().all(|s|
+            s.weights.iter().flatten().all(|w| (*w / scale).is_normal())
+        ) { [scale; 2] } else { maxima }
+    } else {
+        maxima
+    };
     let mut input = Vec::new();
     for side in 0..2 {
         let s = canonical(supports[side], o.boundaries[side])?;
@@ -109,7 +123,7 @@ pub(super) fn construct(
             "Interior trace needs a nonempty retained support side",
         )?;
         let sign = if end { 1. } else { -1. } * if side == 0 { 1. } else { -1. };
-        for c in fields_at(&s, t.at, sign * o.gains[side], false, 2)? {
+        for c in scaled_fields_at(&s, t.at, sign * o.gains[side], false, 2, scales[side])? {
             let mut c = c.trim(t.along[0], t.along[1])?;
             if o.reverse_u[side] {
                 c = c.reverse()?;

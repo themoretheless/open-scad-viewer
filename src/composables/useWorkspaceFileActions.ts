@@ -7,6 +7,7 @@ import type { BuildPerformanceSample } from '../app/buildPerformance'
 import { detectMeshImportFormat, type MeshExportFormat } from '../exchange/meshFormats'
 import type { ExportMeshQualityPreset } from '../exchange/meshConvert'
 import { deriveExportPartMetadataForDisplay } from '../exchange/meshExportAdapter'
+import { buildZipArchive, type ZipArchiveEntry } from '../exchange/zipArchive'
 import type { ExportScenePartTrace } from '../parser/types'
 import { SOURCE_FILE_EXTENSION, withSourceExtension } from '../language/rushFrontendDetect'
 import { MAX_WORKSPACE_FILE_NAME_LENGTH, MAX_WORKSPACE_SOURCE_LENGTH } from '../app/workspaceDocument'
@@ -52,6 +53,7 @@ export function useWorkspaceFileActions(options: UseWorkspaceFileActionsOptions)
   const additionalExportFormat = ref<MeshExportFormat>('stl_binary')
   const exportMeshQuality = ref<ExportMeshQualityPreset>('high')
   const exportSplitByGroups = ref(false)
+  const exportAsZip = ref(true)
   const exportPartTraces = ref<ExportScenePartTrace[]>([])
   const exportElementCount = computed(() => sceneMeshes.value.filter(m => m.indices.length > 0).length)
   function resolveSplitGroup(
@@ -234,8 +236,10 @@ export function useWorkspaceFileActions(options: UseWorkspaceFileActionsOptions)
       }
       if (groups.size > 1) {
         batchExportCancelled = false
+        const packAsZip = exportAsZip.value
         const total = groups.size
         let exportedCount = 0
+        const archiveEntries: ZipArchiveEntry[] = []
         batchExportProgress.value = { completed: 0, total }
         try {
           for (const group of groups.values()) {
@@ -253,20 +257,37 @@ export function useWorkspaceFileActions(options: UseWorkspaceFileActionsOptions)
               },
               artifact => {
                 if (batchExportCancelled) return
-                downloadBlob(
-                  new Blob([artifact.data.slice().buffer as ArrayBuffer], { type: artifact.mimeType }),
-                  `${groupStem}.${artifact.extension}`,
-                )
+                const entryName = `${groupStem}.${artifact.extension}`
+                if (packAsZip) {
+                  archiveEntries.push({
+                    name: entryName,
+                    data: artifact.data.slice(),
+                  })
+                } else {
+                  downloadBlob(
+                    new Blob([artifact.data.slice().buffer as ArrayBuffer], { type: artifact.mimeType }),
+                    entryName,
+                  )
+                }
                 exportedCount++
                 batchExportProgress.value = { completed: exportedCount, total }
               },
               caught => showNotice(caught instanceof Error ? caught.message : 'Export failed'),
             )
           }
+          if (packAsZip && !batchExportCancelled && archiveEntries.length > 0) {
+            const zipBytes = buildZipArchive(archiveEntries)
+            downloadBlob(
+              new Blob([zipBytes.buffer as ArrayBuffer], { type: 'application/zip' }),
+              `${stem}.zip`,
+            )
+          }
         } finally {
           batchExportProgress.value = null
         }
-        if (exportedCount > 0 && !batchExportCancelled) showNotice(`${translate('exported')} (${exportedCount})`)
+        if (exportedCount > 0 && !batchExportCancelled) {
+          showNotice(packAsZip ? `${translate('exported')} (${stem}.zip)` : `${translate('exported')} (${exportedCount})`)
+        }
         return
       }
     }
@@ -366,6 +387,7 @@ export function useWorkspaceFileActions(options: UseWorkspaceFileActionsOptions)
     additionalExportFormat,
     exportMeshQuality,
     exportSplitByGroups,
+    exportAsZip,
     exportElementCount,
     exportGroups,
     exportGroupCount,
