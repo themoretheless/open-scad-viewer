@@ -240,9 +240,10 @@ pub(crate) fn capped_cycles_in(
         if rho2 <= 0. {
             continue;
         }
-        if big_r <= 0. {
-            return Err(refuse("sphere reaches the apex plane of a cone"));
-        }
+        // A zero-radius "disk" is the apex of a cone: there is no cap face,
+        // and the rim test below (with `big_r = 0`) refuses a section circle
+        // passing through the apex itself. The caller owns the other nappe.
+        let big_r = big_r.max(0.);
         let rho = rho2.sqrt();
         let at = |phi: f64| -> P {
             let (sn, cs) = phi.sin_cos();

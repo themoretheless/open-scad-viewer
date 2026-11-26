@@ -416,24 +416,167 @@ fn near_axial_offset_within_the_band_stays_unresolved() {
     );
 }
 
+/// Every traced cycle is closed, certified complete and within tolerance,
+/// lies on the sphere and on the solid's own nappe inside the slab.
+fn assert_own_nappe_cycles(report: &Report<SphereConeComponent>, cone: &Model, radius: f64, at: [f64; 3]) {
+    let canon = recognize_cone(cone).unwrap().unwrap();
+    assert!(report.unresolved.is_empty(), "{:?}", report.unresolved);
+    assert_eq!(report.coverage, Coverage::NumericallyResolved);
+    assert!(!report.permits_topology_change());
+    for component in &report.components {
+        let SphereConeComponent::Traced { pieces, distance_bound, complete, lift_deviation, sphere_uv, cone_uv, .. } =
+            component
+        else {
+            panic!("expected a traced cycle");
+        };
+        assert!(*complete && *distance_bound <= crate::TRACE_TOLERANCE, "{distance_bound}");
+        assert!(*lift_deviation <= crate::LIFT_TOLERANCE, "{lift_deviation}");
+        assert!(!sphere_uv.is_empty() && !cone_uv.is_empty());
+        assert_eq!(pieces.last().unwrap().control_points.last(), pieces[0].control_points.first());
+        for w in pieces.windows(2) {
+            assert_eq!(w[0].control_points.last(), w[1].control_points.first());
+        }
+        for piece in pieces {
+            let [lo, hi] = piece.domain();
+            for k in 0..=40 {
+                let p = point3(&piece.evaluate(lo + (hi - lo) * k as f64 / 40.).unwrap().point);
+                let d = sub(p, at);
+                assert!((d[0].hypot(d[1]).hypot(d[2]) - radius).abs() <= crate::TRACE_TOLERANCE);
+                let q = sub(p, canon.bottom);
+                let z = dot(q, canon.axis);
+                let rho = dot(q, canon.frame[0]).hypot(dot(q, canon.frame[1]));
+                let c = canon.r_bottom + canon.slope * z;
+                assert!((-1e-6..=canon.height + 1e-6).contains(&z), "outside the slab: {p:?}");
+                // Wall pieces sit on the own nappe (c > 0); cap pieces sit
+                // in a cap plane inside the wall.
+                let on_wall = (rho - c).abs() / canon.slope.hypot(1.) <= crate::TRACE_TOLERANCE;
+                let on_cap = z.abs().min((z - canon.height).abs()) <= crate::TRACE_TOLERANCE && rho <= c + 1e-6;
+                assert!(c > 0. && (on_wall || on_cap), "{p:?}: c {c} rho {rho}");
+            }
+        }
+    }
+}
+
 #[test]
-fn off_axis_spheres_crossing_the_apex_plane_are_unsupported_regions() {
-    // A cone with its apex on the bottom plane: a sphere crossing that plane
-    // could reach the other nappe and is not handled.
-    let cone = brep_core::analytic::frustum(0., 3., 6.).unwrap();
-    let sphere = translated(&brep_core::analytic::sphere(1.).unwrap(), [0.5, 0., 0.5]);
+fn off_axis_spheres_containing_the_apex_are_traced_on_the_own_nappe() {
+    // The apex is strictly inside the sphere: every ruling leaves the sphere
+    // once, so each nappe carries one loop and only the own one is kept.
+    for (rb, rt, h, radius, at, apex) in [
+        // True apex on the bottom plane, sphere centre above and below it.
+        (0., 3., 6., 1., [0.5, 0., 0.5], [0., 0., 0.]),
+        (0., 3., 6., 1., [0.9, 0., -0.3], [0., 0., 0.]),
+        // True apex on the top plane.
+        (3., 0., 6., 1., [0.5, 0., 5.5], [0., 0., 6.]),
+        // Frustum: the apex is 6 below the bottom cap, the cap is crossed.
+        (2., 4., 6., 5.5, [1.5, 0., -3.], [0., 0., -6.]),
+    ] {
+        let cone = brep_core::analytic::frustum(rb, rt, h).unwrap();
+        let sphere = translated(&brep_core::analytic::sphere(radius).unwrap(), at);
+        let report = intersect_sphere_cone(&sphere, &cone, Options::default()).unwrap();
+        assert_eq!(report.components.len(), 1, "{rb} {rt} at {at:?}");
+        assert_own_nappe_cycles(&report, &cone, radius, at);
+        // The kept loop stays away from the apex by the sphere's clearance.
+        let d = sub(apex, at);
+        let clearance = radius - d[0].hypot(d[1]).hypot(d[2]);
+        assert!(clearance > 0.);
+        let SphereConeComponent::Traced { pieces, .. } = &report.components[0] else { unreachable!() };
+        for piece in pieces {
+            let [lo, hi] = piece.domain();
+            for k in 0..=40 {
+                let p = point3(&piece.evaluate(lo + (hi - lo) * k as f64 / 40.).unwrap().point);
+                let q = sub(p, apex);
+                assert!(q[0].hypot(q[1]).hypot(q[2]) >= clearance - 1e-6);
+            }
+        }
+    }
+}
+
+#[test]
+fn off_axis_spheres_crossing_both_nappes_keep_only_the_own_nappe_loop() {
+    // Wide cone (slope 2, apex at the origin). A sphere centred in the apex
+    // plane 2 off the axis is 2 / sqrt(5) = 0.894 from either nappe and 2
+    // from the apex: radius 1.4 crosses both nappes and misses the apex.
+    let cone = brep_core::analytic::frustum(0., 6., 3.).unwrap();
+    let (radius, at) = (1.4, [2., 0.3, 0.]);
+    let sphere = translated(&brep_core::analytic::sphere(radius).unwrap(), at);
     let report = intersect_sphere_cone(&sphere, &cone, Options::default()).unwrap();
-    assert!(report.components.is_empty(), "{report:?}");
-    assert_eq!(report.coverage, Coverage::Incomplete);
-    assert_eq!(report.unresolved.len(), 1);
-    assert_eq!(
-        report.unresolved[0].reason,
-        UnresolvedReason::UnsupportedSurface
-    );
-    assert_eq!(
-        report.unresolved[0].parameter_box,
-        vec![0., 1., 0., 1., 0., 1., 0., 1.]
-    );
+    assert_eq!(report.components.len(), 1, "{report:?}");
+    assert_own_nappe_cycles(&report, &cone, radius, at);
+    // Mirrored below the apex plane the sphere only crosses the other
+    // nappe, which is outside the solid: resolved and empty.
+    let below = translated(&brep_core::analytic::sphere(1.3).unwrap(), [1.4, 0., -0.6]);
+    let narrow = brep_core::analytic::frustum(0., 3., 6.).unwrap();
+    let report = intersect_sphere_cone(&below, &narrow, Options::default()).unwrap();
+    assert!(report.components.is_empty() && report.unresolved.is_empty(), "{report:?}");
+}
+
+#[test]
+fn spheres_through_the_apex_or_tangent_to_the_other_nappe_are_refused() {
+    let tangency = |report: &Report<SphereConeComponent>| {
+        assert!(report.components.is_empty(), "{report:?}");
+        assert_eq!(report.coverage, Coverage::Incomplete);
+        assert_eq!(report.unresolved.len(), 1);
+        assert_eq!(report.unresolved[0].reason, UnresolvedReason::TangencyOrMultipleRoot);
+    };
+    // Through the true apex (3-4-5 offset, radius 1): a singular contact.
+    let cone = brep_core::analytic::frustum(0., 3., 6.).unwrap();
+    for at in [[0.6, 0., 0.8], [0.6, 0., -0.8], [0.8, 0., -0.6]] {
+        let sphere = translated(&brep_core::analytic::sphere(1.).unwrap(), at);
+        tangency(&intersect_sphere_cone(&sphere, &cone, Options::default()).unwrap());
+    }
+    // Through the apex of a frustum, 6 below its bottom cap.
+    let frustum = brep_core::analytic::frustum(2., 4., 6.).unwrap();
+    let sphere = translated(&brep_core::analytic::sphere(5.).unwrap(), [3., 0., -2.]);
+    tangency(&intersect_sphere_cone(&sphere, &frustum, Options::default()).unwrap());
+    // Tangent to the other nappe from outside: slope 1/2, centre 1 below
+    // the apex plane and 3 off the axis is (3 * 2 - 1 * 1) / sqrt(5) from
+    // the other nappe line, with its foot on that nappe.
+    let sphere = translated(&brep_core::analytic::sphere(5_f64.sqrt()).unwrap(), [3., 0., -1.]);
+    tangency(&intersect_sphere_cone(&sphere, &cone, Options::default()).unwrap());
+    // A hair off the apex is never guessed: either an explicit unresolved
+    // region with no components, or cycles that pass every certificate.
+    for radius in [1. + 1e-7, 1. - 1e-7] {
+        let at = [0.6, 0., 0.8];
+        let sphere = translated(&brep_core::analytic::sphere(radius).unwrap(), at);
+        let report = intersect_sphere_cone(&sphere, &cone, Options::default()).unwrap();
+        if report.unresolved.is_empty() {
+            assert_own_nappe_cycles(&report, &cone, radius, at);
+        } else {
+            assert!(report.components.is_empty(), "{report:?}");
+            assert_eq!(report.coverage, Coverage::Incomplete);
+        }
+    }
+}
+
+#[test]
+fn apex_and_other_nappe_booleans_balance_volumes() {
+    use std::f64::consts::PI;
+    let volume = |m: &Model| brep_core::analysis::mass_properties(m, 1e-5, 2_000_000).unwrap().signed_volume_mm3;
+    for (rb, rt, h, radius, at) in [
+        // Apex inside the sphere.
+        (0., 3., 6., 1., [0.5, 0., 0.5]),
+        // Both nappes crossed, apex outside.
+        (0., 6., 3., 1.4, [2., 0.3, 0.]),
+    ] {
+        let cone = brep_core::analytic::frustum(rb, rt, h).unwrap();
+        let sphere = translated(&brep_core::analytic::sphere(radius).unwrap(), at);
+        let vo = PI * h * (rb * rb + rb * rt + rt * rt) / 3.;
+        let vs = 4. / 3. * PI * radius.powi(3);
+        let run = |a: &Model, b: &Model, op: &str| {
+            crate::sphere_cone_boolean(a, b, op).unwrap_or_else(|e| panic!("{op} at {at:?}: {e:?}"))
+        };
+        let u = run(&sphere, &cone, "union");
+        let i = run(&sphere, &cone, "intersection");
+        let d = run(&cone, &sphere, "difference");
+        for m in [&u, &i, &d] {
+            m.validate().unwrap();
+        }
+        let (u, i, d) = (volume(&u), volume(&i), volume(&d));
+        let tol = 1e-3 * (vs + vo);
+        assert!(i > 0. && i < vs.min(vo), "{i}");
+        assert!((u + i - vs - vo).abs() <= tol, "union {u} + {i} vs {}", vs + vo);
+        assert!((d - (vo - i)).abs() <= tol, "difference {d} vs {}", vo - i);
+    }
 }
 
 #[test]

@@ -43,6 +43,19 @@
 //! iso-v lines across all four cone side patches, an exact UV circle on a
 //! cap face, and per-patch UV circles/lines on the sphere. Nothing here
 //! authorizes a topology change.
+//!
+//! Off the axis the contact is a space quartic: it is traced, certified
+//! against both surfaces, lifted and clipped to the slab between the cap
+//! planes. A sphere crossing the apex plane may reach the nappe beyond the
+//! apex or contain the apex. Then the trace runs against both nappes (so
+//! the completeness certificate sees the whole zero set), every loop is
+//! proved to lie on one side of the apex plane by the sign of the affine
+//! profile radius over its control points, and loops beyond the apex are
+//! dropped: that nappe is outside the solid. This needs the apex point
+//! provably off the sphere and the other nappe provably crossed; a sphere
+//! through the apex (singular contact) or tangent to the other nappe stays
+//! `TangencyOrMultipleRoot`, and a loop that cannot be assigned to a nappe
+//! is `UnsupportedSurface`.
 #[cfg(feature = "codec")]
 mod serialization;
 use super::plane_cone::{CanonicalCone, recognize_cone};

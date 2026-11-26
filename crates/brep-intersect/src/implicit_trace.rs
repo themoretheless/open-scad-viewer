@@ -369,6 +369,52 @@ impl Implicit for ConeImplicit {
     }
 }
 
+/// Both nappes of a [`ConeImplicit`]: the same polynomial, with a distance
+/// factor that also holds beyond the apex. Where `c < 0` the surface is
+/// `rho = -c`, so `g = (rho - |c|)(rho + |c|)` and
+/// `|d| <= |g| / (|c|_min sqrt(1 + slope^2))` over a span whose box keeps
+/// `c` strictly on one side of zero. A span whose box reaches the apex plane
+/// has no finite factor and never certifies.
+pub(crate) struct DoubleConeImplicit(pub(crate) ConeImplicit);
+impl Implicit for DoubleConeImplicit {
+    fn value(&self, p: P) -> f64 {
+        self.0.value(p)
+    }
+    fn gradient(&self, p: P) -> P {
+        self.0.gradient(p)
+    }
+    fn compose(&self, xyz: &[Bern; 3]) -> Result<Bern> {
+        self.0.compose(xyz)
+    }
+    fn distance_factor(&self, xyz: &[Bern; 3]) -> f64 {
+        let cone = &self.0;
+        let c = (|| -> Result<Interval> {
+            let mut z = Interval::point(0.);
+            for k in 0..3 {
+                let lo = xyz[k].0.iter().map(|x| x.lo).fold(f64::INFINITY, f64::min);
+                let hi = xyz[k].0.iter().map(|x| x.hi).fold(f64::NEG_INFINITY, f64::max);
+                let b = Interval::new(lo, hi)?.sub(Interval::point(cone.bottom[k]))?;
+                z = z.add(b.mul(Interval::point(cone.frame[2][k]))?)?;
+            }
+            Interval::point(cone.r_bottom).add(z.mul(Interval::point(cone.slope))?)
+        })();
+        let Ok(c) = c else {
+            return f64::INFINITY;
+        };
+        let c_low = if c.lo > 0. {
+            c.lo
+        } else if c.hi < 0. {
+            -c.hi
+        } else {
+            return f64::INFINITY;
+        };
+        (1. / (c_low * cone.slope.hypot(1.)).next_down()).next_up()
+    }
+    fn compose_homogeneous(&self, xyzw: &[Bern; 4]) -> Result<(Bern, i32)> {
+        self.0.compose_homogeneous(xyzw)
+    }
+}
+
 /// Ring torus about `axis` through `center`: in local coordinates
 /// `g = (|q|^2 + R^2 - r^2)^2 - 4 R^2 (x^2 + y^2)`, which factors as
 /// `(q_d^2 - r^2)((rho + R)^2 + z^2 - r^2)` with `q_d` the distance to the
@@ -908,6 +954,42 @@ mod tests {
         let elevated = p.elevate_to(4).unwrap();
         assert!(elevated.magnitude() <= p.magnitude() + 1e-15);
         assert!(elevated.magnitude() >= 0.25);
+    }
+
+    #[test]
+    fn double_cone_distance_factor_holds_on_either_nappe_only() {
+        // Radius profile c = 1 + z / 2: apex plane at z = -2.
+        let cone = || ConeImplicit {
+            bottom: [0.; 3],
+            frame: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+            r_bottom: 1.,
+            slope: 0.5,
+        };
+        let boxed = |z0: f64, z1: f64| -> [Bern; 3] {
+            [
+                Bern(vec![Interval::point(0.), Interval::point(1.)]),
+                Bern(vec![Interval::point(0.)]),
+                Bern(vec![Interval::point(z0), Interval::point(z1)]),
+            ]
+        };
+        let double = DoubleConeImplicit(cone());
+        let k = 0.5_f64.hypot(1.);
+        // Own nappe: both agree, c_min = 1.5.
+        let own = double.distance_factor(&boxed(1., 2.));
+        assert!((own - 1. / (1.5 * k)).abs() < 1e-12 && own >= cone().distance_factor(&boxed(1., 2.)));
+        // Other nappe: |c| in [1, 2], the single-nappe factor refuses.
+        let other = double.distance_factor(&boxed(-6., -4.));
+        assert!((other - 1. / k).abs() < 1e-12 && other >= 1. / k);
+        assert!(cone().distance_factor(&boxed(-6., -4.)).is_infinite());
+        // A box reaching the apex plane has no factor.
+        assert!(double.distance_factor(&boxed(-3., -1.)).is_infinite());
+        assert!(double.distance_factor(&boxed(-2., 0.)).is_infinite());
+        // The factor really bounds the distance: a point 0.01 off the other
+        // nappe along the meridian normal.
+        let (z, rho) = (-5., 1.5);
+        let p = [rho + 0.01 / k, 0., z + 0.005 / k];
+        let g = double.value(p).abs();
+        assert!(g * other >= 0.01 * (1. - 1e-9), "{g} {other}");
     }
 
     #[test]

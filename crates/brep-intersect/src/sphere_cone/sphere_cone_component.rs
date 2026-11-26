@@ -313,6 +313,10 @@ fn off_axis(
     } = pair;
     let r = sphere.radius;
     let reaches_cap = s0 - r <= band || s0 + r >= cone.height - band;
+    // `Some(feature)` when the sphere reaches the nappe beyond the apex or
+    // contains the apex: `feature` is a lower bound of the wall radius at
+    // the contact.
+    let mut both_nappes: Option<f64> = None;
     if reaches_cap {
         if s0 - r > cone.height + band || s0 + r < -band {
             return Ok(report);
@@ -325,15 +329,34 @@ fn off_axis(
             report.unresolved(domain, UnresolvedReason::TangencyOrMultipleRoot);
             return Ok(report);
         }
-        // The other nappe lies beyond the apex: a sphere crossing the apex
-        // plane is handled only when it provably misses that nappe (and the
-        // apex point), so every traced loop lies on the solid's own nappe.
+        // The other nappe lies beyond the apex. A sphere crossing the apex
+        // plane that provably misses that nappe (and the apex point) only
+        // meets the solid's own nappe. One that reaches it is traced against
+        // both nappes, and only when the apex point is provably off the
+        // sphere and the other nappe is provably crossed, not touched: a
+        // sphere through the apex has a singular contact, and one tangent to
+        // the other nappe has an isolated contact point.
         let apex = -cone.r_bottom / cone.slope;
-        if (s0 - r - band..=s0 + r + band).contains(&apex)
-            && other_nappe_distance(s0 - apex, d_perp, cone.slope) <= r + band
-        {
-            report.unresolved(domain, UnresolvedReason::UnsupportedSurface);
-            return Ok(report);
+        // The apex position amplifies the rounding of the slope by the
+        // ratio of the radii to their difference.
+        let apex_band = band * (1. + (cone.r_bottom + cone.r_top) / (cone.r_top - cone.r_bottom).abs());
+        if (s0 - r - apex_band..=s0 + r + apex_band).contains(&apex) {
+            let z = s0 - apex;
+            let nappe = other_nappe_distance(z, d_perp, cone.slope);
+            if nappe <= r + apex_band {
+                let apex_gap = z.hypot(d_perp);
+                if !(nappe.is_finite() && apex_gap.is_finite())
+                    || (apex_gap - r).abs() <= apex_band
+                    || (nappe - r).abs() <= apex_band
+                {
+                    report.unresolved(domain, UnresolvedReason::TangencyOrMultipleRoot);
+                    return Ok(report);
+                }
+                // Every contact point is at least |apex_gap - r| from the
+                // apex along its ruling, so the wall radius there is at
+                // least that times the sine of the half-angle.
+                both_nappes = Some((apex_gap - r).abs() * cone.slope.abs() / cone.slope.hypot(1.));
+            }
         }
     }
     let radius_at = |z: f64| cone.r_bottom + cone.slope * z;
@@ -364,8 +387,25 @@ fn off_axis(
             sphere.center[k] + r * (st * cp * frame[0][k] + st * sp * frame[1][k] + ct * frame[2][k])
         })
     };
+    let double_implicit = crate::implicit_trace::DoubleConeImplicit(crate::implicit_trace::ConeImplicit {
+        bottom: cone.bottom,
+        frame,
+        r_bottom: cone.r_bottom,
+        slope: cone.slope,
+    });
     let traced = if misses_wall {
         Ok(Vec::new())
+    } else if let Some(feature) = both_nappes {
+        // Both nappes: loops beyond the apex are traced and certified too,
+        // so the completeness certificate sees the whole zero set.
+        crate::implicit_trace::trace_intersection(
+            &s_implicit,
+            &double_implicit,
+            seed,
+            terms + d_perp,
+            r.min(feature).max(1e-3),
+            crate::TRACE_TOLERANCE,
+        )
     } else {
         crate::implicit_trace::trace_intersection(
             &s_implicit,
@@ -396,14 +436,25 @@ fn off_axis(
                 return Ok(report);
             }
         };
-        let wall: Vec<Vec<Curve>> = loops.iter().map(|l| l.pieces.clone()).collect();
+        let all: Vec<Vec<Curve>> = loops.iter().map(|l| l.pieces.clone()).collect();
+        // Loops beyond the apex lie outside the solid (its slab keeps the
+        // profile radius nonnegative): they count for completeness only.
+        let wall = if both_nappes.is_some() {
+            let Some(own) = own_nappe_loops(&all, cone, band)? else {
+                report.unresolved(domain, UnresolvedReason::UnsupportedSurface);
+                return Ok(report);
+            };
+            own
+        } else {
+            all.clone()
+        };
         let quadric = crate::sphere_torus::completeness::Quadric::Cone {
             bottom: cone.bottom,
             frame,
             r_bottom: cone.r_bottom,
             slope: cone.slope,
         };
-        let complete = crate::sphere_torus::completeness::certify_complete_against(sphere, &quadric, sphere_model, &wall);
+        let complete = crate::sphere_torus::completeness::certify_complete_against(sphere, &quadric, sphere_model, &all);
         let slab = crate::sphere_cylinder::capped::Slab {
             origin: cone.bottom,
             frame,
@@ -516,4 +567,37 @@ pub(super) fn other_nappe_distance(z: f64, rho: f64, slope: f64) -> f64 {
     } else {
         (z * uy - rho * ux).abs()
     }
+}
+
+/// The traced loops that lie on the solid's own nappe, or `None` when some
+/// loop is not provably on one side of the apex plane. The profile radius
+/// `c = r_bottom + slope * z` is affine, so its sign over the control points
+/// of every Bezier span holds on the whole span (convex-hull property):
+/// `c > band` everywhere is the own nappe, `c < -band` everywhere the other.
+fn own_nappe_loops(loops: &[Vec<Curve>], cone: &CanonicalCone, band: f64) -> Result<Option<Vec<Vec<Curve>>>> {
+    let mut own = Vec::new();
+    for pieces in loops {
+        let (mut above, mut below) = (false, false);
+        for piece in pieces {
+            for segment in piece.decompose()? {
+                for p in &segment.definition().control_points {
+                    let c = cone.r_bottom + cone.slope * dot(sub(point3(p), cone.bottom), cone.axis);
+                    if c > band {
+                        above = true;
+                    } else if c < -band {
+                        below = true;
+                    } else {
+                        return Ok(None);
+                    }
+                }
+            }
+        }
+        if above == below {
+            return Ok(None);
+        }
+        if above {
+            own.push(pieces.clone());
+        }
+    }
+    Ok(Some(own))
 }
