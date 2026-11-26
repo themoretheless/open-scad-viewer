@@ -764,6 +764,42 @@ function surfaceInputLabel(i:number) {
  if(advancedOp.value==='nurbs-patch')return [label('Низ · vMin','Bottom · vMin'),label('Верх · vMax','Top · vMax'),label('Слева · uMin','Left · uMin'),label('Справа · uMax','Right · uMax')][i]
  return advancedOp.value==='nurbs-sweep'?(i===0?label('Профиль','Profile'):label('Путь','Path')):label('Сечение ','Section ')+(i+1)
 }
+const fullRoundFaceKeys=['fullRoundFaceA','fullRoundFaceB','fullRoundFaceC'] as const
+const fullRoundPick=ref<typeof fullRoundFaceKeys[number]|null>(null)
+const fullRoundBinding=computed(()=>{
+ const body=selectedBody.value
+ if(advancedOp.value!=='full-round'||!body?.brep||!objectSelectable(body.id))return null
+ const mesh=body.mesh as typeof body.mesh & {topologyFaceIds?:readonly string[]}
+ const ids=mesh.topologyFaceIds, faces=body.brep.topologyIds?.faces
+ if(!faces||!ids?.length||ids.length*3!==mesh.indices.length)return null
+ const byId=new Map(faces.map((id,index)=>[id,index]))
+ return {ids,mesh,byId}
+})
+const fullRoundTargets=computed(()=>{
+ const binding=fullRoundBinding.value
+ if(!binding)return []
+ const {ids,mesh,byId}=binding
+ const values=fullRoundFaceKeys.map(key=>advanced.value[key])
+ const duplicates=new Set(values.filter((value,i)=>values.indexOf(value)!==i))
+ if(!fullRoundPick.value&&!duplicates.size)return []
+ return ids.flatMap((id,triangle)=>{
+  const face=byId.get(id)
+  if(face===undefined)return []
+  const duplicate=duplicates.has(face)
+  if(!fullRoundPick.value&&!duplicate)return []
+  const vertices=[0,1,2].map(k=>{
+   const i=3*mesh.indices[3*triangle+k]
+   return projectDirectPoint([mesh.positions[i],mesh.positions[i+1],mesh.positions[i+2]],camera.value)
+  })
+  return [{triangle,face,duplicate,points:vertices.map(([x,y])=>x+','+y).join(' '),depth:vertices.reduce((n,v)=>n+v[2],0)/3}]
+ }).sort((a,b)=>a.depth-b.depth)
+})
+function chooseFullRoundTarget(face:number){
+ const key=fullRoundPick.value
+ if(!key)return
+ advanced.value={...advanced.value,[key]:face}
+ fullRoundPick.value=null
+}
 function beginAdvanced(kind:typeof advancedOp.value) {
  if(['push','chamfer','edge-fillet','shell','split','full-round'].includes(kind??'')) {
   const instance=document.value.bodies.find(body=>body.instance&&selectedIds.value.includes(body.id))
@@ -773,7 +809,7 @@ function beginAdvanced(kind:typeof advancedOp.value) {
  cancelCommand(); advancedOp.value=kind
  if(kind==='edge-fillet')loftPreviewId.value=crypto.randomUUID()
  if(kind==='nurbs-offset'){loftPreviewId.value=crypto.randomUUID();mode.value='3d'}
- if(kind==='full-round'){const body=selectedBody.value;advanced.value={...advanced.value,fullRoundAction:body?.exactFullRound?(canUndoFullRound(body)?'undo':'redo'):'create',fullRoundSegments:body?.exactFullRound?.segments??advanced.value.fullRoundSegments};mode.value='3d'}
+ if(kind==='full-round'){fullRoundPick.value=null;const body=selectedBody.value;advanced.value={...advanced.value,fullRoundAction:body?.exactFullRound?(canUndoFullRound(body)?'undo':'redo'):'create',fullRoundSegments:body?.exactFullRound?.segments??advanced.value.fullRoundSegments};mode.value='3d'}
  if(kind==='nurbs-point-trim'){
   pointTrimPick.value=null
   const points=selectedNurbsCurve.value?curvePoints(selectedNurbsCurve.value.curve):[],point=points[Math.floor(points.length/2)]??[0,0,0]
@@ -2980,6 +3016,9 @@ const focusedInputHint = computed(() => {
               </g>
               <polyline v-if="pane===mode && (tool==='circle'||tool==='arc') && !draft.length && exactRoundPoints.length" :data-preview="tool==='circle'?'numeric-circle':'numeric-arc'" :points="exactRoundPoints.map(p=>project(pane==='3d'?worldPoint(p,activePlane):p,pane).join(',')).join(' ')" fill="none" stroke="#77eac5" stroke-width="2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none" />
               <polyline v-if="pane===mode && !draft.length && (tool==='rectangle'&&exactRectangle || tool==='slot'&&numericSlotResult)" :data-preview="tool==='rectangle'?'numeric-rectangle':'numeric-slot'" :points="[...(tool==='rectangle'?exactRectangle!:numericSlotResult!.points),(tool==='rectangle'?exactRectangle!:numericSlotResult!.points)[0]].map(p=>project(pane==='3d'?worldPoint(p,activePlane):p,pane).join(',')).join(' ')" fill="none" stroke="#77eac5" stroke-width="2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none" />
+              <g v-if="pane==='3d' && fullRoundTargets.length" :pointer-events="fullRoundPick?'auto':'none'">
+                <polygon v-for="target in fullRoundTargets" :key="target.triangle" :data-full-round-face="target.face" :points="target.points" :fill="target.duplicate?'#f87171':'#89baff'" :fill-opacity="target.duplicate?.65:.22" @pointerdown.stop="($event.button===0) && chooseFullRoundTarget(target.face)" />
+              </g>
               <g v-if="pane==='3d'" data-source-face-preview="true" :pointer-events="sourceWallOpen && sourceWallMenuOpen?'auto':'none'">
                 <rect v-if="sourceExpressionMeshRegionBox" :x="sourceExpressionMeshRegionBox.x" :y="sourceExpressionMeshRegionBox.y" :width="sourceExpressionMeshRegionBox.width" :height="sourceExpressionMeshRegionBox.height" data-expression-mesh-pending="true" fill="none" stroke="#e88733" stroke-width="3" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none"><title>{{ sourceExpressionMeshRegionBox.face }} · {{ sourceExpressionMeshRegionBox.reason }}</title></rect>
                 <polygon v-for="triangle in sourceBoundaryTriangles" :key="'boundary-mesh:'+triangle.key" :points="triangle.points" :data-boundary-mesh-face="triangle.face" :data-boundary-mesh-state="triangle.state" :fill="triangle.state==='qualified'?'#4eaa87':triangle.state==='error'?'#d96565':triangle.state==='pending'?'#d99842':'#657d99'" fill-opacity="0.18" :stroke="triangle.state==='qualified'?'#4eaa87':triangle.state==='error'?'#d96565':triangle.state==='pending'?'#d99842':'#657d99'" stroke-width="0.5" vector-effect="non-scaling-stroke" pointer-events="none"><title>{{ triangle.state==='qualified'?label('Допуск поверхности подтверждён · грань','Surface tolerance qualified · face'):label('Допуск не подтверждён · грань','Tolerance unproven · face') }} {{ triangle.face }}</title></polygon>
@@ -3237,7 +3276,7 @@ const focusedInputHint = computed(() => {
                 <output v-if="profilePreparation?.value?.report.accepted" data-testid="profile-preparation-report">{{ profilePreparation.value.report.accepted?label('Контур замкнут. Добавлено отрезков: ','Closed contour. Added connectors: ')+profilePreparation.value.report.connectors.length:profilePreparationError(profilePreparation.value.report.reason,profilePreparation.value.report.segmentDefect?.kind) }}</output>
                 <ProfileIntersectionPresentation v-if="profilePreparation?.value" mode="status" :report="profilePreparation.value.report" :locale="locale"/>
               </template>
-              <BodyArrayRoundControls v-if="advancedOp==='full-round'" :op="advancedOp" :advanced="advanced" @update:advanced="value=>advanced={...advanced,...value}" :locale="locale" :selected-body="selectedBody" :has-live-pattern="!!livePatternSource?.livePattern" :error-field="errorField" @validity="quantityValidity"/>
+              <BodyArrayRoundControls v-if="advancedOp==='full-round'" :can-pick-face="!!fullRoundBinding" :selected-slot="fullRoundPick" @pick-face="key=>fullRoundPick=fullRoundPick===key?null:key" :op="advancedOp" :advanced="advanced" @update:advanced="value=>advanced={...advanced,...value}" :locale="locale" :selected-body="selectedBody" :has-live-pattern="!!livePatternSource?.livePattern" :error-field="errorField" @validity="quantityValidity"/>
               <CurvePointTrimControls v-if="advancedOp==='nurbs-point-trim'" :advanced="advanced" @update:advanced="value=>advanced={...advanced,...value}" :locale="locale" :dimension="selectedNurbsCurve?.curve.controlPoints[0]?.length??3" :pick="pointTrimPick" :cut="pointTrimCut" @numeric="pointTrimNumeric" @validity="quantityValidity" />
               <template v-if="advancedOp==='nurbs-curve-match'">
                 <label v-for="(role,i) in [label('A · опорная','A · reference'),label('B · изменяемая','B · edited')]" :key="role">{{ role }}<select v-model="surfaceInputs[i]" :aria-label="role"><option v-for="item in document.curves" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>

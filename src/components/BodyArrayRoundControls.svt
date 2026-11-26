@@ -6,6 +6,8 @@ import type { SolidFullRoundAction } from '../kernel/solidFullRound'
 // Full Round, instance array and live array fields load on first use so they stay out of the modeler chunk.
 // The fields edit the shared reactive command options in place, as the inline template did.
 const props = defineProps<{
+  canPickFace?: boolean
+  selectedSlot?: string | null
   op: string
   advanced: Record<string, any>
   locale: string
@@ -13,7 +15,7 @@ const props = defineProps<{
   hasLivePattern: boolean
   errorField: string
 }>()
-const emit = defineEmits<{ 'update:advanced': [{ fullRoundAction: SolidFullRoundAction }]; validity: [string, boolean] }>()
+const emit = defineEmits<{ 'pick-face': [key: 'fullRoundFaceA'|'fullRoundFaceB'|'fullRoundFaceC']; 'update:advanced': [{ fullRoundAction: SolidFullRoundAction }]; validity: [string, boolean] }>()
 const label = (ru: string, en: string) => (props.locale === 'ru' ? ru : en)
 </script>
 <template>
@@ -21,7 +23,7 @@ const label = (ru: string, en: string) => (props.locale === 'ru' ? ru : en)
     <label>{{ label('Сегменты отображения','Display segments') }}<input v-model.number="advanced.fullRoundSegments" data-field="fullRoundSegments" type="number" min="1" max="32" step="1" :aria-label="label('Сегменты отображения','Display segments')"></label>
     <div v-if="selectedBody?.exactFullRound" class="segmented" role="radiogroup" data-full-round-history :aria-label="label('История скругления','Full Round history')"><button v-for="(name,value) in {undo:label('Шаг назад','Step back'),redo:label('Шаг вперёд','Step forward')}" :key="value" type="button" role="radio" :aria-checked="advanced.fullRoundAction===value" :disabled="value==='undo'?!canUndoFullRound(selectedBody):!canRedoFullRound(selectedBody)" :data-mode="value" @click="emit('update:advanced',{fullRoundAction:value})">{{ name }}</button></div>
     <template v-else>
-      <label v-for="(key,i) in (['fullRoundFaceA','fullRoundFaceB','fullRoundFaceC'] as const)" :key="key">{{ label('Грань ','Face ')+(i+1) }}<input v-model.number="advanced[key]" :data-field="key" type="number" min="0" step="1" :aria-label="label('Грань ','Face ')+(i+1)"></label>
+      <div v-for="(key,i) in (['fullRoundFaceA','fullRoundFaceB','fullRoundFaceC'] as const)" :key="key"><label>{{ label('Грань ','Face ')+(i+1) }}<input v-model.number="advanced[key]" :data-field="key" type="number" min="0" step="1" :aria-label="label('Грань ','Face ')+(i+1)"></label><button type="button" :disabled="!canPickFace" :aria-pressed="selectedSlot===key" :aria-label="label('Выбрать в сцене грань ','Pick face in scene ')+(i+1)" @click="emit('pick-face',key)">{{ label('Выбрать в сцене','Pick in scene') }}</button></div>
     </template>
     <small>{{ selectedBody?.exactFullRound?label('Шаги нативной истории скругления. Undo приложения отменяет и этот шаг.','Steps through the native Full Round history. App Undo also reverts this step.'):label('Три разные исходные грани тела выдавливания: две боковые и средняя. Точное тело строит и проверяет ядро; отображается сетка, её погрешность не сертифицирована.','Three distinct original faces of an extrusion body: two sides and the middle face. The kernel builds and proves the exact body; the display mesh error is not certified.') }}</small>
   </template>
