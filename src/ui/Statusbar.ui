@@ -4,6 +4,7 @@ component Statusbar {
         class: "statusbar"; ariaLabel: state.statusAriaLabel; gap: tokens.gap;
         Span { class: "status-item"; StatusDot { class: state.gpuDotClass; } Text { text: state.backendLabel; } }
         Text { class: "kernel-badge"; text: "Manifold · Forma"; }
+        Slot { name: "solidStatus"; }
         if state.showSortedTransparency { Text { text: state.transparencySortedLabel; } }
         if state.showPersistence { Text { text: state.persistenceLabel; } }
         if state.conversionPending {
@@ -11,6 +12,7 @@ component Statusbar {
             ProgressBar { max: state.conversionMax; value: state.conversionValue; ariaLabel: state.conversionLabel; }
             Button { text: state.cancelLabel; clicked -> actions.cancelConversion(); }
         }
-        Text { class: "status-hint"; text: state.hintLabel; }
+        Slot { name: "solidHint"; }
+        if state.showDefaultHint { Text { class: "status-hint"; text: state.hintLabel; } }
     }
 }

@@ -8,19 +8,23 @@ import type { CallNode, Value } from './openscadCompiler'
 import {
   bboxOfPoly,
   clampMaxSegsForPanel,
-  clipToBox,
+  clipCellsAroundNotches,
+  clipCellsAgainstClipOut,
+  clipOverhangRoof,
   clipToInnerCavity,
   deterministicWallMaxSegs,
   emitCoupledVoronoiFloor,
   finalizeWallCell,
+  finalizeWallCells,
   generateTrabecularCells,
   overlapsKeepOut,
   roundVoronoiCell,
   sanitizeAndCCW,
   signedArea,
-  survivesClipOut,
+  warpPointUnderNotches,
   type CoupleWallsSpec,
   type Pt,
+  type RimNotchSpec,
 } from './trabecularLattice'
 
 type ViewerVoronoiPattern = VoronoiPattern | 'trabecular'
@@ -70,6 +74,24 @@ function parseRectList(
       return [v[0]!, v[1]!, v[2]!, v[3]!] as const
     })
     .filter(r => Math.abs(r[2] - r[0]) > 1e-6 && Math.abs(r[3] - r[1]) > 1e-6)
+}
+
+function parseNotchList(node: CallNode, name: string, ctx: EvalContext): RimNotchSpec[] {
+  const raw = arg(node, name, -1, [], ctx)
+  if (!Array.isArray(raw)) evaluationError(ctx, node.p, `viewer_voronoi ${name} must be a list of notches`)
+  return raw
+    .map(entry => {
+      const v = vectorValue(entry, ctx, node.p, `viewer_voronoi ${name} entry`)
+      if (v.length < 5) evaluationError(ctx, node.p, `Each ${name} notch needs [uCenter, topY, nw, nd, pad]`)
+      return {
+        uCenter: v[0]!,
+        topY: v[1]!,
+        nw: v[2]!,
+        nd: v[3]!,
+        pad: v[4]!,
+      }
+    })
+    .filter(n => n.nw > 1e-6 && n.nd > 1e-6 && n.pad >= 0)
 }
 
 function parseCoupleWalls(node: CallNode, ctx: EvalContext): CoupleWallsSpec | undefined {
@@ -502,6 +524,7 @@ export function evalViewerVoronoi(node: CallNode, ctx: EvalContext, color: RGBA)
   finiteNumber(arg(node, 'fold_span', -1, 0, ctx), ctx, node.p, 'viewer_voronoi fold_span')
   const keepOut = parseRectList(node, 'keep_out', ctx)
   const clipOut = parseRectList(node, 'clip_out', ctx)
+  const notches = parseNotchList(node, 'notches', ctx)
   const coupleWalls = parseCoupleWalls(node, ctx)
 
   let outCells: Pt[][]
@@ -520,6 +543,7 @@ export function evalViewerVoronoi(node: CallNode, ctx: EvalContext, color: RGBA)
       frame,
       radius,
       keepOut,
+      notches,
       seamOffset,
       seamDir,
       perimeter,
@@ -580,9 +604,12 @@ export function evalViewerVoronoi(node: CallNode, ctx: EvalContext, color: RGBA)
         )
         outCells = []
         for (const entry of selected) {
-          const mapped: Pt[] = entry.poly.map(([sx, sy]) => [minPt[0] + (sx - seamOffset) * seamDir, sy])
+          const mapped: Pt[] = entry.poly.map(([sx, sy]) => {
+            const lx = minPt[0] + (sx - seamOffset) * seamDir
+            return notches.length > 0 ? warpPointUnderNotches(lx, sy, minPt[1], maxPt[1], notches) : [lx, sy]
+          })
           const localPoly = sanitizeAndCCW(mapped)
-          const finalized = finalizeWallCell(localPoly, {
+          for (const finalized of finalizeWallCells(localPoly, {
             min: minPt,
             max: maxPt,
             rib,
@@ -592,11 +619,13 @@ export function evalViewerVoronoi(node: CallNode, ctx: EvalContext, color: RGBA)
             radius,
             maxSegs,
             keepOut,
+            notches,
             openLeft,
             openRight,
             openBottom,
-          })
-          if (finalized) outCells.push(finalized)
+          })) {
+            outCells.push(finalized)
+          }
         }
       } else {
         const cells = kernelCall(ctx, node.p, () =>
@@ -618,19 +647,48 @@ export function evalViewerVoronoi(node: CallNode, ctx: EvalContext, color: RGBA)
             maxSites: Math.trunc(maxSites),
           }),
         )
-        const totalCorners = radius > 1e-4 ? cells.reduce((sum, cellPoly) => sum + cellPoly.length, 0) : 0
+        const roofLimit = overhang > 0 ? overhang : 45
+        const filteredCells =
+          notches.length > 0
+            ? cells.flatMap(cellPoly => {
+                const warped = cellPoly.map(([px, py]) => warpPointUnderNotches(px, py, minPt[1], maxPt[1], notches))
+                const items = clipCellsAroundNotches(warped, notches, rib, roofLimit)
+                const out: Array<{ poly: Pt[]; effOverhang: number }> = []
+                for (const item of items) {
+                  let p = item.poly
+                  const effOverhang = overhang > 0 ? overhang : item.touchedNotch ? 45 : 0
+                  if (overhang > 0) {
+                    p = clipOverhangRoof(p, overhang)
+                    if (p.length < 3) continue
+                  }
+                  const bb = bboxOfPoly(p)
+                  const minFactor = item.touchedNotch ? 1.2 : 1.35
+                  const areaFactor = item.touchedNotch ? 0.8 : 0.9
+                  if (bb.width < rib * minFactor || bb.height < rib * minFactor || Math.abs(signedArea(p)) < rib * rib * areaFactor) {
+                    continue
+                  }
+                  out.push({ poly: p, effOverhang })
+                }
+                return out
+              })
+            : cells.map(poly => ({ poly, effOverhang: overhang }))
+        const totalCorners = radius > 1e-4 ? filteredCells.reduce((sum, item) => sum + item.poly.length, 0) : 0
         const baseMaxSegs = totalCorners > 0 ? Math.max(3, Math.min(12, Math.floor(2000 / totalCorners))) : 12
-        const maxSegs = clampMaxSegsForPanel(cells, baseMaxSegs)
-        outCells = radius > 1e-4 ? cells.map(cellPoly => roundVoronoiCell(cellPoly, radius, overhang, maxSegs)) : cells
+        const maxSegs = clampMaxSegsForPanel(
+          filteredCells.map(item => item.poly),
+          baseMaxSegs,
+        )
+        outCells =
+          radius > 1e-4
+            ? filteredCells.map(item => roundVoronoiCell(item.poly, radius, item.effOverhang, maxSegs))
+            : filteredCells.map(item => item.poly)
       }
     }
   }
 
   if (clipOut.length > 0) {
-    const checkRegion = coupleWalls && modeRaw === 'radial'
-    outCells = outCells.filter(poly =>
-      survivesClipOut(checkRegion ? clipToBox(poly, minPt, maxPt) : poly, clipOut, rib),
-    )
+    const bounds = coupleWalls && modeRaw === 'radial' ? { min: minPt, max: maxPt } : undefined
+    outCells = clipCellsAgainstClipOut(outCells, clipOut, rib, radius, bounds)
   }
   if (outCells.length === 0) return []
   return [

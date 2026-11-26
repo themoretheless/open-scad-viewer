@@ -28,7 +28,7 @@ import CommandActions from '../components/CommandActions.svt'
 import { workbenchCssVars, workbenchLayout } from '../ui/workbenchLayout'
 import { DirectInputError, presentKernelError } from '../i18n/kernelErrors'
 import { invalidSubshapeTriangles } from './directModeler/invalidSubshape'
-import { resolveSelectionState, SELECTION_STATES, SELECTION_STATE_ORDER, selectionStateLabel, type SelectionState } from '../ui/selectionStates'
+import { resolveSelectionState, SELECTION_STATES, selectionStateLabel, type SelectionState } from '../ui/selectionStates'
 import { connectedEdgeChain } from '../app/edgeSelection'
 import CadQuantityInput from '../components/CadQuantityInput.svt'
 import RunoutControls from '../components/RunoutControls.svt'
@@ -2611,6 +2611,19 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
     appliedSeeds.add(seed)
   })
 }, {immediate: true})
+const hasTopbarSlot = computed(() => !props.embedded && typeof globalThis.document !== 'undefined' && Boolean(globalThis.document.getElementById('solid-topbar-slot')))
+const hasStatusbarSlot = computed(() => !props.embedded && typeof globalThis.document !== 'undefined' && Boolean(globalThis.document.getElementById('solid-statusbar-slot')))
+const hasStatusHintSlot = computed(() => !props.embedded && typeof globalThis.document !== 'undefined' && Boolean(globalThis.document.getElementById('solid-status-hint-slot')))
+const focusedInputHint = computed(() => {
+  if (inputMode.value === 'touch') {
+    return mode.value === '2d'
+      ? label('2D · Два пальца: масштаб и перенос · Навигация: двигать 2D', '2D · Two fingers: zoom & pan · Navigate: pan 2D')
+      : label('3D · Два пальца: масштаб и перенос · Навигация: вращать 3D', '3D · Two fingers: zoom & pan · Navigate: orbit 3D')
+  }
+  return mode.value === '2d'
+    ? label('2D · ЛКМ: рисовать / выбор · СКМ или Shift: перенос · Колесо: масштаб', '2D · Left drag: draw / select · Middle drag or Shift: pan · Wheel: zoom')
+    : label('3D · ЛКМ: выбор / вращение · СКМ или Shift: перенос · Колесо: масштаб', '3D · Left drag: select / orbit · Middle drag or Shift: pan · Wheel: zoom')
+})
 </script>
 <template>
   <section v-show="open" ref="workspace" class="direct-workspace" :class="{ embedded, 'touch-mode': inputMode === 'touch', 'compact-workspace': compactWorkspace, 'dock-stacked': dockStacked }" :style="layoutVars" tabindex="-1" :aria-label="label('Solid — CAD-лепка', 'Solid — CAD sculpt')" @keydown.stop="keydown" @dragstart.prevent>
@@ -2620,13 +2633,38 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
       <button v-if="embedded" class="back" @click="emit('close')">← {{ label('Code', 'Code') }}</button>
       <strong>{{ label('Solid', 'Solid') }}</strong>
       <span class="subtle">{{ label('Plasticity-like CAD', 'Plasticity-like CAD') }}</span>
-      <div class="history-tools"><button :disabled="!undoable || historyPending" @click="undo()" :title="label('Отменить · Ctrl/⌘ Z', 'Undo · Ctrl/⌘ Z')">↶</button><button :disabled="!redoable || historyPending" @click="undo(true)" :title="label('Повторить · Ctrl/⌘ Shift Z', 'Redo · Ctrl/⌘ Shift Z')">↷</button></div>
       <button class="input-mode-toggle" :aria-pressed="inputMode === 'touch'" :title="label('Переключить управление: тач / мышь', 'Switch controls: touch / mouse')" @click="toggleInputMode">{{ inputMode === 'touch' ? label('Тач', 'Touch') : label('Мышь', 'Mouse') }}</button>
       <button v-if="inputMode === 'touch'" :aria-pressed="touchNavigate" @click="toggleTouchNavigation">{{ label('Навигация', 'Navigate') }}</button>
       <button :aria-pressed="compactWorkspace" @click="compactWorkspace = !compactWorkspace">{{ compactWorkspace ? label('Инструменты', 'Tools') : label('Больше места', 'More space') }}</button>
       <button class="create-toggle" :aria-pressed="createOpen" :aria-expanded="createOpen" :title="label('Фигуры и примитивы', 'Shapes and primitives')" @click="createOpen = !createOpen">{{ label('Создать', 'Create') }}</button>
-      <span class="ws-count" aria-live="polite">{{ label('Выбрано', 'Selected') }}: {{ selectedIds.length }}</span>
-      <button @click="showHelp = !showHelp" title="Keyboard shortcuts">?</button>
+      <span class="tool-divider" aria-hidden="true"></span>
+      <div class="workspace-state" aria-live="polite">
+        <label>{{ label('Создавать в','Create in') }} <select v-model="activeGroup" :aria-label="label('Активная группа','Active group')"><option value="">{{ label('Без группы','Ungrouped') }}</option><option v-for="section in bodySections.filter(s=>s.name)" :key="section.key" :value="section.name!">{{ section.name }}</option></select></label>
+        <button :disabled="!selectedIds.length||directTransformPending" @click="moveSelectionToGroup">{{ label('Перенести выбор', 'Move selection to group') }}</button>
+        <button :disabled="directTransformPending" @click="addEmptyGroup">{{ label('Новая группа','New empty group') }}</button>
+        <button v-if="hiddenIds.length" @click="hiddenIds=[]">{{ label('Показать всё','Show all objects') }} ({{ hiddenIds.length }})</button>
+        <span v-if="subtract">{{ label('A — основа · B — вырез', 'A — target · B — cutter') }}</span>
+        <label v-if="pickMode==='edge' && selectedBody">{{ label('Ребро','Edge') }} <select :value="edgeIndex" :aria-label="label('Выбрать ребро','Select edge')" @change="setPickedEdge(Number(($event.target as HTMLSelectElement).value))" @keydown="edgeSelectionKey"><option :value="-1">—</option><option v-for="edge in featureEdges" :key="edge.i" :value="edge.i">{{ edge.i+1 }}</option></select></label>
+        <span v-if="edgeIndexes.length">{{ label('Рёбра','Edges') }}: {{ edgeIndexes.length }}</span>
+        <template v-if="pickMode==='edge' && selectedBody">
+          <select v-model.number="additionalEdgeIndex" :aria-label="label('Дополнительное ребро','Additional edge')"><option :value="-1">—</option><option v-for="edge in featureEdges" :key="edge.i" :value="edge.i">{{ edge.i+1 }}</option></select>
+          <button :disabled="additionalEdgeIndex<0 || !featureEdges.some(edge=>edge.i===additionalEdgeIndex)" @click="addPickedEdge">{{ label('Добавить ребро','Add edge') }}</button>
+        </template>
+        <span v-if="dragConstraint">{{ label('Ограничение','Constraint') }}: {{ dragConstraint }} · Esc {{ label('отмена','cancel') }}</span>
+        <span v-else-if="advancedOp==='split' || advancedOp==='transform'">{{ label('Ось','Axis') }}: {{ advanced.axis.toUpperCase() }}</span>
+        <span v-else-if="operation==='revolve'">{{ label('Ось эскиза','Sketch axis') }}: {{ revolveAxis.toUpperCase() }}</span>
+        <button :disabled="!!repeatReason" :title="repeatReason || repeatEntry?.label" @click="repeatCommand">{{ label('Повтор · Shift R', 'Repeat · Shift R') }}</button>
+        <button :aria-pressed="snap" @click="snap = !snap">{{ label('Привязки', 'Snapping') }}: {{ snap ? label('вкл', 'on') : label('выкл', 'off') }}</button>
+        <button :disabled="!isolatedBodyIds.length && !selectedBody" :aria-pressed="!!isolatedBodyIds.length" @click="toggleBodyIsolation">{{ isolatedBodyIds.length ? label('Выйти из изоляции', 'Exit isolation') : label('Изолировать тела', 'Isolate bodies') }}</button>
+        <button v-if="canIsolateDeeper" @click="isolateDeeper">{{ label('Изолировать внутри', 'Isolate within') }}</button>
+      </div>
+      <Teleport to="#solid-statusbar-slot" :disabled="!open || !hasStatusbarSlot">
+        <span>{{ label('Плоскость', 'Plane') }}: {{ workplaneBodyId ? label('на грани', 'on face') : samePlane(activePlane, xyPlane()) ? 'XY' : label('пользовательская', 'custom') }}</span>
+        <span class="ws-count" aria-live="polite">{{ label('Выбрано', 'Selected') }}: {{ selectedIds.length }}</span>
+        <span v-if="selectedGroup">{{ label('Группа выбора', 'Selection group') }}: {{ selectedGroup }}</span>
+        <span v-if="lockedIds.length">{{ label('Заблокировано','Locked') }}: {{ lockedIds.length }}</span>
+        <small v-if="isolationStack.length > 1" aria-live="polite">{{ label('Уровень изоляции: ', 'Isolation level: ') + isolationStack.length }}</small>
+      </Teleport>
       <button class="command-search" :title="label('Поиск команд · Ctrl/⌘ K', 'Search commands · Ctrl/⌘ K')" @click="paletteOpen = true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>{{ label('Команда…', 'Command…') }}</span><kbd>Ctrl K</kbd></button>
       <span v-if="sketchSnapPending" role="status" aria-label="sketch-snap-preparation">{{ label('Готовлю привязки эскизов…','Preparing sketch snaps…') }} <button @click="cancelSketchSnaps">Esc</button></span>
       <button v-if="sketchSnapsNeedRetry" @click="refreshSketchSnaps">{{ label('Обновить привязки эскизов','Refresh sketch snaps') }}</button>
@@ -2660,12 +2698,14 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
         {{ (historyMode==='import' || historyMode==='export') && meshImportStatus ? meshImportStatus : historyMode==='import'?label('Проверяю импорт…','Checking import…'):historyMode==='export'?label('Подготовка экспорта…','Preparing export…'):historyMode==='shared'?label('Загружаю общую версию…','Loading shared version…'):label('Восстанавливаю историю…','Restoring history…') }}
         <button @click="cancelHistoryRestore">Esc</button>
       </span>
-      <span class="save-status" :class="{ error: saveError }" role="status" :title="savePending ? label('Сохраняю…','Saving…') : saveError ? label('Не сохранено', 'Unsaved') : label('Сохранено в браузере', 'Saved in browser')" :aria-label="savePending ? label('Сохраняю…','Saving…') : saveError ? label('Не сохранено', 'Unsaved') : label('Сохранено в браузере', 'Saved in browser')">
-        <span v-if="savePending">…</span>
-        <svg v-else-if="saveError" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5M12 17h.01"/><path d="M10.3 3.9 2.5 18a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
-        <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 8.5 3.8 3.8 0 0 1 17.5 18z"/><path d="m9 13 2 2 4-4"/></svg>
-      </span>
-      <details class="file-menu" @keydown.esc="closeFileMenu" @toggle="sourceWallFileMenuToggle"><summary :title="label('Файл', 'File')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span>{{ label('Файл', 'File') }}</span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div>
+      <Teleport to="#solid-topbar-slot" :disabled="!open || !hasTopbarSlot">
+        <div class="history-tools"><button :disabled="!undoable || historyPending" @click="undo()" :title="label('Отменить · Ctrl/⌘ Z', 'Undo · Ctrl/⌘ Z')">↶</button><button :disabled="!redoable || historyPending" @click="undo(true)" :title="label('Повторить · Ctrl/⌘ Shift Z', 'Redo · Ctrl/⌘ Shift Z')">↷</button></div>
+        <span class="save-status" :class="{ error: saveError }" role="status" :title="savePending ? label('Сохраняю…','Saving…') : saveError ? label('Не сохранено', 'Unsaved') : label('Сохранено в браузере', 'Saved in browser')" :aria-label="savePending ? label('Сохраняю…','Saving…') : saveError ? label('Не сохранено', 'Unsaved') : label('Сохранено в браузере', 'Saved in browser')">
+          <span v-if="savePending">…</span>
+          <svg v-else-if="saveError" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5M12 17h.01"/><path d="M10.3 3.9 2.5 18a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+          <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 8.5 3.8 3.8 0 0 1 17.5 18z"/><path d="m9 13 2 2 4-4"/></svg>
+        </span>
+        <details class="file-menu" @keydown.esc="closeFileMenu" @toggle="sourceWallFileMenuToggle"><summary :title="label('Файл', 'File')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span>{{ label('Файл', 'File') }}</span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div>
         <button type="button" @click="openNewGroupFromMenu">{{ label('Новая группа из кода', 'New group from source') }}</button>
         <button :disabled="restoringDraft || pendingBodyAppends > 0" @click="downloadProject">{{ label('Скачать проект JSON', 'Download JSON project') }}</button>
         <label class="file-units">{{ label('Единицы документа', 'Document units') }}<select data-testid="document-units" :value="documentUnit(document)" :disabled="restoringDraft || historyPending" :aria-label="label('Единицы документа', 'Document units')" @change="setDocumentUnits(($event.target as HTMLSelectElement).value)"><option v-for="unit in DOCUMENT_LENGTH_UNITS" :key="unit" :value="unit">{{ label(UNIT_LABELS[unit][0], UNIT_LABELS[unit][1]) }}</option></select></label>
@@ -2764,6 +2804,8 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
         <button :disabled="!document.bodies.length || !canAppend" @click="appendBodies">{{ embedded ? label('Bake в код', 'Bake into code') : label('Bake в Code (append)', 'Bake into Code (append)') }}</button>
         <button :disabled="!document.bodies.length" @click="sendToMesh">{{ label('Открыть в Mesh', 'Open in Mesh') }}</button>
       </div></details>
+        <button @click="showHelp = !showHelp" title="Keyboard shortcuts">?</button>
+      </Teleport>
     </header>
     <div v-show="createOpen || canExtrudeSketch || choosingSketchFace" class="sketch-start-bar" :aria-label="label('От плоской фигуры к объёму', 'From a flat shape to a solid')">
       <strong>{{ label('Плоские фигуры', 'Flat shapes') }}</strong>
@@ -2790,32 +2832,6 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
       <button type="button" :title="label('Импорт сетки как тело', 'Import mesh as body')" @click="stlInput?.click()">{{ label('Импорт сетки', 'Import mesh') }}</button>
       <button v-if="embedded" :disabled="!canAppend" @click="appendBodies">{{ label('Применить в код (bake)','Apply to code') }}</button>
       <span class="subtle">{{ label('Solid хранит свой документ; bake в .scad — только по кнопке.','Solid keeps its own document; bake to .scad is explicit.') }}</span>
-    </div>
-    <div class="workspace-state" aria-live="polite">
-      <label>{{ label('Создавать в','Create in') }} <select v-model="activeGroup" :aria-label="label('Активная группа','Active group')"><option value="">{{ label('Без группы','Ungrouped') }}</option><option v-for="section in bodySections.filter(s=>s.name)" :key="section.key" :value="section.name!">{{ section.name }}</option></select></label>
-      <button :disabled="!selectedIds.length||directTransformPending" @click="moveSelectionToGroup">{{ label('Перенести выбор', 'Move selection to group') }}</button>
-      <button :disabled="directTransformPending" @click="addEmptyGroup">{{ label('Новая группа','New empty group') }}</button>
-      <button v-if="hiddenIds.length" @click="hiddenIds=[]">{{ label('Показать всё','Show all objects') }} ({{ hiddenIds.length }})</button>
-      <span v-if="lockedIds.length">{{ label('Заблокировано','Locked') }}: {{ lockedIds.length }}</span>
-      <span v-if="subtract">{{ label('A — основа · B — вырез', 'A — target · B — cutter') }}</span>
-      <label v-if="pickMode==='edge' && selectedBody">{{ label('Ребро','Edge') }} <select :value="edgeIndex" :aria-label="label('Выбрать ребро','Select edge')" @change="setPickedEdge(Number(($event.target as HTMLSelectElement).value))" @keydown="edgeSelectionKey"><option :value="-1">—</option><option v-for="edge in featureEdges" :key="edge.i" :value="edge.i">{{ edge.i+1 }}</option></select></label>
-      <span v-if="edgeIndexes.length">{{ label('Рёбра','Edges') }}: {{ edgeIndexes.length }}</span>
-      <template v-if="pickMode==='edge' && selectedBody">
-        <select v-model.number="additionalEdgeIndex" :aria-label="label('Дополнительное ребро','Additional edge')"><option :value="-1">—</option><option v-for="edge in featureEdges" :key="edge.i" :value="edge.i">{{ edge.i+1 }}</option></select>
-        <button :disabled="additionalEdgeIndex<0 || !featureEdges.some(edge=>edge.i===additionalEdgeIndex)" @click="addPickedEdge">{{ label('Добавить ребро','Add edge') }}</button>
-      </template>
-      <span v-if="dragConstraint">{{ label('Ограничение','Constraint') }}: {{ dragConstraint }} · Esc {{ label('отмена','cancel') }}</span>
-      <span v-else-if="advancedOp==='split' || advancedOp==='transform'">{{ label('Ось','Axis') }}: {{ advanced.axis.toUpperCase() }}</span>
-      <span v-else-if="operation==='revolve'">{{ label('Ось эскиза','Sketch axis') }}: {{ revolveAxis.toUpperCase() }}</span>
-      <button :disabled="!!repeatReason" :title="repeatReason || repeatEntry?.label" @click="repeatCommand">{{ label('Повтор · Shift R', 'Repeat · Shift R') }}</button>
-      <button :aria-pressed="snap" @click="snap = !snap">{{ label('Привязки', 'Snapping') }}: {{ snap ? label('вкл', 'on') : label('выкл', 'off') }}</button>
-      <span>{{ label('Плоскость', 'Plane') }}: {{ workplaneBodyId ? label('на грани', 'on face') : samePlane(activePlane, xyPlane()) ? 'XY' : label('пользовательская', 'custom') }}</span>
-      <button :disabled="!isolatedBodyIds.length && !selectedBody" :aria-pressed="!!isolatedBodyIds.length" @click="toggleBodyIsolation">{{ isolatedBodyIds.length ? label('Выйти из изоляции', 'Exit isolation') : label('Изолировать тела', 'Isolate bodies') }}</button>
-      <button v-if="canIsolateDeeper" @click="isolateDeeper">{{ label('Изолировать внутри', 'Isolate within') }}</button>
-      <small v-if="isolationStack.length > 1" aria-live="polite">{{ label('Уровень изоляции: ', 'Isolation level: ') + isolationStack.length }}</small>
-      <span>{{ label('Выбрано', 'Selected') }}: {{ selectedIds.length }}</span>
-      <span v-if="selectedGroup">{{ label('Группа выбора', 'Selection group') }}: {{ selectedGroup }}</span>
-      <span class="state-legend" :aria-label="label('Состояния выбора','Selection states')"><span v-for="state in SELECTION_STATE_ORDER" :key="state" class="state-chip" :data-sel-state="state"><span class="sel-state-mark" aria-hidden="true">{{ SELECTION_STATES[state].glyph }}</span>{{ selectionStateLabel(state, locale) }}</span></span>
     </div>
     <div v-if="commandActive" class="command-guidance" :class="{ failed: commandFailure, 'runout-guidance': advancedOp==='nurbs-runout' }" :style="advancedOp==='nurbs-runout'?{'--runout-dock-width':(dockOpen?344:46)+'px'}:undefined" role="status">
       <strong>{{ commandFailure ? label('! Ошибка построения', '! Build error') : booleanPending ? (booleanKind==='minkowski3d'?label('Сумма Минковского','Minkowski sum'):'Boolean') : label('Предпросмотр операции', 'Operation preview') }}</strong>
@@ -3687,7 +3703,9 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
       <span v-if="tool==='slot'">{{ label('Потяните от центра одного торца к другому. Esc — отмена.','Drag between the two end-cap centers. Esc cancels.') }}</span><template v-if="tool === 'polyline' && draft.length"><button @click="undoDraftPoint">{{ label('Убрать точку · Backspace','Undo point · Backspace') }}</button><span>{{ draft.length }} {{ label('точек', 'points') }}</span><button :disabled="draft.length < 3" @click="finish(true)">{{ label('Замкнуть контур', 'Close contour') }}</button><button :disabled="draft.length < 2" @click="finish(false)">{{ label('Завершить линию', 'Finish line') }}</button><button @click="cancelGesture">Esc</button></template>
     </footer>
     <CommandPalette v-if="paletteOpen" :open="paletteOpen" :commands="solidCommands" @close="paletteOpen = false" @execute="executeSolidCommand" />
-    <div class="input-hint" role="status">{{ inputMode === 'touch' ? label('Два пальца: масштаб и перенос · Навигация: одним пальцем вращать 3D / двигать 2D', 'Two fingers: zoom and pan · Navigate: one finger orbits 3D / pans 2D') : label('ЛКМ: выбор / вращение 3D · СКМ или Shift: перенос · Колесо: масштаб', 'Left drag: select / orbit 3D · Middle drag or Shift: pan · Wheel: zoom') }}</div>
+    <Teleport to="#solid-status-hint-slot" :disabled="!open || !hasStatusHintSlot">
+      <span :class="{ 'input-hint': !open || !hasStatusHintSlot }" role="status">{{ focusedInputHint }}</span>
+    </Teleport>
     <div v-if="showHelp" class="help-card"><p>{{ label('Грани: выберите поверхность, затем тяните её или жёлтую ручку. Ctrl/⌘ + клик выбирает несколько открытых граней для Shell. Для фаски и скругления включите «Рёбра».','Faces: select a surface, then drag it or its yellow handle. Ctrl/⌘ click selects multiple Shell openings. Switch to Edges for chamfers and fillets.') }}</p><p>{{ label('Shift + клик и «Рамка» выделяют несколько объектов. Манипулятор двигает, вращает и масштабирует весь выбор. У окружностей и дуг есть ручки центра, радиуса и концов дуги.','Shift click and Box select select multiple objects. The gizmo moves, rotates and scales the whole selection. Circles and arcs have center, radius and arc endpoint handles.') }}</p><strong>{{ label('Управление', 'Controls') }}</strong><p>{{ label('2D: тяните фигуру или вершину. Alt временно отключает привязку. Ломаная замыкается кликом по первой точке.', '2D: drag shapes or vertices. Alt bypasses snapping. Close a polyline by clicking its first point.') }}</p><p>{{ label('3D: тяните для вращения; G включает перемещение тела. ПКМ всегда вращает. Shift или средняя кнопка — панорама. Колесо — масштаб.', '3D: drag to orbit; G enables body movement. Right drag always orbits. Shift or middle drag pans. Wheel zooms.') }}</p><p>{{ label('E — предпросмотр выдавливания; зелёная ручка меняет высоту. Enter подтверждает, Escape отменяет. Ctrl/⌘ Z — отмена, Ctrl/⌘ Shift Z — повтор.', 'E previews extrusion; the green handle changes height. Enter applies, Escape cancels. Ctrl/⌘ Z undoes; Ctrl/⌘ Shift Z redoes.') }}</p><button @click="showHelp = false">{{ label('Понятно', 'Got it') }}</button></div>
     <div v-if="polygonView.limited" class="notice-bar" role="status" aria-label="transparency-limit">{{ label('Прозрачность приблизительная. Скройте часть сцены.','Transparency is approximate. Hide some objects.') }}</div>
     <div v-if="gpuRetryVisible || gpuInitializing" class="notice-bar" role="status" aria-label="gpu-recovery"><span>{{ gpuInitializing ? label('Восстанавливаю WebGPU…','Restoring WebGPU…') : gpuFailureNotice }}</span><button v-if="gpuRetryVisible" type="button" :disabled="gpuInitializing" @click="retryGpuLayer">{{ label('Повторить WebGPU','Retry WebGPU') }}</button></div>

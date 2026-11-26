@@ -13,6 +13,7 @@ import {
 import {
   generateSkadisVoronoiBox,
   SKADIS_VORONOI_BOX_DEFAULTS,
+  SKADIS_VORONOI_PRESETS,
   type SkadisVoronoiBoxParams,
 } from '../src/app/skadisVoronoiBox'
 
@@ -77,6 +78,34 @@ function auditOverhangs(
   return { worst, criticalWorst, excessArea }
 }
 
+function isFrontFaceSolidAt(
+  meshes: Awaited<ReturnType<typeof engine.buildSource>>['result']['meshes'],
+  depth: number,
+  px: number,
+  pz: number,
+): boolean {
+  for (const m of meshes) {
+    const v = m.vertices
+    for (let i = 0; i < m.indices.length; i += 3) {
+      const a = m.indices[i]! * 6
+      const b = m.indices[i + 1]! * 6
+      const c = m.indices[i + 2]! * 6
+      if (Math.min(v[a + 1]!, v[b + 1]!, v[c + 1]!) <= depth - 0.05) continue
+      const ax = v[a]!
+      const az = v[a + 2]!
+      const bx = v[b]!
+      const bz = v[b + 2]!
+      const cx = v[c]!
+      const cz = v[c + 2]!
+      const d1 = (px - bx) * (az - bz) - (ax - bx) * (pz - bz)
+      const d2 = (px - cx) * (bz - cz) - (bx - cx) * (pz - cz)
+      const d3 = (px - ax) * (cz - az) - (cx - ax) * (pz - az)
+      if (!((d1 < -1e-4 || d2 < -1e-4 || d3 < -1e-4) && (d1 > 1e-4 || d2 > 1e-4 || d3 > 1e-4))) return true
+    }
+  }
+  return false
+}
+
 describe('unified SKADIS + Voronoi box mechanism', () => {
   beforeAll(async () => {
     await engine.initializeSource('cube(1);', request)
@@ -136,6 +165,62 @@ describe('unified SKADIS + Voronoi box mechanism', () => {
       expect(insideKeepOut).toBe(false)
     }
     expect(generateVoronoiCells({ ...base, min: [0, 0], max: [8, 70], frame: 3.5 })).toEqual([])
+
+    const trabecularSharp = generateTrabecularCells({
+      min: [0, 0],
+      max: [100, 75],
+      cell: 12,
+      rib: 2.4,
+      seed: 1,
+      jitter: 0.7,
+      overhang: 45,
+      gradient: 1,
+      gradientMode: 'vertical',
+      slope: 0,
+      frame: 0,
+      radius: 0,
+      keepOut: [],
+      seamOffset: 0,
+      seamDir: 1,
+      perimeter: 0,
+      openLeft: false,
+      openRight: false,
+    })
+    const trabecularGothic = generateTrabecularCells({
+      min: [0, 0],
+      max: [100, 75],
+      cell: 12,
+      rib: 2.4,
+      seed: 1,
+      jitter: 0.7,
+      overhang: 45,
+      gradient: 1,
+      gradientMode: 'vertical',
+      slope: 0,
+      frame: 0,
+      radius: 2,
+      keepOut: [],
+      seamOffset: 0,
+      seamDir: 1,
+      perimeter: 0,
+      openLeft: false,
+      openRight: false,
+    })
+    expect(trabecularGothic.length).toBeGreaterThan(0)
+    const sharpVerts = trabecularSharp.reduce((sum, p) => sum + p.length, 0)
+    const gothicVerts = trabecularGothic.reduce((sum, p) => sum + p.length, 0)
+    expect(gothicVerts).toBeGreaterThan(sharpVerts * 2)
+    const sin45 = Math.sin(((45 + 0.1) * Math.PI) / 180)
+    for (const poly of trabecularGothic) {
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i]!
+        const b = poly[(i + 1) % poly.length]!
+        const dx = b[0] - a[0]
+        const dy = b[1] - a[1]
+        const len = Math.hypot(dx, dy)
+        if (len > 0.4) expect(-dx / len).toBeLessThanOrEqual(sin45)
+      }
+    }
   })
 
   it('supports native OpenSCAD viewer_voronoi() extrusion and handles empty domains cleanly', async () => {
@@ -180,6 +265,15 @@ describe('unified SKADIS + Voronoi box mechanism', () => {
   }, 120000)
 
   it('builds IKEA SKADIS dovetail + Voronoi in all 4 part modes with exact 40 mm pitch and flat printable hooks', async () => {
+    expect(SKADIS_VORONOI_BOX_DEFAULTS.wall).toBe(2.8)
+    expect(SKADIS_VORONOI_BOX_DEFAULTS.skadis_fit).toBe(0.15)
+    const defaultCustomizerParams = extractCustomizerParameters(generateSkadisVoronoiBox())
+    expect(defaultCustomizerParams.find(p => p.name === 'wall')?.value).toBe(2.8)
+    const fitParam = defaultCustomizerParams.find(p => p.name === 'skadis_fit')
+    expect(fitParam?.value).toBe(0.15)
+    expect(fitParam?.min).toBe(0.02)
+    expect(fitParam?.step).toBe(0.01)
+
     const solidRes = await engine.buildSource(
       generateSkadisVoronoiBox({
         ...SKADIS_VORONOI_BOX_DEFAULTS,
@@ -196,6 +290,18 @@ describe('unified SKADIS + Voronoi box mechanism', () => {
     expectClosedManifold(bodyRes.result.meshes)
     expect(bodyRes.result.volume).toBeGreaterThan(0)
     expect(bodyRes.result.volume).toBeLessThan(solidRes.result.volume * 0.65)
+
+    const tightBox = await engine.buildSource(
+      generateSkadisVoronoiBox({ ...SKADIS_VORONOI_BOX_DEFAULTS, skadis_part: 1, skadis_fit: 0.08 }),
+      request,
+    )
+    const looseBox = await engine.buildSource(
+      generateSkadisVoronoiBox({ ...SKADIS_VORONOI_BOX_DEFAULTS, skadis_part: 1, skadis_fit: 0.25 }),
+      request,
+    )
+    expectClosedManifold(tightBox.result.meshes)
+    expectClosedManifold(looseBox.result.meshes)
+    expect(tightBox.result.volume).toBeGreaterThan(looseBox.result.volume)
 
     const hookRes = await engine.buildSource(
       generateSkadisVoronoiBox({ ...SKADIS_VORONOI_BOX_DEFAULTS, skadis_part: 2 }),
@@ -1121,7 +1227,7 @@ describe('unified SKADIS + Voronoi box mechanism', () => {
           const x = m.vertices[i]!
           const y = m.vertices[i + 1]!
           const z = m.vertices[i + 2]!
-          if (y <= 2.1 && z > 20 && z < 70) maxX = Math.max(maxX, x)
+          if (y <= SKADIS_VORONOI_BOX_DEFAULTS.wall + 0.15 && z > 20 && z < 70) maxX = Math.max(maxX, x)
         }
       }
       return maxX
@@ -1140,7 +1246,7 @@ describe('unified SKADIS + Voronoi box mechanism', () => {
         const x = m.vertices[i]!
         const y = m.vertices[i + 1]!
         const z = m.vertices[i + 2]!
-        if (Math.abs(x - 90) <= 1.2 && y > 10 && y < 65 && z > 20 && z < 70) {
+        if (Math.abs(x - 90) <= SKADIS_VORONOI_BOX_DEFAULTS.wall / 2 + 0.2 && y > 10 && y < 65 && z > 20 && z < 70) {
           hasCenterDivider = true
           break
         }
@@ -1229,7 +1335,7 @@ describe('unified SKADIS + Voronoi box mechanism', () => {
             }
             if (p.corner_radius > p.wall + 0.5 && x > frCx + 0.2 && y > frCy + 0.2) {
               const r = Math.hypot(x - frCx, y - frCy)
-              if (r >= 0.35 && r <= p.corner_radius - p.wall - 0.05) cornerGussetVerts++
+              if (r >= 0.3 && r <= p.corner_radius - p.wall - 0.05) cornerGussetVerts++
             }
           }
         }
@@ -1262,6 +1368,8 @@ describe('unified SKADIS + Voronoi box mechanism', () => {
         if (!pointInTris2D(frontTris, x, p.floor + 0.6)) frontBottomRailOpen++
         if (!pointInTris2D(frontTris, x, p.floor * 0.5)) frontFloorBandOpen++
       }
+      const innerR = Math.max(0, p.corner_radius - p.wall)
+      const expectedRBot = innerR > 0 ? Math.min(2.8, innerR - 0.35) : Math.min(2.8, Math.max(p.wall, p.rib))
       const hasFrontGussetSpan = meshes.some(m => {
         if (m.vertices.length === 0) return false
         let minX = Infinity
@@ -1281,8 +1389,8 @@ describe('unified SKADIS + Voronoi box mechanism', () => {
           maxX >= p.width - cxEff - 0.1 &&
           minY >= p.depth - p.wall - 3 &&
           maxY <= p.depth - p.wall + 0.05 &&
-          maxZ >= p.floor + 2.0 &&
-          maxZ <= p.floor + 3.0
+          maxZ >= p.floor + expectedRBot - 0.15 &&
+          maxZ <= p.floor + expectedRBot + 0.2
         )
       })
       const hasSolidCornerPost = meshes.some(m => {
@@ -1560,5 +1668,615 @@ describe('unified SKADIS + Voronoi box mechanism', () => {
       const expectedTris = result.meshes.reduce((sum, m) => sum + m.indices.length / 3, 0)
       expect(parsed.triangleCount).toBe(expectedTris)
     }
+  }, 120000)
+
+  it('builds closed-manifold support-free solid inner liner bins that clear SKADIS columns, bottom fillets, dividers, and tilted/curved boxes', async () => {
+    const p: SkadisVoronoiBoxParams = {
+      ...SKADIS_VORONOI_BOX_DEFAULTS,
+      inner_liner: true,
+      skadis_part: 4,
+      liner_grip: 'none',
+    }
+    const linerOnlyScad = generateSkadisVoronoiBox(p)
+    const params = extractCustomizerParameters(linerOnlyScad)
+    expect(params.find(x => x.name === 'inner_liner')?.value).toBe(true)
+    expect(params.find(x => x.name === 'liner_wall')?.value).toBe(1)
+    expect(params.find(x => x.name === 'liner_clearance')?.value).toBe(0.3)
+    expect(params.find(x => x.name === 'liner_grip')?.options).toEqual([
+      'lip',
+      'tabs_up',
+      'tabs_in',
+      'rim_notch',
+      'none',
+    ])
+    expect(params.find(x => x.name === 'skadis_part')?.options).toEqual([0, 1, 2, 3, 4])
+
+    // 1. Standalone liner on z = 0: closed manifold, exact height, clears SKADIS columns & bottom fillet <= 45 deg
+    const soloRes = await engine.buildSource(linerOnlyScad, request)
+    expect(soloRes.result.meshes).toHaveLength(1)
+    expectClosedManifold(soloRes.result.meshes)
+    const soloMesh = soloRes.result.meshes[0]!
+    let minZ = Infinity
+    let maxZ = -Infinity
+    let minYBehindHooks = Infinity
+    let minYMidBay = Infinity
+    let maxYMidBay = -Infinity
+    for (let i = 0; i < soloMesh.vertices.length; i += 6) {
+      const z = soloMesh.vertices[i + 2]!
+      minZ = Math.min(minZ, z)
+      maxZ = Math.max(maxZ, z)
+    }
+    const triSpansX = (ax: number, bx: number, cx: number, targetX: number) =>
+      Math.min(ax, bx, cx) <= targetX && Math.max(ax, bx, cx) >= targetX
+    for (let i = 0; i < soloMesh.indices.length; i += 3) {
+      const a = soloMesh.indices[i]! * 6
+      const b = soloMesh.indices[i + 1]! * 6
+      const c = soloMesh.indices[i + 2]! * 6
+      const v = soloMesh.vertices
+      const minTz = Math.min(v[a + 2]!, v[b + 2]!, v[c + 2]!)
+      if (minTz < 2) continue
+      if (triSpansX(v[a]!, v[b]!, v[c]!, 60)) {
+        const minTy = Math.min(v[a + 1]!, v[b + 1]!, v[c + 1]!)
+        const maxTy = Math.max(v[a + 1]!, v[b + 1]!, v[c + 1]!)
+        if (maxTy < 20) minYMidBay = Math.min(minYMidBay, minTy)
+        if (minTy > 55) maxYMidBay = Math.max(maxYMidBay, maxTy)
+      }
+      if (triSpansX(v[a]!, v[b]!, v[c]!, 20) || triSpansX(v[a]!, v[b]!, v[c]!, 100)) {
+        const minTy = Math.min(v[a + 1]!, v[b + 1]!, v[c + 1]!)
+        const maxTy = Math.max(v[a + 1]!, v[b + 1]!, v[c + 1]!)
+        if (maxTy < 20) minYBehindHooks = Math.min(minYBehindHooks, minTy)
+      }
+    }
+    expect(minZ).toBeCloseTo(0, 2)
+    expect(maxZ).toBeCloseTo(p.height - p.floor - p.liner_clearance, 2)
+    expect(minYMidBay).toBeGreaterThanOrEqual(p.wall + p.liner_clearance - 0.05)
+    expect(minYMidBay).toBeLessThanOrEqual(p.wall + p.liner_clearance + 0.2)
+    expect(maxYMidBay).toBeLessThanOrEqual(p.depth - p.wall - p.liner_clearance + 0.05)
+    expect(minYBehindHooks).toBeGreaterThanOrEqual(p.skadis_back_thickness + p.liner_clearance - 0.05)
+    expect(auditOverhangs(soloRes.result.meshes, 45).excessArea).toBeLessThan(0.02)
+
+    // 2. Sharp-corner, negative-tilt, and multi-divider variants
+    const sharpRes = await engine.buildSource(
+      generateSkadisVoronoiBox({ ...p, corner_radius: 0, front_angle: -10 }),
+      request,
+    )
+    expectClosedManifold(sharpRes.result.meshes)
+    let sharpMaxY = -Infinity
+    for (let i = 0; i < sharpRes.result.meshes[0]!.vertices.length; i += 6) {
+      sharpMaxY = Math.max(sharpMaxY, sharpRes.result.meshes[0]!.vertices[i + 1]!)
+    }
+    const expectedTopFrontY =
+      p.depth - (p.height - p.floor) * Math.tan((10 * Math.PI) / 180) - p.wall - p.liner_clearance
+    expect(sharpMaxY).toBeLessThanOrEqual(expectedTopFrontY + 0.05)
+
+    const divRes = await engine.buildSource(generateSkadisVoronoiBox({ ...p, dividers: 2 }), request)
+    expect(divRes.result.meshes).toHaveLength(3)
+    expectClosedManifold(divRes.result.meshes)
+
+    const compactRes = await engine.buildSource(
+      generateSkadisVoronoiBox({
+        ...p,
+        width: 72,
+        depth: 50,
+        height: 55,
+        corner_radius: 4,
+        skadis_spacing_steps: 1,
+        skadis_top_offset: 12,
+        cell_size: 13,
+        floor_cell_size: 13,
+      }),
+      request,
+    )
+    expect(compactRes.result.meshes).toHaveLength(1)
+    expectClosedManifold(compactRes.result.meshes)
+
+    // 3. Assembly (part 0) & full print plate (part 3) + live SCAD toggle
+    const offScad = generateSkadisVoronoiBox({ ...SKADIS_VORONOI_BOX_DEFAULTS, inner_liner: false, skadis_part: 0 })
+    const offRes = await engine.buildSource(offScad, request)
+    const liveOnScad = offScad.replace('inner_liner = false;', 'inner_liner = true;')
+    const onRes = await engine.buildSource(liveOnScad, request)
+    expectClosedManifold(onRes.result.meshes)
+    expect(onRes.result.meshes.length).toBe(offRes.result.meshes.length + 1)
+    expect(onRes.result.volume).toBeGreaterThan(offRes.result.volume + 10000)
+
+    const plateRes = await engine.buildSource(
+      generateSkadisVoronoiBox({ ...SKADIS_VORONOI_BOX_DEFAULTS, inner_liner: true, skadis_part: 3 }),
+      request,
+    )
+    expectClosedManifold(plateRes.result.meshes)
+    const plateLiner = plateRes.result.meshes.at(-1)!
+    let plateLinerMinY = Infinity
+    let plateLinerMinZ = Infinity
+    for (let i = 0; i < plateLiner.vertices.length; i += 6) {
+      plateLinerMinY = Math.min(plateLinerMinY, plateLiner.vertices[i + 1]!)
+      plateLinerMinZ = Math.min(plateLinerMinZ, plateLiner.vertices[i + 2]!)
+    }
+    expect(plateLinerMinZ).toBeCloseTo(0, 2)
+    expect(plateLinerMinY).toBeGreaterThanOrEqual(p.depth + 12 + p.wall + p.liner_clearance - 0.1)
+
+    // 4. Curved non-SKADIS box with inner liner
+    const curvedRes = await engine.buildSource(
+      generateSkadisVoronoiBox({
+        ...SKADIS_VORONOI_BOX_DEFAULTS,
+        mount_system: 'none',
+        bend_radius: 160,
+        corner_radius: 6,
+        inner_liner: true,
+      }),
+      request,
+    )
+    expectClosedManifold(curvedRes.result.meshes)
+    expect(curvedRes.result.meshes.length).toBeGreaterThanOrEqual(2)
+
+    // 5. All pull-grip variants (lip, tabs_up, tabs_in, rim_notch) remain closed-manifold and <= 45 deg overhang
+    const lipRes = await engine.buildSource(generateSkadisVoronoiBox({ ...p, liner_grip: 'lip' }), request)
+    expectClosedManifold(lipRes.result.meshes)
+    let lipMinX = Infinity
+    let lipMaxX = -Infinity
+    let lipMinY = Infinity
+    for (let i = 0; i < lipRes.result.meshes[0]!.vertices.length; i += 6) {
+      lipMinX = Math.min(lipMinX, lipRes.result.meshes[0]!.vertices[i]!)
+      lipMaxX = Math.max(lipMaxX, lipRes.result.meshes[0]!.vertices[i]!)
+      lipMinY = Math.min(lipMinY, lipRes.result.meshes[0]!.vertices[i + 1]!)
+    }
+    expect(lipMinX).toBeLessThan(0)
+    expect(lipMaxX).toBeGreaterThan(p.width)
+    expect(lipMinY).toBeGreaterThanOrEqual(p.wall + p.liner_clearance - 0.05)
+    expect(auditOverhangs(lipRes.result.meshes, 45).excessArea).toBeLessThan(0.02)
+
+    const lipDivRes = await engine.buildSource(
+      generateSkadisVoronoiBox({ ...p, liner_grip: 'lip', dividers: 1 }),
+      request,
+    )
+    expect(lipDivRes.result.meshes).toHaveLength(2)
+    expectClosedManifold(lipDivRes.result.meshes)
+    expect(auditOverhangs(lipDivRes.result.meshes, 45).excessArea).toBeLessThan(0.02)
+
+    const tabsUpRes = await engine.buildSource(generateSkadisVoronoiBox({ ...p, liner_grip: 'tabs_up' }), request)
+    expectClosedManifold(tabsUpRes.result.meshes)
+    let tabsUpMaxZ = -Infinity
+    for (let i = 0; i < tabsUpRes.result.meshes[0]!.vertices.length; i += 6) {
+      tabsUpMaxZ = Math.max(tabsUpMaxZ, tabsUpRes.result.meshes[0]!.vertices[i + 2]!)
+    }
+    expect(tabsUpMaxZ).toBeCloseTo(p.height - p.floor - p.liner_clearance + 6, 2)
+    expect(auditOverhangs(tabsUpRes.result.meshes, 45).excessArea).toBeLessThan(0.02)
+
+    const tabsInRes = await engine.buildSource(generateSkadisVoronoiBox({ ...p, liner_grip: 'tabs_in' }), request)
+    expectClosedManifold(tabsInRes.result.meshes)
+    expect(tabsInRes.result.volume).toBeGreaterThan(soloRes.result.volume + 50)
+    expect(auditOverhangs(tabsInRes.result.meshes, 45).excessArea).toBeLessThan(0.02)
+
+    const notchBoxPlain = await engine.buildSource(
+      generateSkadisVoronoiBox({
+        ...SKADIS_VORONOI_BOX_DEFAULTS,
+        inner_liner: false,
+        skadis_part: 1,
+        print_optimized: true,
+      }),
+      request,
+    )
+    const notchBoxCut = await engine.buildSource(
+      generateSkadisVoronoiBox({
+        ...SKADIS_VORONOI_BOX_DEFAULTS,
+        inner_liner: true,
+        liner_grip: 'rim_notch',
+        skadis_part: 1,
+        print_optimized: true,
+      }),
+      request,
+    )
+    expectClosedManifold(notchBoxCut.result.meshes)
+    expect(notchBoxCut.result.volume).toBeCloseTo(notchBoxPlain.result.volume, 1)
+    expect(isFrontFaceSolidAt(notchBoxPlain.result.meshes, 75, 60, 76)).toBe(false)
+    expect(isFrontFaceSolidAt(notchBoxPlain.result.meshes, 75, 60, 72.0)).toBe(true)
+    expect(isFrontFaceSolidAt(notchBoxPlain.result.meshes, 75, 25, 79)).toBe(true)
+    const notchAudit = auditOverhangs(notchBoxCut.result.meshes, 45, (cx, cy, cz) => {
+      const inThroatZ = cz > 64 && cz < 68
+      const inThroatY = cy >= -0.1 && cy <= 3.5
+      const nearHookX = Math.abs(cx - 20) <= 3 || Math.abs(cx - 100) <= 3
+      return inThroatZ && inThroatY && nearHookX
+    })
+    expect(notchAudit.excessArea).toBeLessThan(0.02)
+
+    const notchAsm = await engine.buildSource(
+      generateSkadisVoronoiBox({
+        ...SKADIS_VORONOI_BOX_DEFAULTS,
+        inner_liner: true,
+        liner_grip: 'rim_notch',
+        skadis_part: 0,
+      }),
+      request,
+    )
+    expectClosedManifold(notchAsm.result.meshes)
+
+    const notchVoronoiDiv = await engine.buildSource(
+      generateSkadisVoronoiBox({
+        ...SKADIS_VORONOI_BOX_DEFAULTS,
+        inner_liner: true,
+        liner_grip: 'rim_notch',
+        lattice_mode: 'voronoi',
+        print_optimized: false,
+        dividers: 1,
+        skadis_part: 1,
+      }),
+      request,
+    )
+    expectClosedManifold(notchVoronoiDiv.result.meshes)
+    const notchVoronoiCollarAudit = auditOverhangs(
+      notchVoronoiDiv.result.meshes,
+      45,
+      (cx, cy, cz) => !(cy >= 72.1 && cz >= 70 && cz <= 74 && ((cx >= 22 && cx <= 41) || (cx >= 79 && cx <= 98))),
+    )
+    expect(notchVoronoiCollarAudit.excessArea).toBeLessThan(0.02)
+
+    // 6. Validation rejects overly tight compartment, liner thickness, or shallow rim notch height
+    expect(() =>
+      generateSkadisVoronoiBox({
+        ...SKADIS_VORONOI_BOX_DEFAULTS,
+        width: 120,
+        dividers: 8,
+        liner_wall: 2.5,
+        inner_liner: true,
+      }),
+    ).toThrow(/вкладыш|liner/i)
+    expect(() =>
+      generateSkadisVoronoiBox({
+        ...SKADIS_VORONOI_BOX_DEFAULTS,
+        height: 22,
+        inner_liner: true,
+        liner_grip: 'rim_notch',
+      }),
+    ).toThrow(/выем|высота|cutout|short/i)
+  }, 120000)
+
+  it('exports SKADIS + Voronoi box + multi-bin inner_liner to 3MF with separate inner_liner_* build items', async () => {
+    const { inflateRawSync } = await import('node:zlib')
+    const { exportMesh } = await import('../src/exchange/meshConvert')
+    const { parseOpenScad3mf } = await import('../src/exchange/openScadImport')
+    const { OpenScadProject } = await import('../src/language/openScadProject')
+
+    const source = generateSkadisVoronoiBox({
+      ...SKADIS_VORONOI_BOX_DEFAULTS,
+      width: 120,
+      dividers: 1,
+      inner_liner: true,
+      skadis_part: 0,
+    })
+    const { result } = await engine.buildSource(source, request)
+    const artifact = await exportMesh(result.meshes, '3mf', {
+      quality: 'viewport',
+      source,
+      title: 'skadis-voronoi-liner',
+    })
+
+    const zipBytes = artifact.data
+    const view = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength)
+    const dirOff = view.getUint32(zipBytes.length - 6, true)
+    const count = view.getUint16(zipBytes.length - 12, true)
+    let cursor = dirOff
+    let xml = ''
+    for (let i = 0; i < count; i++) {
+      const method = view.getUint16(cursor + 10, true)
+      const compSize = view.getUint32(cursor + 20, true)
+      const nameLen = view.getUint16(cursor + 28, true)
+      const extraLen = view.getUint16(cursor + 30, true)
+      const commentLen = view.getUint16(cursor + 32, true)
+      const localOff = view.getUint32(cursor + 42, true)
+      const name = new TextDecoder().decode(zipBytes.subarray(cursor + 46, cursor + 46 + nameLen))
+      if (name === '3D/3dmodel.model') {
+        const lNameLen = view.getUint16(localOff + 26, true)
+        const lExtraLen = view.getUint16(localOff + 28, true)
+        const start = localOff + 30 + lNameLen + lExtraLen
+        const payload = zipBytes.subarray(start, start + compSize)
+        xml = new TextDecoder().decode(method === 8 ? inflateRawSync(payload) : payload)
+        break
+      }
+      cursor += 46 + nameLen + extraLen + commentLen
+    }
+
+    expect(xml).toContain('displaycolor="#2E8CA3"')
+    expect(xml).toContain('displaycolor="#F2A638"')
+    expect(xml).toContain('displaycolor="#DBE3EB"')
+    expect(xml).toContain('name="skadis_body" type="model"><components>')
+    expect(xml).toContain('name="skadis_hook_1"')
+    expect(xml).toContain('name="skadis_hook_2"')
+    expect(xml).toContain('name="inner_liner_1"')
+    expect(xml).toContain('name="inner_liner_2"')
+    expect(xml.match(/<item objectid=/g)).toHaveLength(5)
+
+    const project = new OpenScadProject({
+      entrypoint: 'main.scad',
+      files: [
+        { kind: 'source', path: 'main.scad', source: '' },
+        { kind: 'blob', path: 'export.3mf', data: artifact.data },
+      ],
+    })
+    const parsed = await parseOpenScad3mf(project.read('export.3mf')!)
+    const expectedTris = result.meshes.reduce((sum, m) => sum + m.indices.length / 3, 0)
+    expect(parsed.triangleCount).toBe(expectedTris)
+  }, 120000)
+
+  it('builds mutually interchangeable 1x / 2x / 3x modular baskets (3xS, S+M, M+S, 1xL) across S, M, L SKADIS boxes', async () => {
+    const { inflateRawSync } = await import('node:zlib')
+    const { exportMesh } = await import('../src/exchange/meshConvert')
+    const presetIds = SKADIS_VORONOI_PRESETS.map(p => p.id)
+    expect(presetIds).toEqual(
+      expect.arrayContaining([
+        'skadis_mod_s',
+        'skadis_mod_m_2s',
+        'skadis_mod_m_1m',
+        'skadis_mod_l_3s',
+        'skadis_mod_l_sm',
+        'skadis_mod_l_1l',
+      ]),
+    )
+
+    expect(() =>
+      generateSkadisVoronoiBox({
+        ...SKADIS_VORONOI_BOX_DEFAULTS,
+        width: 245.6,
+        dividers: 1,
+        inner_liner: true,
+        liner_layout: '1+2',
+      }),
+    ).toThrow(/перегородок|dividers/i)
+
+    const signedVolume = (mesh: { vertices: Float32Array; indices: Uint32Array }) => {
+      let sum = 0
+      const v = mesh.vertices
+      const idx = mesh.indices
+      for (let i = 0; i < idx.length; i += 3) {
+        const a = idx[i]! * 6
+        const b = idx[i + 1]! * 6
+        const c = idx[i + 2]! * 6
+        sum +=
+          v[a]! * (v[b + 1]! * v[c + 2]! - v[b + 2]! * v[c + 1]!) +
+          v[a + 1]! * (v[b + 2]! * v[c]! - v[b]! * v[c + 2]!) +
+          v[a + 2]! * (v[b]! * v[c + 1]! - v[b + 1]! * v[c]!)
+      }
+      return Math.abs(sum) / 6
+    }
+
+    const measureBasket = (mesh: { vertices: Float32Array; indices: Uint32Array }) => {
+      let minX = Infinity
+      let maxX = -Infinity
+      let minY = Infinity
+      let maxY = -Infinity
+      let minYBody = Infinity
+      let maxYBody = -Infinity
+      let minZ = Infinity
+      let maxZ = -Infinity
+      for (let i = 0; i < mesh.vertices.length; i += 6) {
+        const x = mesh.vertices[i]!
+        const y = mesh.vertices[i + 1]!
+        const z = mesh.vertices[i + 2]!
+        minX = Math.min(minX, x)
+        maxX = Math.max(maxX, x)
+        minY = Math.min(minY, y)
+        maxY = Math.max(maxY, y)
+        minZ = Math.min(minZ, z)
+        maxZ = Math.max(maxZ, z)
+        if (z >= 1.6 && z <= 77.75) {
+          minYBody = Math.min(minYBody, y)
+          maxYBody = Math.max(maxYBody, y)
+        }
+      }
+      const grooveXs: number[] = []
+      let hasGrooveInner = false
+      for (let i = 0; i < mesh.vertices.length; i += 6) {
+        const x = mesh.vertices[i]!
+        const y = mesh.vertices[i + 1]!
+        if (x >= minX + 6 && x <= maxX - 6) {
+          if (y >= 7.15 && y <= 7.45) grooveXs.push(x)
+          if (y >= 8.15 && y <= 8.45) hasGrooveInner = true
+        }
+      }
+      grooveXs.sort((a, b) => a - b)
+      let grooveCount = 0
+      let prevX = -Infinity
+      for (const x of grooveXs) {
+        if (x - prevX > 18) grooveCount++
+        prevX = x
+      }
+      return {
+        w: maxX - minX,
+        dTotal: maxY - minY,
+        dBody: maxYBody - minYBody,
+        minYBody,
+        h: maxZ - minZ,
+        maxZ,
+        minX,
+        grooveCount: hasGrooveInner ? grooveCount : 0,
+        volume: signedVolume(mesh),
+      }
+    }
+
+    const buildBaskets = async (presetId: string, overrideLayout?: '1' | '1+1' | '1+1+1' | '1+2' | '2+1') => {
+      const preset = SKADIS_VORONOI_PRESETS.find(x => x.id === presetId)!
+      const scad = generateSkadisVoronoiBox({
+        ...preset.params,
+        ...(overrideLayout ? { liner_layout: overrideLayout } : {}),
+        skadis_part: 4,
+      })
+      const built = await engine.buildSource(scad, request)
+      expectClosedManifold(built.result.meshes)
+      expect(auditOverhangs(built.result.meshes, 45).excessArea).toBeLessThan(0.02)
+      return built.result.meshes.map(measureBasket).sort((a, b) => a.minX - b.minX)
+    }
+
+    const bS1 = await buildBaskets('skadis_mod_s')
+    const bM2S = await buildBaskets('skadis_mod_m_2s')
+    const bM1M = await buildBaskets('skadis_mod_m_1m')
+    const bL3S = await buildBaskets('skadis_mod_l_3s')
+    const bLSM = await buildBaskets('skadis_mod_l_sm')
+    const bLMS = await buildBaskets('skadis_mod_l_sm', '2+1')
+    const bL1L = await buildBaskets('skadis_mod_l_1l')
+
+    expect(bS1).toHaveLength(1)
+    expect(bM2S).toHaveLength(2)
+    expect(bM1M).toHaveLength(1)
+    expect(bL3S).toHaveLength(3)
+    expect(bLSM).toHaveLength(2)
+    expect(bLMS).toHaveLength(2)
+    expect(bL1L).toHaveLength(1)
+
+    for (const small of [bS1[0]!, bM2S[0]!, bM2S[1]!, bL3S[0]!, bL3S[1]!, bL3S[2]!, bLSM[0]!, bLMS[1]!]) {
+      expect(small.w).toBeCloseTo(79.4, 1)
+      expect(small.dBody).toBeCloseTo(68.8, 1)
+      expect(small.minYBody).toBeCloseTo(3.1, 1)
+      expect(small.h).toBeCloseTo(bS1[0]!.h, 1)
+      expect(small.grooveCount).toBe(2)
+      expect(Math.abs(small.volume - bS1[0]!.volume)).toBeLessThan(3)
+    }
+    for (const medium of [bM1M[0]!, bLSM[1]!, bLMS[0]!]) {
+      expect(medium.w).toBeCloseTo(159.4, 1)
+      expect(medium.dBody).toBeCloseTo(68.8, 1)
+      expect(medium.minYBody).toBeCloseTo(3.1, 1)
+      expect(medium.h).toBeCloseTo(bM1M[0]!.h, 1)
+      expect(medium.grooveCount).toBe(4)
+      expect(Math.abs(medium.volume - bM1M[0]!.volume)).toBeLessThan(5)
+    }
+    expect(bL1L[0]!.w).toBeCloseTo(239.4, 1)
+    expect(bL1L[0]!.dBody).toBeCloseTo(68.8, 1)
+    expect(bL1L[0]!.minYBody).toBeCloseTo(3.1, 1)
+    expect(bL1L[0]!.h).toBeCloseTo(bS1[0]!.h, 1)
+    expect(bL1L[0]!.grooveCount).toBe(6)
+
+    const sPreset = SKADIS_VORONOI_PRESETS.find(x => x.id === 'skadis_mod_s')!
+    const sAsm = await engine.buildSource(generateSkadisVoronoiBox({ ...sPreset.params, skadis_part: 0 }), request)
+    expectClosedManifold(sAsm.result.meshes)
+    const sLeftHookXs: number[] = []
+    const sRightHookXs: number[] = []
+    for (const m of sAsm.result.meshes) {
+      for (let i = 0; i < m.vertices.length; i += 6) {
+        if (m.vertices[i + 1]! < -5) {
+          const x = m.vertices[i]!
+          if (x < 42.8) sLeftHookXs.push(x)
+          else sRightHookXs.push(x)
+        }
+      }
+    }
+    expect(sLeftHookXs.length).toBeGreaterThan(0)
+    expect(sRightHookXs.length).toBeGreaterThan(0)
+    expect((Math.min(...sLeftHookXs) + Math.max(...sLeftHookXs)) / 2).toBeCloseTo(22.8, 2)
+    expect((Math.min(...sRightHookXs) + Math.max(...sRightHookXs)) / 2).toBeCloseTo(62.8, 2)
+
+    expect(SKADIS_VORONOI_BOX_DEFAULTS.liner_grip).toBe('rim_notch')
+    const lBoxNoLiner = await engine.buildSource(
+      generateSkadisVoronoiBox({
+        ...SKADIS_VORONOI_BOX_DEFAULTS,
+        width: 245.6,
+        skadis_spacing_steps: 1,
+        inner_liner: false,
+        skadis_part: 1,
+      }),
+      request,
+    )
+    const lBox1 = await engine.buildSource(
+      generateSkadisVoronoiBox({
+        ...SKADIS_VORONOI_BOX_DEFAULTS,
+        width: 245.6,
+        skadis_spacing_steps: 1,
+        inner_liner: true,
+        liner_layout: '1',
+        skadis_part: 1,
+      }),
+      request,
+    )
+    const lBox12 = await engine.buildSource(
+      generateSkadisVoronoiBox({
+        ...SKADIS_VORONOI_BOX_DEFAULTS,
+        width: 245.6,
+        skadis_spacing_steps: 1,
+        inner_liner: true,
+        liner_layout: '1+2',
+        skadis_part: 1,
+      }),
+      request,
+    )
+    const lBox111 = await engine.buildSource(
+      generateSkadisVoronoiBox({
+        ...SKADIS_VORONOI_BOX_DEFAULTS,
+        width: 245.6,
+        skadis_spacing_steps: 1,
+        inner_liner: true,
+        liner_layout: '1+1+1',
+        skadis_part: 1,
+      }),
+      request,
+    )
+    expect(SKADIS_VORONOI_BOX_DEFAULTS.print_optimized).toBe(true)
+    expect(lBox1.result.volume).toBeCloseTo(lBoxNoLiner.result.volume, 1)
+    expect(lBox12.result.volume).toBeCloseTo(lBoxNoLiner.result.volume, 1)
+    expect(lBox111.result.volume).toBeCloseTo(lBoxNoLiner.result.volume, 1)
+    for (const xc of [42.8, 122.8, 202.8]) {
+      expect(isFrontFaceSolidAt(lBoxNoLiner.result.meshes, 75, xc, 76)).toBe(false)
+      expect(isFrontFaceSolidAt(lBoxNoLiner.result.meshes, 75, xc, 72.0)).toBe(true)
+      expect(isFrontFaceSolidAt(lBoxNoLiner.result.meshes, 75, xc + 7, 79.3)).toBe(false)
+    }
+    for (const xm of [82.8, 162.8]) {
+      expect(isFrontFaceSolidAt(lBoxNoLiner.result.meshes, 75, xm, 79)).toBe(true)
+    }
+    const lBoxOverhang = auditOverhangs(
+      lBoxNoLiner.result.meshes,
+      45,
+      (_cx, cy, cz) => cz > 64 && cz < 68 && cy >= -0.1 && cy <= 3.5,
+    )
+    expect(lBoxOverhang.excessArea).toBeLessThan(0.02)
+
+    const smPreset = SKADIS_VORONOI_PRESETS.find(x => x.id === 'skadis_mod_l_sm')!
+    const smScad = generateSkadisVoronoiBox({ ...smPreset.params, skadis_part: 0 })
+    const customizerParams = extractCustomizerParameters(smScad)
+    expect(customizerParams.find(x => x.name === 'liner_layout')?.options).toEqual([
+      'auto',
+      '1',
+      '1+1',
+      '1+1+1',
+      '1+2',
+      '2+1',
+    ])
+    const smAsm = await engine.buildSource(smScad, request)
+    expectClosedManifold(smAsm.result.meshes)
+    expect(smAsm.result.meshes.length).toBeGreaterThanOrEqual(6)
+
+    const artifact = await exportMesh(smAsm.result.meshes, '3mf', {
+      quality: 'viewport',
+      source: smScad,
+      title: 'skadis-modular-l-sm',
+    })
+    const zipBytes = artifact.data
+    const view = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength)
+    const dirOff = view.getUint32(zipBytes.length - 6, true)
+    const count = view.getUint16(zipBytes.length - 12, true)
+    let cursor = dirOff
+    let xml = ''
+    for (let i = 0; i < count; i++) {
+      const method = view.getUint16(cursor + 10, true)
+      const compSize = view.getUint32(cursor + 20, true)
+      const nameLen = view.getUint16(cursor + 28, true)
+      const extraLen = view.getUint16(cursor + 30, true)
+      const commentLen = view.getUint16(cursor + 32, true)
+      const localOff = view.getUint32(cursor + 42, true)
+      const name = new TextDecoder().decode(zipBytes.subarray(cursor + 46, cursor + 46 + nameLen))
+      if (name === '3D/3dmodel.model') {
+        const lNameLen = view.getUint16(localOff + 26, true)
+        const lExtraLen = view.getUint16(localOff + 28, true)
+        const start = localOff + 30 + lNameLen + lExtraLen
+        const payload = zipBytes.subarray(start, start + compSize)
+        xml = new TextDecoder().decode(method === 8 ? inflateRawSync(payload) : payload)
+        break
+      }
+      cursor += 46 + nameLen + extraLen + commentLen
+    }
+    expect(xml).toContain('name="skadis_body" type="model"><components>')
+    expect(xml).toContain('name="skadis_hook_1"')
+    expect(xml).toContain('name="skadis_hook_2"')
+    expect(xml).toContain('name="skadis_hook_3"')
+    expect(xml).toContain('name="skadis_hook_4"')
+    expect(xml).toContain('name="skadis_hook_5"')
+    expect(xml).toContain('name="skadis_hook_6"')
+    expect(xml).toContain('name="inner_liner_1"')
+    expect(xml).toContain('name="inner_liner_2"')
+    expect(xml.match(/<item objectid=/g)).toHaveLength(9)
   }, 120000)
 })

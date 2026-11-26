@@ -9,10 +9,14 @@ defineProps<{
   summary: string
   canExport: boolean
   conversionPending: boolean
+  groupCount: number
+  elementCount: number
+  groups: readonly { key: string; label: string; elements: readonly string[] }[]
   t: (key: string) => string
 }>()
 const format = defineModel<MeshExportFormat>('format', { required: true })
 const quality = defineModel<ExportMeshQualityPreset>('quality', { required: true })
+const splitByGroups = defineModel<boolean>('splitByGroups', { required: true })
 const emit = defineEmits<{ close: []; convert: []; confirm: [] }>()
 const qualities = [
   ['viewport', 'exportQualityViewport'],
@@ -56,12 +60,29 @@ function initialFocus() {
         <small>{{ t(`${key}Hint`) }}</small>
       </label>
     </fieldset>
+    <div v-if="groupCount > 1" class="dialog-note" style="display:flex;flex-direction:column;gap:6px">
+      <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer">
+        <input v-model="splitByGroups" type="checkbox" :disabled="conversionPending" style="margin-top:2px">
+        <span><strong>{{ t('exportSplitByGroups') }}</strong><br><small>{{ splitByGroups ? t('exportSplitSummary').replace('{files}', String(groupCount)).replace('{groups}', String(groupCount)).replace('{elements}', String(elementCount)) : t('exportSplitByGroupsHint') }}</small></span>
+      </label>
+      <details v-if="splitByGroups && groups.length" style="margin-left:22px;font-size:12px">
+        <summary style="cursor:pointer;color:var(--accent);user-select:none">{{ t('exportSplitSummary').replace('{files}', String(groupCount)).replace('{groups}', String(groupCount)).replace('{elements}', String(elementCount)) }}</summary>
+        <div style="max-height:180px;overflow:auto;margin-top:6px;display:flex;flex-direction:column;gap:4px">
+          <details v-for="group in groups" :key="group.key" style="padding-left:4px">
+            <summary style="cursor:pointer"><strong>{{ group.label }}</strong> <small style="opacity:.7">({{ group.elements.length }})</small></summary>
+            <ul style="margin:3px 0 4px 16px;padding:0;list-style:disc;opacity:.85">
+              <li v-for="(el, idx) in group.elements" :key="`${group.key}-${idx}`">{{ el }}</li>
+            </ul>
+          </details>
+        </div>
+      </details>
+    </div>
     <p class="dialog-note" :class="{ warning: !canExport }">{{ canExport ? t('exportScope') : t('needsFullBuild') }}</p>
     <footer class="dialog-footer">
       <button class="btn" type="button" :disabled="conversionPending" :title="t('convertFileHelp')" @click="emit('close'); emit('convert')">{{ t('convertFile') }}</button>
       <span class="statusbar-spacer" aria-hidden="true" />
       <button class="btn" type="button" @click="emit('close')">{{ t('cancel') }}</button>
-      <button class="btn btn-primary" type="button" :disabled="!canExport || conversionPending" @click="emit('confirm')">{{ t('download') }} {{ MESH_FORMAT_LABELS[format] }}</button>
+      <button class="btn btn-primary" type="button" :disabled="!canExport || conversionPending" @click="emit('confirm')">{{ t('download') }} {{ splitByGroups && groupCount > 1 ? `${groupCount} × ` : '' }}{{ MESH_FORMAT_LABELS[format] }}</button>
     </footer>
   </Modal>
 </template>

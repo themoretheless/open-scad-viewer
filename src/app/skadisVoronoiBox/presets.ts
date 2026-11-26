@@ -21,6 +21,129 @@ export const SKADIS_VORONOI_PRESETS: readonly SkadisVoronoiPreset[] = [
     params: { ...SKADIS_VORONOI_BOX_DEFAULTS },
   },
   {
+    id: 'skadis_voronoi_liner',
+    name: {
+      ru: 'SKÅDIS · Вороной + сплошной вкладыш',
+      en: 'SKÅDIS · Voronoi + solid inner liner',
+    },
+    description: {
+      ru: 'Ажурный корпус Вороного со съёмной сплошной внутренней коробкой-вкладышем для мелкого крепежа.',
+      en: 'Open Voronoi outer frame paired with a removable solid drop-in inner liner bin for small hardware.',
+    },
+    params: {
+      ...SKADIS_VORONOI_BOX_DEFAULTS,
+      inner_liner: true,
+    },
+  },
+  {
+    id: 'skadis_mod_s',
+    name: {
+      ru: 'Модуль S (1×) · малая + 1 корзинка',
+      en: 'Module S (1×) · Small + 1 basket',
+    },
+    description: {
+      ru: 'Малая внешняя корзина (85.6×75×80, проём 80 мм, 2 крючка SKÅDIS шаг 40 мм) с 1 корзинкой 79.4×68.8 мм (2 паза, взаимозаменяема с M и L).',
+      en: 'Small outer bin (85.6×75×80 mm, 80 mm cavity, 2 SKÅDIS hooks @ 40 mm pitch) with 1 removable 79.4×68.8 mm basket (2 grooves, fits M & L).',
+    },
+    params: {
+      ...SKADIS_VORONOI_BOX_DEFAULTS,
+      width: 85.6,
+      skadis_spacing_steps: 1,
+      inner_liner: true,
+      liner_layout: '1',
+    },
+  },
+  {
+    id: 'skadis_mod_m_2s',
+    name: {
+      ru: 'Модуль M (2×) · средняя + 2 малые (S+S)',
+      en: 'Module M (2×) · Medium + 2 small (S+S)',
+    },
+    description: {
+      ru: 'Средняя внешняя корзина (165.6×75×80, проём 160 мм, 4 крючка шаг 40 мм) с 2 малыми корзинками по 79.4 мм (по 2 паза SKÅDIS).',
+      en: 'Medium outer bin (165.6×75×80 mm, 160 mm cavity, 4 hooks @ 40 mm) with 2 interchangeable 79.4 mm small baskets (2 SKÅDIS grooves each).',
+    },
+    params: {
+      ...SKADIS_VORONOI_BOX_DEFAULTS,
+      width: 165.6,
+      skadis_spacing_steps: 1,
+      inner_liner: true,
+      liner_layout: '1+1',
+    },
+  },
+  {
+    id: 'skadis_mod_m_1m',
+    name: {
+      ru: 'Модуль M (2×) · средняя + 1 средняя (M)',
+      en: 'Module M (2×) · Medium + 1 medium (M)',
+    },
+    description: {
+      ru: 'Средняя внешняя корзина (165.6×75×80, 4 крючка шаг 40 мм) с 1 средней корзинкой 159.4 мм (4 паза SKÅDIS; подходит в длинную L с малой).',
+      en: 'Medium outer bin (165.6×75×80 mm, 4 hooks @ 40 mm) with 1 medium 159.4 mm basket (4 SKÅDIS grooves; also pairs with 1 small in L).',
+    },
+    params: {
+      ...SKADIS_VORONOI_BOX_DEFAULTS,
+      width: 165.6,
+      skadis_spacing_steps: 1,
+      inner_liner: true,
+      liner_layout: '1',
+    },
+  },
+  {
+    id: 'skadis_mod_l_3s',
+    name: {
+      ru: 'Модуль L (3×) · длинная + 3 малые (S+S+S)',
+      en: 'Module L (3×) · Long + 3 small (S+S+S)',
+    },
+    description: {
+      ru: 'Длинная внешняя корзина (245.6×75×80, проём 240 мм, 6 крючков шаг 40 мм) с 3 малыми корзинками по 79.4 мм (по 2 паза).',
+      en: 'Long outer bin (245.6×75×80 mm, 240 mm cavity, 6 SKÅDIS hooks @ 40 mm) with 3 small 79.4 mm baskets (2 grooves each).',
+    },
+    params: {
+      ...SKADIS_VORONOI_BOX_DEFAULTS,
+      width: 245.6,
+      skadis_spacing_steps: 1,
+      inner_liner: true,
+      liner_layout: '1+1+1',
+    },
+  },
+  {
+    id: 'skadis_mod_l_sm',
+    name: {
+      ru: 'Модуль L (3×) · длинная + малая и средняя (S+M)',
+      en: 'Module L (3×) · Long + small & medium (S+M)',
+    },
+    description: {
+      ru: 'Длинная внешняя корзина (245.6×75×80, 6 крючков шаг 40 мм) с 1 малой (79.4 мм, 2 паза) и 1 средней (159.4 мм, 4 паза) корзинками.',
+      en: 'Long outer bin (245.6×75×80 mm, 6 hooks @ 40 mm) holding 1 small (79.4 mm, 2 grooves) + 1 medium (159.4 mm, 4 grooves) baskets.',
+    },
+    params: {
+      ...SKADIS_VORONOI_BOX_DEFAULTS,
+      width: 245.6,
+      skadis_spacing_steps: 1,
+      inner_liner: true,
+      liner_layout: '1+2',
+    },
+  },
+  {
+    id: 'skadis_mod_l_1l',
+    name: {
+      ru: 'Модуль L (3×) · длинная + 1 большая (L)',
+      en: 'Module L (3×) · Long + 1 large (L)',
+    },
+    description: {
+      ru: 'Длинная внешняя корзина (245.6×75×80, 6 крючков шаг 40 мм) с 1 большой сплошной корзинкой 239.4 мм (6 пазов SKÅDIS) во всю ширину.',
+      en: 'Long outer bin (245.6×75×80 mm, 6 hooks @ 40 mm) holding 1 full-width 239.4 mm large basket (6 SKÅDIS grooves).',
+    },
+    params: {
+      ...SKADIS_VORONOI_BOX_DEFAULTS,
+      width: 245.6,
+      skadis_spacing_steps: 1,
+      inner_liner: true,
+      liner_layout: '1',
+    },
+  },
+  {
     id: 'skadis_mixed_lattice',
     name: {
       ru: 'SKÅDIS · Вороной стены + соты дно',

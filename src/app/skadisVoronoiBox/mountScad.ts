@@ -5,12 +5,12 @@ export function emitMountVariables(p: SkadisVoronoiBoxParams, locale: 'ru' | 'en
   if (p.mount_system === 'skadis_dovetail') {
     return [
       `/* [SKADIS Dovetail Mount] */`,
-      `skadis_part = ${p.skadis_part}; // [0, 1, 2, 3] ${ru ? 'Деталь: 0 — сборка, 1 — корпус, 2 — крючок лёжа, 3 — печатный стол' : 'Output: 0 = assembly, 1 = box only, 2 = flat hook, 3 = print plate'}`,
+      `skadis_part = ${p.skadis_part}; // [0, 1, 2, 3, 4] ${ru ? 'Деталь: 0 — сборка, 1 — корпус, 2 — крючок лёжа, 3 — печатный стол, 4 — только вкладыш' : 'Output: 0 = assembly, 1 = box only, 2 = flat hook, 3 = print plate, 4 = liner only'}`,
       `hook_count = ${p.hook_count}; // [0:1:8] ${ru ? 'Число крючков SKÅDIS (0 — авто по ширине коробки, 2–8 — вручную)' : 'Number of SKÅDIS hooks (0 = auto by box width, 2-8 = manual)'}`,
       `skadis_spacing_steps = ${p.skadis_spacing_steps}; // [1:1:6] ${ru ? 'Шаг между крючками в ячейках SKÅDIS по 40 мм' : 'Hook spacing in 40 mm SKÅDIS pitch steps'}`,
       `skadis_top_offset = ${p.skadis_top_offset}; // [8:1:40] ${ru ? 'Отступ крючков от верхнего края коробки, мм' : 'Hook offset from top rim, mm'}`,
       `skadis_back_thickness = ${p.skadis_back_thickness}; // [7:0.5:16] ${ru ? 'Толщина колонн с пазом «ласточкин хвост» на задней стенке, мм' : 'Back-wall dovetail column thickness, mm'}`,
-      `skadis_fit = ${p.skadis_fit}; // [0.1:0.05:0.5] ${ru ? 'Монтажный зазор паза «ласточкин хвост», мм' : 'Dovetail fit clearance, mm'}`,
+      `skadis_fit = ${p.skadis_fit}; // [0.02:0.01:0.4] ${ru ? 'Монтажный зазор паза «ласточкин хвост» на сторону, мм (меньше — плотнее)' : 'Dovetail fit clearance per side, mm (smaller = tighter)'}`,
       `skadis_friction_ridge = ${p.skadis_friction_ridge}; // ${ru ? 'Фиксирующий выступ натяга внутри паза крючка' : 'Friction retention ridge inside dovetail slot'}`,
     ]
   }
@@ -39,7 +39,7 @@ export function emitMountVariables(p: SkadisVoronoiBoxParams, locale: 'ru' | 'en
     `hook_spacing = ${p.hook_spacing}; // [0:1:300] ${ru ? 'Шаг между крючками (0 — авто по точкам Бесселя), мм' : 'Hook center spacing (0 = auto Bessel points), mm'}`,
     `hook_chamfer = ${p.hook_chamfer}; // ${ru ? 'Косынка 45° под полкой крючка' : '45-degree chamfer gusset under hook'}`,
     `hook_mount = ${hookMount}; // [0, 1, 2] ${ru ? 'Тип крючка: 0 — монолит, 1 — Т-прорезь, 2 — салазки ласточкин хвост' : 'Mount type: 0 = monolithic, 1 = T-slot, 2 = dovetail slide'}`,
-    `hook_tolerance = ${p.hook_tolerance}; // [0.05:0.05:0.8] ${ru ? 'Монтажный зазор съёмного крючка, мм' : 'Clearance tolerance for detachable hooks, mm'}`,
+    `hook_tolerance = ${p.hook_tolerance}; // [0.02:0.01:0.6] ${ru ? 'Монтажный зазор съёмного крючка, мм' : 'Clearance tolerance for detachable hooks, mm'}`,
   ]
 }
 
@@ -67,9 +67,10 @@ module skadis_blade_profile() {
   }
 }
 module skadis_friction_ridge() {
+  ridge_dx = max(0.32, min(1.2, skadis_fit * 1.4142 + 0.30));
   hull() {
     translate([4.2, 2, 46]) cube([0.01, 0.6, 0.1]);
-    translate([4.2, 2, 48]) cube([0.65, 0.6, 4]);
+    translate([4.2, 2, 48]) cube([ridge_dx, 0.6, 4]);
     translate([4.2, 2, 54]) cube([0.01, 0.6, 0.1]);
   }
 }

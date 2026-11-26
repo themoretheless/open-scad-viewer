@@ -27,6 +27,14 @@ export interface CoupleWallsSpec {
   wallHeight?: number | undefined
 }
 
+export interface RimNotchSpec {
+  readonly uCenter: number
+  readonly topY: number
+  readonly nw: number
+  readonly nd: number
+  readonly pad: number
+}
+
 export interface TrabecularCellsOptions {
   min: readonly [number, number]
   max: readonly [number, number]
@@ -41,6 +49,7 @@ export interface TrabecularCellsOptions {
   frame: number
   radius: number
   keepOut: readonly (readonly [number, number, number, number])[]
+  notches?: readonly RimNotchSpec[] | undefined
   seamOffset: number
   seamDir: number
   perimeter: number
@@ -60,6 +69,7 @@ export interface FinalizeWallCellOptions {
   radius: number
   maxSegs: number
   keepOut: readonly (readonly [number, number, number, number])[]
+  notches?: readonly RimNotchSpec[] | undefined
   openLeft: boolean
   openRight: boolean
   openBottom?: boolean | undefined
@@ -127,6 +137,40 @@ export function sanitizeAndCCW(poly: readonly Pt[], eps = 1e-5): Pt[] {
   return clean
 }
 
+function pruneCollinear(poly: readonly Pt[], tol = 1e-3): Pt[] {
+  if (poly.length <= 3) return poly.map(([x, y]): Pt => [x, y])
+  const pts: Pt[] = poly.map(([x, y]): Pt => [x, y])
+  let changed = true
+  while (changed && pts.length > 3) {
+    changed = false
+    for (let i = 0; i < pts.length && pts.length > 3; i++) {
+      const prev = pts[(i + pts.length - 1) % pts.length]!
+      const curr = pts[i]!
+      const next = pts[(i + 1) % pts.length]!
+      const dx = next[0] - prev[0]
+      const dy = next[1] - prev[1]
+      const chord = Math.hypot(dx, dy)
+      if (chord < 1e-4) {
+        pts.splice(i, 1)
+        changed = true
+        break
+      }
+      const ux = curr[0] - prev[0]
+      const uy = curr[1] - prev[1]
+      const vx = next[0] - curr[0]
+      const vy = next[1] - curr[1]
+      if (ux * vx + uy * vy <= 0) continue
+      const perpDist = Math.abs(dx * uy - dy * ux) / chord
+      if (perpDist < tol) {
+        pts.splice(i, 1)
+        changed = true
+        break
+      }
+    }
+  }
+  return pts
+}
+
 export function clipPolygon(poly: readonly Pt[], n: readonly [number, number], d: number): Pt[] {
   if (poly.length < 3) return []
   const result: Pt[] = []
@@ -162,9 +206,9 @@ function insetPolygon(poly: readonly Pt[], distance: number): Pt[] {
   return sanitizeAndCCW(result)
 }
 
-function clipOverhangRoof(poly: readonly Pt[], angleDeg: number): Pt[] {
+export function clipOverhangRoof(poly: readonly Pt[], angleDeg: number): Pt[] {
   if (poly.length < 3 || angleDeg <= 0) return sanitizeAndCCW(poly)
-  const alpha = Math.atan(Math.tan((angleDeg * Math.PI) / 180) * 0.92)
+  const alpha = Math.atan(Math.tan((angleDeg * Math.PI) / 180) * 0.82)
   let yTop = -Infinity
   for (const [, y] of poly) if (y > yTop) yTop = y
   let xMinTop = Infinity
@@ -183,18 +227,16 @@ function clipOverhangRoof(poly: readonly Pt[], angleDeg: number): Pt[] {
   return sanitizeAndCCW(out, 1e-6)
 }
 
-function pointInConvexPoly(poly: readonly Pt[], pt: Pt): boolean {
-  let pos = false
-  let neg = false
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i]!
-    const b = poly[(i + 1) % poly.length]!
-    const c = (b[0] - a[0]) * (pt[1] - a[1]) - (b[1] - a[1]) * (pt[0] - a[0])
-    if (c > 1e-6) pos = true
-    else if (c < -1e-6) neg = true
-    if (pos && neg) return false
+function pointInPoly(poly: readonly Pt[], pt: Pt): boolean {
+  let inside = false
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i]!
+    const [xj, yj] = poly[j]!
+    if (yi > pt[1] !== yj > pt[1] && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) {
+      inside = !inside
+    }
   }
-  return true
+  return inside
 }
 
 function segmentIntersectsRect(a: Pt, b: Pt, r: readonly [number, number, number, number]): boolean {
@@ -244,11 +286,93 @@ export function overlapsKeepOut(poly: readonly Pt[], rect: readonly [number, num
     [r[0], r[3]],
     [0.5 * (r[0] + r[2]), 0.5 * (r[1] + r[3])],
   ]
-  if (probes.some(pt => pointInConvexPoly(poly, pt))) return true
+  if (probes.some(pt => pointInPoly(poly, pt))) return true
   for (let i = 0; i < poly.length; i++) {
     if (segmentIntersectsRect(poly[i]!, poly[(i + 1) % poly.length]!, r)) return true
   }
   return false
+}
+
+function buildGothicRoofArch(
+  curr: Pt,
+  udx: number,
+  udy: number,
+  lu: number,
+  vdx: number,
+  vdy: number,
+  lv: number,
+  tanHalf: number,
+  radius: number,
+  overhangDeg: number,
+  sinLimit: number,
+  maxSegs: number,
+): Pt[] | null {
+  if (udy >= -1e-4 || vdy >= -1e-4) return null
+  const alphaMax = ((overhangDeg - 0.25) * Math.PI) / 180
+  if (alphaMax <= 0.08) return null
+  const sLim = Math.tan(alphaMax)
+  const r0 = udx / -udy
+  const r1 = -vdx / -vdy
+  if (r0 >= sLim - 0.01 || r1 >= sLim - 0.01) return null
+  const t0 = Math.min((radius * 1.6) / Math.max(0.35, tanHalf), 0.48 * lu)
+  const t1 = Math.min((radius * 1.6) / Math.max(0.35, tanHalf), 0.48 * lv)
+  const hSub = Math.min(-udy * 0.72 * t0, -vdy * 0.72 * t1)
+  if (hSub <= 0.04) return null
+  const sR = hSub / -udy
+  const sL = hSub / -vdy
+  const crX = curr[0] + udx * sR
+  const clX = curr[0] + vdx * sL
+  const yCtrl = curr[1] - hSub
+  if (crX - clX <= 0.04) return null
+  const xM = 0.5 * (crX + clX)
+  const yM = yCtrl + (crX - clX) / (2 * sLim)
+  if (yM <= yCtrl + 0.01 || yM >= curr[1]) return null
+  const aX = curr[0] + udx * t0
+  const aY = curr[1] + udy * t0
+  const bX = curr[0] + vdx * t1
+  const bY = curr[1] + vdy * t1
+  const halfSegs = Math.max(2, Math.min(3, Math.round(maxSegs * 0.5)))
+  const maxCapByCtrl = (0.45 * (crX - clX)) / Math.cos(alphaMax)
+  const rCap =
+    overhangDeg >= 40
+      ? maxSegs >= 4
+        ? Math.min(radius * 0.78, 2.5, maxCapByCtrl)
+        : Math.min(0.75, maxCapByCtrl)
+      : 0
+  const capShift = rCap > 0.15 ? rCap / Math.tan(alphaMax) : 0
+  const mRx = xM + capShift * Math.sin(alphaMax)
+  const mRy = yM - capShift * Math.cos(alphaMax)
+  const mLx = xM - capShift * Math.sin(alphaMax)
+  const mLy = mRy
+  const pts: Pt[] = []
+  for (let k = 0; k <= halfSegs; k++) {
+    const s = k / halfSegs
+    const om = 1 - s
+    pts.push([om * om * aX + 2 * om * s * crX + s * s * mRx, om * om * aY + 2 * om * s * yCtrl + s * s * mRy])
+  }
+  if (rCap > 0.15) {
+    const yCenter = yM - rCap / Math.sin(alphaMax)
+    const capSegs = Math.max(4, Math.ceil((rCap * (Math.PI - 2 * alphaMax)) / 0.34))
+    for (let k = 1; k < capSegs; k++) {
+      const th = alphaMax + ((Math.PI - 2 * alphaMax) * k) / capSegs
+      pts.push([xM + rCap * Math.cos(th), yCenter + rCap * Math.sin(th)])
+    }
+    pts.push([mLx, mLy])
+  }
+  for (let k = 1; k <= halfSegs; k++) {
+    const s = k / halfSegs
+    const om = 1 - s
+    pts.push([om * om * mLx + 2 * om * s * clX + s * s * bX, om * om * mLy + 2 * om * s * yCtrl + s * s * bY])
+  }
+  for (let k = 1; k < pts.length; k++) {
+    const pPrev = pts[k - 1]!
+    const pt = pts[k]!
+    const dx = pt[0] - pPrev[0]
+    const dy = pt[1] - pPrev[1]
+    const len = Math.hypot(dx, dy)
+    if (len > (rCap > 0.15 ? 0.39 : 1e-6) && -dx / len > sinLimit) return null
+  }
+  return pts
 }
 
 export function roundVoronoiCell(
@@ -336,8 +460,13 @@ export function roundVoronoiCell(
       }
       arc.push(pt)
     }
-    if (safe) out.push(...arc)
-    else out.push([curr[0], curr[1]])
+    if (safe) {
+      out.push(...arc)
+    } else {
+      const gothic = buildGothicRoofArch(curr, udx, udy, lu, vdx, vdy, lv, tanHalf, radius, overhangDeg, sinLimit, maxSegs)
+      if (gothic) out.push(...gothic)
+      else out.push([curr[0], curr[1]])
+    }
   }
   return out
 }
@@ -374,7 +503,120 @@ function extendBottomChords(poly: readonly Pt[], yLine: number, drop: number, ep
   return out
 }
 
-function preFilterWallCell(
+const WAVE_TANGENT_U = [-0.5, -0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4, 0.5]
+
+export function warpPointUnderNotches(
+  x: number,
+  y: number,
+  minY: number,
+  maxY: number,
+  notches: readonly RimNotchSpec[] | undefined,
+): Pt {
+  if (!notches || notches.length === 0 || y <= minY + 1e-6 || maxY <= minY + 1e-3) return [x, y]
+  let maxDip = 0
+  for (const notch of notches) {
+    if (notch.nw <= 1e-6 || notch.nd <= 1e-6) continue
+    const hw = Math.max(notch.nw * 1.15, 24)
+    const dx = Math.abs(x - notch.uCenter)
+    if (dx >= hw) continue
+    const dip = notch.nd * 0.5 * (1 + Math.cos((Math.PI * dx) / hw))
+    if (dip > maxDip) maxDip = dip
+  }
+  if (maxDip <= 1e-5) return [x, y]
+  const spanY = maxY - minY
+  const maxSafeDip = Math.min(maxDip, spanY * 0.32)
+  const u = (y - minY) / spanY
+  const w = u <= 1 ? Math.pow(u, 1.5) : 1 + 1.5 * (u - 1)
+  return [x, Math.max(minY + 0.05 * Math.min(1, u), y - maxSafeDip * w)]
+}
+
+function collarYAt(x: number, notch: RimNotchSpec): number {
+  const hw = notch.nw * 0.5 + notch.pad
+  const dx = Math.abs(x - notch.uCenter)
+  if (dx >= hw) return notch.topY - notch.pad
+  return notch.topY - notch.pad - notch.nd * 0.5 * (1 + Math.cos((Math.PI * dx) / hw))
+}
+
+export interface NotchClippedPiece {
+  poly: Pt[]
+  touchedNotch: boolean
+}
+
+function clipSingleOutsideCollar(
+  poly: readonly Pt[],
+  notch: RimNotchSpec,
+): { poly: Pt[]; clipped: boolean; nearCollar: boolean } | null {
+  const hw = notch.nw * 0.5 + notch.pad
+  const yMinCollar = notch.topY - notch.pad - notch.nd
+  const bb = bboxOfPoly(poly)
+  if (bb.maxX <= notch.uCenter - hw + 1e-5 || bb.minX >= notch.uCenter + hw - 1e-5 || bb.maxY <= yMinCollar - 4.0) {
+    return { poly: poly.map(([x, y]): Pt => [x, y]), clipped: false, nearCollar: false }
+  }
+  let clearsCollar = true
+  let nearCollar = false
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!
+    const b = poly[(i + 1) % poly.length]!
+    for (const [px, py] of [a, [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])] as Pt]) {
+      const yc = collarYAt(px, notch)
+      if (py > yc - 4.0 && Math.abs(px - notch.uCenter) < hw * 0.95) nearCollar = true
+      if (py > yc + 0.02) clearsCollar = false
+    }
+  }
+  if (clearsCollar) {
+    return { poly: poly.map(([x, y]): Pt => [x, y]), clipped: false, nearCollar }
+  }
+  let bestPoly: Pt[] | null = null
+  let bestArea = 0
+  for (const u0 of WAVE_TANGENT_U) {
+    const x0 = notch.uCenter + u0 * hw
+    const y0 = notch.topY - notch.pad - notch.nd * 0.5 * (1 + Math.cos(Math.PI * u0))
+    const slope = (0.5 * notch.nd * Math.PI * Math.sin(Math.PI * u0)) / hw
+    const inv = 1 / Math.hypot(slope, 1)
+    const nx = -slope * inv
+    const ny = inv
+    const d = x0 * nx + y0 * ny
+    const cand = sanitizeAndCCW(clipPolygon(poly, [nx, ny], d), 1e-4)
+    if (cand.length < 3) continue
+    const area = Math.abs(signedArea(cand))
+    if (area > bestArea) {
+      bestArea = area
+      bestPoly = cand
+    }
+  }
+  if (!bestPoly) return null
+  return { poly: bestPoly, clipped: true, nearCollar: true }
+}
+
+/** Clips wall cells organically along smooth raised-cosine rim cutouts and <= roofLimitDeg arches. */
+export function clipCellsAroundNotches(
+  rawPoly: readonly Pt[],
+  notches: readonly RimNotchSpec[],
+  _rib = 2.4,
+  roofLimitDeg = 45,
+): NotchClippedPiece[] {
+  let poly: Pt[] = rawPoly.map(([x, y]): Pt => [x, y])
+  let touchedNotch = false
+  for (const notch of notches) {
+    if (notch.nw <= 1e-6 || notch.nd <= 1e-6) continue
+    const res = clipSingleOutsideCollar(poly, notch)
+    if (!res) return []
+    poly = res.poly
+    if (res.clipped || res.nearCollar) touchedNotch = true
+  }
+  if (touchedNotch && roofLimitDeg > 0) {
+    poly = clipOverhangRoof(poly, roofLimitDeg)
+    if (poly.length < 3) return []
+  }
+  return [{ poly, touchedNotch }]
+}
+
+/** Clips a convex cell polygon outside every padded U-shaped rim finger notch collar. */
+export function clipCellAroundNotches(rawPoly: readonly Pt[], notches: readonly RimNotchSpec[]): Pt[] | null {
+  return clipCellsAroundNotches(rawPoly, notches)[0]?.poly ?? null
+}
+
+function preFilterWallCells(
   rawPoly: readonly Pt[],
   opts: {
     min: readonly [number, number]
@@ -384,12 +626,13 @@ function preFilterWallCell(
     slope: number
     frame: number
     keepOut: readonly (readonly [number, number, number, number])[]
+    notches?: readonly RimNotchSpec[] | undefined
     openLeft: boolean
     openRight: boolean
     openBottom: boolean
   },
-): Pt[] | null {
-  const { min, max, rib, overhang, slope, frame, keepOut, openLeft, openRight, openBottom } = opts
+): Array<{ poly: Pt[]; effOverhang: number }> {
+  const { min, max, rib, overhang, slope, frame, keepOut, notches, openLeft, openRight, openBottom } = opts
   const inv = 1 / Math.hypot(1, slope)
   let poly: Pt[] = rawPoly.map(([x, y]) => [x, y])
   if (!openBottom) poly = clipPolygon(poly, [0, -1], -(min[1] + frame))
@@ -399,17 +642,40 @@ function preFilterWallCell(
     poly = clipPolygon(poly, [inv, -slope * inv], (max[0] - slope * min[1]) * inv - frame)
   }
   poly = sanitizeAndCCW(poly)
-  if (poly.length < 3) return null
-  if (overhang > 0) {
-    poly = clipOverhangRoof(poly, overhang)
-    if (poly.length < 3) return null
+  if (poly.length < 3) return []
+  const roofLimitDeg = overhang > 0 ? overhang : 45
+  const notchPieces: NotchClippedPiece[] =
+    notches && notches.length > 0 ? clipCellsAroundNotches(poly, notches, rib, roofLimitDeg) : [{ poly, touchedNotch: false }]
+  const out: Array<{ poly: Pt[]; effOverhang: number }> = []
+  for (const item of notchPieces) {
+    let piece = item.poly
+    const effOverhang = overhang > 0 ? overhang : item.touchedNotch ? 45 : 0
+    if (overhang > 0) {
+      piece = clipOverhangRoof(piece, overhang)
+      if (piece.length < 3) continue
+    }
+    const checkPoly = openBottom ? sanitizeAndCCW(clipPolygon(piece, [0, -1], -min[1])) : piece
+    if (checkPoly.length < 3) continue
+    const bb = bboxOfPoly(checkPoly)
+    const minFactor = item.touchedNotch ? 1.2 : 1.35
+    const areaFactor = item.touchedNotch ? 0.8 : 0.9
+    const area = Math.abs(signedArea(checkPoly))
+    if (bb.width < rib * minFactor || bb.height < rib * minFactor || area < rib * rib * areaFactor) {
+      continue
+    }
+    if (item.touchedNotch) {
+      let perim = 0
+      for (let i = 0; i < checkPoly.length; i++) {
+        const a = checkPoly[i]!
+        const b = checkPoly[(i + 1) % checkPoly.length]!
+        perim += Math.hypot(b[0] - a[0], b[1] - a[1])
+      }
+      if (perim > 1e-6 && (2 * area) / perim < rib * 0.65) continue
+    }
+    if (keepOut.some(rect => overlapsKeepOut(checkPoly, rect))) continue
+    out.push({ poly: piece, effOverhang })
   }
-  const checkPoly = openBottom ? sanitizeAndCCW(clipPolygon(poly, [0, -1], -min[1])) : poly
-  if (checkPoly.length < 3) return null
-  const bb = bboxOfPoly(checkPoly)
-  if (bb.width < rib * 1.35 || bb.height < rib * 1.35 || Math.abs(signedArea(checkPoly)) < rib * rib * 0.9) return null
-  if (keepOut.some(rect => overlapsKeepOut(checkPoly, rect))) return null
-  return poly
+  return out
 }
 
 function postRoundWallCell(
@@ -433,24 +699,32 @@ function postRoundWallCell(
   if (openRight) rounded = clipPolygon(rounded, [1, 0], max[0] + 0.5)
   if (openBottom) {
     rounded = clipPolygon(rounded, [0, -1], -min[1])
-    rounded = sanitizeAndCCW(rounded, 0.02)
+    rounded = pruneCollinear(sanitizeAndCCW(rounded, 0.02), 1e-3)
     if (rounded.length < 3 || Math.abs(signedArea(rounded)) <= 0.05) return null
     const bbPost = bboxOfPoly(rounded)
     if (bbPost.maxX <= min[0] + 0.02 || bbPost.minX >= max[0] - 0.02 || bbPost.maxY <= min[1] + 0.02) return null
-    return extendBottomChords(rounded, min[1], 10)
+    return extendBottomChords(rounded, min[1], 10, 0.35)
   }
-  rounded = sanitizeAndCCW(rounded, 0.02)
+  rounded = pruneCollinear(sanitizeAndCCW(rounded, 0.02), 1e-3)
   if (rounded.length < 3 || Math.abs(signedArea(rounded)) <= 0.05) return null
   const bbPost = bboxOfPoly(rounded)
   if (bbPost.maxX <= min[0] + 0.02 || bbPost.minX >= max[0] - 0.02) return null
   return rounded
 }
 
-export function finalizeWallCell(rawPoly: readonly Pt[], opts: FinalizeWallCellOptions): Pt[] | null {
+export function finalizeWallCells(rawPoly: readonly Pt[], opts: FinalizeWallCellOptions): Pt[][] {
   const openBottom = opts.openBottom === true
-  const pre = preFilterWallCell(rawPoly, { ...opts, openBottom })
-  if (!pre) return null
-  return postRoundWallCell(pre, { ...opts, openBottom })
+  const pre = preFilterWallCells(rawPoly, { ...opts, openBottom })
+  const out: Pt[][] = []
+  for (const item of pre) {
+    const finalized = postRoundWallCell(item.poly, { ...opts, overhang: item.effOverhang, openBottom })
+    if (finalized) out.push(finalized)
+  }
+  return out
+}
+
+export function finalizeWallCell(rawPoly: readonly Pt[], opts: FinalizeWallCellOptions): Pt[] | null {
+  return finalizeWallCells(rawPoly, opts)[0] ?? null
 }
 
 export function deterministicWallMaxSegs(
@@ -462,12 +736,14 @@ export function deterministicWallMaxSegs(
 ): number {
   const spanEst = perimeter > 0 ? Math.max(perimeter * 0.45, panelWidth) : panelWidth
   const estCorners = Math.ceil(spanEst / Math.max(1, colPitch)) * Math.ceil(height / Math.max(1, rowPitch)) * 6
-  return Math.max(3, Math.min(8, Math.floor(2000 / Math.max(1, estCorners))))
+  return Math.max(6, Math.min(10, Math.floor(3000 / Math.max(1, estCorners))))
 }
 
-export function clampMaxSegsForPanel(polys: readonly Pt[][], baseMaxSegs: number): number {
+export function clampMaxSegsForPanel(polys: readonly Pt[][], baseMaxSegs: number, isTilted = false): number {
   const panelCorners = polys.reduce((sum, p) => sum + p.length, 0)
-  if (panelCorners > 900) return Math.max(1, Math.min(baseMaxSegs, Math.floor(3200 / panelCorners) - 1))
+  if (isTilted && panelCorners > 180) return Math.max(2, Math.min(baseMaxSegs, Math.floor(840 / panelCorners)))
+  if (panelCorners > 460) return Math.max(3, Math.min(baseMaxSegs, Math.floor(1650 / panelCorners)))
+  if (panelCorners > 300) return Math.max(6, Math.min(baseMaxSegs, Math.floor(2850 / panelCorners)))
   return baseMaxSegs
 }
 
@@ -501,6 +777,89 @@ export function survivesClipOut(
     if (!survivesRect) return false
   }
   return true
+}
+
+export function clipCellsAgainstClipOut(
+  cells: readonly Pt[][],
+  clipOut: readonly (readonly [number, number, number, number])[],
+  rib: number,
+  radius: number,
+  bounds?: { min: readonly [number, number]; max: readonly [number, number] },
+): Pt[][] {
+  let current: Pt[][] = cells.map(poly => poly.map(([x, y]): Pt => [x, y]))
+  for (const rect of clipOut) {
+    const rx0 = Math.min(rect[0], rect[2])
+    const ry0 = Math.min(rect[1], rect[3])
+    const rx1 = Math.max(rect[0], rect[2])
+    const ry1 = Math.max(rect[1], rect[3])
+    if (rx1 - rx0 <= 1e-6 || ry1 - ry0 <= 1e-6) continue
+    const spansFullY = bounds ? ry0 <= bounds.min[1] + 1e-3 && ry1 >= bounds.max[1] - 1e-3 : false
+    const spansFullX = bounds ? rx0 <= bounds.min[0] + 1e-3 && rx1 >= bounds.max[0] - 1e-3 : false
+    const pad = 0.08
+    const cx0 = rx0 - pad
+    const cy0 = ry0 - pad
+    const cx1 = rx1 + pad
+    const cy1 = ry1 + pad
+    const halfSpaces: Array<[readonly [number, number], number]> = [
+      [[1, 0], cx0],
+      [[-1, 0], -cx1],
+      [[0, 1], cy0],
+      [[0, -1], -cy1],
+    ]
+    const next: Pt[][] = []
+    for (const poly of current) {
+      if (!overlapsKeepOut(poly, [rx0, ry0, rx1, ry1])) {
+        next.push(poly)
+        continue
+      }
+      const candidates: Array<{ kind: number; area: number; poly: Pt[] }> = []
+      for (let kind = 0; kind < halfSpaces.length; kind++) {
+        const [n, d] = halfSpaces[kind]!
+        const cand = sanitizeAndCCW(clipPolygon(poly, n, d), 0.01)
+        if (cand.length < 3) continue
+        const measured = bounds ? clipToBox(cand, bounds.min, bounds.max) : cand
+        if (measured.length < 3) continue
+        const bb = bboxOfPoly(measured)
+        const area = Math.abs(signedArea(measured))
+        if (bb.width < rib * 1.2 || bb.height < rib * 1.2 || area < rib * rib * 0.85) continue
+        const outPoly =
+          radius > 1e-4
+            ? sanitizeAndCCW(
+                roundVoronoiCell(cand, Math.min(radius, rib * 0.5), 0, 3, idx => {
+                  const pt = cand[idx]!
+                  if (
+                    bounds &&
+                    (pt[0] <= bounds.min[0] + 0.05 ||
+                      pt[0] >= bounds.max[0] - 0.05 ||
+                      pt[1] <= bounds.min[1] + 0.05 ||
+                      pt[1] >= bounds.max[1] - 0.05)
+                  ) {
+                    return true
+                  }
+                  return !(
+                    Math.abs(pt[0] - cx0) < 0.05 ||
+                    Math.abs(pt[0] - cx1) < 0.05 ||
+                    Math.abs(pt[1] - cy0) < 0.05 ||
+                    Math.abs(pt[1] - cy1) < 0.05
+                  )
+                }),
+                0.02,
+              )
+            : cand
+        if (outPoly.length >= 3) candidates.push({ kind, area, poly: outPoly })
+      }
+      if (spansFullY) {
+        for (const item of candidates) if (item.kind === 0 || item.kind === 1) next.push(item.poly)
+      } else if (spansFullX) {
+        for (const item of candidates) if (item.kind === 2 || item.kind === 3) next.push(item.poly)
+      } else if (candidates.length > 0) {
+        candidates.sort((a, b) => b.area - a.area)
+        next.push(candidates[0]!.poly)
+      }
+    }
+    current = next
+  }
+  return current
 }
 
 export function clipToBox(poly: readonly Pt[], min: readonly [number, number], max: readonly [number, number]): Pt[] {
@@ -549,15 +908,21 @@ function finalizeOrDropForPanel(
   const height = o.max[1] - o.min[1]
   const baseMaxSegs = deterministicWallMaxSegs(o.perimeter, o.max[0] - o.min[0], height, colPitch, rowPitch)
   const openBottom = o.openBottom === true
-  const preFiltered: Pt[][] = []
+  const preFiltered: Array<{ poly: Pt[]; effOverhang: number }> = []
   for (const inset of rawPolys) {
-    const pre = preFilterWallCell(inset, { ...o, openBottom })
-    if (pre) preFiltered.push(pre)
+    for (const item of preFilterWallCells(inset, { ...o, openBottom })) {
+      preFiltered.push(item)
+    }
   }
-  const maxSegs = clampMaxSegsForPanel(preFiltered, baseMaxSegs)
+  const isTilted = Math.abs(o.slope) > 1e-6 || (o.perimeter > 0 && !o.openLeft && !o.openRight && !openBottom)
+  const maxSegs = clampMaxSegsForPanel(
+    preFiltered.map(item => item.poly),
+    baseMaxSegs,
+    isTilted,
+  )
   const out: Pt[][] = []
-  for (const poly of preFiltered) {
-    const finalized = postRoundWallCell(poly, { ...o, maxSegs, openBottom })
+  for (const item of preFiltered) {
+    const finalized = postRoundWallCell(item.poly, { ...o, overhang: item.effOverhang, maxSegs, openBottom })
     if (finalized) out.push(finalized)
   }
   return out
@@ -759,7 +1124,10 @@ function funnelPerimeterCell(
   spec: CoupleWallsSpec,
   maxSegs: number,
 ): Pt[] | null {
-  const dBlend = spec.innerR > 0 ? Math.min(2.0, Math.max(0.6, spec.innerR * 0.55)) : 1.8
+  const g0 = gammaAndNormalOnInnerCavity(s0, o.min, o.max, spec)
+  const g1 = gammaAndNormalOnInnerCavity(s1, o.min, o.max, spec)
+  const isStraightWall = g0.n[0] * g1.n[0] + g0.n[1] * g1.n[1] > 0.999
+  const dBlend = isStraightWall ? 2.0 : spec.innerR > 0 ? Math.min(2.0, Math.max(0.6, spec.innerR * 0.55)) : 1.8
   if (o.max[0] - o.min[0] <= 2 * dBlend + 0.5 || o.max[1] - o.min[1] <= 2 * dBlend + 0.5) return null
   const coreMin: [number, number] = [o.min[0] + dBlend, o.min[1] + dBlend]
   const coreMax: [number, number] = [o.max[0] - dBlend, o.max[1] - dBlend]
@@ -795,8 +1163,6 @@ function funnelPerimeterCell(
 
   const qStart = core[runStart]!
   const qEnd = core[runEnd]!
-  const p0 = gammaAndNormalOnInnerCavity(s0, o.min, o.max, spec).p
-  const p1 = gammaAndNormalOnInnerCavity(s1, o.min, o.max, spec).p
   const kSteps = Math.max(2, Math.min(6, Math.ceil((s1 - s0) / 3)))
   const outerArc: Pt[] = []
   for (let k = 0; k <= kSteps; k++) {
@@ -804,12 +1170,19 @@ function funnelPerimeterCell(
     outerArc.push([gt.p[0] + 1.2 * gt.n[0], gt.p[1] + 1.2 * gt.n[1]])
   }
 
+  const dCollar = isStraightWall ? 0.55 : 0
+  const m0: Pt = dCollar > 0 ? [g0.p[0] - dCollar * g0.n[0], g0.p[1] - dCollar * g0.n[1]] : g0.p
+  const m1: Pt = dCollar > 0 ? [g1.p[0] - dCollar * g1.n[0], g1.p[1] - dCollar * g1.n[1]] : g1.p
+  const candidate: Pt[] = [...orderedInterior, qStart, m0, ...outerArc, m1, qEnd]
+  const rawFunneled: Pt[] =
+    dCollar > 0 && (signedArea(candidate) <= o.rib * o.rib * 0.5 || !isSimplePolygon(candidate))
+      ? [...orderedInterior, qStart, g0.p, ...outerArc, g1.p, qEnd]
+      : candidate
+  if (signedArea(rawFunneled) <= o.rib * o.rib * 0.5 || !isSimplePolygon(rawFunneled)) return null
   const mouthStart = orderedInterior.length + 1
   const mouthEnd = mouthStart + outerArc.length + 1
-  const rawFunneled: Pt[] = [...orderedInterior, qStart, p0, ...outerArc, p1, qEnd]
-  if (signedArea(rawFunneled) <= o.rib * o.rib * 0.5 || !isSimplePolygon(rawFunneled)) return null
   const rounded = roundVoronoiCell(rawFunneled, o.radius, 0, maxSegs, vIdx => vIdx >= mouthStart && vIdx <= mouthEnd)
-  const clean = sanitizeAndCCW(rounded, 0.02)
+  const clean = pruneCollinear(sanitizeAndCCW(rounded, 0.02), 1e-3)
   if (clean.length < 3 || Math.abs(signedArea(clean)) <= o.rib * o.rib * 0.5) return null
   return clean
 }
@@ -822,7 +1195,7 @@ function computeTrabecularWallRibS(spec: CoupleWallsSpec): number[] {
     const localRatio = Math.max(0.25, Math.tan((spec.wallOverhang * Math.PI) / 180) * 0.9)
     const effCell = Math.min(40, Math.max(30, 26 + spec.wallCell))
     const rows = Math.min(80, Math.max(1, Math.ceil(wallH / (effCell * 0.65))))
-    const ch = wallH / (0.542 * rows + 0.28)
+    const ch = wallH / (0.542 * rows + 0.72)
     const cwNom = Math.min(ch * 0.56, Math.max(spec.wallRib * 2.8, effCell * 0.8)) * localRatio
     const periodCols = Math.max(4, Math.round(spec.perimeter / Math.max(1, cwNom)))
     const periodU = periodCols * 2
@@ -950,7 +1323,7 @@ export function emitCoupledVoronoiFloor(
       const prevWall = m === 0 ? sRibs[nPerim - 1]! - spec.perimeter : sRibs[m - 1]!
       const currWall = sRibs[m]!
       const span = Math.max(1e-3, currWall - prevWall)
-      const minGap = Math.min(spec.wallRib * 0.6, 0.25 * span)
+      const minGap = customWallOpenings ? 0.36 * span : Math.min(spec.wallRib * 0.6, 0.25 * span)
       next[m] = Math.max(prevWall + minGap, Math.min(currWall - minGap, sSites[m]! - 0.35 * (errL + errR)))
     }
     sSites = next
@@ -1012,7 +1385,10 @@ export function emitCoupledVoronoiFloor(
         const [cx, cy] = polygonCentroid(poly)
         const nx = a[0] + lloydAlpha * (cx - a[0])
         const ny = a[1] + lloydAlpha * (cy - a[1])
-        if (distToInnerCavity(nx, ny, o.min, o.max, spec.innerR) >= minWall * 0.78) {
+        if (
+          distToInnerCavity(nx, ny, o.min, o.max, spec.innerR) >= minWall * 0.85 &&
+          !perimSites.some(([px, py]) => Math.hypot(nx - px, ny - py) < pitchY * 0.65)
+        ) {
           next[i] = [nx, ny]
         }
       }
@@ -1031,6 +1407,9 @@ export function emitCoupledVoronoiFloor(
   const clipMin: [number, number] = [o.min[0] - flareOut, o.min[1] - flareOut]
   const clipMax: [number, number] = [o.max[0] + flareOut, o.max[1] + flareOut]
   const clipR = spec.innerR > 0 ? spec.innerR + flareOut : 0
+  const interiorMin: [number, number] = [o.min[0] + o.rib, o.min[1] + o.rib]
+  const interiorMax: [number, number] = [o.max[0] - o.rib, o.max[1] - o.rib]
+  const interiorR = Math.max(0, spec.innerR - o.rib)
   const keptCells: Array<{ inset: Pt[]; fallback: Pt[]; perimIdx: number }> = []
   for (let i = 0; i < sites.length; i++) {
     const a = sites[i]!
@@ -1050,22 +1429,46 @@ export function emitCoupledVoronoiFloor(
     const localRib = o.rib * Math.max(0.45, 1 + o.gradient * (-0.18 + 0.3 * Math.max(rxNorm, ryNorm)))
     const inset = insetPolygon(poly, localRib * 0.5)
     if (inset.length < 3) continue
-    const innerPiece = clipToInnerCavity(inset, o.min, o.max, spec.innerR)
-    if (innerPiece.length < 3) continue
-    const bbInner = bboxOfPoly(innerPiece)
-    if (
-      bbInner.width < o.rib * 1.1 ||
-      bbInner.height < o.rib * 1.1 ||
-      Math.abs(signedArea(innerPiece)) < o.rib * o.rib * 0.75
-    ) {
-      continue
-    }
-    if (!o.keepOut.some(rect => overlapsKeepOut(innerPiece, rect))) {
-      keptCells.push({
-        inset,
-        fallback: flareOut > 0 ? clipToInnerCavity(inset, clipMin, clipMax, clipR) : innerPiece,
-        perimIdx: i < nPerim ? i : -1,
-      })
+    const isPerim = i < nPerim
+    if (isPerim) {
+      const innerPiece = clipToInnerCavity(inset, o.min, o.max, spec.innerR)
+      if (innerPiece.length < 3) continue
+      const bbInner = bboxOfPoly(innerPiece)
+      if (
+        bbInner.width < o.rib * 1.1 ||
+        bbInner.height < o.rib * 1.1 ||
+        Math.abs(signedArea(innerPiece)) < o.rib * o.rib * 0.75
+      ) {
+        continue
+      }
+      if (!o.keepOut.some(rect => overlapsKeepOut(innerPiece, rect))) {
+        keptCells.push({
+          inset,
+          fallback: flareOut > 0 ? clipToInnerCavity(inset, clipMin, clipMax, clipR) : innerPiece,
+          perimIdx: i,
+        })
+      }
+    } else {
+      if (interiorMax[0] - interiorMin[0] <= o.rib * 1.1 || interiorMax[1] - interiorMin[1] <= o.rib * 1.1) {
+        continue
+      }
+      const interiorPiece = clipToInnerCavity(inset, interiorMin, interiorMax, interiorR)
+      if (interiorPiece.length < 3) continue
+      const bbInt = bboxOfPoly(interiorPiece)
+      if (
+        bbInt.width < o.rib * 1.1 ||
+        bbInt.height < o.rib * 1.1 ||
+        Math.abs(signedArea(interiorPiece)) < o.rib * o.rib * 0.75
+      ) {
+        continue
+      }
+      if (!o.keepOut.some(rect => overlapsKeepOut(interiorPiece, rect))) {
+        keptCells.push({
+          inset,
+          fallback: interiorPiece,
+          perimIdx: -1,
+        })
+      }
     }
   }
 
@@ -1093,7 +1496,8 @@ export function emitCoupledVoronoiFloor(
   }
 
   const totalCorners = keptCells.reduce((sum, c) => sum + c.fallback.length, 0)
-  const maxSegs = Math.max(1, Math.min(8, Math.floor(2500 / Math.max(1, totalCorners)) - 1))
+  const vertexBudget = keptCells.length > 55 ? 1850 : 2500
+  const maxSegs = Math.max(2, Math.min(8, Math.floor(vertexBudget / Math.max(1, totalCorners)) - 1))
   const out: Pt[][] = []
   for (const cell of keptCells) {
     const opening = findOpening(cell.perimIdx)
@@ -1104,7 +1508,7 @@ export function emitCoupledVoronoiFloor(
         continue
       }
     }
-    const rounded = sanitizeAndCCW(roundVoronoiCell(cell.fallback, o.radius, 0, maxSegs), 0.02)
+    const rounded = pruneCollinear(sanitizeAndCCW(roundVoronoiCell(cell.fallback, o.radius, 0, maxSegs), 0.02), 1e-3)
     if (rounded.length >= 3) out.push(rounded)
   }
   return out
@@ -1157,7 +1561,7 @@ function emitFloorCells(o: TrabecularCellsOptions, jScale: number): Pt[][] {
     }
   }
   if (o.radius <= 1e-4) return preFiltered
-  const maxSegs = clampMaxSegsForPanel(preFiltered, 8)
+  const maxSegs = clampMaxSegsForPanel(preFiltered, 5)
   return preFiltered
     .map(poly => sanitizeAndCCW(roundVoronoiCell(poly, o.radius, 0, maxSegs)))
     .filter(p => p.length >= 3)
@@ -1170,7 +1574,7 @@ function emitSupportFreeWallCells(o: TrabecularCellsOptions, jScale: number): Pt
   const localRatio = Math.max(0.25, (Math.tan((o.overhang * Math.PI) / 180) - Math.abs(o.slope)) * 0.9)
   const effCell = Math.min(40, Math.max(30, 26 + o.cell))
   const rows = Math.min(80, Math.max(1, Math.ceil(usableH / (effCell * 0.65))))
-  const ch = usableH / (0.542 * rows + 0.28)
+  const ch = usableH / (0.542 * rows + 0.72)
   const cwNom = Math.min(ch * 0.56, Math.max(o.rib * 2.8, effCell * 0.8)) * localRatio
   const periodCols = o.perimeter > 0 ? Math.max(4, Math.round(o.perimeter / Math.max(1, cwNom))) : 0
   const periodU = periodCols * 2
@@ -1191,14 +1595,14 @@ function emitSupportFreeWallCells(o: TrabecularCellsOptions, jScale: number): Pt
     const ixMod = periodU > 0 ? wrapMod(ix, periodU) : ix
     const rowIdx = Math.floor(jy / 3)
     const phase = jy - 3 * rowIdx > 1.5 ? 1 : 0.16
-    const sNode = ix * cw * 0.5 + hash(ixMod, jy, o.seed, 17) * cw * 0.17 * jScale
-    return [
-      ox + (sNode - sOff) * sDir,
+    const sNode = ix * cw * 0.5 + hash(ixMod, jy, o.seed, 17) * cw * 0.21 * jScale
+    const px = ox + (sNode - sOff) * sDir
+    const py =
       oy +
-        (1.29 * rowIdx + phase) * ch * 0.42 +
-        hash(ixMod, jy, o.seed, 83) * ch * 0.032 * jScale +
-        Math.sin(ixMod * 25 + rowIdx * 103 + o.seed * 53) * ch * 0.04 * jScale,
-    ]
+      (1.29 * rowIdx + phase) * ch * 0.42 +
+      hash(ixMod, jy, o.seed, 83) * ch * 0.052 * jScale +
+      Math.sin(ixMod * 1.7 + rowIdx * 2.3 + o.seed * 53) * ch * 0.052 * jScale
+    return warpPointUnderNotches(px, py, o.min[1], o.max[1], o.notches)
   }
   const rawPolys: Pt[][] = []
   for (let row = -1; row <= rows + 1 && rawPolys.length < 1200; row++) {
@@ -1245,10 +1649,13 @@ function emitOrganicWallCells(o: TrabecularCellsOptions, jScale: number): Pt[][]
   const node = (u: number, v: number): Pt => {
     const uMod = periodU > 0 ? wrapMod(u, periodU) : u
     const sNode = u * rx + hash(uMod, v, o.seed, 17) * rx * 0.32 * jScale
-    return [
+    return warpPointUnderNotches(
       o.min[0] + (sNode - o.seamOffset) * o.seamDir,
       o.min[1] + v * ry + hash(uMod, v, o.seed, 83) * ry * 0.48 * jScale,
-    ]
+      o.min[1],
+      o.max[1],
+      o.notches,
+    )
   }
   const rawPolys: Pt[][] = []
   for (let row = r0; row <= r1 && rawPolys.length < 1200; row++) {
