@@ -11,7 +11,8 @@ import type { GeometryEvaluationResult, GeometryQuality } from '../core/build'
 import { geometryAssetId } from '../core/scene'
 import { buildMeshBvh } from '../kernel/meshBvh'
 import { extractSemanticEdges } from '../kernel/meshTopology'
-import { expandFlatTrianglesInKernel } from '../kernel/geometry/meshAnalysis'
+import { metricsManifoldInKernel } from '../kernel/geometry/manifoldAnalysis'
+import { expandFlatTrianglesInKernel, fillVertexNormalsInKernel } from '../kernel/geometry/meshAnalysis'
 export async function buildTextNurbsScene(
   document: unknown,
   quality: GeometryQuality = 'full',
@@ -61,12 +62,16 @@ export async function buildTextNurbsScene(
   const measurements = Object.entries(result.report.construction ?? {}).flatMap(([node, entry]) => {
     if (!('measurement' in entry)) return []
     const { operation, report } = entry.measurement as { operation: string; report: object }
-    const serialized = JSON.stringify(report)
+    const {step,iges,...summary} = report as {step?:unknown;iges?:unknown}
+    const assemblyFile = (operation === 'planet_occurrences_step' || operation === 'planetary_gear_set_step' || ["make_step_assembly", "step_part_tolerances", "set_scaled_step_placement", "step_occurrence_bounds", "step_proximity_pairs", "step_common_material", "step_interferences", "step_material_volume", "step_material_centroid", "step_material_inertia", "step_material_area", "step_principal_inertia", "step_mass_properties","move_step_group","copy_step_group","replace_step_variant","compress_step_definition","bake_step_scales","export_step_branch","replace_step_branch_leaf","move_step_branch","step_branch_parts","step_branch_bounds","step_branch_mass","open_step_file","read_shared_step", "replace_step_part", "replace_step_instance", "place_step_instance", "remove_step_instance", "add_step_instance", "insert_step_solid", "append_step_assembly", "deduplicate_step_parts", "extract_step_instances", "edited_gear_step", "compact_body_step", "compact_product_step", "name_step_parts", "read_step_names", "step_parts_list", "select_step_parts", "name_step_variant", "append_named_parts", "consolidate_named_parts", "compare_parts_lists", "group_step_parts", "style_step_occurrences", "read_occurrence_styles"].includes(operation)) && typeof step === 'string' ? step : undefined
+    const igesFile = operation === 'export_iges_body' && typeof iges === 'string' ? iges : undefined
+    const serialized = JSON.stringify(assemblyFile || igesFile ? summary : report)
+    reportCharacters += (assemblyFile?.length ?? 0) + (igesFile?.length ?? 0)
     reportCharacters += serialized.length
     if (reportCharacters > MAX_NATIVE_GEOMETRY_CHARACTERS) {
       throw new Error('Measurement reports exceed the editor output limit. Reduce the work budget or parameter range.')
     }
-    return [{ node, operation, report: serialized }]
+    return [{ node, operation, report: serialized, ...(assemblyFile && {step:assemblyFile}), ...(igesFile && {iges:igesFile}) }]
   })
   return {
     meshes: mesh.indices.length ? [output] : [],
@@ -86,6 +91,17 @@ export async function buildTextNurbsScene(
   }
 }
 
+function indexedPatchDisplay(positions: Float64Array, indices: Uint32Array) {
+  const vertices = new Float32Array(positions.length * 2)
+  for (let source = 0, target = 0; source < positions.length; source += 3, target += 6) {
+    vertices[target] = positions[source]!
+    vertices[target + 1] = positions[source + 1]!
+    vertices[target + 2] = positions[source + 2]!
+  }
+  fillVertexNormalsInKernel(vertices, indices)
+  return {vertices, indices, surfaceArea:metricsManifoldInKernel(positions, indices).surfaceArea}
+}
+
 /** Display-only adapter shared by final scenes and intermediate sweep previews. */
 export function ownNurbsDisplayMesh(
   mesh: ReturnType<typeof import('../kernel/geometry/tessellation').tessellateNurbsSurface>,
@@ -94,7 +110,9 @@ export function ownNurbsDisplayMesh(
 ) {
   const posArray = mesh.positions instanceof Float64Array ? mesh.positions : Float64Array.from(mesh.positions)
   const idxArray = mesh.indices instanceof Uint32Array ? mesh.indices : Uint32Array.from(mesh.indices)
-  const { vertices, indices, surfaceArea } = expandFlatTrianglesInKernel(posArray, idxArray)
+  const { vertices, indices, surfaceArea } = mesh.sharedPatchVertices
+    ? indexedPatchDisplay(posArray, idxArray)
+    : expandFlatTrianglesInKernel(posArray, idxArray)
   const edges = extractSemanticEdges(vertices, indices)
   const output = {
     vertices,

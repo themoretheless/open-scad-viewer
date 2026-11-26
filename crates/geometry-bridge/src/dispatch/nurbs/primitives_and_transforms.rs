@@ -1,7 +1,23 @@
 //! Primitive solids, extrusions, revolutions, faceted constructors, and transforms.
 use crate::*;
 
+#[path="radial_cam.rs"]
+mod radial_cam;
+#[path="worm_gear.rs"]
+mod worm_gear;
+#[path="finite_thread.rs"]
+mod finite_thread;
+#[path="rack_bevel.rs"]
+mod rack_bevel;
+#[path="spur_inspection.rs"]
+mod spur_inspection;
+#[path="certified_gear_edits.rs"]
+mod certified_gear_edits;
+#[path="bore_walls.rs"]
+mod bore_walls;
+
 pub(super) const OPS: &[&str] = &[
+    "piecewise_axis_radius","bore_wall_faces","cap_edge_pcurve","transfer_cap_loop","replace_bore_wall","cut_bore_cylinder",
     "brep_nurbs_sketch_extrude",
     "brep_nurbs_affine_lattice",
     "brep_nurbs_transform",
@@ -17,7 +33,19 @@ pub(super) const OPS: &[&str] = &[
     "brep_implicit_sphere_source_construct",
     "brep_implicit_sphere_source_audit",
     "brep_implicit_affine_sphere_source_audit",
+    "radial_cam_profile",
+    "rack_profile",
+    "brep_rack",
+    "finite_za_worm",
+    "za_wheel_start", "za_wheel_step", "za_wheel_cancel",
+    "finite_za_wheel",
+    "finite_external_thread",
+    "finite_internal_thread",
+    "verified_bevel_gear",
     "brep_nurbs_gear",
+    "certified_profile_edit","verified_gear_edit","edited_gear_step","planet_gear_occurrences","planet_occurrences_step","planetary_gear_set_step",
+    "eccentric_bore_stock","ring_bolt_stock","ring_bolt_window","external_spur_ratio","internal_spur_ratio","mounted_spur_ratio","spur_tip_clearance","spur_tooth_chord","spur_tooth_thinning","external_spur_backlash","internal_spur_backlash","spur_backlash_range","spur_overlap_range","spur_mounting_window","planet_tip_separation","spinner_layout_counts",
+    "brep_nurbs_gear_span",
     "brep_nurbs_verified_gear",
     "brep_nurbs_torus",
     "brep_nurbs_cylinder",
@@ -36,6 +64,7 @@ pub(super) const OPS: &[&str] = &[
 ];
 
 pub(super) fn handle(op: &str, v: Value) -> Result<Value> {
+    if bore_walls::OPS.contains(&op){return bore_walls::apply(&v,op);}
     match op {
         "brep_nurbs_sketch_extrude" => handle_sketch_extrude(&v),
         "brep_nurbs_affine_lattice" => {
@@ -85,7 +114,20 @@ pub(super) fn handle(op: &str, v: Value) -> Result<Value> {
         "brep_implicit_sphere_source_construct" => cad_implicit_body::sphere(v, false),
         "brep_implicit_sphere_source_audit" => cad_implicit_body::sphere(v, true),
         "brep_implicit_affine_sphere_source_audit" => cad_implicit_body::affine_sphere(v),
-        "brep_nurbs_gear" | "brep_nurbs_verified_gear" => handle_gear(&v),
+        "radial_cam_profile" => radial_cam::profile(&v),
+        "rack_profile" => rack_bevel::rack(&v,false),
+        "brep_rack" => rack_bevel::rack(&v,true),
+        "finite_za_worm" => worm_gear::worm(&v),
+        "za_wheel_start" => worm_gear::wheel_start(&v),
+        "za_wheel_step" => worm_gear::wheel_step(&v),
+        "za_wheel_cancel" => worm_gear::wheel_cancel(&v),
+        "finite_za_wheel" => worm_gear::wheel(&v),
+        "finite_external_thread" => finite_thread::build(&v, false),
+        "finite_internal_thread" => finite_thread::build(&v, true),
+        "verified_bevel_gear" => rack_bevel::bevel(&v),
+        "eccentric_bore_stock" | "ring_bolt_stock" | "ring_bolt_window" | "external_spur_ratio" | "internal_spur_ratio" | "mounted_spur_ratio" | "spur_tip_clearance" | "spur_tooth_chord" | "spur_tooth_thinning" | "external_spur_backlash" | "internal_spur_backlash" | "spur_backlash_range" | "spur_overlap_range" | "spur_mounting_window" | "planet_tip_separation" | "spinner_layout_counts" => spur_inspection::measure(&v),
+        "certified_profile_edit" => certified_gear_edits::profile(&v),
+        "verified_gear_edit" | "edited_gear_step" | "planet_gear_occurrences" | "planet_occurrences_step" | "planetary_gear_set_step" | "brep_nurbs_gear" | "brep_nurbs_gear_span" | "brep_nurbs_verified_gear" => handle_gear(&v),
         "brep_nurbs_torus" => encode(brep_core::torus(
             field(&v, "majorRadius")?,
             field(&v, "minorRadius")?,
@@ -215,6 +257,28 @@ fn handle_gear(v: &Value) -> Result<Value> {
         clearance: number("clearance", 0.25),
         backlash: number("backlash", 0.),
     };
+    if matches!(v["op"].as_str(),Some("verified_gear_edit"|"edited_gear_step")) {return certified_gear_edits::gear(v,&spec);}
+    if matches!(v["op"].as_str(),Some("planet_gear_occurrences" | "planet_occurrences_step" | "planetary_gear_set_step")) {
+        let sun_teeth = field(v,"sun_teeth")?;
+        let angles:Vec<f64> = field(v,"orbit_angles")?;
+        let index = field(v,"index")?;
+        let assembly = brep_core::gear::planetary_gear_occurrences(&spec,sun_teeth,&angles)?;
+        let model = assembly.materialize(index)?;
+        let full = v["op"].as_str() == Some("planetary_gear_set_step");
+        let step = if full {
+            let sun = brep_core::gear(&brep_core::GearSpec { teeth:sun_teeth, ..spec.clone() })?;
+            let ring = brep_core::gear(&brep_core::GearSpec { teeth:sun_teeth+2*spec.teeth, internal:true, ..spec.clone() })?;
+            Some(cad_step::export_planetary_gear_set_step(&sun,&ring,&assembly)?)
+        } else if v["op"].as_str() == Some("planet_occurrences_step") {
+            Some(cad_step::export_planet_gear_occurrences_step(&assembly)?)
+        } else { None };
+        return Ok(value_codec::json!({"model":model,"placements":assembly.placements(),"selectedPlanet":index,
+            "prototypeFaces":assembly.prototype().faces.len(),"definitionCount":if full {3} else {1},
+            "occurrenceCount":angles.len()+if full {2} else {0},"step":step}));
+    }
+    if v["op"].as_str() == Some("brep_nurbs_gear_span") {
+        return gear_span_report(&spec, v);
+    }
     if v["op"].as_str() == Some("brep_nurbs_verified_gear") {
         let gear = brep_core::gear::gear_with_verified_profile(&spec, Default::default())?;
         return Ok(value_codec::json!({
@@ -224,4 +288,21 @@ fn handle_gear(v: &Value) -> Result<Value> {
         }));
     }
     encode(brep_core::gear(&spec)?)
+}
+
+fn gear_span_report(spec: &brep_core::GearSpec, v: &Value) -> Result<Value> {
+    use nurbs_core::involute::{external_spur_span, measurable_spur_spans, tooth_thinning_from_span};
+    if spec.internal || spec.helix_angle_deg != 0. || spec.herringbone {
+        return Err(crate::input("Base tangent measurement requires an external spur gear"));
+    }
+    let counts = measurable_spur_spans(spec.module, spec.teeth, spec.pressure_angle_deg, spec.clearance, spec.backlash)?;
+    let count = v.get("spanCount").map(|_| field::<usize>(v, "spanCount")).transpose()?;
+    let width = count.map(|k| external_spur_span(spec.module, spec.teeth, spec.pressure_angle_deg, spec.clearance, spec.backlash, k)).transpose()?;
+    let thinning = if v.get("measuredSpanMm").is_some() {
+        let k = count.ok_or_else(|| crate::input("Measured span requires its tooth count"))?;
+        Some(tooth_thinning_from_span(spec.module, spec.teeth, spec.pressure_angle_deg, spec.clearance, k, field(v, "measuredSpanMm")?)?)
+    } else {
+        None
+    };
+    Ok(value_codec::json!({"counts":counts,"nominalWidthMm":width,"inferredThinningMm":thinning}))
 }

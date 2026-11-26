@@ -671,3 +671,91 @@ pub(super) fn compact_volume_report(mut report: Value) -> Value {
     }
     report
 }
+
+pub(super) fn inspect_authored_shell_orientation(v: &Value) -> Result<Value> {
+    use brep_core::{boundary_embedding, volume_validity};
+    let model = field(v, "model")?;
+    let cells: usize = field(v, "max_cells")?;
+    if !(2..=1_000_000).contains(&cells) {
+        return Err(super::input("Shell audit requires 2..1000000 cells per stage"));
+    }
+    let domain_cells = 8 * cells;
+    let report = volume_validity::inspect(
+        &model,
+        field(v, "tolerance_uv")?,
+        volume_validity::Limits {
+            boundary: boundary_embedding::Limits {
+                exact_work: cells as u64,
+                trim_pairs: cells.min(100_000),
+                trim_cells: cells,
+                trim_domain_cells: domain_cells,
+                spans: cells.min(100_000),
+                contacts: Limits {
+                    pairs: cells.min(100_000),
+                    cells,
+                    domain_cells,
+                    cells_per_pair: cells.min(10_000),
+                    domain_cells_per_pair: domain_cells.min(80_000),
+                },
+            },
+            nesting_pairs: cells.min(100_000),
+            nesting_cells: cells,
+            nesting_domain_cells: domain_cells,
+            orientation_cells: cells,
+            orientation_domain_cells: domain_cells,
+            orientation_spans: cells.min(100_000),
+        },
+    )?;
+    let orientations: Vec<_> = report.orientations.iter().map(|shell| {
+        json!({"shell":shell.shell,"expectedOutward":shell.expected_outward,"outward":shell.outward,
+            "rayAttempts":shell.attempts.len()})
+    }).collect();
+    Ok(json!({
+        "orientations":orientations,
+        "solidGeometryCertified":report.proven,
+        "boundaryEmbeddingCertified":report.boundary.proven,
+        "orientationCells":report.orientation_cells,
+        "orientationDomainCells":report.orientation_domain_cells,
+    }))
+}
+
+pub(super) fn inspect_linear_patch_closure(v: &Value) -> Result<Value> {
+    let models = field::<Vec<brep_core::Model>>(v, "models")?;
+    let audit = brep_core::watertight::inspect_linear_patch_set(
+        &models, field(v, "max_intervals")?, field(v, "max_cells")?,
+    )?;
+    let addresses: Vec<_> = audit.boundaries.iter().map(|edge| {
+        json!({"model":edge.model,"face":edge.face,"wire":edge.wire,"coedge":edge.coedge})
+    }).collect();
+    let matches: Vec<_> = audit.matches.iter().map(|edge| {
+        json!({"boundaries":edge.boundaries,"axis":edge.axis,"rangeMm":edge.range})
+    }).collect();
+    Ok(json!({
+        "boundaries":addresses,
+        "matches":matches,
+        "unsupported":audit.unsupported,
+        "openIntervals":audit.open_intervals,
+        "ambiguousIntervals":audit.ambiguous_intervals,
+        "agreementCells":audit.cells,
+        "sourceAgreementComplete":audit.source_agreement_complete,
+        "allBoundariesPaired":audit.all_boundaries_paired,
+        "edgeToleranceMm":audit.edge_tolerance_mm,
+    }))
+}
+
+pub(super) fn thicken_authored_patch(v: &Value) -> Result<Value> {
+    let report = brep_core::shell_thickness::thicken_patch(
+        &field(v, "surface")?, field(v, "thickness_mm")?, field(v, "tolerance_mm")?,
+        Default::default(),
+    )?;
+    Ok(json!({
+        "model":report.model,
+        "stop":format!("{:?}",report.stop),
+        "maxSampledThicknessDeviationMm":report.max_sampled_thickness_deviation,
+        "continuousThicknessErrorUpperMm":report.continuous_thickness_error_upper,
+        "roundingInclusiveThicknessCertified":report.rounding_inclusive_thickness_certified,
+        "offsetFallbackReason":report.offset_fallback_reason,
+        "solidGeometryCertified":report.solid_geometry_certified,
+        "regularityCells":report.regularity_cells,
+    }))
+}

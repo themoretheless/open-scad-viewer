@@ -1,7 +1,292 @@
 //! Affine transforms, parametric curves/surfaces, splines, formulas, patches, and primitives.
 use super::*;
 
+#[path = "trimmed_plane_sections.rs"]
+mod trimmed_plane_sections;
+
+#[path = "world_mass_requests.rs"]
+mod world_mass_requests;
+
+#[path = "wire_moment_requests.rs"]
+mod wire_moment_requests;
+
+#[path = "planar_wire_requests.rs"]
+mod planar_wire_requests;
+
+#[path = "planar_chart_requests.rs"]
+mod planar_chart_requests;
+
+#[path = "arc_metrology.rs"]
+mod arc_metrology;
+
+#[path = "intersection_measurements.rs"]
+mod intersection_measurements;
+
+#[path = "surface_seam_measurements.rs"]
+mod surface_seam_measurements;
+
+#[path = "uv_loop_queries.rs"]
+mod uv_loop_queries;
+
+#[path = "planar_path_selection.rs"]
+mod planar_path_selection;
+
+#[path = "plane_branch_queries.rs"]
+mod plane_branch_queries;
+
+#[path = "section_cap_queries.rs"]
+mod section_cap_queries;
+
+#[path = "plane_side_queries.rs"]
+mod plane_side_queries;
+
+#[path = "parallel_section_queries.rs"]
+mod parallel_section_queries;
+
+#[path = "bounded_mesh_construction.rs"]
+mod bounded_mesh_construction;
+
+#[path = "shared_patch_mesh.rs"]
+mod shared_patch_mesh;
+
+#[path = "coordinate_analysis.rs"]
+mod coordinate_analysis;
+
+#[path = "optical_surface_analysis.rs"]
+mod optical_surface_analysis;
+
+#[path = "cloud_fit_surfaces.rs"]
+mod cloud_fit_surfaces;
+
+#[path = "terminal_span_edit.rs"]
+mod terminal_span_edit;
+
+#[path = "airfoil_section_requests.rs"]
+mod airfoil_section_requests;
+
+#[path = "signed_curvature_fit.rs"]
+mod signed_curvature_fit;
+
+#[path = "exact_merge_requests.rs"]
+mod exact_merge_requests;
+#[path="profile_compression.rs"]
+mod profile_compression;
+#[path="spatial_distances.rs"]
+mod spatial_distances;
+#[path="blend_offset_requests.rs"]
+mod blend_offset_requests;
+#[path="qualified_intersection_requests.rs"]
+mod qualified_intersection_requests;
+#[path="carried_surface_requests.rs"]
+mod carried_surface_requests;
+#[path="fillet_surface_requests.rs"]
+mod fillet_surface_requests;
+#[path="function_surface_requests.rs"]
+mod function_surface_requests;
+#[path="wing_loft_requests.rs"]
+mod wing_loft_requests;
+#[path="pullback_requests.rs"]
+mod pullback_requests;
+#[path="cloud_diagnostics_requests.rs"]
+mod cloud_diagnostics_requests;
+#[path="boundary_clock_requests.rs"]
+mod boundary_clock_requests;
+#[path="geodesic_requests.rs"]
+mod geodesic_requests;
+#[path="face_clearances.rs"]
+mod face_clearances;
+#[path="routed_tubes.rs"]
+mod routed_tubes;
+#[path="circular_sectors.rs"]
+mod circular_sectors;
+
+#[path = "exact_field_requests.rs"]
+mod exact_field_requests;
+
+#[path = "interpolation_error_requests.rs"]
+mod interpolation_error_requests;
+
+#[path = "oriented_volume_request.rs"]
+mod oriented_volume_request;
+
+#[path = "umbilic_requests.rs"]
+mod umbilic_requests;
+
+#[path = "curvature_contour_requests.rs"]
+mod curvature_contour_requests;
+
+#[path = "mobius_clock_requests.rs"]
+mod mobius_clock_requests;
+
+#[path = "pcurve_seam_requests.rs"]
+mod pcurve_seam_requests;
+
+#[path = "pcurve_agreement_requests.rs"]
+mod pcurve_agreement_requests;
+
 pub(super) fn try_dispatch(v: &Value, op: &str) -> Option<Result<Value>> {
+    if matches!(op,"store_section_edge" | "optimize_section_edge" | "store_section_edges" | "build_material_segments" | "material_segment_curve" | "classify_section_gaps" | "assemble_section_material" | "measure_section_material" | "partition_face_events" | "enclose_face_events" | "match_quadratic_contacts" | "shared_boundary_spans" | "shared_boundary_contacts" | "refine_boundary_section" | "resolve_boundary_section" | "bound_boundary_section" | "classify_face_section" | "clip_plane_section" | "build_plane_section_segments") {return Some(trimmed_plane_sections::apply(v,op));}
+    if op=="intersect_support_planes" {return Some(planar_chart_requests::support_line(v));}
+    if matches!(op,"exact_wire_area" | "bound_wire_moments" | "exact_wire_mass" | "exact_wire_inertia") {return Some(wire_moment_requests::apply(v,op));}
+    if matches!(op,"bound_world_face_mass" | "bound_principal_face_moments" | "bound_principal_face_directions" | "world_face_mass" | "principal_face_moments" | "principal_face_directions") {return Some(world_mass_requests::apply(v,op));}
+    if matches!(op,"signed_planar_face_area" | "coplanar_ray_contacts" | "coplanar_ray_partition" | "cast_trimmed_face_ray" | "planar_face_perimeter" | "planar_boundary_distance" | "planar_material_distance") {return Some(planar_wire_requests::measure_face(v,op));}
+    if matches!(op,"project_planar_wire" | "lift_planar_wire") {return Some(planar_wire_requests::apply(v,op));}
+    if matches!(op,"active_surface_hull" | "project_plane_chart" | "lift_plane_chart" | "shared_plane_chart") {return Some(planar_chart_requests::apply(v,op));}
+    if matches!(op,"bounded_surface_partial_field" | "surface_partial_field" | "bounded_surface_area_normal_field" | "surface_area_normal_field" | "bounded_surface_gaussian_field" | "bounded_surface_mean_squared_field" | "bounded_surface_principal_gap_squared_field" | "bounded_surface_metric_field" | "surface_gaussian_field" | "surface_mean_squared_field" | "surface_principal_gap_squared_field" | "surface_metric_field" | "bounded_surface_mixed_partial_field" | "surface_mixed_partial_field") { return Some(exact_field_requests::surface_field(v,op)); }
+    if matches!(op,"bounded_curve_derivative_field" | "curve_derivative_field" | "bounded_curve_torsion_field" | "bounded_curve_speed_squared_field" | "curve_torsion_field" | "curve_speed_squared_field" | "bounded_curve_binormal_field" | "curve_binormal_field" | "bounded_curve_curvature_squared_field" | "curve_curvature_squared_field") { return Some(exact_field_requests::curve_field(v,op)); }
+    if matches!(op,"affine_clock_curve" | "piecewise_clock_curve" | "relayout_clock_curve" | "affine_clock_surface" | "piecewise_clock_surface" | "relayout_clock_surface" | "mobius_bezier_curve" | "mobius_spline_curve" | "fit_mobius_curve" | "mobius_bezier_surface" | "mobius_spline_surface" | "fit_mobius_surface") { return Some(mobius_clock_requests::apply(v,op)); }
+    if matches!(op,"relayout_trim_surface" | "relayout_trim_piece" | "affine_trim_surface" | "transpose_trim_surface" | "remap_trim_surface" | "reclock_trim_surface" | "affine_trim_piece" | "transpose_trim_piece" | "remap_trim_piece" | "reclock_trim_piece" | "certify_uv_chart") { return Some(mobius_clock_requests::trim(v,op)); }
+    if matches!(op,"classify_uv_seam" | "isolate_uv_line" | "isolate_uv_seam" | "split_uv_seam") { return Some(pcurve_seam_requests::apply(v,op)); }
+    if matches!(op,"check_seam_gap" | "check_seam_angle" | "isolate_seam_gap" | "isolate_seam_angle" | "verify_uv_edge" | "compare_seam_orientations" | "compare_uv_traces" | "compare_uv_tangents") { return Some(pcurve_agreement_requests::apply(v,op)); }
+    if op == "lift_uv_edge" { return Some(mobius_clock_requests::lift(v)); }
+    if matches!(op,"transfer_uv_grid_piece" | "pullback_uv_clock") { return Some(mobius_clock_requests::pullback(v,op)); }
+    if op == "projective_curve_exact" {
+        return Some((|| {
+            let report = crate::editing::exact_projective::curve(&field(v,"source")?,field(v,"coefficients")?,field(v,"max_work")?)?;
+            let geometry = report.geometry.ok_or_else(|| input(format!("Exact projective transformation refused: {:?}",report.refusal)))?;
+            Ok(json!({"curve":geometry,"workUsed":report.work_used,"finiteChart":true}))
+        })());
+    }
+    if op == "projective_surface_exact" {
+        return Some((|| {
+            let report = crate::editing::exact_projective::surface(&field(v,"source")?,field(v,"coefficients")?,field(v,"max_work")?)?;
+            let geometry = report.geometry.ok_or_else(|| input(format!("Exact projective transformation refused: {:?}",report.refusal)))?;
+            Ok(json!({"surface":geometry,"workUsed":report.work_used,"finiteChart":true}))
+        })());
+    }
+    if matches!(op,"surface_cell_interpolation_error" | "surface_triangle_interpolation_error" | "surface_grid_interpolation_error") { return Some(interpolation_error_requests::inspect(v,op)); }
+    if op == "signed_shell_volume" { return Some(oriented_volume_request::volume(v)); }
+    if matches!(op,"surface_umbilic_cells" | "surface_umbilic_regions" | "surface_gap_comparison" | "surface_gap_ranges" | "surface_gap_regions") { return Some(umbilic_requests::inspect(v,op)); }
+    if matches!(op,"surface_gap_edge_roots" | "surface_gap_contour_graph" | "surface_gap_contour_samples" | "surface_gap_world_polyline" | "surface_gap_world_length" | "surface_gap_pair_distance" | "surface_gap_plane_section" | "surface_gap_world_distance" | "surface_gap_world_bounds" | "surface_gap_uv_polyline" | "surface_gap_adaptive_polyline" | "surface_gap_second_derivative" | "surface_gap_second_order_polyline" | "surface_gap_contour_slope") { return Some(curvature_contour_requests::inspect(v,op)); }
+    if op == "surface_quadric_support" {
+        return Some((|| {
+            let r = crate::analysis::implicit_quadric::inspect(&field(v,"surface")?,field(v,"quadric")?,field(v,"max_work")?,field(v,"max_cells")?)?;
+            Ok(json!({"exactMembership":r.exact_membership,"gradientNonzero":r.gradient_nonzero,
+                "regularImplicitSupport":r.regular_implicit_support,"exactWork":r.exact_work,"cells":r.cells,
+                "gradientLower":r.gradient_lower,"reason":r.reason}))
+        })());
+    }
+    if circular_sectors::OPS.contains(&op) { return Some(circular_sectors::apply(v,op)); }
+    if matches!(op,"routed_tube_pair"|"routed_tube_bundle") { return Some(routed_tubes::apply(v,op)); }
+    if op == "blend_surface_boundaries" { return Some(blend_offset_requests::blend(v)); }
+    if op == "offset_nurbs_surface" { return Some(blend_offset_requests::offset(v)); }
+    if op == "wing_loft_surface" { return Some(wing_loft_requests::build(v)); }
+    if op == "approximate_function_surface" { return Some(function_surface_requests::build(v)); }
+    if op == "rolling_ball_fillet_surface" { return Some(fillet_surface_requests::build(v, false)); }
+    if op == "variable_radius_fillet_surface" { return Some(fillet_surface_requests::build(v, true)); }
+    if op == "profile_spring_surface" { return Some(carried_surface_requests::spring(v)); }
+    if op == "sphere_envelope_surface" { return Some(carried_surface_requests::envelope(v)); }
+    if op == "inspect_surface_intersection" { return Some(qualified_intersection_requests::inspect(v)); }
+    if op == "pullback_curve_to_uv" { return Some(pullback_requests::inspect(v)); }
+    if matches!(op, "detect_cloud_primitives" | "orient_cloud_normals" | "segment_point_cloud") {
+        return Some(cloud_diagnostics_requests::inspect(v, op));
+    }
+    if op == "order_boundary_contacts" { return Some(boundary_clock_requests::inspect(v)); }
+    if op == "trace_geodesic" { return Some(geodesic_requests::trace(v)); }
+    if face_clearances::OPS.contains(&op) { return Some(face_clearances::apply(v,op)); }
+    if spatial_distances::OPS.contains(&op) { return Some(spatial_distances::apply(v,op)); }
+    if profile_compression::OPS.contains(&op) {return Some(profile_compression::apply(v,op));}
+    if matches!(op,"merge_patch_strip" | "merge_patch_grid" | "inspect_patch_grid") { return Some(exact_merge_requests::grid(v,op)); }
+    if matches!(op,"split_tensor_surface" | "tile_tensor_surface") { return Some(exact_merge_requests::split(v,op)); }
+    if matches!(op,"compress_tensor_surface" | "compress_tensor_surface_batch") { return Some(exact_merge_requests::compress(v,op)); }
+    if matches!(op,"join_affine_c1" | "join_affine_c2" | "join_projective_c2" | "join_stationary_c2" | "store_periodic_curve" | "rotate_periodic_knot" | "insert_periodic_seam" | "open_periodic_curve" | "trim_periodic_curve" | "trim_periodic_turns" | "partition_periodic_curve" | "join_mixed_degree" | "compact_join_seam" | "compare_parametric_seam" | "compare_geometric_seam" | "merge_weighted_curves" | "join_projective_chain" | "compact_projective_chain" | "close_projective_chain" | "merge_weighted_chain" | "merge_curve_exact" | "merge_surface_exact") { return Some(exact_merge_requests::merge(v,op)); }
+    if matches!(op,"fit_cst_sides" | "naca_five_digit_profile" | "cst_spline_profile" | "cst_section_integrals") { return Some(airfoil_section_requests::build(v,op)); }
+    if matches!(op,"fit_sphere_cloud" | "fit_cylinder_cloud" | "fit_cone_cloud" | "fit_torus_cloud" | "fit_plane_cloud") { return Some(cloud_fit_surfaces::build(v,op)); }
+    if matches!(op,"surface_highlight_lines" | "surface_reflection_lines" | "surface_isophote_analysis" | "surface_dent_detection") { return Some(optical_surface_analysis::inspect(v,op)); }
+    if matches!(op,"curve_from_curvature_samples" | "fit_biarc_piece") { return Some(signed_curvature_fit::build(v,op)); }
+    if matches!(op,"simplify_linear_curve" | "extend_terminal_curve" | "extend_surface_boundary") { return Some(terminal_span_edit::apply(v,op)); }
+    if matches!(op,"affine_control_support" | "surface_trace_agreement" | "geometry_bounds_union" | "geometry_conditioning" | "coordinate_frame_local" | "coordinate_frame_world") {
+        return Some(coordinate_analysis::apply(v,op));
+    }
+    if op == "shared_patch_mesh" { return Some(shared_patch_mesh::build(v)); }
+    if matches!(op,"bounded_curve_chord" | "bounded_surface_mesh") {
+        return Some(bounded_mesh_construction::build(v,op));
+    }
+    if matches!(op,"split_periodic_plane_strip"|"close_plane_strip"|"store_closed_plane_piece"|"trace_plane_strip"|"stitch_plane_strip"|"split_cell_by_plane"|"store_plane_branch"|"pair_plane_branch"|"sample_plane_branch"|"plane_branch_uv_polyline"|"plane_branch_xyz_polyline"){return Some(plane_branch_queries::inspect(v,op));}
+    if matches!(op,"cap_section_wire"|"cap_section_holes"|"arrange_section_caps"){return Some(section_cap_queries::build(v,op));}
+    if matches!(op,"audit_plane_side"|"refine_plane_side"|"audit_plane_graphs"){return Some(plane_side_queries::inspect(v,op));}
+    if matches!(op,"parallel_plane_sections" | "parallel_section_piece") {
+        return Some(parallel_section_queries::inspect(v,op));
+    }
+    if matches!(op,"clean_offset_boundary" | "planar_toolpath_edge") {
+        return Some(planar_path_selection::select(v,op));
+    }
+    if op == "embed_xy_curve" {
+        return Some((|| {
+            let mut curve: crate::curve::Curve = field(v,"curve")?;
+            let height: f64 = field(v,"height")?;
+            curve.validate()?;
+            check(curve.control_points[0].len()==2, "XY embedding requires a two-dimensional curve")?;
+            for point in &mut curve.control_points { point.push(height); }
+            curve.validate()?;
+            encode(curve)
+        })());
+    }
+    if op == "planar_knot_miter" {
+        return Some((|| {
+            let join = crate::curve_offset_join::miter_at_knot(&field(v,"curve")?, field(v,"knot")?,
+                field(v,"distance_mm")?, field(v,"extension_limit_mm")?, field(v,"tolerance_mm")?)?;
+            let curve = crate::curve::Curve::from_polyline(join.points.iter().map(|p| p.to_vec()).collect())?;
+            Ok(json!({"curve":curve,"points":join.points,"errorUpperMm":join.error_upper_mm}))
+        })());
+    }
+    if op == "phase_aligned_section" {
+        return Some((|| {
+            let curves: Vec<crate::curve::Curve> = field(v,"curves")?;
+            let piece: usize = field(v,"piece")?;
+            check(piece < curves.len(), "Selected section index exceeds the section count")?;
+            let landmarks: Vec<Vec<f64>> = field(v,"landmarks")?;
+            let result = crate::section_phase::align(&curves, &landmarks, field(v,"search_tolerance_mm")?,
+                field(v,"shape_tolerance_mm")?, field(v,"max_cells")?)?;
+            let phases = result.phases.iter().map(|p| json!({
+                "status":format!("{:?}",p.status),"parameter":p.parameter,"searchBoundsMm":p.nearest.distance_interval,
+                "shapeErrorUpperMm":p.shape.as_ref().map(|proof|proof.error_upper),
+                "finalDistanceMm":p.final_distance_interval,"minimumGapUpperMm":p.final_minimum_gap_upper
+            })).collect::<Vec<_>>();
+            Ok(json!({"curve":result.curves.as_ref().map(|curves| &curves[piece]),"phases":phases}))
+        })());
+    }
+    if matches!(op, "compatible_section" | "oriented_section") {
+        return Some((|| {
+            let curves: Vec<crate::curve::Curve> = field(v, "curves")?;
+            let piece: usize = field(v, "piece")?;
+            check(piece < curves.len(), "Selected section index exceeds the section count")?;
+            let (sections, orientation) = if op == "compatible_section" {
+                (crate::sections::compatible(&curves)?, None)
+            } else {
+                let oriented = crate::sections::orient(&curves, field(v,"tolerance_mm")?)?;
+                (oriented.curves, Some(format!("{:?}", oriented.orientations[piece])))
+            };
+            let curve = &sections[piece];
+            Ok(json!({"curve":curve,"degree":curve.degree,"knots":curve.knots,"orientation":orientation}))
+        })());
+    }
+    if matches!(op, "uv_loop_closure" | "uv_loop_simplicity" | "uv_trim_location") {
+        return Some(uv_loop_queries::inspect(v, op));
+    }
+    if op == "curve_edit_deviation" {
+        return Some((|| {
+            let report = crate::curve_deviation::inspect(
+                &field(v, "curve")?, &field(v, "target")?, field(v, "tolerance_mm")?, field(v, "max_cells")?,
+            )?;
+            Ok(json!({"boundsMm":report.bounds,"converged":report.converged,"cells":report.cells,"reason":format!("{:?}",report.reason)}))
+        })());
+    }
+    if op == "surface_edit_deviation" {
+        return Some((|| {
+            let upper = crate::continuity::deviation::positional_upper(&field(v,"surface")?, &field(v,"target")?)?;
+            Ok(json!({"upperMm":upper}))
+        })());
+    }
+    if matches!(op, "surface_seam_g0" | "surface_seam_g1" | "surface_seam_g2") {
+        return Some(surface_seam_measurements::inspect(v, op));
+    }
+    if matches!(op, "curve_plane_roots" | "curve_pair_crossings" | "curve_plane_chart_crossings" | "surface_ray_hits") {
+        return Some(intersection_measurements::inspect(v, op));
+    }
+    if matches!(op, "curve_length_bounds" | "curve_station_at_length" | "curve_divide_by_length" | "surface_area_bounds") {
+        return Some(arc_metrology::measure(op, v));
+    }
     if let Some(result) = engineering_profile(v, op) { return Some(result); }
     if let Some(res) = try_dispatch_affine_pipes_and_helicoids(v, op) {
         return Some(res);
@@ -158,6 +443,63 @@ fn try_dispatch_affine_pipes_and_helicoids(v: &Value, op: &str) -> Option<Result
                 field(v, "turns")?,
                 field(v, "phase_degrees")?,
                 field(v, "max_deviation")?,
+            )?)
+        })(),
+        "superellipsoid_patches" => (|| {
+            use crate::superellipsoid::{approximate, Request, Stop};
+            let result = approximate(Request {
+                center: field(v, "center")?, radii: field(v, "radii")?,
+                exponents: field(v, "exponents")?, tolerance: field(v, "tolerance")?,
+                max_cells: field(v, "max_cells")?,
+            })?;
+            let (surfaces, domains): (Vec<_>, Vec<_>) = result.patches.into_iter()
+                .map(|patch| (patch.surface, json!({"signs":patch.signs, "domain":patch.domain}))).unzip();
+            Ok(json!({
+                "patches": encode(surfaces)?,
+                "report": {
+                    "domains":domains, "cells":result.cells, "subdivisions":result.subdivisions,
+                    "analyticInterpolationEstimateMm":result.analytic_interpolation_estimate,
+                    "roundingCertified":false, "continuousBound":false,
+                    "stop":match result.stop {
+                        Stop::AnalyticEstimateReached => "analyticEstimateReached",
+                        Stop::CellBudget => "cellBudget",
+                    }
+                }
+            }))
+        })(),
+        "corrugated_bellows" => (|| {
+            let shell = crate::bellows::cubic(crate::bellows::Request {
+                center: field(v, "center")?,
+                mean_radius: field(v, "mean_radius")?,
+                amplitude: field(v, "amplitude")?,
+                height: field(v, "height")?,
+                radial_thickness: field(v, "radial_thickness")?,
+                periods: field(v, "periods")?,
+            })?;
+            let mut patches = shell.outer;
+            patches.extend(shell.inner);
+            patches.extend([shell.bottom, shell.top]);
+            encode(patches)
+        })(),
+        "optical_dome" => (|| encode(crate::optical_shapes::dome(
+            field(v, "center")?, field(v, "base_axes")?, field(v, "height")?,
+        )?))(),
+        "optical_lens" => (|| {
+            let lens = crate::optical_shapes::lens(
+                field(v, "center")?, field(v, "base_axes")?,
+                field(v, "sags")?, field(v, "vertex_thickness")?,
+            )?;
+            let mut patches = vec![lens.upper, lens.lower];
+            patches.extend(lens.barrel);
+            encode(patches)
+        })(),
+        "cubic_wave_surface" => (|| {
+            encode(crate::wave_surface::cubic(
+                field(v, "origin")?,
+                field(v, "width")?,
+                field(v, "length")?,
+                field(v, "amplitude")?,
+                field(v, "periods")?,
             )?)
         })(),
         "surface_catenoid" => (|| {

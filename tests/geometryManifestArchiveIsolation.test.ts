@@ -34,7 +34,7 @@ it('keeps historical manifests byte-identical when current evidence changes', as
   }
 })
 
-it('keeps v6 through v31 runtime records immutable when current v32 evidence changes', async () => {
+it('keeps v6 through v209 runtime records immutable when current v210 evidence changes', async () => {
   const oldMesh = GEOMETRY_MANIFEST_ARCHIVE['own-rust-node-v6']
   const oldBrep = GEOMETRY_MANIFEST_ARCHIVE['brep-closed-v6']
   const oldMeshV7 = GEOMETRY_MANIFEST_ARCHIVE['own-rust-node-v7']
@@ -139,7 +139,541 @@ it('keeps v6 through v31 runtime records immutable when current v32 evidence cha
     for (const id of ['own-rust-node-v31', 'brep-closed-v31'] as const) {
       expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
     }
-    expect(refreshed['own-rust-node-v32'].qualification.recordId).toBe('candidate-test')
+    for (const id of ['own-rust-node-v32', 'brep-closed-v32'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v33', 'brep-closed-v33'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v34', 'brep-closed-v34'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v35', 'brep-closed-v35'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v36', 'brep-closed-v36'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v37', 'brep-closed-v37'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v38', 'brep-closed-v38'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v39', 'brep-closed-v39'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v40', 'brep-closed-v40'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v41', 'brep-closed-v41'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v42', 'brep-closed-v42'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v43', 'brep-closed-v43'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v44', 'brep-closed-v44'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v45', 'brep-closed-v45'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v46', 'brep-closed-v46'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v47', 'brep-closed-v47'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v48', 'brep-closed-v48'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v49', 'brep-closed-v49'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v50', 'brep-closed-v50'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v51', 'brep-closed-v51'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v52', 'brep-closed-v52'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v53', 'brep-closed-v53'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v54', 'brep-closed-v54'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v55', 'brep-closed-v55'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v56', 'brep-closed-v56'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v57', 'brep-closed-v57'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v58', 'brep-closed-v58'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v59', 'brep-closed-v59'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v60', 'brep-closed-v60'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v61', 'brep-closed-v61'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v62', 'brep-closed-v62'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v63', 'brep-closed-v63'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v64', 'brep-closed-v64'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v65', 'brep-closed-v65'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v66', 'brep-closed-v66'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v67', 'brep-closed-v67'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v68', 'brep-closed-v68'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v69', 'brep-closed-v69'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v70', 'brep-closed-v70'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v71', 'brep-closed-v71'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v72', 'brep-closed-v72'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v73', 'brep-closed-v73'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v74', 'brep-closed-v74'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v75', 'brep-closed-v75'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v76', 'brep-closed-v76'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v77', 'brep-closed-v77'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v78', 'brep-closed-v78'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v79', 'brep-closed-v79'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v80', 'brep-closed-v80'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v81', 'brep-closed-v81'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v82', 'brep-closed-v82'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v83', 'brep-closed-v83'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v84', 'brep-closed-v84'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v85', 'brep-closed-v85'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v86', 'brep-closed-v86'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v87', 'brep-closed-v87'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v88', 'brep-closed-v88'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v89', 'brep-closed-v89'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v90', 'brep-closed-v90'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v91', 'brep-closed-v91'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v92', 'brep-closed-v92'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v93', 'brep-closed-v93'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v94', 'brep-closed-v94'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v95', 'brep-closed-v95'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v96', 'brep-closed-v96'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v97', 'brep-closed-v97'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v98', 'brep-closed-v98'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v99', 'brep-closed-v99'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v100', 'brep-closed-v100'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v101', 'brep-closed-v101'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v102', 'brep-closed-v102'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v103', 'brep-closed-v103'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v104', 'brep-closed-v104'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v105', 'brep-closed-v105'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v106', 'brep-closed-v106'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v107', 'brep-closed-v107'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v108', 'brep-closed-v108'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v109', 'brep-closed-v109'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v110', 'brep-closed-v110'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v111', 'brep-closed-v111'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v112', 'brep-closed-v112'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v113', 'brep-closed-v113'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v114', 'brep-closed-v114'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v115', 'brep-closed-v115'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v116', 'brep-closed-v116'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v117', 'brep-closed-v117'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v118', 'brep-closed-v118'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v119', 'brep-closed-v119'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v120', 'brep-closed-v120'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v121', 'brep-closed-v121'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v122', 'brep-closed-v122'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v123', 'brep-closed-v123'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v124', 'brep-closed-v124'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v125', 'brep-closed-v125'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v126', 'brep-closed-v126'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v127', 'brep-closed-v127'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v128', 'brep-closed-v128'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v129', 'brep-closed-v129'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v130', 'brep-closed-v130'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v131', 'brep-closed-v131'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v132', 'brep-closed-v132'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v133', 'brep-closed-v133'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v134', 'brep-closed-v134'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v135', 'brep-closed-v135'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v136', 'brep-closed-v136'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v137', 'brep-closed-v137'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v138', 'brep-closed-v138'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v139', 'brep-closed-v139'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v140', 'brep-closed-v140'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v141', 'brep-closed-v141'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v142', 'brep-closed-v142'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v143', 'brep-closed-v143'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v144', 'brep-closed-v144'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v145', 'brep-closed-v145'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v146', 'brep-closed-v146'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v147', 'brep-closed-v147'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v148', 'brep-closed-v148'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v149', 'brep-closed-v149'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v150', 'brep-closed-v150'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v151', 'brep-closed-v151'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v152', 'brep-closed-v152'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v153', 'brep-closed-v153'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v154', 'brep-closed-v154'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v155', 'brep-closed-v155'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v156', 'brep-closed-v156'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v157', 'brep-closed-v157'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v158', 'brep-closed-v158'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v159', 'brep-closed-v159'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v160', 'brep-closed-v160'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v161', 'brep-closed-v161'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v162', 'brep-closed-v162'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v163', 'brep-closed-v163'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v164', 'brep-closed-v164'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v165', 'brep-closed-v165'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v166', 'brep-closed-v166'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v167', 'brep-closed-v167'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v168', 'brep-closed-v168'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v169', 'brep-closed-v169'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v170', 'brep-closed-v170'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v171', 'brep-closed-v171'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v172', 'brep-closed-v172'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v173', 'brep-closed-v173'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v174', 'brep-closed-v174'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v175', 'brep-closed-v175'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v176', 'brep-closed-v176'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v177', 'brep-closed-v177'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v178', 'brep-closed-v178'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v179', 'brep-closed-v179'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v180', 'brep-closed-v180'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v181', 'brep-closed-v181'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v182', 'brep-closed-v182'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v183', 'brep-closed-v183'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v184', 'brep-closed-v184'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v185', 'brep-closed-v185'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v186', 'brep-closed-v186'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v187', 'brep-closed-v187'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v188', 'brep-closed-v188'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v189', 'brep-closed-v189'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v190', 'brep-closed-v190'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v191', 'brep-closed-v191'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v192', 'brep-closed-v192'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v193', 'brep-closed-v193'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v194', 'brep-closed-v194'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v195', 'brep-closed-v195'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v196', 'brep-closed-v196'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v197', 'brep-closed-v197'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v198', 'brep-closed-v198'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v199', 'brep-closed-v199'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v200', 'brep-closed-v200'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v201', 'brep-closed-v201'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v202', 'brep-closed-v202'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v203', 'brep-closed-v203'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v204', 'brep-closed-v204'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v205', 'brep-closed-v205'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v206', 'brep-closed-v206'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v207', 'brep-closed-v207'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v208', 'brep-closed-v208'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    for (const id of ['own-rust-node-v209', 'brep-closed-v209'] as const) {
+      expect(refreshed[id]).toEqual(GEOMETRY_MANIFEST_ARCHIVE[id])
+    }
+    expect(refreshed['own-rust-node-v210'].qualification.recordId).toBe('candidate-test')
   } finally {
     vi.doUnmock('../src/core/currentRuntimeGeometryEvidence')
     vi.resetModules()

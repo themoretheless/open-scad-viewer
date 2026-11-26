@@ -1,9 +1,9 @@
 // Finite exact-artifact API baseline, broader qualification separate.
 export const CURRENT_RUNTIME_GEOMETRY_EVIDENCE = Object.freeze({
-  "wasmSha256": "d377c3a14eb5f38fa2d64b19fd443532cdf3964cd7611e824492e4835bbef81e",
-  "noticesSha256": "789499bf4bcbaacad6ead9d5e8f51e5ecbd3ec37bb9b9ef2d45bb7c115bd5c84",
+  "wasmSha256": "7f44c83d92dc7b68528ac92f4fc4ec35d27344670ff3f14ceedfa01d76c730fa",
+  "noticesSha256": "f022e129c97f585a1dc8ec9a64f01dc487581beff8a7011f5128d06a37c66b48",
   "lockfileSha256": "5ec2184363daf18800f0bd0eb9ee1bf5997fabbb7b72fbf052799f144a9edf08",
-  "rustLockfileSha256": "efb04e625ce4e30920e03823c3e06f74f748445ce6d8c82b2b1dc126e097704d",
-  "recordId": "docs/qualification/runtime-provider-d377c3a14eb5-2026-11-26.json",
-  "corpusVersion": "runtime-direct-api-d377c3a14eb5-2026-11-26"
+  "rustLockfileSha256": "fb69889a08fad55e12fafd5e4aaca05245e60e59b2eae3f9db163eeb0762caf1",
+  "recordId": "docs/qualification/runtime-provider-7f44c83d92dc-2026-11-26.json",
+  "corpusVersion": "runtime-direct-api-7f44c83d92dc-2026-11-26"
 } as const)
