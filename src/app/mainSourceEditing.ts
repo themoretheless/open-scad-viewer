@@ -52,6 +52,71 @@ export function patchMainSource(source: string, meshes: MeshData[], result: Dire
   if (added.length) output += '\n' + directBodiesScad({ version: 1, sketches: [], bodies: added })
   return output
 }
+const TRANSLATE_PREFIX_RE =
+  /^(\s*)translate\s*\(\s*\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]\s*\)\s*/
+const roundCoord = (n: number) => Number(n.toFixed(4))
+/**
+ * When every selected mesh maps cleanly to a standalone top-level OpenSCAD call (and no
+ * unselected mesh shares those calls), wrap or update `translate([dx, dy, dz])` without
+ * destroying parametric expressions; returns `null` for loop/conditional/Rush scenes.
+ */
+export function wrapMoveInOpenScadSource(
+  source: string,
+  meshes: readonly MeshData[],
+  indices: readonly number[],
+  delta: readonly [number, number, number],
+): string | null {
+  const [dx, dy, dz] = delta
+  if (!indices.length || (!dx && !dy && !dz)) return null
+  let roots: ReturnType<typeof compileOpenSCAD>
+  try {
+    roots = compileOpenSCAD(source).filter(s => s.type === 'call')
+  } catch {
+    return null
+  }
+  if (!roots.length) return null
+  const ownership = meshes.map(mesh => {
+    const refs = mesh.provenance.map(r => r.source).filter((r): r is NonNullable<typeof r> => r !== null)
+    const candidates = roots.filter(root => refs.length > 0 && refs.every(r => r.start >= root.p && r.end <= root.end))
+    return candidates.length === 1 ? candidates[0]! : null
+  })
+  const selectedSet = new Set(indices)
+  const targetRoots = new Set<NonNullable<(typeof ownership)[number]>>()
+  for (const i of selectedSet) {
+    const root = ownership[i]
+    if (!root) return null
+    targetRoots.add(root)
+  }
+  for (let i = 0; i < meshes.length; i++) {
+    if (!selectedSet.has(i) && ownership[i] && targetRoots.has(ownership[i]!)) return null
+  }
+  const edits = [...targetRoots]
+    .map(root => {
+      const original = source.slice(root.p, root.end)
+      const match = TRANSLATE_PREFIX_RE.exec(original)
+      if (match) {
+        const nx = roundCoord(Number(match[2]) + dx)
+        const ny = roundCoord(Number(match[3]) + dy)
+        const nz = roundCoord(Number(match[4]) + dz)
+        const rest = original.slice(match[0].length)
+        return {
+          start: root.p,
+          end: root.end,
+          text: !nx && !ny && !nz ? `${match[1]}${rest}` : `${match[1]}translate([${nx}, ${ny}, ${nz}]) ${rest}`,
+        }
+      }
+      const leading = /^\s*/.exec(original)?.[0] ?? ''
+      return {
+        start: root.p,
+        end: root.end,
+        text: `${leading}translate([${roundCoord(dx)}, ${roundCoord(dy)}, ${roundCoord(dz)}]) ${original.slice(leading.length)}`,
+      }
+    })
+    .sort((a, b) => b.start - a.start)
+  let output = source
+  for (const edit of edits) output = output.slice(0, edit.start) + edit.text + output.slice(edit.end)
+  return output
+}
 export interface SourceEdit {
   before: string
   after: string

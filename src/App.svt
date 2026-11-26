@@ -72,7 +72,7 @@ import { type MeshData } from './core/mesh'
 import { MAX_PARAMETER_PRESETS } from './app/parameterPresets'
 import { EXAMPLE_CATALOG, EXAMPLES } from './data/examples'
 import { assertExampleCatalog } from './app/exampleCatalog'
-import { buildShortcutHelpGroups } from './app/commandRegistry'
+import { buildShortcutHelpGroups, isEditableTarget } from './app/commandRegistry'
 import { backendQuality } from './render/backendQuality'
 import { clampEditorWidth, editorWidthBounds } from './app/layoutSizing'
 import { SceneController } from './app/sceneController'
@@ -219,6 +219,15 @@ const { mainEditPast, mainEditFuture, commitMainSource, appendMainPrimitive, und
   code, fileName, lang, error, notice, selectedIndex: () => selectedMesh.value, previewMainGeometry: meshes => previewMainGeometry(meshes),
   setMainEditSelection: selection => setMainEditSelection(selection), replaceSource: source => replacePresetSource(source), renderFull: () => doRender('full'),
 })
+interface SceneMoveStep {
+  before: MeshData[]
+  after: MeshData[]
+  selection: number[]
+}
+const sceneMovePast = shallowRef<SceneMoveStep[]>([])
+const sceneMoveFuture = shallowRef<SceneMoveStep[]>([])
+const canUndoMain = computed(() => !rendering.value && (sceneMovePast.value.length > 0 || mainEditPast.value.at(-1)?.after === code.value))
+const canRedoMain = computed(() => !rendering.value && (sceneMoveFuture.value.length > 0 || mainEditFuture.value.at(-1)?.before === code.value))
 
 const viewportController = new ViewportController()
 const viewportState = shallowRef(viewportController.state)
@@ -363,10 +372,40 @@ const statusText = computed(() => rendering.value
   ? t('compiling')
   : error.value ? t('failed') : stale.value ? t('stale') : t('ready'))
 const palette = usePaletteCommands({
-  t, sceneMeshes, meshVisibility, selectedMesh, isolated, rendering, measureActive, canExport: () => canExport.value, canPreviousView, editorOpen,
+  t, sceneMeshes, meshVisibility, selectedMesh, isolated, rendering, measureActive, canExport: () => canExport.value, canPreviousView, editorOpen, sourceViewportVisible,
   mainTools: () => mainToolsRef.value, viewport, section,
 })
 const { paletteCommands, visiblePaletteCommands } = palette
+function applySceneMeshesInPlace(nextMeshes: MeshData[], selectionIndices: number[]) {
+  previewMainGeometry(null)
+  sceneMeshes.value = nextMeshes
+  getRenderer()?.setMeshes(nextMeshes, { animate: false })
+  getRenderer()?.setMeshVisibilityBatch(meshVisibility.value)
+  if (selectionIndices.length) mainSelectMany(selectionIndices)
+  syncSectionRange()
+}
+function commitSceneMove(nextMeshes: MeshData[]) {
+  const selectionIndices = mainSelectedIndices.value.length ? [...mainSelectedIndices.value] : (selectedMesh.value !== null ? [selectedMesh.value] : [])
+  sceneMovePast.value = [...sceneMovePast.value.slice(-29), { before: sceneMeshes.value, after: nextMeshes, selection: selectionIndices }]
+  sceneMoveFuture.value = []
+  applySceneMeshesInPlace(nextMeshes, selectionIndices)
+}
+function undoMainOrScene(redo = false) {
+  const from = redo ? sceneMoveFuture : sceneMovePast
+  const to = redo ? sceneMovePast : sceneMoveFuture
+  const step = from.value.at(-1)
+  if (step) {
+    from.value = from.value.slice(0, -1)
+    to.value = [...to.value, step]
+    applySceneMeshesInPlace(redo ? step.after : step.before, step.selection)
+    return
+  }
+  undoMainGeometry(redo)
+}
+watch(renderedSource, () => {
+  sceneMovePast.value = []
+  sceneMoveFuture.value = []
+})
 const viewportKeysId = 'viewport-keyboard-help'
 /** Camera keys of the focused canvas win over viewport commands bound to the same keys (none today). */
 function handleCanvasKey(event: KeyboardEvent) {
@@ -374,11 +413,19 @@ function handleCanvasKey(event: KeyboardEvent) {
   if (handleCameraKey(event)) return
   handleViewportKey(event)
 }
-const { executeCommand, dispatchKeyboardCommand, handleViewportKey, handleGlobalKey } = useCommandDispatch({
+const { executeCommand, dispatchKeyboardCommand, handleViewportKey, handleGlobalKey: dispatchGlobalKey } = useCommandDispatch({
   palette, paletteOpen, shortcutHelpOpen, mainTools: () => mainToolsRef.value, openCommandPalette, renderFull: () => doRender('full'), toggleTheme, dockOpen,
   measureActive, selectedMesh, meshVisibility, viewport, section, files, openEditorFind, openFunctionReferenceFromCommand, openSkadisBox: () => { skadisBoxOpen.value = true },
   blockingSurfaceOpen: () => exampleGalleryOpen.value || mechanicalGeneratorOpen.value || skadisBoxOpen.value || functionReferenceOpen.value,
 })
+function handleGlobalKey(event: KeyboardEvent) {
+  if (!event.defaultPrevented && !event.isComposing && sourceViewportVisible.value && !isEditableTarget(event.target)
+    && (event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'KeyZ') {
+    if (!event.shiftKey && canUndoMain.value) { event.preventDefault(); undoMainOrScene(false); return }
+    if (event.shiftKey && canRedoMain.value) { event.preventDefault(); undoMainOrScene(true); return }
+  }
+  dispatchGlobalKey(event)
+}
 const { dockToggleRef, closeDock, handleShellAction, handleShellBinding } = useShellActions({
   dockTab, dockOpen, editorOpen, autoRender, viewport, openWorkspaceMode, saveSource, resolveWorkspaceConflict, retryWorkspacePersistence, openCommandPalette,
   openExportDialog, renderFull: () => doRender('full'), cancelGeometryBuild, cancelSolidBuild, runGeometryAnalysis, cancelGeometryAnalysis, cancelConversion,
@@ -847,7 +894,7 @@ const { startResize, moveResize, stopResize, resizeEditorWithKeyboard } = useEdi
       <div class="splitter" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="t('resize')" :aria-valuenow="Math.round(editorWidth)" aria-valuemin="300" :aria-valuemax="editorMaxWidth" @pointerdown="startResize" @pointermove="moveResize" @pointerup="stopResize" @pointercancel="stopResize" @lostpointercapture="stopResize" @keydown="resizeEditorWithKeyboard"><span /></div>
 
       <section ref="canvasPanelRef" class="canvas-panel" :class="{ 'with-dock': dockOpen }" :style="{ '--viewer-toolbar-offset': viewerToolbarOffset + 'px' }" :aria-label="t('viewport')" @pointerdown.capture="mainShiftSelection = $event.shiftKey">
-        <MainModelingTools ref="mainToolsRef" :project="mainProject" :ray="mainRay" :camera-revision="mainCameraRevision" :selected-indices="mainSelectedIndices" @select-many="mainSelectMany" :meshes="sceneMeshes" :selected="selectedMesh" :hit="selectedHit" :source="code" :ready="!rendering && !stale && renderedSource === code" :locale="lang" :can-undo="!rendering && mainEditPast.at(-1)?.after === code" :can-redo="!rendering && mainEditFuture.at(-1)?.before === code" @append="appendMainPrimitive" @apply="commitMainSource" @solid="continueMainEditInSolid" @preview="previewMainGeometry" @undo="undoMainGeometry()" @redo="undoMainGeometry(true)" />
+        <MainModelingTools ref="mainToolsRef" :project="mainProject" :ray="mainRay" :camera-revision="mainCameraRevision" :selected-indices="mainSelectedIndices" @select-many="mainSelectMany" :meshes="sceneMeshes" :selected="selectedMesh" :hit="selectedHit" :source="code" :ready="!rendering && !stale && renderedSource === code" :locale="lang" :can-undo="canUndoMain" :can-redo="canRedoMain" @append="appendMainPrimitive" @apply="commitMainSource" @move-scene="commitSceneMove" @solid="continueMainEditInSolid" @preview="previewMainGeometry" @undo="undoMainOrScene(false)" @redo="undoMainOrScene(true)" />
         <FormaRegion :source="viewerToolbarUi" :locale="lang" :state="{ toolbarClass: dockOpen ? 'viewer-toolbar with-dock' : 'viewer-toolbar', fitLabel: t('fit'), resetLabel: t('reset'), canPreviousView, previousViewLabel: t('previousView'), previousViewTitle: canPreviousView ? `${t('previousView')} · [` : t('noPreviousView'), isOrthographic: projection === 'orthographic', projectionLabel: projection === 'perspective' ? t('perspective') : t('orthographic'), projectionTitle: `${projection === 'perspective' ? t('perspective') : t('orthographic')} → ${projection === 'perspective' ? t('orthographic') : t('perspective')}`, gridVisible, gridLabel: t('grid'), displayLabel: t('display'), displayMode, shadedLabel: t('shaded'), edgesLabel: t('edges'), xrayLabel: t('xray') }" @action="handleShellAction">
           <template #gridAndMaterial>
             <ModelingGridControls :locale="lang" />

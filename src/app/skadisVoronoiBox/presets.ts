@@ -144,6 +144,48 @@ export const SKADIS_VORONOI_PRESETS: readonly SkadisVoronoiPreset[] = [
     },
   },
   {
+    id: 'skadis_mod_m_stack',
+    name: {
+      ru: 'Модуль M (2×) · стек 2 яруса (M + 2×S)',
+      en: 'Module M (2×) · 2-tier stack (M + 2×S)',
+    },
+    description: {
+      ru: 'Средняя корзина (165.6×75×80) с двухъярусным стеком вкладышей: снизу средняя M (159.4 мм), сверху 2 малые S+S (по 79.4 мм) в посадочном пазу.',
+      en: 'Medium outer bin (165.6×75×80 mm) with a 2-tier nested basket stack: 1 medium M tray on the bottom and 2 small S+S trays stacked on top.',
+    },
+    params: {
+      ...SKADIS_VORONOI_BOX_DEFAULTS,
+      width: 165.6,
+      skadis_spacing_steps: 1,
+      inner_liner: true,
+      liner_stackable: true,
+      liner_tiers: 2,
+      liner_layout: '1',
+      liner_upper_layout: '1+1',
+    },
+  },
+  {
+    id: 'skadis_mod_l_stack',
+    name: {
+      ru: 'Модуль L (3×) · стек 2 яруса (L + S+M)',
+      en: 'Module L (3×) · 2-tier stack (L + S+M)',
+    },
+    description: {
+      ru: 'Длинная корзина (245.6×75×80) с двухъярусным стеком: снизу большая L (239.4 мм), сверху малая S + средняя M, взаимно совместимые по сетке 80 мм.',
+      en: 'Long outer bin (245.6×75×80 mm) with a 2-tier nested stack: 1 full-width L tray below and S + M modular trays stacked above on the 80 mm grid.',
+    },
+    params: {
+      ...SKADIS_VORONOI_BOX_DEFAULTS,
+      width: 245.6,
+      skadis_spacing_steps: 1,
+      inner_liner: true,
+      liner_stackable: true,
+      liner_tiers: 2,
+      liner_layout: '1',
+      liner_upper_layout: '1+2',
+    },
+  },
+  {
     id: 'skadis_mixed_lattice',
     name: {
       ru: 'SKÅDIS · Вороной стены + соты дно',

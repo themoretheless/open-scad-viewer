@@ -68,6 +68,9 @@ export function useMeshModeler(props: MeshModelerProps, emit: MeshModelerEmit) {
     get selectMode() {
       return selectMode
     },
+    get movingObject() {
+      return movingObject
+    },
     get manifoldReports() {
       return manifoldReports
     },
@@ -747,6 +750,10 @@ export function useMeshModeler(props: MeshModelerProps, emit: MeshModelerEmit) {
         cancelElementDrag()
         return
       }
+      if (movingObject.value) {
+        movingObject.value = false
+        return
+      }
       if (propsOpen.value) {
         propsOpen.value = false
         return
@@ -765,9 +772,23 @@ export function useMeshModeler(props: MeshModelerProps, emit: MeshModelerEmit) {
       selectMode.value = mode
       return
     }
+    if (
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      (event.code === 'KeyM' || event.key.toLowerCase() === 'm')
+    ) {
+      if (selected.value) {
+        event.preventDefault()
+        movingObject.value = !movingObject.value
+      }
+      return
+    }
     if (event.key.toLowerCase() === 'f') resetView()
   }
 
+  const movingObject = ref(false)
   const edgeListCache = new WeakMap<PolygonMesh, Array<[number, number]>>()
 
   // Dragging a vertex, edge or face moves the current selection in the screen plane (LMB, no modifiers);
@@ -859,6 +880,7 @@ export function useMeshModeler(props: MeshModelerProps, emit: MeshModelerEmit) {
     dragSwallowsClick,
     appliedSeeds,
     floorVisible,
+    movingObject,
     selected,
     stats,
     manifoldReports,

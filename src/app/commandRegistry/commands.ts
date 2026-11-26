@@ -473,6 +473,16 @@ export const COMMAND_REGISTRY = [
     bindings: [{ key: 'h', scope: 'viewport' }],
   },
   {
+    id: 'move-selected',
+    labelKey: 'moveSelected',
+    aliasKeys: ['moveSelected'],
+    shortcutDisplay: 'M',
+    keywords: ['selection', 'move', 'translate', 'transform', 'переместить', 'двигать'],
+    scopes: ['viewport'],
+    palette: false,
+    bindings: [{ code: 'KeyM', scope: 'global' }],
+  },
+  {
     id: 'cycle-selection-mode',
     labelKey: 'cycleSelectionMode',
     aliasKeys: ['selectionMode'],

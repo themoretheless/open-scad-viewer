@@ -1689,7 +1689,7 @@ describe('unified SKADIS + Voronoi box mechanism', () => {
       'rim_notch',
       'none',
     ])
-    expect(params.find(x => x.name === 'skadis_part')?.options).toEqual([0, 1, 2, 3, 4])
+    expect(params.find(x => x.name === 'skadis_part')?.options).toEqual([0, 1, 2, 3, 4, 5])
 
     // 1. Standalone liner on z = 0: closed manifold, exact height, clears SKADIS columns & bottom fillet <= 45 deg
     const soloRes = await engine.buildSource(linerOnlyScad, request)
@@ -2278,5 +2278,203 @@ describe('unified SKADIS + Voronoi box mechanism', () => {
     expect(xml).toContain('name="inner_liner_1"')
     expect(xml).toContain('name="inner_liner_2"')
     expect(xml.match(/<item objectid=/g)).toHaveLength(9)
+  }, 120000)
+
+  it('stacks SKADIS liner baskets in multi-tier assemblies and cross-nests S / M / L on the 80 mm grid without collision', async () => {
+    const { exportMesh } = await import('../src/exchange/meshConvert')
+    const presetIds = SKADIS_VORONOI_PRESETS.map(p => p.id)
+    expect(presetIds).toEqual(expect.arrayContaining(['skadis_mod_m_stack', 'skadis_mod_l_stack']))
+
+    expect(() =>
+      generateSkadisVoronoiBox({
+        ...SKADIS_VORONOI_BOX_DEFAULTS,
+        mount_system: 'none',
+        height: 34,
+        inner_liner: true,
+        liner_tiers: 4,
+      }),
+    ).toThrow(/ярус|tier/i)
+
+    // 1. Multi-tier (2x and 3x) print bed & assembly verification + genus-0 check (zero through-holes in walls/grooves)
+    const expectGenusZero = (meshes: Awaited<ReturnType<typeof engine.buildSource>>['result']['meshes']) => {
+      for (const mesh of meshes) {
+        const vertKeys = new Set<string>()
+        const keyOf = (vi: number) => {
+          const o = vi * 6
+          const x = Math.round(mesh.vertices[o]! * 1e4)
+          const y = Math.round(mesh.vertices[o + 1]! * 1e4)
+          const z = Math.round(mesh.vertices[o + 2]! * 1e4)
+          const k = `${x},${y},${z}`
+          vertKeys.add(k)
+          return k
+        }
+        const edges = new Set<string>()
+        const faceCount = mesh.indices.length / 3
+        for (let i = 0; i < mesh.indices.length; i += 3) {
+          const ka = keyOf(mesh.indices[i]!)
+          const kb = keyOf(mesh.indices[i + 1]!)
+          const kc = keyOf(mesh.indices[i + 2]!)
+          for (const [u, w] of [
+            [ka, kb],
+            [kb, kc],
+            [kc, ka],
+          ] as const) {
+            edges.add(u < w ? `${u}|${w}` : `${w}|${u}`)
+          }
+        }
+        // Closed solid basket without through-holes has Euler characteristic V - E + F = 2 (genus 0)
+        expect(vertKeys.size - edges.size + faceCount).toBe(2)
+      }
+    }
+
+    for (const tiers of [2, 3] as const) {
+      const bedScad = generateSkadisVoronoiBox({
+        ...SKADIS_VORONOI_BOX_DEFAULTS,
+        width: 165.6,
+        skadis_spacing_steps: 1,
+        inner_liner: true,
+        liner_tiers: tiers,
+        liner_layout: '1',
+        liner_upper_layout: tiers === 2 ? '1+1' : 'same',
+        skadis_part: 4,
+      })
+      const bedRes = await engine.buildSource(bedScad, request)
+      expect(bedRes.result.meshes).toHaveLength(tiers === 2 ? 3 : 3)
+      expectClosedManifold(bedRes.result.meshes)
+      expectGenusZero(bedRes.result.meshes)
+      expect(auditOverhangs(bedRes.result.meshes, 45).excessArea).toBeLessThan(0.02)
+      for (const m of bedRes.result.meshes) {
+        let minZ = Infinity
+        for (let i = 0; i < m.vertices.length; i += 6) minZ = Math.min(minZ, m.vertices[i + 2]!)
+        expect(minZ).toBeCloseTo(0, 2)
+      }
+    }
+
+    // 2. Preset 2-tier assemblies (M -> S+S and L -> S+M) + 3MF multi-part export
+    const mStackPreset = SKADIS_VORONOI_PRESETS.find(x => x.id === 'skadis_mod_m_stack')!
+    const mAsmScad = generateSkadisVoronoiBox({ ...mStackPreset.params, skadis_part: 0 })
+    const mAsmRes = await engine.buildSource(mAsmScad, request)
+    expectClosedManifold(mAsmRes.result.meshes)
+    const mArtifact = await exportMesh(mAsmRes.result.meshes, '3mf', {
+      quality: 'viewport',
+      source: mAsmScad,
+      title: 'skadis-m-stack',
+    })
+    expect(mArtifact.data.byteLength).toBeGreaterThan(1000)
+
+    const lStackPreset = SKADIS_VORONOI_PRESETS.find(x => x.id === 'skadis_mod_l_stack')!
+    const lAsmRes = await engine.buildSource(
+      generateSkadisVoronoiBox({ ...lStackPreset.params, skadis_part: 0 }),
+      request,
+    )
+    expectClosedManifold(lAsmRes.result.meshes)
+
+    // 3. Exact 3D CSG boolean interference & positive-lock check across S/S, S+S on M, M on S+S, and L on S+S+S
+    const stripMainEmit = (scad: string) => scad.slice(0, scad.lastIndexOf('\nif (skadis_part == 1)'))
+    const checkStackFit = async (
+      width: number,
+      baseLayout: '1' | '1+1' | '1+1+1',
+      topLayout: '1' | '1+1' | '1+2',
+      linerGrip: 'rim_notch' | 'tabs_in' = 'rim_notch',
+    ) => {
+      const baseScad = stripMainEmit(
+        generateSkadisVoronoiBox({
+          ...SKADIS_VORONOI_BOX_DEFAULTS,
+          width,
+          skadis_spacing_steps: 1,
+          inner_liner: true,
+          liner_stackable: true,
+          liner_tiers: 2,
+          liner_layout: baseLayout,
+          liner_upper_layout: topLayout,
+          liner_grip: linerGrip,
+          skadis_part: 4,
+        }),
+      )
+      // At assembly seated height (liner_tier_step), zero 3D intersection between lower and upper tiers
+      const clearScad = `${baseScad}
+intersection() {
+  union() for (k = [0:liner_count - 1]) inner_liner(k, 0);
+  translate([0, 0, liner_tier_step]) union() for (k = [0:upper_liner_count - 1]) inner_liner(k, 1);
+}`
+      const clearRes = await engine.buildSource(clearScad, request)
+      expect(clearRes.result.volume).toBeCloseTo(0, 3)
+
+      // Build both tiers in stacked position and verify >2.5 mm vertical nesting + positive XY wall capture
+      const pairScad = `${baseScad}
+for (k = [0:liner_count - 1]) inner_liner(k, 0);
+for (k = [0:upper_liner_count - 1]) translate([0, 0, liner_tier_step]) inner_liner(k, 1);`
+      const pairRes = await engine.buildSource(pairScad, request)
+      expectClosedManifold(pairRes.result.meshes)
+      expectGenusZero(pairRes.result.meshes)
+      const lowerCount = baseLayout === '1+1+1' ? 3 : baseLayout === '1+1' ? 2 : 1
+      const lowerMeshes = pairRes.result.meshes.slice(0, lowerCount)
+      const upperMeshes = pairRes.result.meshes.slice(lowerCount)
+      expect(upperMeshes.length).toBeGreaterThanOrEqual(1)
+
+      let lowerMaxZ = -Infinity
+      let lowerOuterMinX = Infinity
+      let lowerOuterMaxX = -Infinity
+      for (const m of lowerMeshes) {
+        for (let i = 0; i < m.vertices.length; i += 6) {
+          lowerOuterMinX = Math.min(lowerOuterMinX, m.vertices[i]!)
+          lowerOuterMaxX = Math.max(lowerOuterMaxX, m.vertices[i]!)
+          lowerMaxZ = Math.max(lowerMaxZ, m.vertices[i + 2]!)
+        }
+      }
+      let upperMinZ = Infinity
+      let upperMaxZ = -Infinity
+      let upperFootMinX = Infinity
+      let upperFootMaxX = -Infinity
+      let upperBodyMinX = Infinity
+      let upperBodyMaxX = -Infinity
+      for (const m of upperMeshes) {
+        for (let i = 0; i < m.vertices.length; i += 6) {
+          const x = m.vertices[i]!
+          const z = m.vertices[i + 2]!
+          upperMinZ = Math.min(upperMinZ, z)
+          upperMaxZ = Math.max(upperMaxZ, z)
+          if (z < lowerMaxZ - 0.3) {
+            upperFootMinX = Math.min(upperFootMinX, x)
+            upperFootMaxX = Math.max(upperFootMaxX, x)
+          }
+          if (z > lowerMaxZ + 5) {
+            upperBodyMinX = Math.min(upperBodyMinX, x)
+            upperBodyMaxX = Math.max(upperBodyMaxX, x)
+          }
+        }
+      }
+      // Upper foot drops > 2.5 mm inside lower rim, inset by liner_wall + stack_fit (~1.25 mm), while upper body aligns flush
+      expect(lowerMaxZ - upperMinZ).toBeGreaterThan(2.5)
+      expect(upperFootMinX - lowerOuterMinX).toBeGreaterThan(1.1)
+      expect(lowerOuterMaxX - upperFootMaxX).toBeGreaterThan(1.1)
+      expect(upperBodyMinX).toBeCloseTo(lowerOuterMinX, 2)
+      expect(upperBodyMaxX).toBeCloseTo(lowerOuterMaxX, 2)
+      expect(upperMaxZ).toBeCloseTo(80 - 2.8 - 0.3, 1)
+    }
+
+    await checkStackFit(85.6, '1', '1', 'tabs_in') // S on S (even with inward finger tabs!)
+    await checkStackFit(165.6, '1', '1+1') // 2xS on top of M
+    await checkStackFit(165.6, '1+1', '1') // M bridging on top of 2xS!
+    await checkStackFit(245.6, '1+1+1', '1') // L bridging on top of 3xS!
+
+    // Verify L on 3xS assembly nesting depth (> 2.5 mm vertical engagement inside all 3 S bins)
+    const lOn3sRes = await engine.buildSource(
+      generateSkadisVoronoiBox({
+        ...SKADIS_VORONOI_BOX_DEFAULTS,
+        width: 245.6,
+        skadis_spacing_steps: 1,
+        inner_liner: true,
+        liner_stackable: true,
+        liner_tiers: 2,
+        liner_layout: '1+1+1',
+        liner_upper_layout: '1',
+        skadis_part: 4,
+      }),
+      request,
+    )
+    expect(lOn3sRes.result.meshes).toHaveLength(4)
+    expectClosedManifold(lOn3sRes.result.meshes)
+    expect(auditOverhangs(lOn3sRes.result.meshes, 45).excessArea).toBeLessThan(0.02)
   }, 120000)
 })

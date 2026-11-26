@@ -5,7 +5,7 @@ export function emitMountVariables(p: SkadisVoronoiBoxParams, locale: 'ru' | 'en
   if (p.mount_system === 'skadis_dovetail') {
     return [
       `/* [SKADIS Dovetail Mount] */`,
-      `skadis_part = ${p.skadis_part}; // [0, 1, 2, 3, 4] ${ru ? 'Деталь: 0 — сборка, 1 — корпус, 2 — крючок лёжа, 3 — печатный стол, 4 — только вкладыш' : 'Output: 0 = assembly, 1 = box only, 2 = flat hook, 3 = print plate, 4 = liner only'}`,
+      `skadis_part = ${p.skadis_part}; // [0, 1, 2, 3, 4, 5] ${ru ? 'Деталь: 0 — сборка, 1 — корпус, 2 — крючок лёжа, 3 — печатный стол, 4 — вкладыши на столе, 5 — стек вкладышей' : 'Output: 0 = assembly, 1 = box only, 2 = flat hook, 3 = print plate, 4 = liners on bed, 5 = liner stack'}`,
       `hook_count = ${p.hook_count}; // [0:1:8] ${ru ? 'Число крючков SKÅDIS (0 — авто по ширине коробки, 2–8 — вручную)' : 'Number of SKÅDIS hooks (0 = auto by box width, 2-8 = manual)'}`,
       `skadis_spacing_steps = ${p.skadis_spacing_steps}; // [1:1:6] ${ru ? 'Шаг между крючками в ячейках SKÅDIS по 40 мм' : 'Hook spacing in 40 mm SKÅDIS pitch steps'}`,
       `skadis_top_offset = ${p.skadis_top_offset}; // [8:1:40] ${ru ? 'Отступ крючков от верхнего края коробки, мм' : 'Hook offset from top rim, mm'}`,

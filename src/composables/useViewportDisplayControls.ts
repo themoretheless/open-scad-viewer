@@ -251,6 +251,10 @@ export function useViewportDisplayControls(options: UseViewportDisplayControlsOp
     getRenderer()?.clearSelection()
   }
 
+  function beginMoveSelection() {
+    // Entry hook recorded by command dispatch; MainModelingTools owns the 3D move gizmo.
+  }
+
   function toggleIsolate() {
     isolated.value = getRenderer()?.toggleIsolateSelection() ?? false
   }
@@ -472,6 +476,7 @@ export function useViewportDisplayControls(options: UseViewportDisplayControlsOp
     syncCameraState,
     focusSelection,
     clearSelection,
+    beginMoveSelection,
     toggleIsolate,
     toggleProjection,
     toggleGrid,

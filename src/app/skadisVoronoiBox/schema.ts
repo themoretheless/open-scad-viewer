@@ -24,6 +24,8 @@ export type LinerGripMode = 'lip' | 'tabs_up' | 'tabs_in' | 'rim_notch' | 'none'
 
 export type LinerLayoutMode = 'auto' | '1' | '1+1' | '1+1+1' | '1+2' | '2+1'
 
+export type LinerUpperLayoutMode = 'same' | '1' | '1+1' | '1+1+1' | '1+2' | '2+1'
+
 export const BOX_DEFAULTS = {
   width: 120,
   depth: 75,
@@ -76,10 +78,13 @@ export const SKADIS_VORONOI_BOX_DEFAULTS = {
   bottom_fillet: true,
   edge_frame: false,
   inner_liner: false,
+  liner_stackable: true,
+  liner_tiers: 1,
   liner_wall: 1,
   liner_clearance: 0.3,
   liner_grip: 'rim_notch' as LinerGripMode,
   liner_layout: 'auto' as LinerLayoutMode,
+  liner_upper_layout: 'same' as LinerUpperLayoutMode,
   bend_radius: 0,
   bend_reverse: false,
   bend_segments: 24,
@@ -179,10 +184,13 @@ export const skadisVoronoiSchema = z
     bottom_fillet: z.boolean().default(true),
     edge_frame: z.boolean().default(false),
     inner_liner: z.boolean().default(false),
+    liner_stackable: z.boolean().default(true),
+    liner_tiers: z.number().int().min(1).max(4).default(1),
     liner_wall: z.number().finite().min(0.6).max(6).default(1),
     liner_clearance: z.number().finite().min(0.05).max(3).default(0.3),
     liner_grip: z.enum(['lip', 'tabs_up', 'tabs_in', 'rim_notch', 'none']).default('rim_notch'),
     liner_layout: z.enum(['auto', '1', '1+1', '1+1+1', '1+2', '2+1']).default('auto'),
+    liner_upper_layout: z.enum(['same', '1', '1+1', '1+1+1', '1+2', '2+1']).default('same'),
     bend_radius: z.number().finite().min(0).max(100000).default(0),
     bend_reverse: z.boolean().default(false),
     bend_segments: z.number().int().min(4).max(128).default(24),
@@ -195,7 +203,7 @@ export const skadisVoronoiSchema = z
     skadis_back_thickness: z.number().finite().min(3).max(16).default(7),
     skadis_fit: z.number().finite().min(0.02).max(0.5).default(0.15),
     skadis_friction_ridge: z.boolean().default(true),
-    skadis_part: z.number().int().min(0).max(4).default(0),
+    skadis_part: z.number().int().min(0).max(5).default(0),
     hook_width: dimension.default(10),
     hook_thickness: dimension.default(3),
     hook_gap: dimension.default(6),

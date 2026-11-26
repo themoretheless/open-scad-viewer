@@ -98,7 +98,7 @@ const {
   brushRadius, brushStrength, brushKind, brushFalloff, brushMirror,
   brushIsFraction, twistAmount, booleanOp, booleanTarget, camera,
   view, center, workspace, fileInput, orbit,
-  dragSwallowsClick, appliedSeeds, floorVisible, selected, stats,
+  dragSwallowsClick, appliedSeeds, floorVisible, movingObject, selected, stats,
   manifoldReports, refreshManifoldReports, expandedManifoldObject, manifoldDefects, syncHistoryFlags,
   commit, run, undo, redo, addPrimitive,
   transformSelected, applyExtrude, applyInset, applySubdivide, applyKnife,
@@ -169,6 +169,7 @@ defineExpose({ meshCommands, executeMeshCommand })
           <button type="button" @click="applyExtrude">{{ label('Выдавить', 'Extrude') }}</button>
           <button type="button" @click="applyInset">Inset</button>
         </template>
+        <button type="button" :aria-pressed="movingObject" :title="label('Двигать выбранный объект · M', 'Move selected object · M')" @click="movingObject = !movingObject">{{ label('Двигать · M', 'Move · M') }}</button>
         <button type="button" :aria-pressed="propsOpen" @click="propsOpen = !propsOpen">{{ label('Свойства', 'Properties') }}</button>
         <span class="ws-sep" aria-hidden="true"></span>
         <button type="button" class="danger" @click="removeSelected">{{ label('Удалить', 'Delete') }}</button>

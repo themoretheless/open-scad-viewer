@@ -154,6 +154,7 @@ export const en = {
   cancelMeasure: 'Cancel measurement',
   flipSection: 'Flip section',
   hideSelected: 'Hide selected',
+  moveSelected: 'Move selected',
   cycleSelectionMode: 'Next selection mode',
   section: 'Scanning plane',
   scanPlane: 'Section',

@@ -11,6 +11,7 @@ export interface MeshInteractionContext {
   edgeListCache: WeakMap<PolygonMesh, [number, number][]>
   camera: Ref<{ yaw: number; pitch: number }, OrbitCamera | { yaw: number; pitch: number }>
   selectMode: Ref<MeshSelectMode, MeshSelectMode>
+  movingObject?: Ref<boolean, boolean>
   manifoldReports: ShallowRef<ReadonlyMap<string, KernelManifoldReport>, ReadonlyMap<string, KernelManifoldReport>>
   view: Ref<number, number>
   selection: Ref<string, string>

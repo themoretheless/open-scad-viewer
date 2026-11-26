@@ -50,9 +50,13 @@ function applyModularWidth(slots: 1 | 2 | 3) {
   values.value.skadis_spacing_steps = 1
   values.value.dividers = 0
   values.value.inner_liner = true
-  if (slots === 1) values.value.liner_layout = '1'
-  else if (slots === 2 && !['1', '1+1'].includes(values.value.liner_layout)) values.value.liner_layout = '1+1'
-  else if (slots === 3 && !['1', '1+1+1', '1+2', '2+1'].includes(values.value.liner_layout)) {
+  if (slots === 1) {
+    values.value.liner_layout = '1'
+    if (values.value.liner_upper_layout !== 'same') values.value.liner_upper_layout = 'same'
+  } else if (slots === 2) {
+    if (!['1', '1+1'].includes(values.value.liner_layout)) values.value.liner_layout = '1+1'
+    if (!['same', '1', '1+1'].includes(values.value.liner_upper_layout)) values.value.liner_upper_layout = 'same'
+  } else if (slots === 3 && !['1', '1+1+1', '1+2', '2+1'].includes(values.value.liner_layout)) {
     values.value.liner_layout = '1+1+1'
   }
 }
@@ -80,9 +84,18 @@ watch(
   },
 )
 watch(
+  () => values.value.liner_upper_layout,
+  layout => {
+    if (layout !== 'same' && values.value.dividers > 0) values.value.dividers = 0
+  },
+)
+watch(
   () => values.value.dividers,
   div => {
-    if (div > 0 && values.value.liner_layout !== 'auto') values.value.liner_layout = 'auto'
+    if (div > 0) {
+      if (values.value.liner_layout !== 'auto') values.value.liner_layout = 'auto'
+      if (values.value.liner_upper_layout !== 'same') values.value.liner_upper_layout = 'same'
+    }
   },
 )
 watch(
@@ -184,9 +197,19 @@ function openEditor(save: boolean) {
             <label class="check"><span>{{ ru ? 'Скругление стыка со дном' : 'Bottom inner fillet' }}</span><input v-model="values.bottom_fillet" type="checkbox"></label>
             <label class="check"><span>{{ ru ? 'Перемычки по стенкам и углам (каркас)' : 'Wall & corner frame' }}</span><input v-model="values.edge_frame" type="checkbox"></label>
             <label class="check wide"><span>{{ ru ? 'Сплошной вкладыш (внутренняя коробка)' : 'Solid inner liner box' }}</span><input v-model="values.inner_liner" type="checkbox"></label>
-            <template v-if="values.inner_liner || (values.mount_system === 'skadis_dovetail' && values.skadis_part === 4)">
+            <template v-if="values.inner_liner || (values.mount_system === 'skadis_dovetail' && (values.skadis_part === 4 || values.skadis_part === 5))">
+              <label class="check"><span>{{ ru ? 'Стыковка в стек (паз 80 мм)' : 'Stackable base & seat (80 mm)' }}</span><input v-model="values.liner_stackable" type="checkbox"></label>
+              <label>
+                <span>{{ ru ? 'Ярусов по высоте (стек)' : 'Vertical stack tiers' }}</span>
+                <select v-model.number="values.liner_tiers">
+                  <option :value="1">{{ ru ? '1 — во всю высоту (стопкой вне коробки)' : '1 — full height (stackable outside)' }}</option>
+                  <option :value="2">{{ ru ? '2 — два этажа внутри коробки' : '2 — two stacked tiers inside box' }}</option>
+                  <option :value="3">{{ ru ? '3 — три этажа внутри коробки' : '3 — three stacked tiers inside box' }}</option>
+                  <option :value="4">{{ ru ? '4 — четыре этажа внутри коробки' : '4 — four stacked tiers inside box' }}</option>
+                </select>
+              </label>
               <label class="wide">
-                <span>{{ ru ? 'Раскладка корзинок-вкладышей' : 'Inner basket layout' }}</span>
+                <span>{{ values.liner_tiers > 1 ? (ru ? 'Раскладка нижнего яруса' : 'Base tier basket layout') : (ru ? 'Раскладка корзинок-вкладышей' : 'Inner basket layout') }}</span>
                 <select v-model="values.liner_layout">
                   <option value="auto">{{ ru ? 'auto — по отсекам / перегородкам' : 'auto — follow compartments' }}</option>
                   <option value="1">{{ ru ? '1 — одна корзинка во всю ширину (S / M / L)' : '1 — single full-width basket (S / M / L)' }}</option>
@@ -194,6 +217,17 @@ function openEditor(save: boolean) {
                   <option value="1+1+1">{{ ru ? '1+1+1 — три малые корзинки (в L: S+S+S)' : '1+1+1 — three small baskets (in L: S+S+S)' }}</option>
                   <option value="1+2">{{ ru ? '1+2 — малая + средняя (в L: S+M)' : '1+2 — small + medium (in L: S+M)' }}</option>
                   <option value="2+1">{{ ru ? '2+1 — средняя + малая (в L: M+S)' : '2+1 — medium + small (in L: M+S)' }}</option>
+                </select>
+              </label>
+              <label v-if="values.liner_tiers > 1 && values.dividers === 0" class="wide">
+                <span>{{ ru ? 'Раскладка верхних ярусов стека' : 'Upper stack tier layout' }}</span>
+                <select v-model="values.liner_upper_layout">
+                  <option value="same">{{ ru ? 'same — как нижний ярус' : 'same — match base tier' }}</option>
+                  <option value="1">{{ ru ? '1 — одна корзинка во всю ширину (S / M / L)' : '1 — single full-width basket (S / M / L)' }}</option>
+                  <option value="1+1">{{ ru ? '1+1 — две малые/половины (S+S поверх M)' : '1+1 — two halves (S+S over M)' }}</option>
+                  <option value="1+1+1">{{ ru ? '1+1+1 — три малые корзинки (S+S+S поверх L)' : '1+1+1 — three small baskets (S+S+S over L)' }}</option>
+                  <option value="1+2">{{ ru ? '1+2 — малая + средняя (S+M поверх L)' : '1+2 — small + medium (S+M over L)' }}</option>
+                  <option value="2+1">{{ ru ? '2+1 — средняя + малая (M+S поверх L)' : '2+1 — medium + small (M+S over L)' }}</option>
                 </select>
               </label>
               <label><span>{{ ru ? 'Стенка вкладыша, мм' : 'Liner wall, mm' }}</span><input v-model.number="values.liner_wall" type="number" min="0.6" max="6" step="any" required></label>
@@ -242,7 +276,8 @@ function openEditor(save: boolean) {
                   <option :value="1">{{ ru ? '1 — Только корпус (дном вниз)' : '1 — Box only (upright)' }}</option>
                   <option :value="2">{{ ru ? '2 — Один крючок (лёжа на боку)' : '2 — Single hook (flat for printing)' }}</option>
                   <option :value="3">{{ ru ? '3 — Полный стол печати (корпус + крючки)' : '3 — Full print plate (box + hooks)' }}</option>
-                  <option :value="4">{{ ru ? '4 — Только сплошной вкладыш (дном на столе)' : '4 — Solid inner liner only (on bed)' }}</option>
+                  <option :value="4">{{ ru ? '4 — Только вкладыши на столе (под печать)' : '4 — Liners only on print bed' }}</option>
+                  <option :value="5">{{ ru ? '5 — Только стек вкладышей в сборе (без корпуса)' : '5 — Assembled liner stack only (no box)' }}</option>
                 </select>
               </label>
               <label><span>{{ ru ? 'Число крючков (0 — авто, 2–8)' : 'Hook count (0 = auto, 2–8)' }}</span><input v-model.number="values.hook_count" type="number" min="0" max="8" step="1" required></label>

@@ -62,7 +62,9 @@ export function computeSkadisLayout(p: SkadisVoronoiBoxParams): SkadisLayoutInfo
           : Math.max(4 * p.wall + 4, hookSpan + p.hook_width + 2 * p.corner_radius)
   const ribLines = Math.floor((p.rib + 1e-6) / p.line_width)
   const wallsPrintable =
-    (p.mount_system === 'skadis_dovetail' && p.skadis_part === 4) || p.print_optimized || p.lattice_mode === 'solid'
+    (p.mount_system === 'skadis_dovetail' && (p.skadis_part === 4 || p.skadis_part === 5)) ||
+    p.print_optimized ||
+    p.lattice_mode === 'solid'
   const mountPrintable =
     p.mount_system === 'none' ||
     p.mount_system === 'rail_dovetail' ||
@@ -119,43 +121,63 @@ export function summarizeSkadisBox(p: SkadisVoronoiBoxParams, locale: 'ru' | 'en
   const wallName = LATTICE_LABELS[locale][p.lattice_mode] ?? p.lattice_mode
   const floorName = LATTICE_LABELS[locale][p.floor_lattice_mode] ?? p.floor_lattice_mode
   const fillText = ru ? `стены: ${wallName} · дно: ${floorName}` : `walls: ${wallName} · floor: ${floorName}`
-  const hasLiner = p.inner_liner || (p.mount_system === 'skadis_dovetail' && p.skadis_part === 4)
+  const hasLiner =
+    p.inner_liner || (p.mount_system === 'skadis_dovetail' && (p.skadis_part === 4 || p.skadis_part === 5))
   const gripLabel = LINER_GRIP_LABELS[locale][p.liner_grip] ?? p.liner_grip
   const cavW = Math.max(0, p.width - 2 * p.wall)
   const modUnit = cavW / 3 - 2 * p.liner_clearance
   const modHalf = cavW / 2 - 2 * p.liner_clearance
   const modFull = cavW - 2 * p.liner_clearance
   const modTwo = (cavW * 2) / 3 - 2 * p.liner_clearance
-  const layoutDesc =
-    p.liner_layout === '1+1+1'
+  const layoutDescFor = (lay: string) =>
+    lay === '1+1+1'
       ? ru
         ? `3× малые по ${modUnit.toFixed(1)} мм`
         : `3× small @ ${modUnit.toFixed(1)} mm`
-      : p.liner_layout === '1+1'
+      : lay === '1+1'
         ? ru
           ? `2× половины по ${modHalf.toFixed(1)} мм`
           : `2× halves @ ${modHalf.toFixed(1)} mm`
-        : p.liner_layout === '1+2'
+        : lay === '1+2'
           ? ru
             ? `малая ${modUnit.toFixed(1)} + средняя ${modTwo.toFixed(1)} мм`
             : `small ${modUnit.toFixed(1)} + medium ${modTwo.toFixed(1)} mm`
-          : p.liner_layout === '2+1'
+          : lay === '2+1'
             ? ru
               ? `средняя ${modTwo.toFixed(1)} + малая ${modUnit.toFixed(1)} мм`
               : `medium ${modTwo.toFixed(1)} + small ${modUnit.toFixed(1)} mm`
-            : p.liner_layout === '1'
+            : lay === '1'
               ? ru
                 ? `модульная ${modFull.toFixed(1)} мм`
                 : `modular ${modFull.toFixed(1)} mm`
               : ''
+  const baseLayoutDesc = layoutDescFor(p.liner_layout)
+  const upperLayoutDesc =
+    p.liner_tiers > 1 && p.liner_upper_layout !== 'same' && p.dividers === 0 ? layoutDescFor(p.liner_upper_layout) : ''
+  const layoutDesc =
+    upperLayoutDesc && baseLayoutDesc
+      ? ru
+        ? `низ: ${baseLayoutDesc} + верх: ${upperLayoutDesc}`
+        : `base: ${baseLayoutDesc} + top: ${upperLayoutDesc}`
+      : upperLayoutDesc || baseLayoutDesc
+  const stackTag =
+    p.liner_tiers > 1
+      ? ru
+        ? `, стек ${p.liner_tiers} яр.`
+        : `, ${p.liner_tiers}-tier stack`
+      : p.liner_stackable
+        ? ru
+          ? ', в стек'
+          : ', stackable'
+        : ''
   const linerText = hasLiner
     ? layoutDesc
       ? ru
-        ? ` · корзинки: ${layoutDesc} (стенка ${p.liner_wall} мм, зазор ${p.liner_clearance} мм, ${gripLabel})`
-        : ` · baskets: ${layoutDesc} (wall ${p.liner_wall} mm, gap ${p.liner_clearance} mm, ${gripLabel})`
+        ? ` · корзинки: ${layoutDesc} (стенка ${p.liner_wall} мм, зазор ${p.liner_clearance} мм, ${gripLabel}${stackTag})`
+        : ` · baskets: ${layoutDesc} (wall ${p.liner_wall} mm, gap ${p.liner_clearance} mm, ${gripLabel}${stackTag})`
       : ru
-        ? ` · вкладыш ${p.liner_wall} мм (зазор ${p.liner_clearance} мм, ${gripLabel})`
-        : ` · liner ${p.liner_wall} mm (${p.liner_clearance} mm gap, ${gripLabel})`
+        ? ` · вкладыш ${p.liner_wall} мм (зазор ${p.liner_clearance} мм, ${gripLabel}${stackTag})`
+        : ` · liner ${p.liner_wall} mm (${p.liner_clearance} mm gap, ${gripLabel}${stackTag})`
     : ''
   if (isSkadisMount(p.mount_system)) {
     const effCount = layout.positions.length
@@ -180,13 +202,17 @@ export function summarizeSkadisBox(p: SkadisVoronoiBoxParams, locale: 'ru' | 'en
           ? ru
             ? 'только сплошной вкладыш на столе (z = 0, фаска ≤45°)'
             : 'solid inner liner only on print bed (z = 0, ≤45° bevel)'
-          : p.skadis_part === 0
+          : p.skadis_part === 5
             ? ru
-              ? 'режим сборки; для печати выберите деталь 1, 2, 3 или 4'
-              : 'assembly preview; switch part to 1, 2, 3 or 4 for printing'
-            : ru
-              ? 'без поддержек (короткий 5 мм мост горловины паза)'
-              : 'support-free (short ~5 mm throat bridge only)'
+              ? 'стек вкладышей в сборе без корпуса; для печати переключите деталь на 4'
+              : 'assembled liner stack without outer box; switch part to 4 for printing'
+            : p.skadis_part === 0
+              ? ru
+                ? 'режим сборки; для печати выберите деталь 1, 2, 3 или 4'
+                : 'assembly preview; switch part to 1, 2, 3 or 4 for printing'
+              : ru
+                ? 'без поддержек (короткий 5 мм мост горловины паза)'
+                : 'support-free (short ~5 mm throat bridge only)'
         : ru
           ? 'проверьте поддержки под зацепами крючков'
           : 'check slicer supports under integral hook lips'
@@ -212,23 +238,32 @@ function validateCommonGeometry(p: SkadisVoronoiBoxParams): number {
     )
   if (2 * p.corner_radius >= Math.min(w, d, topDepth))
     throw Error('Радиус не помещается в габариты коробки / Corner radius does not fit the box dimensions')
-  const hasLiner = p.inner_liner || (p.mount_system === 'skadis_dovetail' && p.skadis_part === 4)
+  const hasLiner =
+    p.inner_liner || (p.mount_system === 'skadis_dovetail' && (p.skadis_part === 4 || p.skadis_part === 5))
   if (hasLiner) {
     if (h - f - p.liner_clearance < p.liner_wall + 4)
       throw Error('Высота коробки мала для сплошного вкладыша / Box height is too short for the solid inner liner')
-    if (p.liner_layout !== 'auto' && p.dividers > 0)
+    if (p.liner_tiers > 1 && (h - f - p.liner_clearance) / p.liner_tiers < p.liner_wall + 8)
+      throw Error(
+        'Высота коробки мала для выбранного числа ярусов вкладышей / Box height is too short for the requested number of liner tiers',
+      )
+    if ((p.liner_layout !== 'auto' || (p.liner_tiers > 1 && p.liner_upper_layout !== 'same')) && p.dividers > 0)
       throw Error('Модульная раскладка корзинок требует 0 перегородок / Modular basket layouts require dividers = 0')
     const cavW = w - 2 * t
-    const compW =
-      p.liner_layout === 'auto'
+    const minCompWidthFor = (lay: string) =>
+      lay === 'auto'
         ? p.dividers > 0
           ? (w - 2 * Math.max(t, p.corner_radius)) / (p.dividers + 1) - t
           : cavW
-        : p.liner_layout === '1'
+        : lay === '1'
           ? cavW
-          : p.liner_layout === '1+1'
+          : lay === '1+1'
             ? cavW / 2
             : cavW / 3
+    const compW =
+      p.liner_tiers > 1 && p.liner_upper_layout !== 'same'
+        ? Math.min(minCompWidthFor(p.liner_layout), minCompWidthFor(p.liner_upper_layout))
+        : minCompWidthFor(p.liner_layout)
     if (compW - 2 * (p.liner_clearance + p.liner_wall) < 4)
       throw Error(
         'Отсек слишком узок для сплошного вкладыша: уменьшите толщину/зазор вкладыша или число перегородок / Compartment is too narrow for the solid inner liner',

@@ -58,8 +58,32 @@ export function createMeshInteraction(context: MeshInteractionContext) {
     return [sx * cy + sy * sy0 * sp, -sx * sy0 + sy * cy * sp, -sy * cp]
   }
   function startElementDrag(event: PointerEvent, objectId: string, kind: 'vertex' | 'edge' | 'face', id: number) {
-    if (event.button !== 0 || event.shiftKey || event.altKey || context.selectMode.value === 'object') {
+    if (event.button !== 0 || event.shiftKey || event.altKey) {
       onPointerDown(event)
+      return
+    }
+    if (context.selectMode.value === 'object') {
+      if (!context.movingObject?.value) {
+        onPointerDown(event)
+        return
+      }
+      event.stopPropagation()
+      const object = context.document.value.objects.find(o => o.id === objectId)
+      if (!object) return
+      context.selection.value = objectId
+      const target = event.currentTarget as SVGGraphicsElement
+      const svg = target.ownerSVGElement ?? (target as unknown as SVGSVGElement)
+      context.elementDrag = {
+        objectId,
+        vertexIds: Array.from({ length: object.mesh.positions.length / 3 }, (_, i) => i),
+        base: { positions: object.mesh.positions.slice(), indices: object.mesh.indices.slice() },
+        x: event.clientX,
+        y: event.clientY,
+        moved: false,
+        svg,
+      }
+      context.dragSwallowsClick = false
+      ;(event.currentTarget as Element).setPointerCapture(event.pointerId)
       return
     }
     if (context.selectMode.value !== kind) {

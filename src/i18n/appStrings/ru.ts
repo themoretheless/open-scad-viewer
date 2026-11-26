@@ -154,6 +154,7 @@ export const ru = {
   cancelMeasure: 'Отменить измерение',
   flipSection: 'Перевернуть сечение',
   hideSelected: 'Скрыть выбранное',
+  moveSelected: 'Переместить выбранное',
   cycleSelectionMode: 'Следующий режим выбора',
   section: 'Плоскость сканирования',
   scanPlane: 'Срез',
