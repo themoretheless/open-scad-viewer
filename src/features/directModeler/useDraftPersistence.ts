@@ -287,7 +287,7 @@ export function useDraftPersistence(options: UseDraftPersistenceOptions) {
             draftConflict.value = true
             saveErrorMessage = label(
               'Документ изменён в другой вкладке. Не удалось сохранить копию ваших правок. До перезагрузки скачайте локальный JSON через меню «Файл».',
-              'Another tab changed the document. Your conflict copy could not be saved. Download your local JSON from File before reloading.',
+              'Document changed in another tab. Your conflict copy could not be saved. Download your local JSON from File before reloading.',
             )
             unsavedConflictWarning = saveErrorMessage
           } else if (detail === 'DRAFT_CONFLICT') {
