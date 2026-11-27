@@ -28,20 +28,19 @@ export interface SceneTreeOptions {
 }
 
 /** Bodies listed by group, ungrouped first, with parents ordered before their children. */
-function buildBodySections(document: DirectDocument, objects: readonly {group?: string}[]) {
+function buildBodySections(document: DirectDocument, objects: readonly { group?: string }[]) {
   const ungrouped = document.bodies.filter(body => body.group === undefined)
   const sections: { key: string; name: string | null; depth: number; bodies: DirectBody[] }[] = []
   if (ungrouped.length) sections.push({ key: '', name: null, depth: 0, bodies: ungrouped })
   const named = new Map<string, DirectBody[]>((document.groups ?? []).map(g => [g.name, []]))
-  for (const object of objects)
-    if (object.group && !named.has(object.group)) named.set(object.group, [])
+  for (const object of objects) if (object.group && !named.has(object.group)) named.set(object.group, [])
   for (const body of document.bodies) {
     if (body.group === undefined) continue
     const existing = named.get(body.group)
     if (existing) existing.push(body)
     else named.set(body.group, [body])
   }
-  for (const {name, depth} of orderDirectGroups(named.keys(), document.groups))
+  for (const { name, depth } of orderDirectGroups(named.keys(), document.groups))
     sections.push({ key: name, name, depth, bodies: named.get(name)! })
   return sections
 }
@@ -145,11 +144,13 @@ export function useSceneTree(options: SceneTreeOptions) {
           if (next.curves) next.curves = next.curves.filter(item => item.group !== name)
           if (next.surfaces) next.surfaces = next.surfaces.filter(item => item.group !== name)
           const parent = next.groups?.find(group => group.name === name)?.parent
-          const remaining = (next.groups ?? []).filter(group => group.name !== name).map(group => {
-            if (group.parent !== name) return group
-            const { parent: _, ...rest } = group
-            return parent ? { ...rest, parent } : rest
-          })
+          const remaining = (next.groups ?? [])
+            .filter(group => group.name !== name)
+            .map(group => {
+              if (group.parent !== name) return group
+              const { parent: _, ...rest } = group
+              return parent ? { ...rest, parent } : rest
+            })
           if (remaining.length) next.groups = remaining
           else delete next.groups
           return next

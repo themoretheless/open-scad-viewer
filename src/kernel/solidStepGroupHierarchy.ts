@@ -12,7 +12,7 @@ export function nestSharedStepGroups(text: string, names: readonly string[], gro
     if (!value) throw Error('Unexpected native STEP group hierarchy.')
     return value
   }
-  const placements = new Map<string, {usage: string; definition: string; prefix: string}>()
+  const placements = new Map<string, { usage: string; definition: string; prefix: string }>()
   const shapes = new Map<string, string>()
   const representations = new Map<string, string>()
   const relations = new Map<string, string>()
@@ -20,14 +20,14 @@ export function nestSharedStepGroups(text: string, names: readonly string[], gro
     const usage = /^(NEXT_ASSEMBLY_USAGE_OCCURRENCE\('group-(\d+)','(?:[^']|'')*','',)#\d+,(#\d+,\$\))$/.exec(value)
     if (usage) {
       const name = names[Number(usage[2])]
-      if (name !== undefined) placements.set(name, {usage:id, definition:usage[3]!.slice(1,-3), prefix:usage[1]!})
+      if (name !== undefined) placements.set(name, { usage: id, definition: usage[3]!.slice(1, -3), prefix: usage[1]! })
     }
     const shape = /^PRODUCT_DEFINITION_SHAPE\('','',#(\d+)\)$/.exec(value)
-    if (shape) shapes.set(shape[1]!,id)
+    if (shape) shapes.set(shape[1]!, id)
     const representation = /^SHAPE_DEFINITION_REPRESENTATION\(#(\d+),#(\d+)\)$/.exec(value)
-    if (representation) representations.set(representation[1]!,representation[2]!)
+    if (representation) representations.set(representation[1]!, representation[2]!)
     const relation = /^CONTEXT_DEPENDENT_SHAPE_REPRESENTATION\(#(\d+),#(\d+)\)$/.exec(value)
-    if (relation) relations.set(relation[2]!,relation[1]!)
+    if (relation) relations.set(relation[2]!, relation[1]!)
   }
   const replacements = new Map<string, string>()
   for (const group of nested) {
@@ -43,5 +43,6 @@ export function nestSharedStepGroups(text: string, names: readonly string[], gro
     replacements.set(relation!, updated)
   }
   return text.replace(/^#(\d+)=(.*);$/gm, (row, id: string) =>
-    replacements.has(id) ? `#${id}=${replacements.get(id)};` : row)
+    replacements.has(id) ? `#${id}=${replacements.get(id)};` : row,
+  )
 }

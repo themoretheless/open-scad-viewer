@@ -52,7 +52,7 @@ export function validateDirectGroups(groups: DirectGroup[] | undefined): void {
 }
 
 export function orderDirectGroups(names: Iterable<string>, groups?: readonly DirectGroup[]) {
-  const ordered: {name: string; depth: number}[] = []
+  const ordered: { name: string; depth: number }[] = []
   const children = new Map<string | undefined, string[]>()
   const parents = new Map(groups?.map(group => [group.name, group.parent]))
   for (const name of names) {
@@ -63,7 +63,7 @@ export function orderDirectGroups(names: Iterable<string>, groups?: readonly Dir
   }
   function visit(parent: string | undefined, depth: number) {
     for (const name of children.get(parent) ?? []) {
-      ordered.push({name, depth})
+      ordered.push({ name, depth })
       visit(name, depth + 1)
     }
   }

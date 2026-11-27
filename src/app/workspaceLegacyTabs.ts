@@ -8,7 +8,7 @@ const MAX_LEGACY_TABS = 64
 const MAX_LEGACY_TABS_SERIALIZED_LENGTH = 4 * 1024 * 1024
 
 /** Select the donor editor's active tab without trusting its unversioned shape. */
-export function readLegacyWorkspaceTab(storage: WorkspaceStorage): {source: string; fileName: string} | null {
+export function readLegacyWorkspaceTab(storage: WorkspaceStorage): { source: string; fileName: string } | null {
   try {
     const serialized = storage.getItem(WORKSPACE_LEGACY_TABS_KEY)
     if (!serialized || serialized.length > MAX_LEGACY_TABS_SERIALIZED_LENGTH) return null
@@ -35,7 +35,7 @@ export function readLegacyWorkspaceTab(storage: WorkspaceStorage): {source: stri
           ? rawName
           : `${rawName.slice(0, MAX_WORKSPACE_FILE_NAME_LENGTH - 5)}${isRushFrontend(selected.code) ? '.r' : '.scad'}`
         : 'model.scad'
-    return {source: selected.code, fileName}
+    return { source: selected.code, fileName }
   } catch {
     return null
   }
