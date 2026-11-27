@@ -1,4 +1,4 @@
-// Measured STEP, NURBS, SKADIS Voronoi and UI handoff build: 20,934,517 raw bytes, 8,071,337 packed bytes, 15,730,259 asset bytes.
+// Combined STEP, NURBS, SKADIS Voronoi and UI handoff build budgets.
 export default {
   '4ac9fb4008ade7203877b54846d07f76c98fb95035f45a16f5c22ee2e3191cb4': Object.freeze({
     version: 231,
@@ -14,10 +14,17 @@ export default {
     exactJsChunkBytes: Object.freeze({
       'assets/5x_dM4ab.js': 119_200,
       'assets/BewoG9i_.js': 226_300,
+      'assets/C3gMT-3s.js': 119_200,
       'assets/CTy3oot7.js': 115_000,
       'assets/D40slxBa.js': 203_600,
       'assets/DUhyDXUI.js': 151_200,
+      'assets/Dvt9PlYp.js': 226_300,
+      'assets/_g9pfvyj.js': 119_200,
+      'assets/odnlvaWA.js': 119_200,
+      'assets/mainSolid.worker-BHj-H-aV.js': 295_700,
       'assets/mainSolid.worker-CQJMwbNZ.js': 295_700,
+      'assets/mainSolid.worker-DY01QsEJ.js': 295_700,
+      'assets/mainSolid.worker-O9f4IZLh.js': 295_700,
       'assets/_nYAamFI.js': 226_300,
       'assets/A2ib1dzR.js': 203_600,
       'assets/DNfrKfu1.js': 151_200,
