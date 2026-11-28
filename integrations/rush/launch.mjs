@@ -7,7 +7,19 @@ if (!root || !isAbsolute(root) || !existsSync(resolve(root, 'src/mcp/server.ts')
   process.exit(1)
 }
 // Each client gets an isolated ephemeral catalog, avoiding DuckDB writer conflicts.
-const child = spawn(process.execPath, ['--import', 'tsx', resolve(root, 'src/mcp/server.ts'), '--memory'], { cwd: root, stdio: 'inherit', shell: false })
+const child = spawn(
+  process.execPath,
+  [
+    '--import',
+    'tsx',
+    '--import',
+    resolve(root, 'src/mcp/registerRawSourceImports.mjs'),
+    resolve(root, 'src/mcp/server.ts'),
+    '--memory',
+    ...process.argv.slice(2),
+  ],
+  { cwd: root, stdio: 'inherit', shell: false },
+)
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal))
 child.on('error', error => { console.error('RushGraph startup failed:', error.message); process.exitCode = 1 })
 child.on('exit', code => { process.exitCode = code ?? 1 })

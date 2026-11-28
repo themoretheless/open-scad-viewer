@@ -121,6 +121,18 @@ function registerCapabilities(ctx: McpServerContext): void {
                   arbitrary_sql: false,
                   browser_indexeddb_synchronized: false,
                 },
+                ...(geometry.compileCacheStats ? { compile_cache: geometry.compileCacheStats() } : {}),
+                active_profiles: [
+                  ...(ctx.options.toolsetProfiles ?? [
+                    'openscad',
+                    'rush',
+                    'direct',
+                    'exchange',
+                    'drawing',
+                    'cam',
+                    'cae',
+                  ]),
+                ],
               },
               null,
               2,
