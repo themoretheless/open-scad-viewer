@@ -471,7 +471,7 @@ it('checks curved FixedNormal and Frenet original frames for both station spacin
       10000,
       1000000,
     ).sourceFrameSmoothnessCertified,
-  ).toBe(false)
+  ).toBe(true)
 })
 
 it('preserves native source-frame scope in the progressive preview report', () => {

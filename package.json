@@ -27,6 +27,7 @@
     "bench:workers": "node --import tsx benchmarks/worker-lifecycle.mts",
     "bench:readiness": "node --import tsx benchmarks/provider-readiness.mts",
     "bench:nurbs-process": "node --import tsx benchmarks/nurbs-process.mts",
+    "bench:nurbs-compile": "cargo run --release --locked --manifest-path crates/Cargo.toml -p rush-runtime --example bench_nurbs_compile --",
     "bench:bootstrap": "node benchmarks/wasm-bootstrap.mjs",
     "bench:transparency": "node --import tsx benchmarks/transparent-bsp.mts",
     "bench:profiles": "node scripts/bench-profile-triangulation.mjs",

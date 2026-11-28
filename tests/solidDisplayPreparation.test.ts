@@ -127,19 +127,20 @@ it('preserves exact closed-shell membership for dense and working mixed meshes',
   )
   const body = doc.bodies[0],
     before = JSON.stringify(doc),
-    display = prepareSolidDisplay(body.mesh, body.brep)
-  for (const [mesh, closed] of [
+    mesh = tessellateNurbsBrep(body.brep, 1),
+    display = prepareSolidDisplay(mesh, body.brep)
+  for (const [candidate, closed] of [
     [display.mesh, display.closed],
-    [body.mesh, display.workClosed],
+    [mesh, display.workClosed],
   ] as const) {
-    expect(closed).toHaveLength(mesh.indices.length / 3)
-    for (let i = 0; i < mesh.indices.length / 3; i++) {
-      const x = mesh.positions[mesh.indices[i * 3] * 3]
+    expect(closed).toHaveLength(candidate.indices.length / 3)
+    for (let i = 0; i < candidate.indices.length / 3; i++) {
+      const x = candidate.positions[candidate.indices[i * 3] * 3]
       expect(closed![i]).toBe(x < 20)
     }
   }
   expect(JSON.stringify(doc)).toBe(before)
-  const changed = structuredClone(body.mesh)
+  const changed = structuredClone(mesh)
   changed.positions[0] += 0.123
   expect(prepareSolidDisplay(changed, body.brep).workClosed).toBeNull()
 })

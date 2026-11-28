@@ -76,7 +76,6 @@
     "crates/brep-core/src/boolean/face_cut/fiber_network.rs::partition_fiber_network_impl@1": 155,
     "crates/brep-core/src/boolean/face_cut/legacy_closed.rs::closed_with_budget@1": 232,
     "crates/brep-core/src/boolean/imprint_pipeline/loft_curve_loops.rs::loft_curve_loops@1": 204,
-    "crates/brep-core/src/boolean/operations/boolean.rs::boolean_impl@1": 159,
     "crates/brep-core/src/boolean/operations/edge_features.rs::edge_operation@1": 155,
     "crates/brep-core/src/boolean/operations/planar_edit.rs::push_prismatic_cap@1": 203,
     "crates/brep-core/src/boolean/tolerant_boolean/boolean.rs::boolean@1": 218,

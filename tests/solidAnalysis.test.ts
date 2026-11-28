@@ -131,6 +131,9 @@ describe('retained solid analysis', () => {
     const session = await new CadGeometryKernel().openSession()
     try {
       const solid = session.module.CadSolid.cube(2)
+      // Warm the rigid-body template so the measured run and all cancellation
+      // runs follow the same cached analysis path.
+      await analyzeSolidCooperativelyInKernel(solid.handle, async () => {})
       let completionCheckpoints = 0
       await analyzeSolidCooperativelyInKernel(solid.handle, async () => {
         completionCheckpoints++

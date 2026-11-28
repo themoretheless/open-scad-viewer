@@ -1,18 +1,38 @@
 use super::*;
+
+fn validate_boolean_tolerance(
+    a: &Model,
+    b: &Model,
+    result: &Model,
+) -> std::result::Result<(), cad_predicates::InputError> {
+    cad_predicates::declare_brep_tolerance_contract(
+        cad_predicates::OperationBoundary::Boolean,
+        &[a.tolerance_mm, b.tolerance_mm],
+        result.tolerance_mm,
+    )
+    .map(|_| ())
+}
+
 /// Bounded regularized CSG over retained boundary geometry. Empty results have
 /// no placeholder topology. Unsupported curved intersections remain explicit.
 pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
     let result = boolean_keeping_coplanar_faces(a, b, operation)?;
     // Approximate coplanar cleanup: merge adjacent faces on one plane and drop
     // their shared edges and collinear vertices. Optional, like the seam pass.
-    Ok(match super::coincident_faces::merge_coplanar_faces(&result) {
-        Ok((model, _)) => model,
-        Err(_) => result,
-    })
+    Ok(
+        match super::coincident_faces::merge_coplanar_faces(&result) {
+            Ok((model, _)) => model,
+            Err(_) => result,
+        },
+    )
 }
 /// [`boolean`] without the final coplanar face merge: adjacent coplanar
 /// fragments produced by the Boolean are kept as separate faces.
-pub(crate) fn boolean_keeping_coplanar_faces(a: &Model, b: &Model, operation: &str) -> Result<Model> {
+pub(crate) fn boolean_keeping_coplanar_faces(
+    a: &Model,
+    b: &Model,
+    operation: &str,
+) -> Result<Model> {
     for operand in [a, b] {
         if crate::boolean_robustness::classify_boolean_operand(operand)?
             == crate::boolean_robustness::BooleanOperandKind::Sheet
@@ -32,12 +52,7 @@ pub(crate) fn boolean_keeping_coplanar_faces(a: &Model, b: &Model, operation: &s
         Err(error) if super::seam_boolean::refusal(error.code) => result,
         Err(error) => return Err(error),
     };
-    cad_predicates::declare_brep_tolerance_contract(
-        cad_predicates::OperationBoundary::Boolean,
-        &[a.tolerance_mm, b.tolerance_mm],
-        result.tolerance_mm,
-    )
-    .map_err(|error| {
+    validate_boolean_tolerance(a, b, &result).map_err(|error| {
         Error::new(
             "BREP_TOLERANCE_CONTRACT_REFUSED",
             format!("Boolean input/output tolerance hand-off failed: {error}"),
@@ -74,78 +89,7 @@ pub(super) fn boolean_impl(
     // Curved operands are fail-closed: a rejected analytic certificate must
     // never fall through to prism recognition, polygonal CSG, or Manifold.
     if has_curved_geometry {
-        return match curved_boolean_exact(a, b, operation) {
-            Ok(model) => Ok(model),
-            Err(error) if proof_refusal(error.code) => {
-                use crate::body_analysis::through_wall_cylinder::{Region, try_boolean, try_xor};
-                let cylindrical = match operation {
-                    "difference" => try_boolean(a, b, Region::Outside)
-                        .or_else(|| try_boolean(b, a, Region::Bore)),
-                    "xor" => try_xor(a, b).or_else(|| try_xor(b, a)),
-                    "union" => try_boolean(a, b, Region::Filled)
-                        .or_else(|| try_boolean(b, a, Region::Filled)),
-                    "intersection" => try_boolean(a, b, Region::Inside)
-                        .or_else(|| try_boolean(b, a, Region::Inside)),
-                    _ => None,
-                };
-                if let Some(result) = cylindrical {
-                    return Ok(result);
-                }
-                if retry_seams {
-                    if let Some(model) =
-                        super::seam_boolean::try_seam_normalized_boolean(a, b, operation)?
-                    {
-                        return Ok(model);
-                    }
-                }
-                if let Some(model) =
-                    crate::minkowski3d::curved::try_graph_box_boolean(a, b, operation)?
-                {
-                    return Ok(model);
-                }
-                if operation == "intersection" {
-                    if let Some(model) =
-                        crate::minkowski3d::curved::try_graph_box_boolean(b, a, operation)?
-                    {
-                        return Ok(model);
-                    }
-                }
-                if let Some(model) =
-                    crate::minkowski3d::curved::try_nonintersecting_nurbs_boolean(a, b, operation)?
-                {
-                    return Ok(model);
-                }
-                if let Some(model) =
-                    crate::minkowski3d::curved::try_nurbs_boundary_only_boolean(a, b, operation)?
-                {
-                    return Ok(model);
-                }
-                if let Some(model) =
-                    crate::minkowski3d::curved::try_graph_order_boolean(a, b, operation)?
-                {
-                    return Ok(model);
-                }
-                if let Some(model) =
-                    crate::minkowski3d::curved::try_retained_nurbs_boolean(a, b, operation)?
-                {
-                    return Ok(model);
-                }
-                if let Some(model) =
-                    crate::boolean::separated_prisms::try_separated_prism_boolean(a, b, operation)
-                        .or_else(|e| if proof_refusal(e.code) { Ok(None) } else { Err(e) })?
-                {
-                    return Ok(model);
-                }
-                Err(Error::new(
-                    "BREP_NURBS_BOOLEAN_UNPROVED",
-                    format!(
-                        "Complete NURBS intersection coverage and retained-material classification are unproved: {}",
-                        error.message
-                    ),
-                ))
-            }
-            Err(error) => Err(error),
-        };
+        return curved_boolean_with_proofs(a, b, operation, retry_seams);
     }
     // Convex planar CSG is built directly from clipped boundary polygons,
     // independent of face orientation in world axes.
@@ -234,6 +178,133 @@ pub(super) fn proof_refusal(code: &str) -> bool {
         || code.ends_with("_UNPROVED")
         || code.ends_with("_UNRESOLVED")
 }
+
+fn curved_boolean_with_proofs(
+    a: &Model,
+    b: &Model,
+    operation: &str,
+    retry_seams: bool,
+) -> Result<Model> {
+    match curved_boolean_exact(a, b, operation) {
+        Ok(model) => Ok(model),
+        Err(error) if proof_refusal(error.code) => {
+            use crate::body_analysis::through_wall_cylinder::{Region, try_boolean, try_xor};
+            let cylindrical =
+                match operation {
+                    "difference" => try_boolean(a, b, Region::Outside)
+                        .or_else(|| try_boolean(b, a, Region::Bore)),
+                    "xor" => try_xor(a, b).or_else(|| try_xor(b, a)),
+                    "union" => try_boolean(a, b, Region::Filled)
+                        .or_else(|| try_boolean(b, a, Region::Filled)),
+                    "intersection" => try_boolean(a, b, Region::Inside)
+                        .or_else(|| try_boolean(b, a, Region::Inside)),
+                    _ => None,
+                };
+            if let Some(result) = cylindrical {
+                return Ok(result);
+            }
+            if retry_seams {
+                if let Some(model) =
+                    super::seam_boolean::try_seam_normalized_boolean(a, b, operation)?
+                {
+                    return Ok(model);
+                }
+            }
+            if let Some(model) = crate::minkowski3d::curved::try_graph_box_boolean(a, b, operation)?
+            {
+                return Ok(model);
+            }
+            if operation == "intersection" {
+                if let Some(model) =
+                    crate::minkowski3d::curved::try_graph_box_boolean(b, a, operation)?
+                {
+                    return Ok(model);
+                }
+            }
+            if let Some(model) =
+                crate::minkowski3d::curved::try_nonintersecting_nurbs_boolean(a, b, operation)?
+            {
+                return Ok(model);
+            }
+            if let Some(model) =
+                crate::minkowski3d::curved::try_nurbs_boundary_only_boolean(a, b, operation)?
+            {
+                return Ok(model);
+            }
+            if let Some(model) =
+                crate::minkowski3d::curved::try_graph_order_boolean(a, b, operation)?
+            {
+                return Ok(model);
+            }
+            if let Some(model) =
+                crate::minkowski3d::curved::try_retained_nurbs_boolean(a, b, operation)?
+            {
+                return Ok(model);
+            }
+            if let Some(model) =
+                crate::boolean::separated_prisms::try_separated_prism_boolean(a, b, operation)
+                    .or_else(|e| {
+                        if proof_refusal(e.code) {
+                            Ok(None)
+                        } else {
+                            Err(e)
+                        }
+                    })?
+            {
+                return Ok(model);
+            }
+            Err(Error::new(
+                "BREP_NURBS_BOOLEAN_UNPROVED",
+                format!(
+                    "Complete NURBS intersection coverage and retained-material classification are unproved: {}",
+                    error.message
+                ),
+            ))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn tolerant_boolean_fallback(
+    a: &Model,
+    b: &Model,
+    operation: &str,
+    analytic_error: Error,
+) -> Result<Model> {
+    // A refused exact certificate may be replaced by a numerical surface/surface
+    // trace with an explicit result tolerance. Hard errors and xor retain their
+    // original failure semantics.
+    if !matches!(
+        analytic_error.code,
+        "BREP_UNSUPPORTED_OPERATION" | "BREP_ANALYTIC_BOOLEAN_REFUSED" | "BREP_SOLID_AUDIT_REFUSED"
+    ) || operation == "xor"
+    {
+        return Err(analytic_error);
+    }
+    let result =
+        crate::boolean::tolerant_boolean::boolean(a, b, operation).map_err(|tolerant| {
+            Error::new(
+                analytic_error.code,
+                format!(
+                    "{}; tolerant fallback: {}",
+                    analytic_error.message, tolerant.message
+                ),
+            )
+        })?;
+    // Do not publish a numerical result that the public tolerance hand-off will
+    // reject after dispatch; retain the exact refusal.
+    validate_boolean_tolerance(a, b, &result).map_err(|tolerant| {
+        Error::new(
+            analytic_error.code,
+            format!(
+                "{}; tolerant fallback tolerance hand-off: {}",
+                analytic_error.message, tolerant
+            ),
+        )
+    })?;
+    Ok(result)
+}
+
 fn curved_boolean_exact(a: &Model, b: &Model, operation: &str) -> Result<Model> {
     if let Some(model) = crate::minkowski3d::curved::try_common_quadratic_boolean(a, b, operation)?
     {
@@ -288,6 +359,6 @@ fn curved_boolean_exact(a: &Model, b: &Model, operation: &str) -> Result<Model> 
             }
             return Ok(result);
         }
-        Err(error) => Err(error),
+        Err(analytic_error) => tolerant_boolean_fallback(a, b, operation, analytic_error),
     }
 }

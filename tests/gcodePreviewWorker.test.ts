@@ -20,7 +20,10 @@ const geometry = vi.hoisted(() => ({
   warm: vi.fn(),
   printReady: vi.fn(),
 }))
-vi.mock('../src/kernel/geometry/kernel', () => ({ warmGeometryKernel: geometry.warm }))
+vi.mock('../src/kernel/geometry/kernel', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  warmGeometryKernel: geometry.warm,
+}))
 vi.mock('../src/kernel/geometry/polygon', () => ({
   emitPolygonMeshGcode: geometry.emit,
   emitPolygonMeshGcodeJob: geometry.emitJob,

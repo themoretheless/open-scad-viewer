@@ -33,9 +33,12 @@ function reference(mesh: CadMeshViews, cosine: number): KernelRenderMesh {
   for (let i = 0; i < mesh.indices.length; i++) {
     const id = mesh.indices[i]!,
       face = normals[Math.floor(i / 3)]!
-    const sum: Vec3 = [0, 0, 0]
+    const sum: Vec3 = [0, 0, 0],
+      faceIsAxialCap = face[0] === 0 && face[1] === 0 && Math.abs(face[2]) >= 1 - 1e-9
     for (const t of adjacent[id]!) {
-      const n = normals[t]!
+      const n = normals[t]!,
+        nIsAxialCap = n[0] === 0 && n[1] === 0 && Math.abs(n[2]) >= 1 - 1e-9
+      if (cosine > -0.5 && cosine < 1 && faceIsAxialCap !== nIsAxialCap) continue
       if (n[0] * face[0] + n[1] * face[1] + n[2] * face[2] >= cosine - 1e-10) {
         for (let k = 0; k < 3; k++) sum[k]! += n[k]!
       }

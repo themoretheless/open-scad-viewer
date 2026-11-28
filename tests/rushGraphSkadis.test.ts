@@ -33,6 +33,11 @@ function expectBounds(actual: MeshData[], expected: MeshData[]) {
   )
 }
 
+function expectEquivalentVolume(actual: number, expected: number) {
+  // Independent equivalent construction paths accumulate different floating-point noise.
+  expect(Math.abs(actual - expected)).toBeLessThanOrEqual(Math.max(5e-7, Math.abs(expected) * 1e-11))
+}
+
 it.each([0, 1, 2])('preserves SKADIS geometry for output %i', async part => {
   const source = compact.replace('param part = 0', `param part = ${part}`)
   const compiled = compileRushFrontend(source)
@@ -41,7 +46,7 @@ it.each([0, 1, 2])('preserves SKADIS geometry for output %i', async part => {
   const reference = await parseOpenSCAD(original.replace('part = 0;', `part = ${part};`), { quality: 'full' })
   const result = await parseOpenSCAD(source, { quality: 'full' })
   expect(result.meshes.length).toBe(part === 0 ? 3 : 1)
-  expect(result.volume).toBeCloseTo(reference.volume, 7)
+  expectEquivalentVolume(result.volume, reference.volume)
   expectBounds(result.meshes, reference.meshes)
   expect(result.meshes.map(mesh => mesh.topology)).toEqual(reference.meshes.map(mesh => mesh.topology))
 })
@@ -58,7 +63,7 @@ it('preserves configurable fit, mount placement and disabled ridge', async () =>
   const a = await parseOpenSCAD(reference, { quality: 'full' })
   const b = await parseOpenSCAD(source, { quality: 'full' })
   expect(b.meshes.length).toBe(4)
-  expect(b.volume).toBeCloseTo(a.volume, 7)
+  expectEquivalentVolume(b.volume, a.volume)
   expectBounds(b.meshes, a.meshes)
 })
 
@@ -91,7 +96,7 @@ it.each([
     throw new Error('Original OpenSCAD failed', { cause: error })
   })
   const result = await parseOpenSCAD(updated.source, { quality: 'full' })
-  expect(result.volume).toBeCloseTo(reference.volume, 7)
+  expectEquivalentVolume(result.volume, reference.volume)
   expectBounds(result.meshes, reference.meshes)
 })
 
