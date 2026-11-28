@@ -27,6 +27,7 @@ parser.add_argument('--offset-x-mm', type=float, default=5)
 parser.add_argument('--definition-volume-mm3', type=float, default=6)
 parser.add_argument('--grouped-colours', action='store_true')
 parser.add_argument('--nested-groups', action='store_true')
+parser.add_argument('--expected-placement', type=Path)
 args = parser.parse_args()
 fixture = args.fixture
 reader = STEPCAFControl_Reader()
@@ -66,8 +67,11 @@ assert len(occurrences) == 2
 occurrences.sort(key=lambda row: row[0][0][3])
 placements, definitions, parents = zip(*occurrences)
 assert definitions[0].IsEqual(definitions[1]), 'Occurrences must reference the same XCAF definition'
-for placement, offset in zip(placements, sorted([0, args.offset_x_mm])):
-    expected = [[1, 0, 0, offset], [0, 1, 0, 0], [0, 0, 1, 0]]
+child = (json.loads(args.expected_placement.read_text()) if args.expected_placement
+         else [[1, 0, 0, args.offset_x_mm], [0, 1, 0, 0], [0, 0, 1, 0]])
+assert len(child) == 3 and all(len(row) == 4 for row in child)
+expected_placements = sorted([[[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], child], key=lambda matrix: matrix[0][3])
+for placement, expected in zip(placements, expected_placements):
     assert max(abs(a - b) for row, ref in zip(placement, expected) for a, b in zip(row, ref)) < 1e-9
 
 shape = tool.GetShape_s(definitions[0])
@@ -111,7 +115,8 @@ if args.grouped_colours:
     assert len(occurrence_ids) == 2 and None not in occurrence_ids
     assert len(shared_definitions) == 1 and None not in shared_definitions
     assert len(targets) == 1 and None not in targets
-    assert colours == {0: [1, 0, 0], args.offset_x_mm: [0, 0, 1]}, colours
+    assert len(colours) == 2 and colours.get(0) == [1, 0, 0], colours
+    assert any(abs(offset - child[0][3]) < 1e-9 and rgb == [0, 0, 1] for offset, rgb in colours.items()), colours
 else:
     assert parents == ([], []), parents
 

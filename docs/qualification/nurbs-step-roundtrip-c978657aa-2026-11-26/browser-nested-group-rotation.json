@@ -1,0 +1,155 @@
+{
+  "browser": {
+    "browser": "151.0.7922.34",
+    "wasmSha256": "eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb",
+    "downloads": 15,
+    "group": "Группа 1",
+    "nestedGroups": true,
+    "offsetXmm": 10,
+    "undoRedoReload": true
+  },
+  "distIndexSha256": "9bda5bc2bea564763b239c9f9ff758502686ee6ea6259a52148fa448099db6fc",
+  "quarterTurnDegrees": 90,
+  "rotationUndoRedoReload": true,
+  "wrongOrientationRejected": true,
+  "rotation": {
+    "passed": true,
+    "oracle": "OpenCascade XCAF",
+    "version": "8.0.1.1.0",
+    "stepSha256": "e2497f246074df9a3bf82bdff039cf22ac13408ca53cd9d92ebd8244c5cb92f0",
+    "definitions": 1,
+    "occurrences": 2,
+    "definitionVolumeMm3": 7999.999999999999,
+    "worldPlacementsMm": [
+      [
+        [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          6.123233995736766e-17,
+          -1.0,
+          0.0,
+          10.0
+        ],
+        [
+          1.0,
+          6.123233995736766e-17,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ]
+      ]
+    ],
+    "parentGroups": [
+      [],
+      [
+        "Группа 2",
+        "Группа 1"
+      ]
+    ],
+    "occurrenceColours": {
+      "0.0": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "10.0": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  },
+  "translation": {
+    "passed": true,
+    "oracle": "OpenCascade XCAF",
+    "version": "8.0.1.1.0",
+    "stepSha256": "f976015c97c3849a4d6e6b4058cc6859676ea6f50e6f8067227f47d691d1d20e",
+    "definitions": 1,
+    "occurrences": 2,
+    "definitionVolumeMm3": 7999.999999999999,
+    "worldPlacementsMm": [
+      [
+        [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          1.0,
+          0.0,
+          0.0,
+          10.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ]
+      ]
+    ],
+    "parentGroups": [
+      [],
+      [
+        "Группа 2",
+        "Группа 1"
+      ]
+    ],
+    "occurrenceColours": {
+      "0.0": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "10.0": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  }
+}

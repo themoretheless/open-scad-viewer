@@ -1,6 +1,6 @@
+import { checkNestedStepQuarterTurn, openSolid, serveSolidStepDist } from './solid-scene-step-checks.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { createServer } from 'node:http'
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { loadQualificationPlaywrightPackage } from './qualificationPlaywrightPackage.mjs'
@@ -17,36 +17,7 @@ assert.ok(
   'Grouped colour qualification requires --absolute-placement',
 )
 await mkdir(directory, { recursive: true })
-const server = createServer(async (req, res) => {
-  try {
-    const url = new URL(req.url, 'http://localhost')
-    if (url.pathname === '/favicon.ico' || url.pathname === '/__openscada/mcp-editor') {
-      res.writeHead(204).end()
-      return
-    }
-    const file = path.resolve(root, '.' + (url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)))
-    if (!file.startsWith(root + path.sep)) {
-      res.writeHead(403).end()
-      return
-    }
-    res.setHeader(
-      'Content-Type',
-      file.endsWith('.html')
-        ? 'text/html'
-        : file.endsWith('.js')
-          ? 'text/javascript'
-          : file.endsWith('.css')
-            ? 'text/css'
-            : file.endsWith('.wasm')
-              ? 'application/wasm'
-              : 'application/octet-stream',
-    )
-    res.end(await readFile(file))
-  } catch {
-    res.writeHead(404).end()
-  }
-})
-await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+const server = await serveSolidStepDist(root)
 let browser, page
 const renderErrors = []
 try {
@@ -125,8 +96,10 @@ try {
     } else await locator.click()
   }
   const solid = page.getByRole('region', { name: 'Solid — CAD-лепка', exact: true })
+  await openSolid(page, solid)
   let downloads = 0
-  const menu = solid.locator('summary[title="Файл"]')
+  const topbar = page.locator('#solid-topbar-slot'),
+    menu = topbar.locator('summary[title="Файл"]')
   async function openMenu() {
     if (await menu.evaluate(e => !e.parentElement.open)) await activate(menu)
   }
@@ -134,7 +107,7 @@ try {
     await solid.getByRole('status', { name: 'history-restore', exact: true }).waitFor({ state: 'hidden' })
     await openMenu()
     const pending = page.waitForEvent('download', { timeout: 20000 })
-    await activate(solid.getByRole('button', { name: label, exact: true }))
+    await activate(topbar.getByRole('button', { name: label, exact: true }))
     const item = await pending
     assert.equal(await item.failure(), null)
     await item.saveAs(path.join(directory, file))
@@ -149,7 +122,7 @@ try {
   }
   const original = { version: 1, sketches: [], bodies: [] }
   await openMenu()
-  await solid
+  await topbar
     .locator('input[accept=".json,application/json"]')
     .setInputFiles({ name: 'empty.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(original)) })
   if (await menu.evaluate(e => e.parentElement.open)) await activate(menu)
@@ -218,7 +191,7 @@ try {
         await pick(name)
         await activate(solid.getByRole('tab', { name: 'Свойства', exact: true }))
         await solid.getByLabel('Цвет материала', { exact: true }).fill(color)
-        await solid.getByRole('status', { name: 'Сохранено в браузере', exact: true }).waitFor()
+        await topbar.getByRole('status', { name: 'Сохранено в браузере', exact: true }).waitFor()
       }
       await paint(created.bodies.find(body => !body.instance).name, '#ff0000')
       await paint(linked.name, '#0000ff')
@@ -273,15 +246,28 @@ try {
           grouped.bodies.find(body => !body.instance),
         )
         if (await menu.evaluate(e => e.parentElement.open)) await activate(menu)
-        await activate(solid.getByRole('button', { name: '↶', exact: true }))
+        await activate(topbar.getByRole('button', { name: '↶', exact: true }))
         assert.deepEqual(await download('Скачать проект JSON', 'instance-nested-undo.json'), nested)
         if (await menu.evaluate(e => e.parentElement.open)) await activate(menu)
-        await activate(solid.getByRole('button', { name: '↷', exact: true }))
+        await activate(topbar.getByRole('button', { name: '↷', exact: true }))
         assert.deepEqual(await download('Скачать проект JSON', 'instance-nested-redo.json'), moved)
-        await solid.getByRole('status', { name: 'Сохранено в браузере', exact: true }).waitFor()
+        await topbar.getByRole('status', { name: 'Сохранено в браузере', exact: true }).waitFor()
         await page.reload()
+        await openSolid(page, solid)
         assert.deepEqual(await download('Скачать проект JSON', 'instance-nested-reloaded.json'), moved)
         await download('STEP сборки · тела и группы', 'instance-nested.step', false)
+        if (process.argv.includes('--nested-rotation'))
+          await checkNestedStepQuarterTurn({
+            page,
+            solid,
+            topbar,
+            activate,
+            menu,
+            download,
+            directory,
+            moved,
+            linkedId: linked.id,
+          })
       } else await download('STEP сборки · тела и группы', 'instance-grouped.step', false)
       assert.deepEqual(renderErrors, [])
       const wasmSha256 = createHash('sha256')
@@ -299,9 +285,9 @@ try {
       await writeFile(path.join(directory, 'grouped-colours-browser.json'), JSON.stringify(report, null, 2) + '\n')
     } else {
       if (await menu.evaluate(e => e.parentElement.open)) await activate(menu)
-      await activate(solid.getByRole('button', { name: '↶', exact: true }))
+      await activate(topbar.getByRole('button', { name: '↶', exact: true }))
       await solid.getByRole('status', { name: 'history-restore', exact: true }).waitFor({ state: 'hidden' })
-      await solid.getByRole('status', { name: 'Сохранено в браузере', exact: true }).waitFor()
+      await topbar.getByRole('status', { name: 'Сохранено в браузере', exact: true }).waitFor()
       assert.deepEqual(await download('Скачать проект JSON', 'instance-placement-undone.json'), created)
       if (await menu.evaluate(e => e.parentElement.open)) await activate(menu)
     }
@@ -395,11 +381,11 @@ try {
       }),
     )
     if (await menu.evaluate(e => e.parentElement.open)) await activate(menu)
-    await activate(solid.getByRole('button', { name: '↶', exact: true }))
+    await activate(topbar.getByRole('button', { name: '↶', exact: true }))
     const undone = await download('Скачать проект JSON', 'undone.json')
     assert.deepEqual(undone.bodies, before.bodies)
     if (await menu.evaluate(e => e.parentElement.open)) await activate(menu)
-    await activate(solid.getByRole('button', { name: '↷', exact: true }))
+    await activate(topbar.getByRole('button', { name: '↷', exact: true }))
     const redone = await download('Скачать проект JSON', 'redone.json')
     assert.deepEqual(redone.bodies, changed.bodies)
     if (process.argv.includes('--object-history')) {
@@ -409,9 +395,9 @@ try {
         return value
       }
       async function historyRoundtrip(before, after, key) {
-        await activate(solid.getByRole('button', { name: '↶', exact: true }))
+        await activate(topbar.getByRole('button', { name: '↶', exact: true }))
         assert.deepEqual(await snapshot(key + '-undo.json'), before)
-        await activate(solid.getByRole('button', { name: '↷', exact: true }))
+        await activate(topbar.getByRole('button', { name: '↷', exact: true }))
         assert.deepEqual(await snapshot(key + '-redo.json'), after)
       }
       if (await menu.evaluate(e => e.parentElement.open)) await activate(menu)
@@ -451,7 +437,7 @@ try {
             Math.abs(fn(...body.brep.vertices.map(v => v.point[axis])) - fn(...expected.map(p => p[axis]))) < 1e-8,
           )
       await historyRoundtrip(deleted, detached, 'detach')
-      await solid.getByRole('status', { name: 'Сохранено в браузере', exact: true }).waitFor()
+      await topbar.getByRole('status', { name: 'Сохранено в браузере', exact: true }).waitFor()
       await page.reload()
       await solid.getByRole('status', { name: 'history-restore', exact: true }).waitFor({ state: 'hidden' })
       assert.deepEqual(await snapshot('object-reloaded.json'), detached)
