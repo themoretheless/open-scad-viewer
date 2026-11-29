@@ -155,7 +155,9 @@ pub(crate) fn supported_snaps(
     }
     Ok(targets
         .into_iter()
-        .filter_map(|(vertex, target)| target.map(|to| AutoRepairOperation::SnapVertex { vertex, to }))
+        .filter_map(|(vertex, target)| {
+            target.map(|to| AutoRepairOperation::SnapVertex { vertex, to })
+        })
         .collect())
 }
 
@@ -233,8 +235,6 @@ pub fn apply_import_policy(
     })
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,15 +246,10 @@ mod tests {
         model
     }
 
-
     #[test]
     fn strict_refuses_any_defect_and_retains_defect_report() {
-        let error = apply_import_policy(
-            gap_model(),
-            ImportPolicy::Strict,
-            ImportBudget::default(),
-        )
-        .unwrap_err();
+        let error = apply_import_policy(gap_model(), ImportPolicy::Strict, ImportBudget::default())
+            .unwrap_err();
         assert_eq!(error.code, IMPORT_DEFECTS);
         assert!(error.repair.is_none());
         assert!(
@@ -272,12 +267,8 @@ mod tests {
             .1
             .local_tolerances_mm
             .insert(warning.1.vertices[0], warning.tolerance_mm * 2.);
-        let error = apply_import_policy(
-            warning,
-            ImportPolicy::Strict,
-            ImportBudget::default(),
-        )
-        .unwrap_err();
+        let error = apply_import_policy(warning, ImportPolicy::Strict, ImportBudget::default())
+            .unwrap_err();
         assert_eq!(error.code, IMPORT_DEFECTS);
         assert!(error.defects.unwrap().defects.iter().all(|defect| {
             defect.kind == DefectKind::ToleranceInconsistent
@@ -297,7 +288,10 @@ mod tests {
         assert_eq!(error.code, IMPORT_REPAIR_INCOMPLETE);
         assert!(has_errors(error.defects.as_ref().unwrap()));
         let repair = error.repair.as_ref().unwrap();
-        assert_eq!(repair.status, crate::healing_report::HealingStatus::RolledBack);
+        assert_eq!(
+            repair.status,
+            crate::healing_report::HealingStatus::RolledBack
+        );
         assert!(!repair.operations.is_empty());
         assert_eq!(repair.input_hash, crate::healing_report::model_hash(&model));
         assert_eq!(repair.output_hash, repair.input_hash);

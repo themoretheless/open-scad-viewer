@@ -144,7 +144,9 @@ pub fn qualify_surface_material_box(
         surface.evaluate(p[0], p[1])?;
         if affine {
             let point = interval_eval::evaluate_surface_interval(
-                surface, Interval::point(p[0]), Interval::point(p[1]),
+                surface,
+                Interval::point(p[0]),
+                Interval::point(p[1]),
             )?;
             for axis in 0..3 {
                 affine_hull[axis][0] = affine_hull[axis][0].min(point[axis].lo);

@@ -18,7 +18,7 @@ pub(super) fn build(v: &Value, variable: bool) -> Result<Value> {
             "Fillet requires 2..=33 radius stations",
         )?;
         check(
-            stations.first().unwrap()[0] == 0. && stations.last().unwrap()[0] == 1.,
+            matches!((stations.first(), stations.last()), (Some(first), Some(last)) if first[0] == 0. && last[0] == 1.),
             "Fillet radius stations must cover the normalized interval [0,1]",
         )?;
         let law = if let [[0., start], [1., end]] = stations.as_slice() {

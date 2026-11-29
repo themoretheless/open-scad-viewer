@@ -146,13 +146,13 @@ pub fn admit_remote_name(name: &str) -> Result<()> {
     }
     if name.contains('/')
         || name.contains('\\')
-        || name.contains('\0')
+        || name.chars().any(char::is_control)
         || name == "."
         || name == ".."
     {
         return Err(invalid(
             "PRINTER_ARTIFACT_NAME",
-            "Remote file name must be a basename without separators",
+            "Remote file name must be a basename without separators or control characters",
         ));
     }
     Ok(())
@@ -179,6 +179,19 @@ pub fn map_vendor_state(vendor: &str) -> JobState {
                 _ if lower.contains("print") && !lower.contains("pause") => JobState::Running,
                 _ => JobState::Unknown,
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod remote_name_tests {
+    use super::admit_remote_name;
+
+    #[test]
+    fn rejects_control_characters_that_could_inject_ftp_commands() {
+        assert!(admit_remote_name("part.gcode").is_ok());
+        for name in ["a\r\nDELE x.gcode", "a\nb.gcode", "a\rb.gcode", "a\0b.gcode", "a\tb.gcode"] {
+            assert!(admit_remote_name(name).is_err(), "{name:?} must be refused");
         }
     }
 }

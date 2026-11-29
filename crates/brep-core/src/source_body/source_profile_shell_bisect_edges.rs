@@ -162,7 +162,11 @@ impl ExpressionShell<'_, '_, '_, '_, '_, '_, '_, '_> {
         deviation_gate: Option<(f64, usize)>,
         trim_gate: Option<(usize, usize, f64)>,
     ) -> Result<InteriorBisectionReport> {
-        let BisectionWork { max_splits, controls, max_spans } = work;
+        let BisectionWork {
+            max_splits,
+            controls,
+            max_spans,
+        } = work;
         if max_splits > 100000 || controls > 1000000 || max_spans > 100000 {
             return Err(Error::new(
                 "BREP_INTERIOR_BISECTION",

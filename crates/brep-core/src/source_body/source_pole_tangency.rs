@@ -287,14 +287,23 @@ mod fan;
 pub use fan::{BodyPoleAtlas, FanLimits, FanReport, PoleOrientation, qualify_body_pole_atlas};
 
 mod projection;
-pub use projection::{TransverseBodyPoleAtlas, TransverseLimits, TransverseReport, qualify_body_transverse_pole_atlas};
+pub use projection::{
+    TransverseBodyPoleAtlas, TransverseLimits, TransverseReport, qualify_body_transverse_pole_atlas,
+};
 
 mod projected_chart;
-pub use projected_chart::{ProjectedChartAtlas, ProjectedChartLimits, ProjectedChartReport, qualify_body_projected_chart_atlas};
+pub use projected_chart::{
+    ProjectedChartAtlas, ProjectedChartLimits, ProjectedChartReport,
+    qualify_body_projected_chart_atlas,
+};
 
-mod star_boundary;
 mod graph;
-pub use graph::{GraphLimits, GraphReport, PoleGraphAtlas, PoleGraphStar, qualify_body_pole_graphs};
+mod star_boundary;
+pub use graph::{
+    GraphLimits, GraphReport, PoleGraphAtlas, PoleGraphStar, qualify_body_pole_graphs,
+};
 
 mod curvature;
-pub use curvature::{PoleCurvatureAtlas, PoleCurvatureLimits, PoleCurvatureReport, qualify_body_pole_curvature};
+pub use curvature::{
+    PoleCurvatureAtlas, PoleCurvatureLimits, PoleCurvatureReport, qualify_body_pole_curvature,
+};

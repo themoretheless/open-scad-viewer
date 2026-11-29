@@ -30,21 +30,36 @@ pub struct Smoothness {
 /// can exhaust the shared allowance. Every stage retains its charged work;
 /// unknown wall outcomes remain explicit and receive the remaining budget.
 pub(crate) fn inspect_saved_smoothness(
-    model: &Model, caps: &[usize], groups: &[Vec<usize>; 2], max_work: u64,
+    model: &Model,
+    caps: &[usize],
+    groups: &[Vec<usize>; 2],
+    max_work: u64,
 ) -> Result<Smoothness> {
-    let mut work=0;
-    let mut cap_seams=Vec::new();
+    let mut work = 0;
+    let mut cap_seams = Vec::new();
     for group in groups {
-        if group.len()<2 {continue;}
-        let excluded=(0..model.faces.len()).filter(|face|!group.contains(face)).collect::<Vec<_>>();
-        let report=crate::sweep_smoothness::inspect_axis(model,&excluded,
-            crate::sweep_smoothness::Axis::Profile,max_work-work)?;
-        work+=report.exact_work;
+        if group.len() < 2 {
+            continue;
+        }
+        let excluded = (0..model.faces.len())
+            .filter(|face| !group.contains(face))
+            .collect::<Vec<_>>();
+        let report = crate::sweep_smoothness::inspect_axis(
+            model,
+            &excluded,
+            crate::sweep_smoothness::Axis::Profile,
+            max_work - work,
+        )?;
+        work += report.exact_work;
         cap_seams.push(report);
     }
-    let walls=crate::sweep_smoothness::inspect_profile(model,caps,max_work-work)?;
-    work+=walls.total_exact_work;
-    Ok(Smoothness {walls,cap_seams,exact_work:work})
+    let walls = crate::sweep_smoothness::inspect_profile(model, caps, max_work - work)?;
+    work += walls.total_exact_work;
+    Ok(Smoothness {
+        walls,
+        cap_seams,
+        exact_work: work,
+    })
 }
 impl Boundary {
     pub fn model(&self) -> &Model {
@@ -79,7 +94,12 @@ impl Boundary {
     /// Audit actual retained wall and internal cap jets with one caller-owned
     /// work budget. Source frame regularity never substitutes for these jets.
     pub fn inspect_smoothness(&self, max_work: u64) -> Result<Smoothness> {
-        inspect_saved_smoothness(&self.model,&self.cap_faces(),&self.cap_face_groups,max_work)
+        inspect_saved_smoothness(
+            &self.model,
+            &self.cap_faces(),
+            &self.cap_face_groups,
+            max_work,
+        )
     }
 }
 

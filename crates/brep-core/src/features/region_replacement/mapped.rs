@@ -31,7 +31,11 @@ pub fn replace_g2_mapped(
     work: crate::contact_graft::GraftWork,
 ) -> Result<MappedReplacement> {
     let MappedCorner { uses, directions } = corner;
-    let crate::contact_graft::GraftWork { max_cells, max_exact, max_coefficients } = work;
+    let crate::contact_graft::GraftWork {
+        max_cells,
+        max_exact,
+        max_coefficients,
+    } = work;
     source.validate()?;
     let chosen: BTreeSet<_> = selected.iter().copied().collect();
     if chosen.len() != selected.len()
@@ -125,14 +129,7 @@ pub fn replace_g2_mapped(
             return Err(refused("Mapped rim shell orientation is inconsistent"));
         }
         reversed = Some(orientation);
-        saved.push((
-            old,
-            Coedge::new(
-                u.edge,
-                old.reversed ^ reverse,
-                pc,
-            ),
-        ));
+        saved.push((old, Coedge::new(u.edge, old.reversed ^ reverse, pc)));
     }
     let supports = std::array::from_fn(|i| mapped::Support {
         surface: &source.faces[uses[i].face].surface,

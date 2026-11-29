@@ -171,35 +171,26 @@ pub(super) fn round_flank_tip_corner(
     // Tangent direction along the CCW tip circle at `tip_angle`
     let tangent = [-tip_angle.sin(), tip_angle.cos()];
     if is_rising {
-        let p_in = [curve.control_points[n - 3][0], curve.control_points[n - 3][1]];
+        let p_in = [
+            curve.control_points[n - 3][0],
+            curve.control_points[n - 3][1],
+        ];
         let chord = (end[0] - p_in[0]).hypot(end[1] - p_in[1]);
         let handle = (chord * 0.42).max(1e-6);
-        let p_prev = [
-            end[0] - handle * tangent[0],
-            end[1] - handle * tangent[1],
-        ];
+        let p_prev = [end[0] - handle * tangent[0], end[1] - handle * tangent[1]];
         curve.control_points[n - 1] = end.to_vec();
         curve.control_points[n - 2] = p_prev.to_vec();
-        curve.control_points[n - 3] = [
-            0.5 * (p_in[0] + p_prev[0]),
-            0.5 * (p_in[1] + p_prev[1]),
-        ]
-        .to_vec();
+        curve.control_points[n - 3] =
+            [0.5 * (p_in[0] + p_prev[0]), 0.5 * (p_in[1] + p_prev[1])].to_vec();
     } else {
         let p_in = [curve.control_points[2][0], curve.control_points[2][1]];
         let chord = (p_in[0] - end[0]).hypot(p_in[1] - end[1]);
         let handle = (chord * 0.42).max(1e-6);
-        let p_next = [
-            end[0] + handle * tangent[0],
-            end[1] + handle * tangent[1],
-        ];
+        let p_next = [end[0] + handle * tangent[0], end[1] + handle * tangent[1]];
         curve.control_points[0] = end.to_vec();
         curve.control_points[1] = p_next.to_vec();
-        curve.control_points[2] = [
-            0.5 * (p_in[0] + p_next[0]),
-            0.5 * (p_in[1] + p_next[1]),
-        ]
-        .to_vec();
+        curve.control_points[2] =
+            [0.5 * (p_in[0] + p_next[0]), 0.5 * (p_in[1] + p_next[1])].to_vec();
     }
 }
 
@@ -235,16 +226,16 @@ pub(super) fn round_internal_flank_corners(
         curve.control_points[1] = p1.to_vec();
         curve.control_points[2] = [0.5 * (p1[0] + p2[0]), 0.5 * (p1[1] + p2[1])].to_vec();
 
-        let p_in = [curve.control_points[n - 3][0], curve.control_points[n - 3][1]];
+        let p_in = [
+            curve.control_points[n - 3][0],
+            curve.control_points[n - 3][1],
+        ];
         let h1 = ((p_high[0] - p_in[0]).hypot(p_high[1] - p_in[1]) * 0.42).max(1e-6);
         let p_prev = [p_high[0] - h1 * t_high[0], p_high[1] - h1 * t_high[1]];
         curve.control_points[n - 1] = p_high.to_vec();
         curve.control_points[n - 2] = p_prev.to_vec();
-        curve.control_points[n - 3] = [
-            0.5 * (p_in[0] + p_prev[0]),
-            0.5 * (p_in[1] + p_prev[1]),
-        ]
-        .to_vec();
+        curve.control_points[n - 3] =
+            [0.5 * (p_in[0] + p_prev[0]), 0.5 * (p_in[1] + p_prev[1])].to_vec();
     } else {
         // u=0 is at `high` (after high arc), u=1 is at `low` (before low arc)
         let p2 = [curve.control_points[2][0], curve.control_points[2][1]];
@@ -254,16 +245,16 @@ pub(super) fn round_internal_flank_corners(
         curve.control_points[1] = p1.to_vec();
         curve.control_points[2] = [0.5 * (p1[0] + p2[0]), 0.5 * (p1[1] + p2[1])].to_vec();
 
-        let p_in = [curve.control_points[n - 3][0], curve.control_points[n - 3][1]];
+        let p_in = [
+            curve.control_points[n - 3][0],
+            curve.control_points[n - 3][1],
+        ];
         let h1 = ((p_low[0] - p_in[0]).hypot(p_low[1] - p_in[1]) * 0.42).max(1e-6);
         let p_prev = [p_low[0] - h1 * t_low[0], p_low[1] - h1 * t_low[1]];
         curve.control_points[n - 1] = p_low.to_vec();
         curve.control_points[n - 2] = p_prev.to_vec();
-        curve.control_points[n - 3] = [
-            0.5 * (p_in[0] + p_prev[0]),
-            0.5 * (p_in[1] + p_prev[1]),
-        ]
-        .to_vec();
+        curve.control_points[n - 3] =
+            [0.5 * (p_in[0] + p_prev[0]), 0.5 * (p_in[1] + p_prev[1])].to_vec();
     }
 }
 
@@ -401,7 +392,9 @@ pub(super) fn reverse2(c: &Curve) -> Curve {
 /// Original planar closed profile, with exact endpoint ownership and unchanged
 /// certified involute poles. Returns candidate geometry, not an embedding proof.
 pub fn profile_with_report(spec: &GearSpec) -> Result<(Vec<Vec<Curve>>, GearGeometry)> {
-    use super::profile_stages::{ToothBuilder, ToothFrame, certify_outline, outline_loops, validate_spec};
+    use super::profile_stages::{
+        ToothBuilder, ToothFrame, certify_outline, outline_loops, validate_spec,
+    };
     validate_spec(spec)?;
     let frame = ToothFrame::new(spec)?;
     let ideal = nurbs_core::involute::derive_gear_parameter_bounds(
@@ -426,13 +419,19 @@ pub fn profile_with_report(spec: &GearSpec) -> Result<(Vec<Vec<Curve>>, GearGeom
 pub(super) fn rotate2(c: &Curve, theta: f64) -> Curve {
     let (s, co) = theta.sin_cos();
     let mut r = c.clone();
-    for p in &mut r.control_points { let (x, y) = (p[0], p[1]); p[0] = co * x - s * y; p[1] = s * x + co * y; }
+    for p in &mut r.control_points {
+        let (x, y) = (p[0], p[1]);
+        p[0] = co * x - s * y;
+        p[1] = s * x + co * y;
+    }
     r
 }
 
 pub(super) fn lift(c: &Curve, z: f64) -> Curve {
     let mut r = c.clone();
-    for p in &mut r.control_points { p.push(z); }
+    for p in &mut r.control_points {
+        p.push(z);
+    }
     r
 }
 
@@ -440,26 +439,50 @@ pub(super) fn lift(c: &Curve, z: f64) -> Curve {
 /// `twist` radians over the height: ruled for zero twist, else quintic
 /// endpoint-Hermite spans with an ideal continuous bound at most SWEEP_FIT.
 pub(super) fn wall(
-    c: &Curve, z0: f64, z1: f64, theta0: f64, twist: f64, loop_budget: f64, nominal: Option<([f64; 2], [f64; 2])>,
+    c: &Curve,
+    z0: f64,
+    z1: f64,
+    theta0: f64,
+    twist: f64,
+    loop_budget: f64,
+    nominal: Option<([f64; 2], [f64; 2])>,
 ) -> Result<(Surface, f64, bool)> {
     let source = lift(c, z0);
-    let approximation = nurbs_core::helical_sweep::approximate(&source, z1 - z0, theta0, twist, loop_budget)?;
+    let approximation =
+        nurbs_core::helical_sweep::approximate(&source, z1 - z0, theta0, twist, loop_budget)?;
     if let Some((start, turn)) = nominal {
-        if let Ok(certificate) = nurbs_core::helical_sweep::certify_stored(&source, &approximation.surface, [z1 - z0; 2], start, turn) {
+        if let Ok(certificate) = nurbs_core::helical_sweep::certify_stored(
+            &source,
+            &approximation.surface,
+            [z1 - z0; 2],
+            start,
+            turn,
+        ) {
             if certificate.error_upper <= SWEEP_FIT {
                 return Ok((approximation.surface, certificate.error_upper, true));
             }
         }
     }
-    Ok((approximation.surface, approximation.real_arithmetic_error_estimate, false))
+    Ok((
+        approximation.surface,
+        approximation.real_arithmetic_error_estimate,
+        false,
+    ))
 }
 
 /// Iso-curve of a surface at u = 0 or u = 1 (the shared vertical edge).
 pub(super) fn column(surface: &Surface, last: bool) -> Curve {
-    let i = if last { surface.control_points.len() - 1 } else { 0 };
+    let i = if last {
+        surface.control_points.len() - 1
+    } else {
+        0
+    };
     Curve {
-        degree: surface.degree_v, knots: surface.knots_v.clone(),
-        control_points: surface.control_points[i].clone(), weights: surface.weights[i].clone(), periodic: false,
+        degree: surface.degree_v,
+        knots: surface.knots_v.clone(),
+        control_points: surface.control_points[i].clone(),
+        weights: surface.weights[i].clone(),
+        periodic: false,
     }
 }
 
@@ -469,13 +492,24 @@ pub(super) fn cap(curves: &[&Curve], z: f64) -> (Surface, [f64; 4]) {
     let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
     for c in curves {
         for p in &c.control_points {
-            for k in 0..2 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]); }
+            for k in 0..2 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
         }
     }
     let surface = Surface {
-        degree_u: 1, degree_v: 1, knots_u: vec![0., 0., 1., 1.], knots_v: vec![0., 0., 1., 1.],
-        control_points: vec![vec![vec![lo[0], lo[1], z], vec![lo[0], hi[1], z]], vec![vec![hi[0], lo[1], z], vec![hi[0], hi[1], z]]],
-        weights: vec![vec![1., 1.], vec![1., 1.]], periodic_u: false, periodic_v: false,
+        degree_u: 1,
+        degree_v: 1,
+        knots_u: vec![0., 0., 1., 1.],
+        knots_v: vec![0., 0., 1., 1.],
+        control_points: vec![
+            vec![vec![lo[0], lo[1], z], vec![lo[0], hi[1], z]],
+            vec![vec![hi[0], lo[1], z], vec![hi[0], hi[1], z]],
+        ],
+        weights: vec![vec![1., 1.], vec![1., 1.]],
+        periodic_u: false,
+        periodic_v: false,
     };
     (surface, [lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1]])
 }
@@ -489,4 +523,6 @@ pub(super) fn cap_pcurve(c: &Curve, map: [f64; 4]) -> Curve {
     p
 }
 
-pub(super) fn unit_line(a: [f64; 2], b: [f64; 2]) -> Curve { line2(a, b) }
+pub(super) fn unit_line(a: [f64; 2], b: [f64; 2]) -> Curve {
+    line2(a, b)
+}

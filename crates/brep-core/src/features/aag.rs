@@ -586,8 +586,10 @@ fn classify_edge(
         return Ok(DihedralClass::Boundary);
     };
     let pcurve_samplers = [
-        CurveSampler::new(&coedge_a.pcurve).map_err(|_| aag_error("AAG expects valid 2D pcurves"))?,
-        CurveSampler::new(&coedge_b.pcurve).map_err(|_| aag_error("AAG expects valid 2D pcurves"))?,
+        CurveSampler::new(&coedge_a.pcurve)
+            .map_err(|_| aag_error("AAG expects valid 2D pcurves"))?,
+        CurveSampler::new(&coedge_b.pcurve)
+            .map_err(|_| aag_error("AAG expects valid 2D pcurves"))?,
     ];
 
     let mut classes = Vec::with_capacity(samples);

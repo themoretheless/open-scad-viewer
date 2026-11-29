@@ -64,8 +64,7 @@ fn interior_clipped_network_connects_across_turn_and_profile_wrap() {
     let limits = [1.13, 1.87];
     let source = thread::trim_candidates(spec, limits, 1e-3).unwrap();
     let network =
-        brep_core::thread::clipped_thread_network(spec, limits, fit(), 1e-8, 4_000_000)
-            .unwrap();
+        brep_core::thread::clipped_thread_network(spec, limits, fit(), 1e-8, 4_000_000).unwrap();
     assert_eq!(network.model.faces.len(), source.candidates.len());
     assert!(network.model.validate().unwrap().topology_valid);
     assert!(network.verification_cells <= 4_000_000);
@@ -116,8 +115,7 @@ fn automatic_clipped_network_retains_every_candidate() {
     let limits = [0.1, 0.4];
     let source = thread::trim_candidates(spec, limits, 1e-3).unwrap();
     let network =
-        brep_core::thread::clipped_thread_network(spec, limits, fit(), 1e-8, 2_000_000)
-            .unwrap();
+        brep_core::thread::clipped_thread_network(spec, limits, fit(), 1e-8, 2_000_000).unwrap();
     assert_eq!(network.model.faces.len(), source.candidates.len());
     assert!(network.model.validate().unwrap().topology_valid);
     assert!(network.verification_cells <= 2_000_000);
@@ -132,9 +130,7 @@ fn automatic_clipped_network_retains_every_candidate() {
                 .any(|f| f.surface == candidate.patch.surface)
         );
     }
-    assert!(
-        brep_core::thread::clipped_thread_network(spec, limits, fit(), 1e-8, 0).is_err()
-    );
+    assert!(brep_core::thread::clipped_thread_network(spec, limits, fit(), 1e-8, 0).is_err());
 }
 
 #[test]
@@ -442,8 +438,7 @@ fn whole_thread_turn_assembles_twenty_retained_patches() {
         assert_eq!(face.surface, original.surface);
     }
     assert!(
-        brep_core::thread::untrimmed_turn_sheet(Spec::default(), 0, 0, fit(), 1e-10, 0)
-            .is_err()
+        brep_core::thread::untrimmed_turn_sheet(Spec::default(), 0, 0, fit(), 1e-10, 0).is_err()
     );
 }
 
@@ -886,8 +881,7 @@ fn single_bezier_thread_network_accepts_curved_general_caps() {
     };
     let limits = [1.13, 1.87];
     let network =
-        brep_core::thread::clipped_thread_network(spec, limits, fit(), 1e-8, 4_000_000)
-            .unwrap();
+        brep_core::thread::clipped_thread_network(spec, limits, fit(), 1e-8, 4_000_000).unwrap();
     assert!(network.model.edges.iter().any(|e| e.curve.degree == 6));
     let before = network.model.clone();
     assert!(
@@ -961,12 +955,7 @@ fn finite_external_candidate_builds_closed_body_with_shared_budget() {
     assert!(brep_core::thread::finite_external_candidate(spec, [1.13, 1.87], no_work).is_err());
 }
 
-fn sewing_test_sheet(
-    x: f64,
-    y: f64,
-    domain: [f64; 2],
-    tolerance: f64,
-) -> brep_core::Model {
+fn sewing_test_sheet(x: f64, y: f64, domain: [f64; 2], tolerance: f64) -> brep_core::Model {
     use nurbs_core::curve::Curve;
     let points = [
         vec![x, y, 0.],
@@ -983,8 +972,7 @@ fn sewing_test_sheet(
     let reparameterize = |curve: &mut Curve| {
         let old = curve.domain();
         for knot in &mut curve.knots {
-            *knot = domain[0]
-                + (*knot - old[0]) / (old[1] - old[0]) * (domain[1] - domain[0]);
+            *knot = domain[0] + (*knot - old[0]) / (old[1] - old[0]) * (domain[1] - domain[0]);
         }
     };
     for edge in &mut model.edges {
@@ -1028,12 +1016,7 @@ fn attach_transfers_full_and_projective_partial_target_trims() {
             let domain = old.domain();
             projective.degree = 2;
             projective.knots = vec![
-                domain[0],
-                domain[0],
-                domain[0],
-                domain[1],
-                domain[1],
-                domain[1],
+                domain[0], domain[0], domain[0], domain[1], domain[1], domain[1],
             ];
             projective.control_points = vec![
                 old.control_points[0].clone(),
@@ -1067,7 +1050,10 @@ fn attach_transfers_full_and_projective_partial_target_trims() {
         if partial {
             let expected = [0., -2.];
             for (actual, expected) in transferred.curve_parameter.iter().zip(expected) {
-                assert!((actual - expected).abs() < 1e-12, "{actual} versus {expected}");
+                assert!(
+                    (actual - expected).abs() < 1e-12,
+                    "{actual} versus {expected}"
+                );
             }
         } else {
             assert_eq!(transferred.curve_parameter, [6., -2.]);
@@ -1151,7 +1137,10 @@ fn sew_transfers_full_and_partial_nonunit_target_trims() {
         let transferred = result.loops[3].coedges[0].trim().unwrap();
         let expected = if partial { [4., 0.] } else { [6., -2.] };
         for (actual, expected) in transferred.curve_parameter.iter().zip(expected) {
-            assert!((actual - expected).abs() < 1e-12, "{actual} versus {expected}");
+            assert!(
+                (actual - expected).abs() < 1e-12,
+                "{actual} versus {expected}"
+            );
         }
         assert_eq!(transferred.pcurve_parameter, pcurve_parameter);
         assert_eq!(transferred.periodic_lift, [[0, 0], [0, 0]]);
@@ -1161,7 +1150,10 @@ fn sew_transfers_full_and_partial_nonunit_target_trims() {
         let mut invalid = grid.clone();
         sewing_test_trim(&mut invalid, 3, 0, [20., 21.], target_domain);
         assert!(brep_core::thread::sew_patch_boundaries(&invalid, [0, 2], [3, 0], 10000).is_err());
-        assert_eq!(invalid.loops[3].coedges[0].trim().unwrap().curve_parameter, [20., 21.]);
+        assert_eq!(
+            invalid.loops[3].coedges[0].trim().unwrap().curve_parameter,
+            [20., 21.]
+        );
         assert_eq!(grid, before);
     }
 }
@@ -1182,8 +1174,14 @@ fn multi_edge_trim_transfer_is_atomic_on_later_failure() {
     let pairs = [([2, 3], 1), ([0, 2], 0)];
     let (result, _) =
         brep_core::thread::attach_patch_sheet_edges(&abc, &target, &pairs, 10000).unwrap();
-    assert_eq!(result.loops[3].coedges[0].trim().unwrap().curve_parameter, [6., -2.]);
-    assert_eq!(result.loops[3].coedges[1].trim().unwrap().curve_parameter, [6., -2.]);
+    assert_eq!(
+        result.loops[3].coedges[0].trim().unwrap().curve_parameter,
+        [6., -2.]
+    );
+    assert_eq!(
+        result.loops[3].coedges[1].trim().unwrap().curve_parameter,
+        [6., -2.]
+    );
 
     let source_before = abc.clone();
     let target_before = target.clone();
@@ -1193,5 +1191,11 @@ fn multi_edge_trim_transfer_is_atomic_on_later_failure() {
     assert_eq!(abc, source_before);
     assert_eq!(target, invalid_before);
     assert_eq!(source_before.loops.len(), 3);
-    assert_eq!(target_before.loops[0].coedges[0].trim().unwrap().curve_parameter, target_domain);
+    assert_eq!(
+        target_before.loops[0].coedges[0]
+            .trim()
+            .unwrap()
+            .curve_parameter,
+        target_domain
+    );
 }

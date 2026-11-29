@@ -174,7 +174,11 @@ mod tests {
         let saved = [low.clone(), high.clone()];
         let budget = limits();
         for swapped in [false, true] {
-            let models = if swapped { [&high, &low] } else { [&low, &high] };
+            let models = if swapped {
+                [&high, &low]
+            } else {
+                [&low, &high]
+            };
             let a = qualify(models[0], 0, 1, &budget).unwrap();
             let b = qualify(models[1], 0, 1, &budget).unwrap();
             let upper = usize::from(!swapped);

@@ -39,7 +39,7 @@ Default `http://127.0.0.1:17890`:
 - `POST /send` → `{ vendor, config, fileName, bytesBase64 }`
 - `POST /control` → `{ vendor, config, action }` with `pause|resume|stop|status`
 
-Secrets are scrubbed from error strings. CORS allows the local Vite origin.
+Secrets are scrubbed from error strings. Only loopback page origins (`http://localhost:*`, `http://127.0.0.1:*`) and those passed with `--allow-origin` may call the API; other origins and non-loopback `Host` headers get 403, and request bodies are capped at 96 MiB.
 
 ## Benchmarks
 

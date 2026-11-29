@@ -122,13 +122,24 @@ fn classification_routes_coincident_pairs_away_from_marching() {
         .coincident
         .iter()
         .filter(|(_, _, c)| {
-            matches!(c, CarrierCoincidence::Coincident { opposite_normals: true, .. })
+            matches!(
+                c,
+                CarrierCoincidence::Coincident {
+                    opposite_normals: true,
+                    ..
+                }
+            )
         })
         .collect();
     assert_eq!(opposite.len(), 1);
     assert_eq!(routing.coincident.len(), 5);
     assert!(routing.near_coincident.is_empty());
-    assert!(routing.coincident.iter().all(|(i, j, _)| !routing.marching.contains(&(*i, *j))));
+    assert!(
+        routing
+            .coincident
+            .iter()
+            .all(|(i, j, _)| !routing.marching.contains(&(*i, *j)))
+    );
 
     // A plane displaced by 2x tolerance is near-coincident, never marched.
     let tol = a.tolerance_mm;
@@ -150,8 +161,11 @@ fn analytic_recognition_classifies_curved_carriers() {
         let mut found = false;
         for i in 0..m.faces.len() {
             for j in 0..r.faces.len() {
-                if let CarrierCoincidence::Coincident { kind, opposite_normals, .. } =
-                    classify_carrier_coincidence(&m, i, &r, j).unwrap()
+                if let CarrierCoincidence::Coincident {
+                    kind,
+                    opposite_normals,
+                    ..
+                } = classify_carrier_coincidence(&m, i, &r, j).unwrap()
                 {
                     if kind != CarrierKind::Plane {
                         assert!(!opposite_normals, "{name}");
@@ -210,7 +224,10 @@ fn coplanar_region_boolean_on_shared_plane() {
     let (fa, fb) = (top_face(&a, 10.), top_face(&b, 10.));
     let area = |m: &Model, f, n: &Model, g, op| -> (usize, f64) {
         let r = coplanar_face_region_boolean(m, f, n, g, op).unwrap();
-        (r.len(), (r.iter().map(region_area).sum::<f64>() * 1e6).round() / 1e6)
+        (
+            r.len(),
+            (r.iter().map(region_area).sum::<f64>() * 1e6).round() / 1e6,
+        )
     };
     assert_eq!(area(&a, fa, &b, fb, "union"), (1, 175.));
     assert_eq!(area(&a, fa, &b, fb, "intersection"), (1, 25.));
@@ -252,14 +269,21 @@ fn convex_overlap_keeps_exact_vertices_on_a_tilted_plane() {
     second.reverse();
     let overlap = exact_convex_coplanar_overlap(&first, &second, 100).unwrap();
     let rational = |n: i32, d: i32| Q::new(n.into(), d.into());
-    assert_eq!(overlap, vec![
-        [rational(0, 1), rational(0, 1), rational(0, 1)],
-        [rational(2, 1), rational(0, 1), rational(2, 1)],
-        [rational(2, 1), rational(1, 1), rational(4, 1)],
-        [rational(2, 3), rational(1, 1), rational(8, 3)],
-    ]);
+    assert_eq!(
+        overlap,
+        vec![
+            [rational(0, 1), rational(0, 1), rational(0, 1)],
+            [rational(2, 1), rational(0, 1), rational(2, 1)],
+            [rational(2, 1), rational(1, 1), rational(4, 1)],
+            [rational(2, 3), rational(1, 1), rational(8, 3)],
+        ]
+    );
     let touching = [[2., 0.], [3., 0.], [3., 1.], [2., 1.]].map(lift);
-    assert!(exact_convex_coplanar_overlap(&first, &touching, 100).unwrap().is_empty());
+    assert!(
+        exact_convex_coplanar_overlap(&first, &touching, 100)
+            .unwrap()
+            .is_empty()
+    );
     assert!(exact_convex_coplanar_overlap(&first, &second, 8).is_err());
     let mut displaced = second;
     displaced[0][2] += 1e-12;

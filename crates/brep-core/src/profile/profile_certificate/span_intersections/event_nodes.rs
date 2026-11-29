@@ -94,8 +94,8 @@ pub use automatic_boundaries::{
     own_original_carrier_sides_automatically,
 };
 mod filled_boundaries;
-mod filled_selection;
 mod filled_containment;
+mod filled_selection;
 pub use filled_boundaries::{OwnedOriginalFilledBoundaries, own_original_filled_boundaries};
 mod carrier_sides;
 pub use carrier_sides::{OwnedOriginalCarrierSides, own_original_carrier_sides};
@@ -178,9 +178,20 @@ struct EventOrigin {
     root: usize,
     stationary: bool,
 }
-fn make(a: &Cell, b: &Cell, event: EventRoot<'_>, origin: EventOrigin) -> Result<AlgebraicEventNode> {
+fn make(
+    a: &Cell,
+    b: &Cell,
+    event: EventRoot<'_>,
+    origin: EventOrigin,
+) -> Result<AlgebraicEventNode> {
     let EventRoot { f, t, k, interval } = event;
-    let EventOrigin { pair, source_cells, factor, root, stationary } = origin;
+    let EventOrigin {
+        pair,
+        source_cells,
+        factor,
+        root,
+        stationary,
+    } = origin;
     let (parameters, position) = coordinates::coordinates(
         &a.net,
         &b.net,
@@ -276,8 +287,19 @@ pub(super) fn assemble_cells(
                     nodes.push(make(
                         a,
                         b,
-                        EventRoot { f: &f.polynomial, t, k: p.shear, interval: &r.interval },
-                        EventOrigin { pair, source_cells: [p.first, p.second], factor: Some(fi), root: ri, stationary },
+                        EventRoot {
+                            f: &f.polynomial,
+                            t,
+                            k: p.shear,
+                            interval: &r.interval,
+                        },
+                        EventOrigin {
+                            pair,
+                            source_cells: [p.first, p.second],
+                            factor: Some(fi),
+                            root: ri,
+                            stationary,
+                        },
                     )?);
                 }
             }
@@ -312,8 +334,19 @@ pub(super) fn assemble_cells(
                 nodes.push(make(
                     &aa,
                     &bb,
-                    EventRoot { f: &vec![Q::zero(), Q::one()], t: &vec![Q::zero()], k: 0, interval: &[Q::zero(), Q::zero()] },
-                    EventOrigin { pair, source_cells: [p.first, p.second], factor: None, root: ri, stationary: false },
+                    EventRoot {
+                        f: &vec![Q::zero(), Q::one()],
+                        t: &vec![Q::zero()],
+                        k: 0,
+                        interval: &[Q::zero(), Q::zero()],
+                    },
+                    EventOrigin {
+                        pair,
+                        source_cells: [p.first, p.second],
+                        factor: None,
+                        root: ri,
+                        stationary: false,
+                    },
                 )?);
             }
         }
@@ -450,8 +483,19 @@ pub(super) fn overlap_endpoints_cells(
                         selected.push(make(
                             a,
                             b,
-                            EventRoot { f: &f.polynomial, t, k: shear, interval: &r.interval },
-                            EventOrigin { pair, source_cells: [receipt.first, receipt.second], factor: Some(factor), root, stationary: false },
+                            EventRoot {
+                                f: &f.polynomial,
+                                t,
+                                k: shear,
+                                interval: &r.interval,
+                            },
+                            EventOrigin {
+                                pair,
+                                source_cells: [receipt.first, receipt.second],
+                                factor: Some(factor),
+                                root,
+                                stationary: false,
+                            },
                         )?);
                     }
                 }

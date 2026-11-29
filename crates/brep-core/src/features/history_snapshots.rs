@@ -21,8 +21,7 @@ use std::sync::Arc;
 
 pub const HISTORY_SNAPSHOT_INVALID: &str = "BREP_HISTORY_SNAPSHOT_INVALID";
 pub const HISTORY_SNAPSHOT_OUT_OF_RANGE: &str = "BREP_HISTORY_SNAPSHOT_OUT_OF_RANGE";
-pub const HISTORY_SNAPSHOT_PREVIOUS_MISMATCH: &str =
-    "BREP_HISTORY_SNAPSHOT_PREVIOUS_MISMATCH";
+pub const HISTORY_SNAPSHOT_PREVIOUS_MISMATCH: &str = "BREP_HISTORY_SNAPSHOT_PREVIOUS_MISMATCH";
 
 fn error(code: &'static str, message: impl Into<String>) -> Error {
     Error::new(code, message)
@@ -118,8 +117,7 @@ impl HistorySnapshots {
                 .filter(|(_, (before, after))| before != after)
                 .map(|(index, (_, face))| (index, Arc::new(face.clone())))
                 .collect::<Vec<_>>();
-            let topology_ids = (previous.1 != next.1)
-                .then(|| Arc::new(next.1.clone()));
+            let topology_ids = (previous.1 != next.1).then(|| Arc::new(next.1.clone()));
             DeltaStorage::Faces {
                 changed,
                 topology_ids,
@@ -172,11 +170,7 @@ impl HistorySnapshots {
     pub fn memory_report(&self) -> HistoryMemoryReport {
         let base_bytes = model_bytes(&self.base);
         let delta_container_bytes = self.deltas.capacity() * size_of::<HistoryDelta>();
-        let delta_payload_bytes = self
-            .deltas
-            .iter()
-            .map(delta_extra_bytes)
-            .sum::<usize>();
+        let delta_payload_bytes = self.deltas.iter().map(delta_extra_bytes).sum::<usize>();
         let delta_bytes = delta_container_bytes + delta_payload_bytes;
         let history_bytes = size_of::<Self>() + base_bytes + delta_bytes;
         let full_history_bytes = size_of::<Self>()
@@ -271,10 +265,7 @@ fn face_bytes(face: &Face) -> usize {
 
 fn provenance_extra_bytes(provenance: &ChangeProvenance) -> usize {
     string_allocation(&provenance.operation)
-        + provenance
-            .operand
-            .as_ref()
-            .map_or(0, string_allocation)
+        + provenance.operand.as_ref().map_or(0, string_allocation)
         + string_allocation(&provenance.occurrence)
 }
 
@@ -371,7 +362,9 @@ fn delta_extra_bytes(delta: &HistoryDelta) -> usize {
                         .iter()
                         .map(|(_, face)| face_bytes(face))
                         .sum::<usize>()
-                    + topology_ids.as_ref().map_or(0, |ids| topology_ids_bytes(ids))
+                    + topology_ids
+                        .as_ref()
+                        .map_or(0, |ids| topology_ids_bytes(ids))
             }
             DeltaStorage::Full(model) => model_bytes(model),
         }

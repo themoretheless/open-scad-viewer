@@ -10,14 +10,14 @@ pub struct Limits {
     pub cells_per_face: usize,
     pub spans_per_face: usize,
 }
-pub struct FaceCertificate<'a,E = crate::source_shared_edge::SharedEdge> {
+pub struct FaceCertificate<'a, E = crate::source_shared_edge::SharedEdge> {
     body: &'a Body<E>,
     face: usize,
     minimum_mm: f64,
     max_sine_squared: f64,
     adaptive: Option<adaptive::Certificate<'a>>,
 }
-impl<'a,E: crate::source_seam_tangency::Carrier> FaceCertificate<'a,E> {
+impl<'a, E: crate::source_seam_tangency::Carrier> FaceCertificate<'a, E> {
     pub fn body(&self) -> &'a Body<E> {
         self.body
     }
@@ -43,9 +43,9 @@ pub struct Face {
     pub pending: usize,
     pub uncertain: Option<[[[f64; 2]; 2]; 2]>,
     /// Closed representatives also cover their exchanged endpoint order.
-    pub unresolved_pairs: Vec<[[[f64;2];2];2]>,
+    pub unresolved_pairs: Vec<[[[f64; 2]; 2]; 2]>,
 }
-pub struct Report<'a,E = crate::source_shared_edge::SharedEdge> {
+pub struct Report<'a, E = crate::source_shared_edge::SharedEdge> {
     body: &'a Body<E>,
     minimum_mm: f64,
     max_sine_squared: f64,
@@ -59,14 +59,14 @@ pub struct Report<'a,E = crate::source_shared_edge::SharedEdge> {
     pub plane_controls: usize,
     pub cells: usize,
     pub spans: usize,
-    certificates: Vec<FaceCertificate<'a,E>>,
+    certificates: Vec<FaceCertificate<'a, E>>,
     expected_faces: usize,
 }
-impl<'a,E: crate::source_seam_tangency::Carrier> Report<'a,E> {
-    pub fn into_certificates(self) -> Vec<FaceCertificate<'a,E>> {
+impl<'a, E: crate::source_seam_tangency::Carrier> Report<'a, E> {
+    pub fn into_certificates(self) -> Vec<FaceCertificate<'a, E>> {
         self.certificates
     }
-    pub fn certificates(&self) -> &[FaceCertificate<'a,E>] {
+    pub fn certificates(&self) -> &[FaceCertificate<'a, E>] {
         &self.certificates
     }
     pub fn all_self_pairs_qualified(&self) -> bool {
@@ -76,12 +76,12 @@ impl<'a,E: crate::source_seam_tangency::Carrier> Report<'a,E> {
 /// Every original face receives a result. Per-face work is capped independently
 /// while all counted work also respects global limits. Qualified face facts are
 /// private, freshly reconstructed and bound to this immutable source Body.
-pub fn qualify<'a,E: crate::source_seam_tangency::Carrier>(
+pub fn qualify<'a, E: crate::source_seam_tangency::Carrier>(
     body: &'a Body<E>,
     minimum_mm: f64,
     max_sine_squared: f64,
     limits: Limits,
-) -> Result<Report<'a,E>> {
+) -> Result<Report<'a, E>> {
     if !minimum_mm.is_finite()
         || minimum_mm <= 0.
         || !max_sine_squared.is_finite()
@@ -103,8 +103,15 @@ pub fn qualify<'a,E: crate::source_seam_tangency::Carrier>(
     }
     let regions = body.geometry().shell().regions().unwrap();
     let mut out = Report {
-        body, minimum_mm, max_sine_squared, refinement_attempted:false, refinement_cells:0, refinement_spans:0,
-        pole_exact_work:0, pole_cells:0, pole_spans:0,
+        body,
+        minimum_mm,
+        max_sine_squared,
+        refinement_attempted: false,
+        refinement_cells: 0,
+        refinement_spans: 0,
+        pole_exact_work: 0,
+        pole_cells: 0,
+        pole_spans: 0,
         faces: Vec::with_capacity(regions.len()),
         plane_controls: 0,
         cells: 0,
@@ -158,11 +165,16 @@ pub fn qualify<'a,E: crate::source_seam_tangency::Carrier>(
                 spans: 0,
                 pending: 1,
                 uncertain: Some([domain, domain]),
-                unresolved_pairs: vec![[domain,domain]],
+                unresolved_pairs: vec![[domain, domain]],
             });
             continue;
         }
-        let r=adaptive::qualify(surface,minimum_mm,max_sine_squared,adaptive::Limits{cells,spans})?;
+        let r = adaptive::qualify(
+            surface,
+            minimum_mm,
+            max_sine_squared,
+            adaptive::Limits { cells, spans },
+        )?;
         out.cells += r.cells;
         out.spans += r.spans;
         let qualified = r.certificate.is_some();

@@ -87,14 +87,18 @@ fn rational_edge_keeps_original_curved_and_planar_supports() {
     let report = prepare(&source, edge, 1e-8, limits()).unwrap();
     let prepared = report.prepared.expect(report.reason);
     assert_eq!(prepared.curve(), &source.edges[edge].curve);
-    assert!(prepared
-        .supports()
-        .iter()
-        .any(|s| s.face().face().surface.degree_u == 2));
-    assert!(prepared
-        .supports()
-        .iter()
-        .any(|s| s.face().face().surface.degree_u == 1));
+    assert!(
+        prepared
+            .supports()
+            .iter()
+            .any(|s| s.face().face().surface.degree_u == 2)
+    );
+    assert!(
+        prepared
+            .supports()
+            .iter()
+            .any(|s| s.face().face().surface.degree_u == 1)
+    );
     assert!(report.support_audits.iter().all(|r| {
         r.agreements
             .iter()
@@ -186,9 +190,21 @@ fn rational_edge_keeps_original_curved_and_planar_supports() {
     );
     let world = propose_world_contacts(
         &prepared,
-        EdgeDrive { axis: section.fixed_axis, interval: [0.2, 0.8], distances, driver_cells: 63 },
-        PcurveStage { tolerance_uv: 1e-4, limits: pcurve_limits() },
-        LiftStage { tolerance_mm: 1e-5, contact_tolerance_mm: 1e-3, limits: lift_limits() },
+        EdgeDrive {
+            axis: section.fixed_axis,
+            interval: [0.2, 0.8],
+            distances,
+            driver_cells: 63,
+        },
+        PcurveStage {
+            tolerance_uv: 1e-4,
+            limits: pcurve_limits(),
+        },
+        LiftStage {
+            tolerance_mm: 1e-5,
+            contact_tolerance_mm: 1e-3,
+            limits: lift_limits(),
+        },
     )
     .unwrap();
     assert!(
@@ -196,15 +212,29 @@ fn rational_edge_keeps_original_curved_and_planar_supports() {
         "{}: {:?}",
         world.reason, world.contact_error_upper_mm
     );
-    assert!(world
-        .lifts
-        .iter()
-        .all(|r| r.source_lift_proven && r.shared_endpoints_proven));
+    assert!(
+        world
+            .lifts
+            .iter()
+            .all(|r| r.source_lift_proven && r.shared_endpoints_proven)
+    );
     let tight = propose_world_contacts(
         &prepared,
-        EdgeDrive { axis: section.fixed_axis, interval: [0.2, 0.8], distances, driver_cells: 63 },
-        PcurveStage { tolerance_uv: 1e-4, limits: pcurve_limits() },
-        LiftStage { tolerance_mm: 1e-5, contact_tolerance_mm: 1e-10, limits: lift_limits() },
+        EdgeDrive {
+            axis: section.fixed_axis,
+            interval: [0.2, 0.8],
+            distances,
+            driver_cells: 63,
+        },
+        PcurveStage {
+            tolerance_uv: 1e-4,
+            limits: pcurve_limits(),
+        },
+        LiftStage {
+            tolerance_mm: 1e-5,
+            contact_tolerance_mm: 1e-10,
+            limits: lift_limits(),
+        },
     )
     .unwrap();
     assert!(!tight.world_contacts_proven);
@@ -214,9 +244,21 @@ fn rational_edge_keeps_original_curved_and_planar_supports() {
     work.proposal_cells = 1;
     let stopped = propose_world_contacts(
         &prepared,
-        EdgeDrive { axis: section.fixed_axis, interval: [0.2, 0.8], distances, driver_cells: 63 },
-        PcurveStage { tolerance_uv: 1e-4, limits: pcurve_limits() },
-        LiftStage { tolerance_mm: 1e-5, contact_tolerance_mm: 1e-3, limits: work },
+        EdgeDrive {
+            axis: section.fixed_axis,
+            interval: [0.2, 0.8],
+            distances,
+            driver_cells: 63,
+        },
+        PcurveStage {
+            tolerance_uv: 1e-4,
+            limits: pcurve_limits(),
+        },
+        LiftStage {
+            tolerance_mm: 1e-5,
+            contact_tolerance_mm: 1e-3,
+            limits: work,
+        },
     )
     .unwrap();
     assert!(
@@ -286,9 +328,21 @@ fn automatic_box_edge_stations_find_certified_centers_after_rotation() {
         assert!(path.driver.monotonic_proven);
         let world = propose_world_contacts(
             &prepared,
-            EdgeDrive { axis: section.fixed_axis, interval: [0.2, 0.8], distances, driver_cells: 16 },
-            PcurveStage { tolerance_uv: 1e-5, limits: pcurve_limits() },
-            LiftStage { tolerance_mm: 1e-7, contact_tolerance_mm: 1e-5, limits: lift_limits() },
+            EdgeDrive {
+                axis: section.fixed_axis,
+                interval: [0.2, 0.8],
+                distances,
+                driver_cells: 16,
+            },
+            PcurveStage {
+                tolerance_uv: 1e-5,
+                limits: pcurve_limits(),
+            },
+            LiftStage {
+                tolerance_mm: 1e-7,
+                contact_tolerance_mm: 1e-5,
+                limits: lift_limits(),
+            },
         )
         .unwrap();
         assert!(

@@ -16,9 +16,7 @@ fn bernstein_product(a: &[Q], b: &[Q]) -> Vec<Q> {
         let cni = cn[i];
         for j in 0..=m {
             if !b[j].is_zero() {
-                out[i + j] += &a[i]
-                    * &b[j]
-                    * Q::new((cni * cm[j]).into(), cnm[i + j].into());
+                out[i + j] += &a[i] * &b[j] * Q::new((cni * cm[j]).into(), cnm[i + j].into());
             }
         }
     }
@@ -103,8 +101,7 @@ pub(super) fn power(net: &[[Q; 3]], axis: usize) -> Poly {
         let cni = choose(n, i);
         for (k, value) in p.iter_mut().enumerate().skip(i) {
             let sign = if (k - i) % 2 == 0 { 1 } else { -1 };
-            *value += &net[i][axis]
-                * Q::from_integer((sign * cni * choose(n - i, k - i)).into());
+            *value += &net[i][axis] * Q::from_integer((sign * cni * choose(n - i, k - i)).into());
         }
     }
     trim(p)

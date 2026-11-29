@@ -12,8 +12,8 @@ fn save_completed_cases(output: &str, cases: &[value_codec::Value]) {
         "cases":cases
     });
     let temporary = format!("{output}.tmp");
-    std::fs::write(&temporary,value_codec::to_string_pretty(&report).unwrap()).unwrap();
-    std::fs::rename(&temporary,output).unwrap();
+    std::fs::write(&temporary, value_codec::to_string_pretty(&report).unwrap()).unwrap();
+    std::fs::rename(&temporary, output).unwrap();
 }
 fn main() {
     let output = std::env::args().nth(1).expect("output JSON path");
@@ -27,7 +27,8 @@ fn main() {
         .map(|s| s.parse().unwrap())
         .unwrap_or(256);
     assert!((1..=100000).contains(&adaptive_cells));
-    let adaptive_spans: usize = std::env::args().nth(6)
+    let adaptive_spans: usize = std::env::args()
+        .nth(6)
         .map(|s| s.parse().unwrap())
         .unwrap_or_else(|| (adaptive_cells * 8).min(100000));
     assert!((1..=100000).contains(&adaptive_spans));
@@ -109,8 +110,19 @@ fn main() {
                     .unwrap();
                     eprintln!(
                         "radii={radii:?} direction={direction} face={face} qualified={} cells={} spans={} pending={} direction_exclusions={} coordinate_exclusions={} coordinate_attempts={} coordinate_refusals={} local_exclusions={} local_attempts={} local_refusals={} factored_angular={} reason={}",
-                        a.certificate.is_some(), a.cells, a.spans, a.pending,
-                        a.exclusions.direction, a.coordinate_path.exclusions, a.coordinate_path.attempts, a.coordinate_path.refusals, a.local_path.exclusions, a.local_path.attempts, a.local_path.refusals, a.exclusions.factored_angular, a.reason,
+                        a.certificate.is_some(),
+                        a.cells,
+                        a.spans,
+                        a.pending,
+                        a.exclusions.direction,
+                        a.coordinate_path.exclusions,
+                        a.coordinate_path.attempts,
+                        a.coordinate_path.refusals,
+                        a.local_path.exclusions,
+                        a.local_path.attempts,
+                        a.local_path.refusals,
+                        a.exclusions.factored_angular,
+                        a.reason,
                     );
                     Some(
                         value_codec::json!({"qualified":a.certificate.is_some(),"minimumMm":minimum_mm,"cells":a.cells,"spans":a.spans,"pending":a.pending,"uncertain":a.uncertain,"unresolvedPairs":a.unresolved_pairs,"intrinsicExclusions":a.exclusions.intrinsic,"polarExclusions":a.exclusions.polar,"coordinatePathExclusions":a.coordinate_path.exclusions,"coordinatePathAttempts":a.coordinate_path.attempts,"coordinatePathRefusals":a.coordinate_path.refusals,"localCoordinatePathExclusions":a.local_path.exclusions,"localMarginExclusions":a.local_path.margin_exclusions,"localCoordinatePathAttempts":a.local_path.attempts,"localCoordinatePathRefusals":a.local_path.refusals,"polarFactorRefusals":a.exclusions.polar_factor_refusals,"angularExclusions":a.exclusions.angular,"factoredAngularExclusions":a.exclusions.factored_angular,"distanceExclusions":a.exclusions.distance,"directionExclusions":a.exclusions.direction,"meanMatrixExclusions":a.exclusions.mean_matrix,"completeRectangleCacheHits":a.cache_hits.complete_rectangle,"originalNormalRectangleCacheHits":a.cache_hits.original_normal_rectangle,"rationalDifferentialWork":differential.as_ref().map(|p|p.work),"rationalDifferentialQualified":differential.as_ref().map(|p|p.certificate.is_some()),"rationalDifferentialReason":differential.as_ref().map(|p|p.reason),"factoredNormalWork":prepared.as_ref().map(|p|p.work),"factoredNormalQualified":prepared.as_ref().map(|p|p.certificate.is_some()),"reason":a.reason}),
@@ -125,5 +137,4 @@ fn main() {
             save_completed_cases(&output, &cases);
         }
     }
-
 }

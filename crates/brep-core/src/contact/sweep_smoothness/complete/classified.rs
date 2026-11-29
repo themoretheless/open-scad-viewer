@@ -86,7 +86,10 @@ impl Inspection<'_> {
                         None
                     } else {
                         let (side, used) = periodic_uses::full_side(
-                            model, &f.surface, c, self.limits.exact_work - self.out.exact_work,
+                            model,
+                            &f.surface,
+                            c,
+                            self.limits.exact_work - self.out.exact_work,
                         );
                         self.out.exact_work += used;
                         side
@@ -151,7 +154,10 @@ impl Inspection<'_> {
             self.out.smooth_edges.push(edge);
         }
         self.out.uncertain_edge = None;
-        Ok(Some(SmoothSeams { patches: charts.patches, seams }))
+        Ok(Some(SmoothSeams {
+            patches: charts.patches,
+            seams,
+        }))
     }
     /// World/UV agreement, vertex links and face regularity, in that order.
     fn c0_obligations(&mut self) -> Result<bool> {

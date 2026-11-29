@@ -56,14 +56,11 @@ pub fn plane(surface: &Surface, remaining: usize) -> (Option<Plane>, usize) {
     {
         return (None, count);
     }
-    (
-        Some([
-            a.as_slice().try_into().unwrap(),
-            b.as_slice().try_into().unwrap(),
-            c.as_slice().try_into().unwrap(),
-        ]),
-        count,
-    )
+    let point = |p: &Vec<f64>| <[f64; 3]>::try_from(p.as_slice()).ok();
+    let (Some(a), Some(b), Some(c)) = (point(a), point(b), point(c)) else {
+        return (None, count);
+    };
+    (Some([a, b, c]), count)
 }
 #[doc(hidden)]
 pub fn same_plane(a: Plane, b: Plane) -> bool {
@@ -352,7 +349,12 @@ pub fn inspect(
         "whole-wall-bounds"
     };
     if report.reason == "whole-wall-bounds" {
-        let upper = report.candidate.chord.length_interval_mm.unwrap()[1];
+        let upper = report.candidate.chord.length_interval_mm.ok_or_else(|| {
+            Error::new(
+                "BREP_INVALID_INPUT",
+                "Proven material chord lacks a length interval",
+            )
+        })?[1];
         if !lower.is_finite() || report.lower_bound_mm > upper {
             return Err(Error::new(
                 "BREP_INVALID_INPUT",

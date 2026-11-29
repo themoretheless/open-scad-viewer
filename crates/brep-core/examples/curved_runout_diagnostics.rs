@@ -75,7 +75,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         transverse[k] = ((p[0] - origin[0]) + (p[2] - origin[2])) / norm * scale;
     }
-    let report = surface_blend::g2_to_plane_trace(skin, Trace { at, along: ud }, surface_blend::PlaneTarget { plane: cap, target: &pc, transverse }, Options {
+    let report = surface_blend::g2_to_plane_trace(
+        skin,
+        Trace { at, along: ud },
+        surface_blend::PlaneTarget {
+            plane: cap,
+            target: &pc,
+            transverse,
+        },
+        Options {
             boundaries: [
                 if increasing {
                     Boundary::VEnd
@@ -86,7 +94,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ],
             gains: [0.01, 0.1],
             ..Default::default()
-        }, [1e-7, 1e-5, 1e-4], 100000, 1000000)?;
+        },
+        [1e-7, 1e-5, 1e-4],
+        100000,
+        1000000,
+    )?;
     println!(
         "curved runout: complete={} within={} cells={} exact={} patches={}",
         report.complete,
@@ -104,24 +116,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !report.within_tolerance {
         return Err("Original-support curved runout remains unproven".into());
     }
-    let mut cells=report.cells;
-    let mut injective=true;
+    let mut cells = report.cells;
+    let mut injective = true;
     for patch in &report.construction.patches {
-        let interior=nurbs_core::surface_linear_monotonicity::inspect_candidate(patch,100000-cells)?;
-        cells+=interior.cells;injective&=interior.certified;
+        let interior =
+            nurbs_core::surface_linear_monotonicity::inspect_candidate(patch, 100000 - cells)?;
+        cells += interior.cells;
+        injective &= interior.certified;
         println!("interior={interior:?}");
     }
-    if let Some(directory)=std::env::args().nth(1) {
-        let path=std::path::Path::new(&directory);std::fs::create_dir_all(path)?;
-        std::fs::write(path.join("surfaces.json"),value_codec::to_string(&report.construction.patches)?)?;
-        std::fs::write(path.join("supports.json"),value_codec::to_string(&[skin.clone(),cap.clone()])?)?;
-        std::fs::write(path.join("target-pcurve.json"),value_codec::to_string(&pc)?)?;
-        let manifest=value_codec::json!({"originalSupportSeamsG2":report.within_tolerance,
+    if let Some(directory) = std::env::args().nth(1) {
+        let path = std::path::Path::new(&directory);
+        std::fs::create_dir_all(path)?;
+        std::fs::write(
+            path.join("surfaces.json"),
+            value_codec::to_string(&report.construction.patches)?,
+        )?;
+        std::fs::write(
+            path.join("supports.json"),
+            value_codec::to_string(&[skin.clone(), cap.clone()])?,
+        )?;
+        std::fs::write(
+            path.join("target-pcurve.json"),
+            value_codec::to_string(&pc)?,
+        )?;
+        let manifest = value_codec::json!({"originalSupportSeamsG2":report.within_tolerance,
             "allPatchChartsInjective":injective,"cells":cells,"exactWork":report.exact_work,
             "sourceTraceAt":at,"sourceTraceAlong":ud,"planeTransverseUv":transverse,
             "sourceMidpointTargetYmm":6.9,"endPlaneYmm":7.0,
             "targetShiftXZmm":0.1,"closedBodyClaim":false,"prescribedRadiusClaim":false});
-        std::fs::write(path.join("manifest.json"),value_codec::to_string_pretty(&manifest)?)?;
+        std::fs::write(
+            path.join("manifest.json"),
+            value_codec::to_string_pretty(&manifest)?,
+        )?;
     }
     Ok(())
 }

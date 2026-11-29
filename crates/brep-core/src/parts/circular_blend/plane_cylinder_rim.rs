@@ -444,7 +444,9 @@ pub fn partial_annular_variable_arc(
                 || s.signum() != sweeps[0].signum()
         })
     {
-        return Err(invalid("Variable annular blend requires two positive radii and three consistently directed nonzero spans of at most pi/2"));
+        return Err(invalid(
+            "Variable annular blend requires two positive radii and three consistently directed nonzero spans of at most pi/2",
+        ));
     }
     let middle_start = sweeps[0];
     let exit_start = middle_start + sweeps[1];
@@ -453,10 +455,25 @@ pub fn partial_annular_variable_arc(
     let middle = if radii[0] == radii[1] {
         plane_cylinder_rim(outer_radius, height, radii[0], middle_start, sweeps[1])?.remove(0)
     } else {
-        plane_cylinder_transition(outer_radius, height, radii[0], radii[1], middle_start, sweeps[1])?
+        plane_cylinder_transition(
+            outer_radius,
+            height,
+            radii[0],
+            radii[1],
+            middle_start,
+            sweeps[1],
+        )?
     };
-    let exit = plane_cylinder_transition(outer_radius, height, radii[1], 0., exit_start, sweeps[2])?;
-    close_annular_spans(outer_radius, inner_radius, height, sweep, [entry, middle, exit], tolerance_mm)
+    let exit =
+        plane_cylinder_transition(outer_radius, height, radii[1], 0., exit_start, sweeps[2])?;
+    close_annular_spans(
+        outer_radius,
+        inner_radius,
+        height,
+        sweep,
+        [entry, middle, exit],
+        tolerance_mm,
+    )
 }
 
 fn close_annular_spans(

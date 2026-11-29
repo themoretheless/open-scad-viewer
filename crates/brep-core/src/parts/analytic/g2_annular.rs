@@ -287,44 +287,82 @@ mod tests {
     use super::*;
     #[test]
     fn independent_cap_wall_extents_keep_g2_and_positive_wall_separation() {
-        let built=cylinder_with_transitions(10.,7.,20.,[0.1,0.25,0.5,0.75],1e-8).unwrap();
-        assert_eq!(built.transition_sizes,[0.1,0.25,0.5,0.75]);
-        let jets=crate::sweep_smoothness::inspect_profile(&built.model,&[],2_000_000).unwrap();
-        assert!(jets.profile.g2_certified&&jets.station.g2_certified);
-        assert!(built.radial_wall_thickness_lower>1.99);
-        for extents in [[2.5,0.25,0.5,0.75],[0.1,2.5,0.5,0.1],[0.1,0.25,-0.5,0.75]] {
-            assert!(cylinder_with_transitions(10.,7.,20.,extents,1e-8).is_err());
+        let built = cylinder_with_transitions(10., 7., 20., [0.1, 0.25, 0.5, 0.75], 1e-8).unwrap();
+        assert_eq!(built.transition_sizes, [0.1, 0.25, 0.5, 0.75]);
+        let jets = crate::sweep_smoothness::inspect_profile(&built.model, &[], 2_000_000).unwrap();
+        assert!(jets.profile.g2_certified && jets.station.g2_certified);
+        assert!(built.radial_wall_thickness_lower > 1.99);
+        for extents in [
+            [2.5, 0.25, 0.5, 0.75],
+            [0.1, 2.5, 0.5, 0.1],
+            [0.1, 0.25, -0.5, 0.75],
+        ] {
+            assert!(cylinder_with_transitions(10., 7., 20., extents, 1e-8).is_err());
         }
     }
     #[test]
     fn decimal_transition_keeps_exact_saved_endpoint_jets() {
-        let built=cylinder(10.,7.,20.,0.1,1e-8).unwrap();
-        let jets=crate::sweep_smoothness::inspect_profile(&built.model,&[],2_000_000).unwrap();
-        for (e,p) in jets.station.edge_ids.iter().zip(&jets.station.g2.seams) {if !p.certified {eprintln!("station {e}: {p:?}");}}
-        assert!(jets.profile.g2_certified&&jets.station.g2_certified,"profile={} station={} work={}",jets.profile.g2_certified,jets.station.g2_certified,jets.total_exact_work);
+        let built = cylinder(10., 7., 20., 0.1, 1e-8).unwrap();
+        let jets = crate::sweep_smoothness::inspect_profile(&built.model, &[], 2_000_000).unwrap();
+        for (e, p) in jets.station.edge_ids.iter().zip(&jets.station.g2.seams) {
+            if !p.certified {
+                eprintln!("station {e}: {p:?}");
+            }
+        }
+        assert!(
+            jets.profile.g2_certified && jets.station.g2_certified,
+            "profile={} station={} work={}",
+            jets.profile.g2_certified,
+            jets.station.g2_certified,
+            jets.total_exact_work
+        );
     }
     #[test]
     fn rounded_annular_cylinder_has_saved_g2_at_every_wall_and_cap_join() {
-        let built=cylinder(8.,4.,16.,0.5,1e-8).unwrap();
+        let built = cylinder(8., 4., 16., 0.5, 1e-8).unwrap();
         built.model.validate().unwrap();
-        assert_eq!(built.model.faces.len(),32);
-        assert_eq!(built.model.shells.len(),1);assert!(built.model.shells[0].closed);
-        assert_eq!(built.model.bodies.len(),1);
-        assert!(built.radial_wall_thickness_lower>2.99&&built.radial_wall_thickness_lower<=3.);
-        let before=built.model.clone();
-        let jets=crate::sweep_smoothness::inspect_profile(&built.model,&[],2_000_000).unwrap();
-        eprintln!("rounded G2 profile={} station={} work={} profile_seams={} station_seams={}",jets.profile.g2_certified,jets.station.g2_certified,jets.total_exact_work,jets.profile.edge_ids.len(),jets.station.edge_ids.len());
-        for (axis,r) in [("profile",&jets.profile),("station",&jets.station)] {for (edge,p) in r.edge_ids.iter().zip(&r.g2.seams) {if !p.certified{eprintln!("{axis} edge={edge} {p:?}");}}}
-        assert!(jets.profile.extraction_complete&&jets.station.extraction_complete);
-        assert_eq!(jets.profile.edge_ids.len()+jets.station.edge_ids.len(),built.model.edges.len());
-        assert!(jets.profile.g2_certified&&jets.station.g2_certified,"Saved transitions and all angular seams must have independent exact G2 proofs");
-        assert!(jets.total_exact_work<=2_000_000);
-        assert_eq!(built.model,before);
+        assert_eq!(built.model.faces.len(), 32);
+        assert_eq!(built.model.shells.len(), 1);
+        assert!(built.model.shells[0].closed);
+        assert_eq!(built.model.bodies.len(), 1);
+        assert!(
+            built.radial_wall_thickness_lower > 2.99 && built.radial_wall_thickness_lower <= 3.
+        );
+        let before = built.model.clone();
+        let jets = crate::sweep_smoothness::inspect_profile(&built.model, &[], 2_000_000).unwrap();
+        eprintln!(
+            "rounded G2 profile={} station={} work={} profile_seams={} station_seams={}",
+            jets.profile.g2_certified,
+            jets.station.g2_certified,
+            jets.total_exact_work,
+            jets.profile.edge_ids.len(),
+            jets.station.edge_ids.len()
+        );
+        for (axis, r) in [("profile", &jets.profile), ("station", &jets.station)] {
+            for (edge, p) in r.edge_ids.iter().zip(&r.g2.seams) {
+                if !p.certified {
+                    eprintln!("{axis} edge={edge} {p:?}");
+                }
+            }
+        }
+        assert!(jets.profile.extraction_complete && jets.station.extraction_complete);
+        assert_eq!(
+            jets.profile.edge_ids.len() + jets.station.edge_ids.len(),
+            built.model.edges.len()
+        );
+        assert!(
+            jets.profile.g2_certified && jets.station.g2_certified,
+            "Saved transitions and all angular seams must have independent exact G2 proofs"
+        );
+        assert!(jets.total_exact_work <= 2_000_000);
+        assert_eq!(built.model, before);
     }
     #[test]
     fn oversized_or_collapsed_g2_transitions_are_refused() {
-        for extent in [0.,-0.5,2.,4.,f64::NAN,f64::INFINITY] {assert!(cylinder(8.,4.,16.,extent,1e-8).is_err());}
-        assert!(cylinder(8.,4.,1.,0.5,1e-8).is_err());
-        assert!(cylinder(4.,4.,16.,0.5,1e-8).is_err());
+        for extent in [0., -0.5, 2., 4., f64::NAN, f64::INFINITY] {
+            assert!(cylinder(8., 4., 16., extent, 1e-8).is_err());
+        }
+        assert!(cylinder(8., 4., 1., 0.5, 1e-8).is_err());
+        assert!(cylinder(4., 4., 16., 0.5, 1e-8).is_err());
     }
 }

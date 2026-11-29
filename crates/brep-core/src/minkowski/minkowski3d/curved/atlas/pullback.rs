@@ -2,9 +2,9 @@
 //! A branch certificate is not an assembled clipped solid or a rational Net.
 use super::*;
 mod triangle;
-use crate::profile_certificate::{atlas_roots as roots, ExactRatio, ParameterBranchDecomposition};
+use crate::profile_certificate::{ExactRatio, ParameterBranchDecomposition, atlas_roots as roots};
 pub use triangle::{
-    certify_algebraic_triangle_pullback, verify_algebraic_triangle_pullback, AtlasExactTriangle,
+    AtlasExactTriangle, certify_algebraic_triangle_pullback, verify_algebraic_triangle_pullback,
 };
 #[derive(Clone, Debug, PartialEq)]
 pub struct AtlasAlgebraicPullback {

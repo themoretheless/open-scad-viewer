@@ -5,12 +5,12 @@
 //! authorized sequence is staged privately; a refusal publishes no partial
 //! geometry or sewed-edge markers.
 
+use crate::Model;
 use crate::defects::{DefectBudget, DefectKind, DefectReport, classify_defects};
 use crate::healing_report::{
     AutoRepairOperation, HealingRefusal, HealingRun, HealingStageReport, HealingStageSkip,
     HealingStatus, auto_repair_tolerant, model_hash,
 };
-use crate::Model;
 use nurbs_core::{Error, Result};
 use std::collections::BTreeSet;
 
@@ -250,7 +250,10 @@ fn sew_tolerant_inner(
     budget: SewingBudget,
     defer_material_roles: bool,
 ) -> Result<(HealingRun, Option<crate::ModelToleranceHandoff>)> {
-    crate::admit_operation_input(cad_predicates::OperationBoundary::Sewing, model.tolerance_mm)?;
+    crate::admit_operation_input(
+        cad_predicates::OperationBoundary::Sewing,
+        model.tolerance_mm,
+    )?;
     // Endpoint-gap inputs are intentionally invalid solids; the existing defect
     // audit and staged transaction validate the repaired output instead.
     let input_mm = model.tolerance_mm;
@@ -287,7 +290,10 @@ fn sew_tolerant_inner(
         let mut sewn = BTreeSet::new();
         for operation in &operations {
             let AutoRepairOperation::SnapVertex { vertex, .. } = *operation else {
-                return Err(fail(SEW_UNSUPPORTED, "Unexpected tolerant sewing operation"));
+                return Err(fail(
+                    SEW_UNSUPPORTED,
+                    "Unexpected tolerant sewing operation",
+                ));
             };
             for edge in incident_edges(&run.model, vertex) {
                 sewn.insert(run.model.1.edges[edge]);
@@ -375,23 +381,37 @@ mod tests {
         let vertex = model.edges[0].vertices[0];
         let writes = incident_edges(&model, vertex).len() + 1;
         let run = sew_tolerant(&model, budget(&model, 3., 3. * writes as f64)).unwrap();
-        assert_eq!(run.report.status, HealingStatus::Complete, "{:#?}", run.report);
+        assert_eq!(
+            run.report.status,
+            HealingStatus::Complete,
+            "{:#?}",
+            run.report
+        );
         assert_eq!(stage(&run).fixed, 1);
         assert_eq!(stage(&run).remaining, 0);
         assert!(run.report.cumulative_displacement_mm > 0.);
         assert!(run.report.cumulative_displacement_mm <= run.report.displacement_budget_mm);
-        assert_eq!(run.report.displacement[0].actual_mm, model.tolerance_mm * 2.);
+        assert_eq!(
+            run.report.displacement[0].actual_mm,
+            model.tolerance_mm * 2.
+        );
         run.model.validate().unwrap();
         let expected = incident_edges(&run.model, vertex)
             .into_iter()
             .map(|edge| run.model.1.edges[edge])
             .collect::<BTreeSet<_>>();
         assert_eq!(run.model.1.sewed_edges, expected);
-        assert_eq!(run.report.sewn_edges, expected.into_iter().collect::<Vec<_>>());
+        assert_eq!(
+            run.report.sewn_edges,
+            expected.into_iter().collect::<Vec<_>>()
+        );
         assert_eq!(HEALING_REPORT_VERSION, 3);
         let json = run.report.to_json().unwrap();
         assert!(json.contains("\"stage\":\"tolerantSewing\""));
-        assert_eq!(crate::healing_report::HealingReport::from_json(&json).unwrap(), run.report);
+        assert_eq!(
+            crate::healing_report::HealingReport::from_json(&json).unwrap(),
+            run.report
+        );
     }
 
     #[test]
@@ -424,7 +444,10 @@ mod tests {
         assert!(run.report.displacement.is_empty());
         assert_eq!(stage(&run).skipped, 1);
         assert_eq!(stage(&run).skipped_details[0].code, SEW_USER_CAP_EXCEEDED);
-        assert_eq!(stage(&run).skipped_details[0].measured_mm, Some(model.tolerance_mm * 2.));
+        assert_eq!(
+            stage(&run).skipped_details[0].measured_mm,
+            Some(model.tolerance_mm * 2.)
+        );
         assert!(run.model.1.sewed_edges.is_empty());
         run.report.validate().unwrap();
     }
@@ -439,7 +462,10 @@ mod tests {
         assert_eq!(run.report.cumulative_displacement_mm, 0.);
         assert_eq!(stage(&run).fixed, 0);
         assert_eq!(stage(&run).skipped, 1);
-        assert_eq!(stage(&run).skipped_details[0].code, SEW_CUMULATIVE_CAP_EXCEEDED);
+        assert_eq!(
+            stage(&run).skipped_details[0].code,
+            SEW_CUMULATIVE_CAP_EXCEEDED
+        );
         assert!(run.model.1.sewed_edges.is_empty());
         run.report.validate().unwrap();
     }
@@ -479,7 +505,10 @@ mod tests {
             stage(&run)
         );
         assert!(run.report.operations.iter().any(|operation| {
-            matches!(operation.status, HealingOperationStatus::Refused | HealingOperationStatus::RolledBack)
+            matches!(
+                operation.status,
+                HealingOperationStatus::Refused | HealingOperationStatus::RolledBack
+            )
         }));
         run.report.validate().unwrap();
     }

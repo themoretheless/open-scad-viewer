@@ -450,19 +450,19 @@
     "src/workers/geometry.worker.ts::runBuild@1": 170
   },
   "clippy": {
-    "brep-core": 909,
+    "brep-core": 904,
     "brep-topology": 1,
     "bridge-analysis": 4,
     "bridge-svg": 1,
     "cad-predicates": 167,
-    "cad-step": 25,
+    "cad-step": 23,
     "gcode-core": 1,
-    "geometry-bridge": 73,
+    "geometry-bridge": 62,
     "geometry-ops": 2,
     "mechanics-core": 17,
     "mesh-section": 1,
     "mesh-topology": 1,
-    "nurbs-core": 1011,
+    "nurbs-core": 1004,
     "nurbs-foundation": 57,
     "nurbs-geometry": 12,
     "nurbs-numerics": 22,
@@ -470,8 +470,8 @@
     "photogrammetry-core": 6,
     "planar-geometry": 1,
     "polygon-core": 9,
-    "rush-frontend": 3,
-    "rush-runtime": 38,
+    "rush-frontend": 2,
+    "rush-runtime": 7,
     "subdivision-core": 7,
     "vr-core": 7
   },
@@ -483,7 +483,7 @@
     "kernel -> workers"
   ],
   "clippyUnwrap": {
-    "brep-core": 1428,
+    "brep-core": 1402,
     "cad-predicates": 120,
     "geometry-bridge": 50,
     "nurbs-core": 1074,

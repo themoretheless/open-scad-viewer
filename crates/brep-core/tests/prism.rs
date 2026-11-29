@@ -1,4 +1,8 @@
-use brep_core::{Model, analysis::mass_properties, prism::{extrude, recognize}};
+use brep_core::{
+    Model,
+    analysis::mass_properties,
+    prism::{extrude, recognize},
+};
 use nurbs_core::curve::Curve;
 fn line(a: [f64; 2], b: [f64; 2]) -> Curve {
     Curve {
@@ -47,10 +51,10 @@ fn roundtrip(model: &Model) {
     assert_eq!(model.validate().unwrap().boundary_edge_count, 0);
     #[cfg(feature = "codec")]
     {
-    let json = value_codec::to_string(model).unwrap();
-    let decoded: Model = value_codec::from_str(&json).unwrap();
-    decoded.validate().unwrap();
-    assert_eq!(json, value_codec::to_string(&decoded).unwrap());
+        let json = value_codec::to_string(model).unwrap();
+        let decoded: Model = value_codec::from_str(&json).unwrap();
+        decoded.validate().unwrap();
+        assert_eq!(json, value_codec::to_string(&decoded).unwrap());
     }
 }
 #[test]

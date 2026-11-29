@@ -26,7 +26,12 @@ impl QualifiedOpenSSNetwork<'_, '_, '_, '_, '_> {
         policy: ShellRepairPolicy,
     ) -> Result<Vec<QualifiedClosedSolid>> {
         self.complete_source_intersection_with_networks(
-            &[], solids, directions, seeds, limits, policy,
+            &[],
+            solids,
+            directions,
+            seeds,
+            limits,
+            policy,
         )
     }
 
@@ -60,14 +65,15 @@ impl QualifiedOpenSSNetwork<'_, '_, '_, '_, '_> {
             let (faces, tolerance) = network.original_boolean_faces(solids)?;
             for (side, face) in faces.into_iter().enumerate() {
                 if !cuts[side].insert(face) {
-                    return Err(unproven("Open SS networks need a joint partition for a shared source face"));
+                    return Err(unproven(
+                        "Open SS networks need a joint partition for a shared source face",
+                    ));
                 }
             }
             tolerance_uv = tolerance_uv.min(tolerance);
         }
         let [a, b] = solids.map(QualifiedClosedSolid::model);
-        let count = (a.faces.len() - cuts[0].len())
-            .saturating_mul(b.faces.len() - cuts[1].len());
+        let count = (a.faces.len() - cuts[0].len()).saturating_mul(b.faces.len() - cuts[1].len());
         if count > limits.face_pairs {
             return Err(crate::Error::new(
                 "BREP_RESOURCE_LIMIT",
@@ -76,7 +82,11 @@ impl QualifiedOpenSSNetwork<'_, '_, '_, '_, '_> {
         }
         let operation = BooleanMaterialOp::Intersection;
         let mut candidates = discover_uncut_patches(
-            solids, operation, directions, seeds, tolerance_uv,
+            solids,
+            operation,
+            directions,
+            seeds,
+            tolerance_uv,
             |side, face| cuts[side].contains(&face),
         )?;
         for first in (0..a.faces.len()).filter(|face| !cuts[0].contains(face)) {
@@ -109,12 +119,19 @@ impl QualifiedOpenSSNetwork<'_, '_, '_, '_, '_> {
         limits: BooleanFaceSeedLimits,
     ) -> Result<Vec<Model>> {
         let (faces, tolerance_uv) = self.original_boolean_faces(solids)?;
-        discover_uncut_patches(solids, operation, directions, limits, tolerance_uv,
-            |side, face| face == faces[side])
+        discover_uncut_patches(
+            solids,
+            operation,
+            directions,
+            limits,
+            tolerance_uv,
+            |side, face| face == faces[side],
+        )
     }
 
     fn original_boolean_faces(
-        &self, solids: [&QualifiedClosedSolid; 2],
+        &self,
+        solids: [&QualifiedClosedSolid; 2],
     ) -> Result<([usize; 2], f64)> {
         let input = match &self.source {
             NetworkSource::Paths(paths) => paths[0].input,
@@ -130,7 +147,10 @@ impl QualifiedOpenSSNetwork<'_, '_, '_, '_, '_> {
                 "Uncut Boolean patches need the original SS operands",
             ));
         }
-        Ok((original.map(|(_, face)| face), input.source.limits.uv_tolerance))
+        Ok((
+            original.map(|(_, face)| face),
+            input.source.limits.uv_tolerance,
+        ))
     }
 
     /// Find the exact rim-connected component of each selected SS patch in a
@@ -153,12 +173,15 @@ impl QualifiedOpenSSNetwork<'_, '_, '_, '_, '_> {
             candidate.validate()?;
         }
         // Keep the two material halves of XOR independently owned.
-        patches.iter().map(|patch| {
-            let models: Vec<_> = std::iter::once(patch).chain(candidates).collect();
-            let component = discover_rim_component(&models, 0, max_pairs)?;
-            let boundary: Vec<_> = component.iter().map(|&slot| models[slot].clone()).collect();
-            assemble_exact_patch_solid(&boundary, max_pairs, policy)
-        }).collect()
+        patches
+            .iter()
+            .map(|patch| {
+                let models: Vec<_> = std::iter::once(patch).chain(candidates).collect();
+                let component = discover_rim_component(&models, 0, max_pairs)?;
+                let boundary: Vec<_> = component.iter().map(|&slot| models[slot].clone()).collect();
+                assemble_exact_patch_solid(&boundary, max_pairs, policy)
+            })
+            .collect()
     }
 
     /// Close each selected SS patch with explicitly supplied boundary patches.
@@ -267,7 +290,10 @@ fn discover_uncut_patches(
 }
 
 fn discover_patch_components(
-    seeds: &[Model], candidates: &[Model], max_pairs: usize, policy: ShellRepairPolicy,
+    seeds: &[Model],
+    candidates: &[Model],
+    max_pairs: usize,
+    policy: ShellRepairPolicy,
 ) -> Result<Vec<QualifiedClosedSolid>> {
     let models: Vec<_> = seeds.iter().chain(candidates).collect();
     for model in &models {
@@ -290,11 +316,7 @@ fn discover_patch_components(
     Ok(results)
 }
 
-fn discover_rim_component(
-    models: &[&Model],
-    seed: usize,
-    max_pairs: usize,
-) -> Result<Vec<usize>> {
+fn discover_rim_component(models: &[&Model], seed: usize, max_pairs: usize) -> Result<Vec<usize>> {
     let rims = models
         .iter()
         .map(|model| patch_rim_directions(model))
@@ -328,9 +350,10 @@ fn discover_rim_component(
                 spend(&mut work, max_pairs, 1)?;
                 let reversed = direction == rims[other][&e];
                 if oriented_rim_match(
-                    [(models[slot], edge), (models[other], e)], reversed, &mut exact_work,
-                )?
-                    && mate.replace((other, e)).is_some()
+                    [(models[slot], edge), (models[other], e)],
+                    reversed,
+                    &mut exact_work,
+                )? && mate.replace((other, e)).is_some()
                 {
                     return Err(unproven("Exact patch rim mate is ambiguous"));
                 }
@@ -358,7 +381,9 @@ fn edge_ports(model: &Model, edge: usize) -> [[f64; 3]; 2] {
 
 fn patch_rim_directions(model: &Model) -> Result<BTreeMap<usize, bool>> {
     let mut rims = brep_topology::explorer::boundary_edges(&model.0)
-        .into_iter().map(|edge| (edge, None)).collect::<BTreeMap<_, _>>();
+        .into_iter()
+        .map(|edge| (edge, None))
+        .collect::<BTreeMap<_, _>>();
     for use_ in model.shells.iter().flat_map(|shell| &shell.faces) {
         let face = &model.faces[use_.face];
         for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
@@ -371,10 +396,13 @@ fn patch_rim_directions(model: &Model) -> Result<BTreeMap<usize, bool>> {
             }
         }
     }
-    rims.into_iter().map(|(edge, direction)| {
-        direction.map(|direction| (edge, direction))
-            .ok_or_else(|| unproven("Exact patch rim has no oriented use"))
-    }).collect()
+    rims.into_iter()
+        .map(|(edge, direction)| {
+            direction
+                .map(|direction| (edge, direction))
+                .ok_or_else(|| unproven("Exact patch rim has no oriented use"))
+        })
+        .collect()
 }
 
 fn oriented_rim_match(
@@ -505,9 +533,10 @@ pub fn assemble_exact_patch_solid(
             spend(&mut work, max_pairs, 1)?;
             let reversed = directions[i] == directions[j];
             if oriented_rim_match(
-                [(&patches[slot], edge), (&patches[other], e)], reversed, &mut exact_work,
-            )?
-                && mate.replace((j, reversed)).is_some()
+                [(&patches[slot], edge), (&patches[other], e)],
+                reversed,
+                &mut exact_work,
+            )? && mate.replace((j, reversed)).is_some()
             {
                 return Err(unproven("Exact patch rim mate is ambiguous"));
             }
@@ -583,9 +612,13 @@ fn map_clock(parameter: f64, source: [f64; 2], target: [f64; 2], reversed: bool)
 // Keep exactly the poles and knots read by the nonempty native spans.
 fn open_active_basis(curve: &Curve) -> Curve {
     let degree = curve.degree;
-    let active = (degree..curve.control_points.len())
-        .filter(|&i| curve.knots[i] < curve.knots[i + 1]);
-    let first = active.clone().next().expect("validated active curve domain") - degree;
+    let active =
+        (degree..curve.control_points.len()).filter(|&i| curve.knots[i] < curve.knots[i + 1]);
+    let first = active
+        .clone()
+        .next()
+        .expect("validated active curve domain")
+        - degree;
     let last = active.last().expect("validated active curve domain");
     Curve {
         degree,
@@ -634,12 +667,7 @@ fn same_curve(source: &Curve, target: &Curve, reversed: bool, remaining: &mut u6
     if *remaining == 0 {
         return Err(unproven("Exact rim curve proof work exhausted"));
     }
-    let Some(proof) = verify_exact_bspline_restriction(
-        target,
-        &normalized,
-        *remaining,
-    )?
-    else {
+    let Some(proof) = verify_exact_bspline_restriction(target, &normalized, *remaining)? else {
         return Ok(false);
     };
     *remaining -= proof.work_used;
@@ -777,14 +805,19 @@ mod component_tests {
     #[test]
     fn exact_rim_component_connects_multiple_seed_patches() {
         let source = crate::cuboid([0.; 3], [2.; 3]).unwrap();
-        let patches: Vec<_> = source.shells[0].faces.iter().map(|use_| {
-            assemble_faces(
-                std::slice::from_ref(&source),
-                BTreeMap::from([((0, use_.face), use_.reversed)]),
-                &BTreeMap::new(),
-                &BTreeMap::new(),
-            ).unwrap()
-        }).collect();
+        let patches: Vec<_> = source.shells[0]
+            .faces
+            .iter()
+            .map(|use_| {
+                assemble_faces(
+                    std::slice::from_ref(&source),
+                    BTreeMap::from([((0, use_.face), use_.reversed)]),
+                    &BTreeMap::new(),
+                    &BTreeMap::new(),
+                )
+                .unwrap()
+            })
+            .collect();
         let models: Vec<_> = patches.iter().collect();
         for seed in [0, 1] {
             assert_eq!(

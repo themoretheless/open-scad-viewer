@@ -93,8 +93,7 @@ fn empty_material_has_a_complete_empty_certificate() {
 }
 #[test]
 fn crossing_overlap_open_wire_and_wrong_winding_never_certify() {
-    let bow =
-        crate::sketch::polygon_wire(vec![[0., 0.], [4., 4.], [0., 4.], [4., 0.]]).unwrap();
+    let bow = crate::sketch::polygon_wire(vec![[0., 0.], [4., 4.], [0., 4.], [4., 0.]]).unwrap();
     assert!(certify(&[bow], 1e-7).is_err());
     assert!(certify(&[rect([0., 0.], [4., 4.]), rect([2., 2.], [6., 6.])], 1e-7).is_err());
     let mut open = rect([0., 0.], [4., 4.]);

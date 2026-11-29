@@ -81,7 +81,11 @@ fn probe_central_curvature(body: &r::SewnCornerNetworkCandidate, handle: f64) ->
             face,
             r::SEWN_CORNER_CURVATURE_LIMIT,
             1e-8,
-            face_curvature::Limits { cells: 64, domain_cells: 1000, shape_cells: 1000 },
+            face_curvature::Limits {
+                cells: 64,
+                domain_cells: 1000,
+                shape_cells: 1000,
+            },
             &hints,
         )?;
         println!(
@@ -131,8 +135,8 @@ fn main() -> Result<()> {
     let mut bounded = false;
     let mut matched = false;
     let mut quartic = false;
-    let mut rim_origin=0usize;
-    let mut degree9=false;
+    let mut rim_origin = 0usize;
+    let mut degree9 = false;
     let mut runout = 0.1;
     let mut network_only = false;
     let mut field_cells = 5000;
@@ -150,44 +154,93 @@ fn main() -> Result<()> {
                 )
             })
         };
-        if let Some(value)=arg.strip_prefix("--rim-origin=") {
-            rim_origin=value.parse::<usize>().map_err(|_|Error::new("CORNER_PROBE_INPUT","Expected rim origin 0, 1 or 2"))?;
-            if rim_origin>=3 {return Err(Error::new("CORNER_PROBE_INPUT","Expected rim origin 0, 1 or 2"));}
+        if let Some(value) = arg.strip_prefix("--rim-origin=") {
+            rim_origin = value
+                .parse::<usize>()
+                .map_err(|_| Error::new("CORNER_PROBE_INPUT", "Expected rim origin 0, 1 or 2"))?;
+            if rim_origin >= 3 {
+                return Err(Error::new(
+                    "CORNER_PROBE_INPUT",
+                    "Expected rim origin 0, 1 or 2",
+                ));
+            }
         } else if let Some(value) = arg.strip_prefix("--runout=") {
             runout = parse(value)?;
             if !runout.is_finite() || runout <= 0. {
-                return Err(Error::new("CORNER_PROBE_INPUT", "Use a positive finite runout"));
+                return Err(Error::new(
+                    "CORNER_PROBE_INPUT",
+                    "Use a positive finite runout",
+                ));
             }
         } else if let Some(value) = arg.strip_prefix("--window-sweeps=") {
-            window_sweeps = value.parse::<usize>().ok().filter(|n| (1..=256).contains(n))
-                .ok_or_else(|| Error::new("CORNER_PROBE_INPUT", "Use 1 to 256 local curvature sweeps"))?;
+            window_sweeps = value
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (1..=256).contains(n))
+                .ok_or_else(|| {
+                    Error::new("CORNER_PROBE_INPUT", "Use 1 to 256 local curvature sweeps")
+                })?;
         } else if let Some(value) = arg.strip_prefix("--joint-peak-sweeps=") {
-            joint_peak_sweeps = value.parse::<usize>().ok().filter(|n| (1..=32).contains(n))
-                .ok_or_else(|| Error::new("CORNER_PROBE_INPUT", "Use 1 to 32 joint curvature sweeps"))?;
+            joint_peak_sweeps = value
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (1..=32).contains(n))
+                .ok_or_else(|| {
+                    Error::new("CORNER_PROBE_INPUT", "Use 1 to 32 joint curvature sweeps")
+                })?;
         } else if let Some(value) = arg.strip_prefix("--post-degree-v=") {
-            post_degree_v = Some(value.parse::<usize>().ok().filter(|n| (9..=12).contains(n))
-                .ok_or_else(|| Error::new("CORNER_PROBE_INPUT", "Use a V degree from 9 to 12"))?);
+            post_degree_v = Some(
+                value
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|n| (9..=12).contains(n))
+                    .ok_or_else(|| {
+                        Error::new("CORNER_PROBE_INPUT", "Use a V degree from 9 to 12")
+                    })?,
+            );
         } else if let Some(value) = arg.strip_prefix("--post-peak-sweeps=") {
-            post_peak_sweeps = value.parse::<usize>().ok().filter(|n| (1..=64).contains(n))
-                .ok_or_else(|| Error::new("CORNER_PROBE_INPUT", "Use 1 to 64 refinement sweeps after the joint search"))?;
+            post_peak_sweeps = value
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (1..=64).contains(n))
+                .ok_or_else(|| {
+                    Error::new(
+                        "CORNER_PROBE_INPUT",
+                        "Use 1 to 64 refinement sweeps after the joint search",
+                    )
+                })?;
         } else if let Some(value) = arg.strip_prefix("--peak-sweeps=") {
-            peak_sweeps = value.parse::<usize>().ok().filter(|n| (1..=16).contains(n))
-                .ok_or_else(|| Error::new("CORNER_PROBE_INPUT", "Use 1 to 16 curvature refinement sweeps"))?;
+            peak_sweeps = value
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (1..=16).contains(n))
+                .ok_or_else(|| {
+                    Error::new(
+                        "CORNER_PROBE_INPUT",
+                        "Use 1 to 16 curvature refinement sweeps",
+                    )
+                })?;
         } else if let Some(value) = arg.strip_prefix("--field-cells=") {
-            field_cells = value.parse::<usize>().ok().filter(|n| (1..=50000).contains(n))
-                .ok_or_else(|| Error::new("CORNER_PROBE_INPUT", "Use 1 to 50000 curvature cells"))?;
+            field_cells = value
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (1..=50000).contains(n))
+                .ok_or_else(|| {
+                    Error::new("CORNER_PROBE_INPUT", "Use 1 to 50000 curvature cells")
+                })?;
         } else if arg == "--network-only" {
             network_only = true;
             degree9 = true;
             quartic = true;
             bounded = true;
         } else if arg == "--degree9-joint" {
-            degree9=true;
+            degree9 = true;
         } else if arg == "--quartic-profile" {
-            quartic=true;bounded=true;
+            quartic = true;
+            bounded = true;
         } else if arg == "--matched-profile" {
-            matched=true;
-            bounded=true;
+            matched = true;
+            bounded = true;
         } else if arg == "--bounded-profile" {
             bounded = true;
         } else if let Some(p) = arg.strip_prefix("--profile=") {
@@ -379,164 +432,374 @@ fn main() -> Result<()> {
                     "candidate handle_mm={handle} stage=profile_basis seam={seam} constant_projected_spans={constant:?} min_clock_width={narrowest}"
                 );
             }
-            for (i,pole) in c.inspect_pole_limits(1./64.,33333)?.iter().enumerate() {
-                let r=&pole.report;
-                println!("candidate handle_mm={handle} stage=pole end={i} proven={} differential={} quotient={} reason={} cells={} pending={} band={} normal={:?} tensor={:?} angle={:?} radius={:?} lower={:?}",r.proven,r.differential_proven,r.quotient_proven,r.reason,r.cells,r.pending,r.band_normalized,r.normal_coefficient,r.tensor_coefficient,r.fan_angle_upper,r.reference_radius,r.quotient_lower);
-            }
-            match c.inspect_exterior_jets(100000, 1000000) {
-            Err(e)=>println!("candidate handle_mm={handle} stage=exterior refused={e:?}"),
-            Ok(reports)=>for (i, report) in reports.iter().enumerate() {
+            for (i, pole) in c.inspect_pole_limits(1. / 64., 33333)?.iter().enumerate() {
+                let r = &pole.report;
                 println!(
-                    "candidate handle_mm={handle} stage=exterior seam={i} decision={:?} position={} regular={} normal={:?} tensor={:?} cells={} pending={} profile_unresolved={} source_unresolved={}",
-                    report.decision,
-                    report.positions.proven,
-                    report.regularity_proven,
-                    report.normal,
-                    report.tensor,
-                    report.cells,
-                    report.pending,
-                    report.profile_unresolved_queries,
-                    report.source_unresolved_queries
+                    "candidate handle_mm={handle} stage=pole end={i} proven={} differential={} quotient={} reason={} cells={} pending={} band={} normal={:?} tensor={:?} angle={:?} radius={:?} lower={:?}",
+                    r.proven,
+                    r.differential_proven,
+                    r.quotient_proven,
+                    r.reason,
+                    r.cells,
+                    r.pending,
+                    r.band_normalized,
+                    r.normal_coefficient,
+                    r.tensor_coefficient,
+                    r.fan_angle_upper,
+                    r.reference_radius,
+                    r.quotient_lower
                 );
             }
+            match c.inspect_exterior_jets(100000, 1000000) {
+                Err(e) => println!("candidate handle_mm={handle} stage=exterior refused={e:?}"),
+                Ok(reports) => {
+                    for (i, report) in reports.iter().enumerate() {
+                        println!(
+                            "candidate handle_mm={handle} stage=exterior seam={i} decision={:?} position={} regular={} normal={:?} tensor={:?} cells={} pending={} profile_unresolved={} source_unresolved={}",
+                            report.decision,
+                            report.positions.proven,
+                            report.regularity_proven,
+                            report.normal,
+                            report.tensor,
+                            report.cells,
+                            report.pending,
+                            report.profile_unresolved_queries,
+                            report.source_unresolved_queries
+                        );
+                    }
+                }
             }
         }
         if quartic && !network_only {
             match c.propose_common_denominator_patches(1000000) {
                 Ok(patches) => {
-                    println!("candidate handle_mm={handle} stage=common_denominator proposal_patches={} degrees={:?} admitted=false", patches.len(), patches.iter().map(|s|s.degree_u).collect::<Vec<_>>());
+                    println!(
+                        "candidate handle_mm={handle} stage=common_denominator proposal_patches={} degrees={:?} admitted=false",
+                        patches.len(),
+                        patches.iter().map(|s| s.degree_u).collect::<Vec<_>>()
+                    );
                     for (i, pair) in patches.windows(2).enumerate() {
                         let left = pair[0].control_points.last().unwrap();
                         let right = &pair[1].control_points[0];
                         let seam = nurbs_core::curve::Curve {
-                            degree: 5, knots: [vec![0.;6],vec![1.;6]].concat(),
-                            control_points: left.clone(), weights: vec![1.;6], periodic:false,
+                            degree: 5,
+                            knots: [vec![0.; 6], vec![1.; 6]].concat(),
+                            control_points: left.clone(),
+                            weights: vec![1.; 6],
+                            periodic: false,
                         };
                         let u = pair[0].knots_u[pair[0].control_points.len()];
-                        let pcurve = nurbs_core::curve::Curve::from_polyline(vec![vec![u,0.],vec![u,1.]])?;
+                        let pcurve = nurbs_core::curve::Curve::from_polyline(vec![
+                            vec![u, 0.],
+                            vec![u, 1.],
+                        ])?;
                         let proof = nurbs_core::surface_g2_pcurves::inspect(
-                            nurbs_core::surface_g2_pcurves::PcurveSeam { curve: &seam, pcurves: [&pcurve,&pcurve], surfaces: [&pair[0],&pair[1]], reversed: [false,false] },
-                            nurbs_core::surface_g2_pcurves::G2PcurveTolerance { position: 1e-7, normal: 1e-5, curvature: 1e-4 },
+                            nurbs_core::surface_g2_pcurves::PcurveSeam {
+                                curve: &seam,
+                                pcurves: [&pcurve, &pcurve],
+                                surfaces: [&pair[0], &pair[1]],
+                                reversed: [false, false],
+                            },
+                            nurbs_core::surface_g2_pcurves::G2PcurveTolerance {
+                                position: 1e-7,
+                                normal: 1e-5,
+                                curvature: 1e-4,
+                            },
                             6000,
                             100000,
                         )?;
-                        println!("candidate handle_mm={handle} stage=network_join seam={i} literal_roots={} positions={} shape={:?}",left==right,proof.positions.proven,proof.geometric);
-                        let paired = nurbs_core::surface_g2_pcurves::inspect_original_patch_pair(&pair[0],&pair[1],1e-5,1e-4,6000)?;
-                        println!("candidate handle_mm={handle} stage=network_paired seam={i} decision={:?} normal={:?} tensor={:?} regular={} cells={} pending={}",paired.decision,paired.normal,paired.tensor,paired.regularity_proven,paired.cells,paired.pending);
+                        println!(
+                            "candidate handle_mm={handle} stage=network_join seam={i} literal_roots={} positions={} shape={:?}",
+                            left == right,
+                            proof.positions.proven,
+                            proof.geometric
+                        );
+                        let paired = nurbs_core::surface_g2_pcurves::inspect_original_patch_pair(
+                            &pair[0], &pair[1], 1e-5, 1e-4, 6000,
+                        )?;
+                        println!(
+                            "candidate handle_mm={handle} stage=network_paired seam={i} decision={:?} normal={:?} tensor={:?} regular={} cells={} pending={}",
+                            paired.decision,
+                            paired.normal,
+                            paired.tensor,
+                            paired.regularity_proven,
+                            paired.cells,
+                            paired.pending
+                        );
                     }
-                },
-                Err(e) => println!("candidate handle_mm={handle} stage=common_denominator refused={e:?}"),
+                }
+                Err(e) => {
+                    println!("candidate handle_mm={handle} stage=common_denominator refused={e:?}")
+                }
             }
         }
         if quartic && !network_only {
             match c.propose_reconciled_patches(1000000) {
-                Err(e)=>println!("candidate handle_mm={handle} stage=reconciled refused={e:?}"),
-                Ok(patches)=>{
-                    println!("candidate handle_mm={handle} stage=reconciled patches={} admitted=false",patches.len());
+                Err(e) => println!("candidate handle_mm={handle} stage=reconciled refused={e:?}"),
+                Ok(patches) => {
+                    println!(
+                        "candidate handle_mm={handle} stage=reconciled patches={} admitted=false",
+                        patches.len()
+                    );
                     // Point bounds can reject the absolute cap; successful
                     // points can never admit a whole patch or closed body.
-                    for (i,s) in patches.iter().enumerate() {
-                        let a=s.knots_u[s.degree_u];let b=s.knots_u[s.control_points.len()];
-                        let mut worst=0f64;let mut witness=[0.;2];let mut unresolved=0;
-                        for u in [0.25,0.5,0.75] {for v in [0.25,0.5,0.75] {
-                            let uv=[a+(b-a)*u,v];
-                            let r=nurbs_core::surface_shape_operator::rectangle_bounds(s,[[uv[0];2],[uv[1];2]],8)?;
-                            let bound=match r.shape.tensor {Some(t)=>nurbs_core::surface_shape_operator::absolute_spectral_bounds(t)?,None=>None};
-                            if let Some(k)=bound {if k[0]>worst {worst=k[0];witness=uv;}} else {unresolved+=1;}
-                        }}
-                        println!("candidate handle_mm={handle} stage=reconciled_cap_witness patch={i} lower={worst} uv={witness:?} exceeds={} unresolved_points={unresolved} whole_patch_proven=false",worst>10.);
-                    }
-                    for (i,pair) in patches.windows(2).enumerate() {
-                        let p=nurbs_core::surface_g2_pcurves::inspect_original_patch_pair(&pair[0],&pair[1],1e-5,1e-4,6000)?;
-                        println!("candidate handle_mm={handle} stage=reconciled_join seam={i} decision={:?} normal={:?} tensor={:?} regular={} cells={} pending={}",p.decision,p.normal,p.tensor,p.regularity_proven,p.cells,p.pending);
-                    }
-                }
-            }
-        }
-        if quartic && !network_only {
-            for relaxation in [0.,0.25,0.5,0.75,1.] {
-                match c.propose_fair_patches(1000000,relaxation) {
-                    Err(e)=>println!("candidate handle_mm={handle} stage=fair relaxation={relaxation} refused={e:?}"),
-                    Ok(patches)=>{
-                        println!("candidate handle_mm={handle} stage=fair relaxation={relaxation} patches={} admitted=false",patches.len());
-                        for (i,s) in patches.iter().enumerate() {
-                            let a=s.knots_u[s.degree_u];let b=s.knots_u[s.control_points.len()];
-                            let mut worst=0f64;let mut witness=[0.;2];let mut unresolved=0;
-                            for u in [0.25,0.5,0.75] {for v in [0.25,0.5,0.75] {
-                                let uv=[a+(b-a)*u,v];
-                                let r=nurbs_core::surface_shape_operator::rectangle_bounds(s,[[uv[0];2],[uv[1];2]],8)?;
+                    for (i, s) in patches.iter().enumerate() {
+                        let a = s.knots_u[s.degree_u];
+                        let b = s.knots_u[s.control_points.len()];
+                        let mut worst = 0f64;
+                        let mut witness = [0.; 2];
+                        let mut unresolved = 0;
+                        for u in [0.25, 0.5, 0.75] {
+                            for v in [0.25, 0.5, 0.75] {
+                                let uv = [a + (b - a) * u, v];
+                                let r = nurbs_core::surface_shape_operator::rectangle_bounds(
+                                    s,
+                                    [[uv[0]; 2], [uv[1]; 2]],
+                                    8,
+                                )?;
                                 let bound=match r.shape.tensor {Some(t)=>nurbs_core::surface_shape_operator::absolute_spectral_bounds(t)?,None=>None};
-                                if let Some(k)=bound {if k[0]>worst {worst=k[0];witness=uv;}} else {unresolved+=1;}
-                            }}
-                            println!("candidate handle_mm={handle} stage=fair_cap_witness relaxation={relaxation} patch={i} lower={worst} uv={witness:?} exceeds={} unresolved_points={unresolved} whole_patch_proven=false",worst>10.);
+                                if let Some(k) = bound {
+                                    if k[0] > worst {
+                                        worst = k[0];
+                                        witness = uv;
+                                    }
+                                } else {
+                                    unresolved += 1;
+                                }
+                            }
                         }
-                        for (i,pair) in patches.windows(2).enumerate() {
-                            let p=nurbs_core::surface_g2_pcurves::inspect_original_patch_pair(&pair[0],&pair[1],1e-5,1e-4,6000)?;
-                            println!("candidate handle_mm={handle} stage=fair_join relaxation={relaxation} seam={i} decision={:?} normal={:?} tensor={:?} regular={} cells={} pending={}",p.decision,p.normal,p.tensor,p.regularity_proven,p.cells,p.pending);
+                        println!(
+                            "candidate handle_mm={handle} stage=reconciled_cap_witness patch={i} lower={worst} uv={witness:?} exceeds={} unresolved_points={unresolved} whole_patch_proven=false",
+                            worst > 10.
+                        );
+                    }
+                    for (i, pair) in patches.windows(2).enumerate() {
+                        let p = nurbs_core::surface_g2_pcurves::inspect_original_patch_pair(
+                            &pair[0], &pair[1], 1e-5, 1e-4, 6000,
+                        )?;
+                        println!(
+                            "candidate handle_mm={handle} stage=reconciled_join seam={i} decision={:?} normal={:?} tensor={:?} regular={} cells={} pending={}",
+                            p.decision, p.normal, p.tensor, p.regularity_proven, p.cells, p.pending
+                        );
+                    }
+                }
+            }
+        }
+        if quartic && !network_only {
+            for relaxation in [0., 0.25, 0.5, 0.75, 1.] {
+                match c.propose_fair_patches(1000000, relaxation) {
+                    Err(e) => println!(
+                        "candidate handle_mm={handle} stage=fair relaxation={relaxation} refused={e:?}"
+                    ),
+                    Ok(patches) => {
+                        println!(
+                            "candidate handle_mm={handle} stage=fair relaxation={relaxation} patches={} admitted=false",
+                            patches.len()
+                        );
+                        for (i, s) in patches.iter().enumerate() {
+                            let a = s.knots_u[s.degree_u];
+                            let b = s.knots_u[s.control_points.len()];
+                            let mut worst = 0f64;
+                            let mut witness = [0.; 2];
+                            let mut unresolved = 0;
+                            for u in [0.25, 0.5, 0.75] {
+                                for v in [0.25, 0.5, 0.75] {
+                                    let uv = [a + (b - a) * u, v];
+                                    let r = nurbs_core::surface_shape_operator::rectangle_bounds(
+                                        s,
+                                        [[uv[0]; 2], [uv[1]; 2]],
+                                        8,
+                                    )?;
+                                    let bound=match r.shape.tensor {Some(t)=>nurbs_core::surface_shape_operator::absolute_spectral_bounds(t)?,None=>None};
+                                    if let Some(k) = bound {
+                                        if k[0] > worst {
+                                            worst = k[0];
+                                            witness = uv;
+                                        }
+                                    } else {
+                                        unresolved += 1;
+                                    }
+                                }
+                            }
+                            println!(
+                                "candidate handle_mm={handle} stage=fair_cap_witness relaxation={relaxation} patch={i} lower={worst} uv={witness:?} exceeds={} unresolved_points={unresolved} whole_patch_proven=false",
+                                worst > 10.
+                            );
+                        }
+                        for (i, pair) in patches.windows(2).enumerate() {
+                            let p = nurbs_core::surface_g2_pcurves::inspect_original_patch_pair(
+                                &pair[0], &pair[1], 1e-5, 1e-4, 6000,
+                            )?;
+                            println!(
+                                "candidate handle_mm={handle} stage=fair_join relaxation={relaxation} seam={i} decision={:?} normal={:?} tensor={:?} regular={} cells={} pending={}",
+                                p.decision,
+                                p.normal,
+                                p.tensor,
+                                p.regularity_proven,
+                                p.cells,
+                                p.pending
+                            );
                         }
                     }
                 }
             }
         }
         if quartic && !network_only {
-            for relaxation in [0.,0.25,0.5,0.75,1.] {
-                match c.propose_bivariate_patches(1000000,relaxation) {
-                    Err(e)=>println!("candidate handle_mm={handle} stage=bivariate relaxation={relaxation} refused={e:?}"),
-                    Ok(patches)=>{
-                        println!("candidate handle_mm={handle} stage=bivariate relaxation={relaxation} patches={} admitted=false",patches.len());
-                        for (i,s) in patches.iter().enumerate() {
-                            let a=s.knots_u[s.degree_u];let b=s.knots_u[s.control_points.len()];
-                            let mut worst=0f64;let mut witness=[0.;2];let mut unresolved=0;
-                            for u in [0.25,0.5,0.75] {for v in [0.25,0.5,0.75] {
-                                let uv=[a+(b-a)*u,v];
-                                let r=nurbs_core::surface_shape_operator::rectangle_bounds(s,[[uv[0];2],[uv[1];2]],8)?;
-                                let bound=match r.shape.tensor {Some(t)=>nurbs_core::surface_shape_operator::absolute_spectral_bounds(t)?,None=>None};
-                                if let Some(k)=bound {if k[0]>worst {worst=k[0];witness=uv;}} else {unresolved+=1;}
-                            }}
-                            println!("candidate handle_mm={handle} stage=bivariate_cap_witness relaxation={relaxation} patch={i} lower={worst} uv={witness:?} exceeds={} unresolved_points={unresolved} whole_patch_proven=false",worst>10.);
+            for relaxation in [0., 0.25, 0.5, 0.75, 1.] {
+                match c.propose_bivariate_patches(1000000, relaxation) {
+                    Err(e) => println!(
+                        "candidate handle_mm={handle} stage=bivariate relaxation={relaxation} refused={e:?}"
+                    ),
+                    Ok(patches) => {
+                        println!(
+                            "candidate handle_mm={handle} stage=bivariate relaxation={relaxation} patches={} admitted=false",
+                            patches.len()
+                        );
+                        for (i, s) in patches.iter().enumerate() {
+                            let a = s.knots_u[s.degree_u];
+                            let b = s.knots_u[s.control_points.len()];
+                            let mut worst = 0f64;
+                            let mut witness = [0.; 2];
+                            let mut unresolved = 0;
+                            for u in [0.25, 0.5, 0.75] {
+                                for v in [0.25, 0.5, 0.75] {
+                                    let uv = [a + (b - a) * u, v];
+                                    let r = nurbs_core::surface_shape_operator::rectangle_bounds(
+                                        s,
+                                        [[uv[0]; 2], [uv[1]; 2]],
+                                        8,
+                                    )?;
+                                    let bound=match r.shape.tensor {Some(t)=>nurbs_core::surface_shape_operator::absolute_spectral_bounds(t)?,None=>None};
+                                    if let Some(k) = bound {
+                                        if k[0] > worst {
+                                            worst = k[0];
+                                            witness = uv;
+                                        }
+                                    } else {
+                                        unresolved += 1;
+                                    }
+                                }
+                            }
+                            println!(
+                                "candidate handle_mm={handle} stage=bivariate_cap_witness relaxation={relaxation} patch={i} lower={worst} uv={witness:?} exceeds={} unresolved_points={unresolved} whole_patch_proven=false",
+                                worst > 10.
+                            );
                         }
-                        for (i,pair) in patches.windows(2).enumerate() {
-                            let p=nurbs_core::surface_g2_pcurves::inspect_original_patch_pair(&pair[0],&pair[1],1e-5,1e-4,6000)?;
-                            println!("candidate handle_mm={handle} stage=bivariate_join relaxation={relaxation} seam={i} decision={:?} normal={:?} tensor={:?} regular={} cells={} pending={}",p.decision,p.normal,p.tensor,p.regularity_proven,p.cells,p.pending);
+                        for (i, pair) in patches.windows(2).enumerate() {
+                            let p = nurbs_core::surface_g2_pcurves::inspect_original_patch_pair(
+                                &pair[0], &pair[1], 1e-5, 1e-4, 6000,
+                            )?;
+                            println!(
+                                "candidate handle_mm={handle} stage=bivariate_join relaxation={relaxation} seam={i} decision={:?} normal={:?} tensor={:?} regular={} cells={} pending={}",
+                                p.decision,
+                                p.normal,
+                                p.tensor,
+                                p.regularity_proven,
+                                p.cells,
+                                p.pending
+                            );
                         }
                     }
                 }
             }
         }
         if quartic && !network_only {
-            for sweeps in [0,2,4,6] {
-                println!("candidate handle_mm={handle} stage=curvature_search sweeps={sweeps} state=start evaluations_limit={}",if sweeps==0 {0} else {50000});
-                let candidate=if sweeps==0 {c.propose_bivariate_patches(1000000,1.)} else {c.propose_curvature_search_patches(1000000,50000,sweeps)};
+            for sweeps in [0, 2, 4, 6] {
+                println!(
+                    "candidate handle_mm={handle} stage=curvature_search sweeps={sweeps} state=start evaluations_limit={}",
+                    if sweeps == 0 { 0 } else { 50000 }
+                );
+                let candidate = if sweeps == 0 {
+                    c.propose_bivariate_patches(1000000, 1.)
+                } else {
+                    c.propose_curvature_search_patches(1000000, 50000, sweeps)
+                };
                 match candidate {
-                    Err(e)=>println!("candidate handle_mm={handle} stage=curvature_search sweeps={sweeps} refused={e:?}"),
-                    Ok(patches)=>{
-                        println!("candidate handle_mm={handle} stage=curvature_search sweeps={sweeps} patches={} admitted=false",patches.len());
-                        for (i,s) in patches.iter().enumerate() {
-                            let a=s.knots_u[s.degree_u];let b=s.knots_u[s.control_points.len()];
-                            let mut worst=0f64;let mut witness=[0.;2];let mut unresolved=0;
+                    Err(e) => println!(
+                        "candidate handle_mm={handle} stage=curvature_search sweeps={sweeps} refused={e:?}"
+                    ),
+                    Ok(patches) => {
+                        println!(
+                            "candidate handle_mm={handle} stage=curvature_search sweeps={sweeps} patches={} admitted=false",
+                            patches.len()
+                        );
+                        for (i, s) in patches.iter().enumerate() {
+                            let a = s.knots_u[s.degree_u];
+                            let b = s.knots_u[s.control_points.len()];
+                            let mut worst = 0f64;
+                            let mut witness = [0.; 2];
+                            let mut unresolved = 0;
                             // Independent outward bounds, not the approximate
                             // score used inside the proposal search.
-                            for u in [0.125,0.25,0.5,0.75,0.875] {for v in [0.125,0.25,0.5,0.75,0.875] {
-                                let uv=[a+(b-a)*u,v];
-                                let r=nurbs_core::surface_shape_operator::rectangle_bounds(s,[[uv[0];2],[uv[1];2]],8)?;
-                                let bound=match r.shape.tensor {Some(t)=>nurbs_core::surface_shape_operator::absolute_spectral_bounds(t)?,None=>None};
-                                if let Some(k)=bound {if k[0]>worst {worst=k[0];witness=uv;}} else {unresolved+=1;}
-                            }}
-                            println!("candidate handle_mm={handle} stage=search_cap_witness sweeps={sweeps} patch={i} lower={worst} uv={witness:?} exceeds={} unresolved_points={unresolved} whole_patch_proven=false",worst>10.);
-                        }
-                        for (i,pair) in patches.windows(2).enumerate() {
-                            let p=nurbs_core::surface_g2_pcurves::inspect_original_patch_pair(&pair[0],&pair[1],1e-5,1e-4,6000)?;
-                            println!("candidate handle_mm={handle} stage=search_join sweeps={sweeps} seam={i} decision={:?} normal={:?} tensor={:?} regular={} cells={} pending={}",p.decision,p.normal,p.tensor,p.regularity_proven,p.cells,p.pending);
-                            if sweeps==6 {
-                                for (side,s) in pair.iter().enumerate() {
-                                    let u=if side==0 {s.knots_u[s.control_points.len()]} else {s.knots_u[s.degree_u]};
-                                    let mut worst=0f64;let mut at=0.;let mut unresolved=0;
-                                    for v in [0.,0.125,0.25,0.5,0.75,0.875,1.] {
-                                        let r=nurbs_core::surface_shape_operator::rectangle_bounds(s,[[u;2],[v;2]],8)?;
-                                        let k=match r.shape.tensor {Some(t)=>nurbs_core::surface_shape_operator::absolute_spectral_bounds(t)?,None=>None};
-                                        if let Some(k)=k {if k[0]>worst {worst=k[0];at=v;}} else {unresolved+=1;}
+                            for u in [0.125, 0.25, 0.5, 0.75, 0.875] {
+                                for v in [0.125, 0.25, 0.5, 0.75, 0.875] {
+                                    let uv = [a + (b - a) * u, v];
+                                    let r = nurbs_core::surface_shape_operator::rectangle_bounds(
+                                        s,
+                                        [[uv[0]; 2], [uv[1]; 2]],
+                                        8,
+                                    )?;
+                                    let bound=match r.shape.tensor {Some(t)=>nurbs_core::surface_shape_operator::absolute_spectral_bounds(t)?,None=>None};
+                                    if let Some(k) = bound {
+                                        if k[0] > worst {
+                                            worst = k[0];
+                                            witness = uv;
+                                        }
+                                    } else {
+                                        unresolved += 1;
                                     }
-                                    println!("candidate handle_mm={handle} stage=search_seam_cap_witness seam={i} side={side} lower={worst} uv={:?} exceeds={} unresolved_points={unresolved} whole_seam_cap_proven=false",[u,at],worst>10.);
+                                }
+                            }
+                            println!(
+                                "candidate handle_mm={handle} stage=search_cap_witness sweeps={sweeps} patch={i} lower={worst} uv={witness:?} exceeds={} unresolved_points={unresolved} whole_patch_proven=false",
+                                worst > 10.
+                            );
+                        }
+                        for (i, pair) in patches.windows(2).enumerate() {
+                            let p = nurbs_core::surface_g2_pcurves::inspect_original_patch_pair(
+                                &pair[0], &pair[1], 1e-5, 1e-4, 6000,
+                            )?;
+                            println!(
+                                "candidate handle_mm={handle} stage=search_join sweeps={sweeps} seam={i} decision={:?} normal={:?} tensor={:?} regular={} cells={} pending={}",
+                                p.decision,
+                                p.normal,
+                                p.tensor,
+                                p.regularity_proven,
+                                p.cells,
+                                p.pending
+                            );
+                            if sweeps == 6 {
+                                for (side, s) in pair.iter().enumerate() {
+                                    let u = if side == 0 {
+                                        s.knots_u[s.control_points.len()]
+                                    } else {
+                                        s.knots_u[s.degree_u]
+                                    };
+                                    let mut worst = 0f64;
+                                    let mut at = 0.;
+                                    let mut unresolved = 0;
+                                    for v in [0., 0.125, 0.25, 0.5, 0.75, 0.875, 1.] {
+                                        let r =
+                                            nurbs_core::surface_shape_operator::rectangle_bounds(
+                                                s,
+                                                [[u; 2], [v; 2]],
+                                                8,
+                                            )?;
+                                        let k=match r.shape.tensor {Some(t)=>nurbs_core::surface_shape_operator::absolute_spectral_bounds(t)?,None=>None};
+                                        if let Some(k) = k {
+                                            if k[0] > worst {
+                                                worst = k[0];
+                                                at = v;
+                                            }
+                                        } else {
+                                            unresolved += 1;
+                                        }
+                                    }
+                                    println!(
+                                        "candidate handle_mm={handle} stage=search_seam_cap_witness seam={i} side={side} lower={worst} uv={:?} exceeds={} unresolved_points={unresolved} whole_seam_cap_proven=false",
+                                        [u, at],
+                                        worst > 10.
+                                    );
                                 }
                             }
                         }
@@ -545,12 +808,23 @@ fn main() -> Result<()> {
             }
         }
         if quartic {
-            for sweeps in if degree9 {vec![3]} else {vec![2,4,6]} {
-                println!("candidate handle_mm={handle} stage=joint_seam_search sweeps={sweeps} state=start");
-                match if degree9 {c.propose_joint_seam_degree9_patches(1000000,95000,sweeps)} else {c.propose_joint_seam_patches(1000000,95000,sweeps)} {
-                    Err(e)=>println!("candidate handle_mm={handle} stage=joint_seam_search sweeps={sweeps} refused={e:?}"),
-                    Ok(patches)=>{
-                        println!("candidate handle_mm={handle} stage=joint_seam_search sweeps={sweeps} patches={} admitted=false",patches.len());
+            for sweeps in if degree9 { vec![3] } else { vec![2, 4, 6] } {
+                println!(
+                    "candidate handle_mm={handle} stage=joint_seam_search sweeps={sweeps} state=start"
+                );
+                match if degree9 {
+                    c.propose_joint_seam_degree9_patches(1000000, 95000, sweeps)
+                } else {
+                    c.propose_joint_seam_patches(1000000, 95000, sweeps)
+                } {
+                    Err(e) => println!(
+                        "candidate handle_mm={handle} stage=joint_seam_search sweeps={sweeps} refused={e:?}"
+                    ),
+                    Ok(patches) => {
+                        println!(
+                            "candidate handle_mm={handle} stage=joint_seam_search sweeps={sweeps} patches={} admitted=false",
+                            patches.len()
+                        );
                         let patches = if peak_sweeps == 0 {
                             patches
                         } else {
@@ -560,21 +834,32 @@ fn main() -> Result<()> {
                             patches
                         } else {
                             let seams = [2, 3];
-                            let refined = c.refine_joint_curvature_peaks(&patches, &seams, joint_peak_sweeps)?;
+                            let refined = c.refine_joint_curvature_peaks(
+                                &patches,
+                                &seams,
+                                joint_peak_sweeps,
+                            )?;
                             for seam in seams {
                                 let before = &patches[seam];
                                 let after = &refined[seam];
                                 let last = before.degree_u;
-                                println!("candidate handle_mm={handle} stage=joint_peak_refinement seam={seam} root_changed={} jet_rows_changed={}",
+                                println!(
+                                    "candidate handle_mm={handle} stage=joint_peak_refinement seam={seam} root_changed={} jet_rows_changed={}",
                                     before.control_points[last] != after.control_points[last],
-                                    before.control_points[last-2..last] != after.control_points[last-2..last]);
+                                    before.control_points[last - 2..last]
+                                        != after.control_points[last - 2..last]
+                                );
                             }
                             refined
                         };
                         let patches = if post_peak_sweeps == 0 {
                             patches
                         } else {
-                            c.refine_coordinated_curvature(&patches, post_peak_sweeps, post_degree_v)?
+                            c.refine_coordinated_curvature(
+                                &patches,
+                                post_peak_sweeps,
+                                post_degree_v,
+                            )?
                         };
                         let mut patches = patches;
                         let mut remaining = window_sweeps;
@@ -584,21 +869,61 @@ fn main() -> Result<()> {
                             remaining -= sweeps;
                         }
                         if degree9 {
-                            match c.sew_network_candidate(&patches,r::CornerSewLimits {cells:100000,exact_work:1000000,trim_pairs:10000,domain_cells:100000}) {
-                                Ok(body)=>{
-                                    println!("candidate handle_mm={handle} stage=network_body faces={} edges={} vertices={} bodies={} closed={} cells={} final_g2_seams={} trims_valid={} solid_admitted=false",body.model().faces.len(),body.model().edges.len(),body.model().vertices.len(),body.model().bodies.len(),body.model().shells[0].closed,body.cells,body.final_jets().len(),body.trims().all_valid);
-                                    for (i,r) in body.final_jets().iter().enumerate() {println!("candidate handle_mm={handle} stage=network_body_g2 seam={i} decision={:?} normal={:?} tensor={:?} regular={} pending={}",r.decision,r.normal,r.tensor,r.regularity_proven,r.pending);}
+                            match c.sew_network_candidate(
+                                &patches,
+                                r::CornerSewLimits {
+                                    cells: 100000,
+                                    exact_work: 1000000,
+                                    trim_pairs: 10000,
+                                    domain_cells: 100000,
+                                },
+                            ) {
+                                Ok(body) => {
+                                    println!(
+                                        "candidate handle_mm={handle} stage=network_body faces={} edges={} vertices={} bodies={} closed={} cells={} final_g2_seams={} trims_valid={} solid_admitted=false",
+                                        body.model().faces.len(),
+                                        body.model().edges.len(),
+                                        body.model().vertices.len(),
+                                        body.model().bodies.len(),
+                                        body.model().shells[0].closed,
+                                        body.cells,
+                                        body.final_jets().len(),
+                                        body.trims().all_valid
+                                    );
+                                    for (i, r) in body.final_jets().iter().enumerate() {
+                                        println!(
+                                            "candidate handle_mm={handle} stage=network_body_g2 seam={i} decision={:?} normal={:?} tensor={:?} regular={} pending={}",
+                                            r.decision,
+                                            r.normal,
+                                            r.tensor,
+                                            r.regularity_proven,
+                                            r.pending
+                                        );
+                                    }
                                     for (i, pair) in body.central_faces().windows(2).enumerate() {
                                         let faces = &body.model().faces;
                                         let proof = nurbs_core::surface_g2_pcurves::inspect_original_patch_pair(
                                             &faces[pair[0]].surface, &faces[pair[1]].surface,
                                             1e-5, 1e-4, 6000,
                                         )?;
-                                        println!("candidate handle_mm={handle} stage=network_body_internal_g2 seam={i} decision={:?} normal={:?} tensor={:?} regular={} pending={}", proof.decision, proof.normal, proof.tensor, proof.regularity_proven, proof.pending);
+                                        println!(
+                                            "candidate handle_mm={handle} stage=network_body_internal_g2 seam={i} decision={:?} normal={:?} tensor={:?} regular={} pending={}",
+                                            proof.decision,
+                                            proof.normal,
+                                            proof.tensor,
+                                            proof.regularity_proven,
+                                            proof.pending
+                                        );
                                         if window_sweeps > 0 && [2, 3].contains(&i) {
                                             use nurbs_core::analysis::surface_boundary::Boundary;
-                                            let left = seam_curvature_upper(&faces[pair[0]].surface, Boundary::UMax)?;
-                                            let right = seam_curvature_upper(&faces[pair[1]].surface, Boundary::UMin)?;
+                                            let left = seam_curvature_upper(
+                                                &faces[pair[0]].surface,
+                                                Boundary::UMax,
+                                            )?;
+                                            let right = seam_curvature_upper(
+                                                &faces[pair[1]].surface,
+                                                Boundary::UMin,
+                                            )?;
                                             // The paired G2 report bounds the Frobenius norm of
                                             // the world shape-operator difference. Its upper bound
                                             // also bounds the spectral norm, so transfer a direct
@@ -613,85 +938,222 @@ fn main() -> Result<()> {
                                             } else {
                                                 None
                                             };
-                                            println!("candidate handle_mm={handle} stage=network_seam_interval_cap seam={i} left_upper={left:?} right_upper={right:?} both_upper={both:?}");
+                                            println!(
+                                                "candidate handle_mm={handle} stage=network_seam_interval_cap seam={i} left_upper={left:?} right_upper={right:?} both_upper={both:?}"
+                                            );
                                         }
                                     }
                                     probe_central_curvature(&body, handle)?;
-                                    let audit = body.inspect_one_sided_curvature(1e-8, face_curvature::Limits {
-                                        cells: field_cells,
-                                        domain_cells: field_cells * 20,
-                                        shape_cells: field_cells * 20,
-                                    })?;
+                                    let audit = body.inspect_one_sided_curvature(
+                                        1e-8,
+                                        face_curvature::Limits {
+                                            cells: field_cells,
+                                            domain_cells: field_cells * 20,
+                                            shape_cells: field_cells * 20,
+                                        },
+                                    )?;
                                     for face in &audit.faces {
                                         let report = &face.report;
-                                        println!("candidate handle_mm={handle} stage=network_body_face_cap face={} decision={:?} upper={:?} witness={:?} uv={:?} reason={}", face.face, report.decision, report.absolute_curvature_upper, report.witness_curvature, report.witness_uv, report.reason);
+                                        println!(
+                                            "candidate handle_mm={handle} stage=network_body_face_cap face={} decision={:?} upper={:?} witness={:?} uv={:?} reason={}",
+                                            face.face,
+                                            report.decision,
+                                            report.absolute_curvature_upper,
+                                            report.witness_curvature,
+                                            report.witness_uv,
+                                            report.reason
+                                        );
                                     }
-                                    println!("candidate handle_mm={handle} stage=network_body_cap one_sided=true complete={} within={} examined_faces={} next_face={:?}", audit.complete, audit.within_limit, audit.faces.len(), audit.next_face);
-                                },
-                                Err(e)=>println!("candidate handle_mm={handle} stage=network_body refused={e:?}"),
+                                    println!(
+                                        "candidate handle_mm={handle} stage=network_body_cap one_sided=true complete={} within={} examined_faces={} next_face={:?}",
+                                        audit.complete,
+                                        audit.within_limit,
+                                        audit.faces.len(),
+                                        audit.next_face
+                                    );
+                                }
+                                Err(e) => println!(
+                                    "candidate handle_mm={handle} stage=network_body refused={e:?}"
+                                ),
                             }
                             if network_only && joint_peak_sweeps == 0 {
                                 continue;
                             }
                             if !network_only {
-                                match c.assemble_open_network(&patches,100000,1000000) {
-                                    Ok(shell)=>{
-                                        println!("candidate handle_mm={handle} stage=open_network faces={} edges={} vertices={} internal_edges={} bindings={} bodies={} closed={} cells={}",shell.model().faces.len(),shell.model().edges.len(),shell.model().vertices.len(),shell.shared_edges().len(),shell.support_binding_proposals().len(),shell.model().bodies.len(),shell.model().shells[0].closed,shell.cells);
+                                match c.assemble_open_network(&patches, 100000, 1000000) {
+                                    Ok(shell) => {
+                                        println!(
+                                            "candidate handle_mm={handle} stage=open_network faces={} edges={} vertices={} internal_edges={} bindings={} bodies={} closed={} cells={}",
+                                            shell.model().faces.len(),
+                                            shell.model().edges.len(),
+                                            shell.model().vertices.len(),
+                                            shell.shared_edges().len(),
+                                            shell.support_binding_proposals().len(),
+                                            shell.model().bodies.len(),
+                                            shell.model().shells[0].closed,
+                                            shell.cells
+                                        );
                                         for binding in shell.support_binding_proposals() {
-                                            let proof=nurbs_core::curve_surface_agreement::verify(&shell.model().edges[binding.edge].curve,&binding.pcurve,&binding.support,false,1e-7,10000)?;
-                                            println!("candidate handle_mm={handle} stage=network_support_binding boundary={} patch={} edge={} status={:?} cells={} witness={:?} distance={:?}",binding.boundary,binding.patch,binding.edge,proof.status,proof.cells,proof.witness,proof.witness_distance);
+                                            let proof =
+                                                nurbs_core::curve_surface_agreement::verify(
+                                                    &shell.model().edges[binding.edge].curve,
+                                                    &binding.pcurve,
+                                                    &binding.support,
+                                                    false,
+                                                    1e-7,
+                                                    10000,
+                                                )?;
+                                            println!(
+                                                "candidate handle_mm={handle} stage=network_support_binding boundary={} patch={} edge={} status={:?} cells={} witness={:?} distance={:?}",
+                                                binding.boundary,
+                                                binding.patch,
+                                                binding.edge,
+                                                proof.status,
+                                                proof.cells,
+                                                proof.witness,
+                                                proof.witness_distance
+                                            );
                                         }
-                                    },
-                                    Err(e)=>println!("candidate handle_mm={handle} stage=open_network refused={e:?}"),
+                                    }
+                                    Err(e) => println!(
+                                        "candidate handle_mm={handle} stage=open_network refused={e:?}"
+                                    ),
                                 }
-                                for r in c.inspect_network_exterior_support_jets(&patches,100000,1000000)? {
+                                for r in c.inspect_network_exterior_support_jets(
+                                    &patches, 100000, 1000000,
+                                )? {
                                     match r.report {
-                                        Err(e)=>println!("candidate handle_mm={handle} stage=network_support boundary={} patch={} refused={e:?}",r.boundary,r.patch),
-                                        Ok(p)=>println!("candidate handle_mm={handle} stage=network_support boundary={} patch={} clock={:?} position={} decision={:?} regular={} normal={:?} tensor={:?} cells={} pending={} profile_unresolved={} source_unresolved={}",r.boundary,r.patch,r.parameter,p.positions.proven,p.decision,p.regularity_proven,p.normal,p.tensor,p.cells,p.pending,p.profile_unresolved_queries,p.source_unresolved_queries),
+                                        Err(e) => println!(
+                                            "candidate handle_mm={handle} stage=network_support boundary={} patch={} refused={e:?}",
+                                            r.boundary, r.patch
+                                        ),
+                                        Ok(p) => println!(
+                                            "candidate handle_mm={handle} stage=network_support boundary={} patch={} clock={:?} position={} decision={:?} regular={} normal={:?} tensor={:?} cells={} pending={} profile_unresolved={} source_unresolved={}",
+                                            r.boundary,
+                                            r.patch,
+                                            r.parameter,
+                                            p.positions.proven,
+                                            p.decision,
+                                            p.regularity_proven,
+                                            p.normal,
+                                            p.tensor,
+                                            p.cells,
+                                            p.pending,
+                                            p.profile_unresolved_queries,
+                                            p.source_unresolved_queries
+                                        ),
                                     }
                                 }
-                                match c.inspect_network_exterior_jets(&patches,100000,1000000) {
-                                    Err(e)=>println!("candidate handle_mm={handle} stage=network_exterior refused={e:?}"),
-                                    Ok(reports)=>for r in reports {
-                                        println!("candidate handle_mm={handle} stage=network_exterior boundary={} patch={} clock={:?} position={} shape={:?}",r.boundary,r.patch,r.parameter,r.report.positions.proven,r.report.geometric);
-                                        for (side,p) in r.report.positions.sides.iter().enumerate() {
-                                            println!("candidate handle_mm={handle} stage=network_position boundary={} patch={} side={side} exact={:?} interval={:?}",r.boundary,r.patch,p.exact,p.interval);
+                                match c.inspect_network_exterior_jets(&patches, 100000, 1000000) {
+                                    Err(e) => println!(
+                                        "candidate handle_mm={handle} stage=network_exterior refused={e:?}"
+                                    ),
+                                    Ok(reports) => {
+                                        for r in reports {
+                                            println!(
+                                                "candidate handle_mm={handle} stage=network_exterior boundary={} patch={} clock={:?} position={} shape={:?}",
+                                                r.boundary,
+                                                r.patch,
+                                                r.parameter,
+                                                r.report.positions.proven,
+                                                r.report.geometric
+                                            );
+                                            for (side, p) in
+                                                r.report.positions.sides.iter().enumerate()
+                                            {
+                                                println!(
+                                                    "candidate handle_mm={handle} stage=network_position boundary={} patch={} side={side} exact={:?} interval={:?}",
+                                                    r.boundary, r.patch, p.exact, p.interval
+                                                );
+                                            }
                                         }
-
                                     }
                                 }
                             }
                         }
 
-                        for (i,s) in patches.iter().enumerate() {
-                            let a=s.knots_u[s.degree_u];let b=s.knots_u[s.control_points.len()];
-                            let mut worst=0f64;let mut witness=[0.;2];let mut unresolved=0;
-                            for u in [0.125,0.25,0.5,0.75,0.875] {for v in [0.125,0.25,0.5,0.75,0.875] {
-                                let uv=[a+(b-a)*u,v];
-                                let r=nurbs_core::surface_shape_operator::rectangle_bounds(s,[[uv[0];2],[uv[1];2]],8)?;
-                                let bound=match r.shape.tensor {Some(t)=>nurbs_core::surface_shape_operator::absolute_spectral_bounds(t)?,None=>None};
-                                if let Some(k)=bound {if k[0]>worst {worst=k[0];witness=uv;}} else {unresolved+=1;}
-                            }}
-                            println!("candidate handle_mm={handle} stage=joint_cap_witness sweeps={sweeps} patch={i} lower={worst} uv={witness:?} exceeds={} unresolved_points={unresolved} whole_patch_proven=false",worst>10.);
-                        }
-                        for (i,pair) in patches.windows(2).enumerate() {
-                            let p=nurbs_core::surface_g2_pcurves::inspect_original_patch_pair(&pair[0],&pair[1],1e-5,1e-4,6000)?;
-                            println!("candidate handle_mm={handle} stage=joint_join sweeps={sweeps} seam={i} decision={:?} normal={:?} tensor={:?} regular={} cells={} pending={}",p.decision,p.normal,p.tensor,p.regularity_proven,p.cells,p.pending);
-                            if sweeps==6 || degree9 {for (side,s) in pair.iter().enumerate() {
-                                let u=if side==0 {s.knots_u[s.control_points.len()]} else {s.knots_u[s.degree_u]};
-                                let mut worst=0f64;let mut at=0.;let mut unresolved=0;
-                                let samples: Vec<_> = if joint_peak_sweeps > 0 {
-                                    (0..=32).map(|j| j as f64 / 32.).collect()
-                                } else {
-                                    vec![0., 0.125, 0.25, 0.5, 0.75, 0.875, 1.]
-                                };
-                                for v in samples {
-                                    let r=nurbs_core::surface_shape_operator::rectangle_bounds(s,[[u;2],[v;2]],8)?;
-                                    let k=match r.shape.tensor {Some(t)=>nurbs_core::surface_shape_operator::absolute_spectral_bounds(t)?,None=>None};
-                                    if let Some(k)=k {if k[0]>worst {worst=k[0];at=v;}} else {unresolved+=1;}
+                        for (i, s) in patches.iter().enumerate() {
+                            let a = s.knots_u[s.degree_u];
+                            let b = s.knots_u[s.control_points.len()];
+                            let mut worst = 0f64;
+                            let mut witness = [0.; 2];
+                            let mut unresolved = 0;
+                            for u in [0.125, 0.25, 0.5, 0.75, 0.875] {
+                                for v in [0.125, 0.25, 0.5, 0.75, 0.875] {
+                                    let uv = [a + (b - a) * u, v];
+                                    let r = nurbs_core::surface_shape_operator::rectangle_bounds(
+                                        s,
+                                        [[uv[0]; 2], [uv[1]; 2]],
+                                        8,
+                                    )?;
+                                    let bound=match r.shape.tensor {Some(t)=>nurbs_core::surface_shape_operator::absolute_spectral_bounds(t)?,None=>None};
+                                    if let Some(k) = bound {
+                                        if k[0] > worst {
+                                            worst = k[0];
+                                            witness = uv;
+                                        }
+                                    } else {
+                                        unresolved += 1;
+                                    }
                                 }
-                                println!("candidate handle_mm={handle} stage=joint_seam_cap_witness seam={i} side={side} lower={worst} uv={:?} exceeds={} unresolved_points={unresolved} whole_seam_cap_proven=false",[u,at],worst>10.);
-                            }}
+                            }
+                            println!(
+                                "candidate handle_mm={handle} stage=joint_cap_witness sweeps={sweeps} patch={i} lower={worst} uv={witness:?} exceeds={} unresolved_points={unresolved} whole_patch_proven=false",
+                                worst > 10.
+                            );
+                        }
+                        for (i, pair) in patches.windows(2).enumerate() {
+                            let p = nurbs_core::surface_g2_pcurves::inspect_original_patch_pair(
+                                &pair[0], &pair[1], 1e-5, 1e-4, 6000,
+                            )?;
+                            println!(
+                                "candidate handle_mm={handle} stage=joint_join sweeps={sweeps} seam={i} decision={:?} normal={:?} tensor={:?} regular={} cells={} pending={}",
+                                p.decision,
+                                p.normal,
+                                p.tensor,
+                                p.regularity_proven,
+                                p.cells,
+                                p.pending
+                            );
+                            if sweeps == 6 || degree9 {
+                                for (side, s) in pair.iter().enumerate() {
+                                    let u = if side == 0 {
+                                        s.knots_u[s.control_points.len()]
+                                    } else {
+                                        s.knots_u[s.degree_u]
+                                    };
+                                    let mut worst = 0f64;
+                                    let mut at = 0.;
+                                    let mut unresolved = 0;
+                                    let samples: Vec<_> = if joint_peak_sweeps > 0 {
+                                        (0..=32).map(|j| j as f64 / 32.).collect()
+                                    } else {
+                                        vec![0., 0.125, 0.25, 0.5, 0.75, 0.875, 1.]
+                                    };
+                                    for v in samples {
+                                        let r =
+                                            nurbs_core::surface_shape_operator::rectangle_bounds(
+                                                s,
+                                                [[u; 2], [v; 2]],
+                                                8,
+                                            )?;
+                                        let k=match r.shape.tensor {Some(t)=>nurbs_core::surface_shape_operator::absolute_spectral_bounds(t)?,None=>None};
+                                        if let Some(k) = k {
+                                            if k[0] > worst {
+                                                worst = k[0];
+                                                at = v;
+                                            }
+                                        } else {
+                                            unresolved += 1;
+                                        }
+                                    }
+                                    println!(
+                                        "candidate handle_mm={handle} stage=joint_seam_cap_witness seam={i} side={side} lower={worst} uv={:?} exceeds={} unresolved_points={unresolved} whole_seam_cap_proven=false",
+                                        [u, at],
+                                        worst > 10.
+                                    );
+                                }
+                            }
                         }
                     }
                 }
@@ -702,14 +1164,24 @@ fn main() -> Result<()> {
         }
         if bounded {
             for (knot, raw) in c.inspect_internal_span_joins(6000)? {
-                let geometric = nurbs_core::surface_g2_pcurves::inspect_original_geometric_span_join(
-                    c.surface(), knot, 1e-5, 1e-4, 6000,
-                )?;
+                let geometric =
+                    nurbs_core::surface_g2_pcurves::inspect_original_geometric_span_join(
+                        c.surface(),
+                        knot,
+                        1e-5,
+                        1e-4,
+                        6000,
+                    )?;
                 println!(
                     "candidate handle_mm={handle} stage=internal knot={knot} raw={:?} geometric={:?} regular={} normal={:?} tensor={:?} cells={} pending={} clocks={:?}",
-                    raw.decision, geometric.decision, geometric.regularity_proven,
-                    geometric.normal, geometric.tensor, geometric.cells,
-                    geometric.pending, geometric.cross_scales
+                    raw.decision,
+                    geometric.decision,
+                    geometric.regularity_proven,
+                    geometric.normal,
+                    geometric.tensor,
+                    geometric.cells,
+                    geometric.pending,
+                    geometric.cross_scales
                 );
             }
         }

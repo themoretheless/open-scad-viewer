@@ -46,14 +46,18 @@ pub(crate) fn subdivide_and_sew_linear_rims(
         let b = model.vertices[edge.vertices[1]].point;
         let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         let dd = d.iter().map(|v| v * v).sum::<f64>();
-        if dd <= model.tolerance_mm.powi(2) { continue; }
+        if dd <= model.tolerance_mm.powi(2) {
+            continue;
+        }
         for vertex in new_vertex_start..model.vertices.len() {
             if alias[vertex] != vertex {
                 continue;
             }
             let p = model.vertices[vertex].point;
             let t = (0..3).map(|i| (p[i] - a[i]) * d[i]).sum::<f64>() / dd;
-            if t <= model.tolerance_mm || t >= 1. - model.tolerance_mm { continue; }
+            if t <= model.tolerance_mm || t >= 1. - model.tolerance_mm {
+                continue;
+            }
             let projection = std::array::from_fn(|i| a[i] + t * d[i]);
             if distance(p, projection) <= model.tolerance_mm {
                 cuts.entry(old).or_default().push((t, vertex));
@@ -77,14 +81,25 @@ pub(crate) fn subdivide_and_sew_linear_rims(
             } else {
                 model.edges.len()
             };
-            let interval = [domain[0] + previous * (domain[1] - domain[0]), domain[0] + t * (domain[1] - domain[0])];
+            let interval = [
+                domain[0] + previous * (domain[1] - domain[0]),
+                domain[0] + t * (domain[1] - domain[0]),
+            ];
             let curve = original.curve.trim(interval[0], interval[1])?;
-            let piece = Piece { edge, vertices: [start, vertex], unit: [previous, t] };
+            let piece = Piece {
+                edge,
+                vertices: [start, vertex],
+                unit: [previous, t],
+            };
             if edge == old {
                 model.edges[old].vertices = piece.vertices;
                 model.edges[old].curve = curve;
             } else {
-                model.edges.push(crate::Edge { degenerate: false, vertices: piece.vertices, curve });
+                model.edges.push(crate::Edge {
+                    degenerate: false,
+                    vertices: piece.vertices,
+                    curve,
+                });
             }
             list.push(piece);
             previous = t;
@@ -134,9 +149,14 @@ pub(crate) fn subdivide_and_sew_linear_rims(
     let mut replacements = BTreeMap::<usize, (usize, bool)>::new();
     for new in new_edge_range {
         let vertices = model.edges[new].vertices;
-        let matches = pieces.values().flatten().chain(&whole).filter(|piece| {
-            (piece.vertices == vertices) || (piece.vertices == [vertices[1], vertices[0]])
-        }).collect::<Vec<_>>();
+        let matches = pieces
+            .values()
+            .flatten()
+            .chain(&whole)
+            .filter(|piece| {
+                (piece.vertices == vertices) || (piece.vertices == [vertices[1], vertices[0]])
+            })
+            .collect::<Vec<_>>();
         if matches.len() > 1 {
             return Err(crate::invalid("Replacement rim edge matching is ambiguous"));
         }

@@ -4,12 +4,12 @@
 use super::*;
 pub mod material;
 use crate::profile_certificate::{
-    original_restriction::{self as exact, wire::regularity::SourceRegularity},
     ExactRatio,
+    original_restriction::{self as exact, wire::regularity::SourceRegularity},
 };
 use num_rational::BigRational as Q;
 use source_caps::pullbacks::CanonicalPullbacks;
-use source_supports::{profiles::NativeProfiles, vertical_seams::VerticalSeams, SourceSupports};
+use source_supports::{SourceSupports, profiles::NativeProfiles, vertical_seams::VerticalSeams};
 #[derive(Clone, Debug)]
 pub struct SourceBoundary {
     profiles: NativeProfiles,

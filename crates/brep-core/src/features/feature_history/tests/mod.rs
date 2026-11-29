@@ -171,8 +171,20 @@ fn suppressed_history_rebuild_preserves_parameters_and_reports_cascade() {
     assert_eq!(suppressed.result_hash, direct_edit_model_hash(&block));
     assert!(suppressed.bindings.is_empty());
     assert_eq!(suppressed.suppression, preview);
-    assert!(history.nodes().iter().all(|node| node.id == "fillet" || !node.suppressed));
-    assert!(history.nodes().iter().find(|node| node.id == "fillet").unwrap().suppressed);
+    assert!(
+        history
+            .nodes()
+            .iter()
+            .all(|node| node.id == "fillet" || !node.suppressed)
+    );
+    assert!(
+        history
+            .nodes()
+            .iter()
+            .find(|node| node.id == "fillet")
+            .unwrap()
+            .suppressed
+    );
     assert_eq!(
         history
             .nodes()

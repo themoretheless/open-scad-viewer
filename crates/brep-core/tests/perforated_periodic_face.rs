@@ -53,12 +53,21 @@ fn authored_partial_hole_clocks_remain_exactly_owned_on_both_faces() {
         let [first, last] = relation.fragments.as_slice() else {
             panic!("partial trim should be retained on both children");
         };
-        assert_eq!(first.relation_range[0], num_rational::BigRational::from_integer(0.into()));
+        assert_eq!(
+            first.relation_range[0],
+            num_rational::BigRational::from_integer(0.into())
+        );
         assert_eq!(first.relation_range[1], last.relation_range[0]);
-        assert_eq!(last.relation_range[1], num_rational::BigRational::from_integer(1.into()));
+        assert_eq!(
+            last.relation_range[1],
+            num_rational::BigRational::from_integer(1.into())
+        );
         for fragment in &relation.fragments {
-            let saved_use = p.model().loops[relation.wire].coedges.iter()
-                .find(|c| c.edge == fragment.edge).unwrap();
+            let saved_use = p.model().loops[relation.wire]
+                .coedges
+                .iter()
+                .find(|c| c.edge == fragment.edge)
+                .unwrap();
             assert_eq!(saved_use.trim(), Some(fragment.transferred));
         }
     }

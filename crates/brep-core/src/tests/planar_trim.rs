@@ -229,8 +229,7 @@ fn rotated_translated_and_reparameterized_arrangements_keep_area_and_carriers() 
             }
             if operation != "difference" {
                 assert!(
-                    (area(&boolean(&b, &a, operation, 1e-7).unwrap()) - area(&output)).abs()
-                        < 1e-8
+                    (area(&boolean(&b, &a, operation, 1e-7).unwrap()) - area(&output)).abs() < 1e-8
                 );
             }
         }
@@ -312,9 +311,7 @@ fn local_queries_preserve_world_outputs_and_refuse_insufficient_parameter_precis
     assert!((area(&output) - 0.75).abs() < 1e-12);
     for curve in output.iter().flatten() {
         for p in &curve.control_points {
-            assert!(
-                p[0] >= 10_000.25 && p[0] <= 10_001. && p[1] >= -20_000. && p[1] <= -19_999.
-            );
+            assert!(p[0] >= 10_000.25 && p[0] <= 10_001. && p[1] >= -20_000. && p[1] <= -19_999.);
         }
     }
     assert_eq!(value_codec::to_value(&a).unwrap(), before);

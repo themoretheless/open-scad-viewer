@@ -17,7 +17,11 @@ pub(super) fn modulo(p: &Poly, f: &Poly) -> Result<Poly> {
     bounded(&r)?;
     Ok(r)
 }
-pub(in crate::profile::profile_certificate) fn compose(p: &Poly, t: &Poly, f: &Poly) -> Result<Poly> {
+pub(in crate::profile::profile_certificate) fn compose(
+    p: &Poly,
+    t: &Poly,
+    f: &Poly,
+) -> Result<Poly> {
     p.iter().rev().try_fold(Vec::new(), |v, c| {
         let mut r = modulo(&product(&v, t), f)?;
         if r.is_empty() {
@@ -38,7 +42,11 @@ pub(in crate::profile::profile_certificate) fn first_parameter(t: &Poly, k: u8) 
             .collect::<Poly>(),
     )
 }
-pub(in crate::profile::profile_certificate) fn zero_at(p: &Poly, f: &Poly, root: &[Q; 2]) -> Result<bool> {
+pub(in crate::profile::profile_certificate) fn zero_at(
+    p: &Poly,
+    f: &Poly,
+    root: &[Q; 2],
+) -> Result<bool> {
     if p.is_empty() {
         return Ok(true);
     }
@@ -157,10 +165,23 @@ pub(in crate::profile::profile_certificate) fn sign_at(
 
 /// Exact b-a=shift in one selected root extension; no rounded UV comparison.
 pub(in crate::profile::profile_certificate) fn translated_equal(
-    an:&Poly,ad:&Poly,bn:&Poly,bd:&Poly,shift:&Q,f:&Poly,root:&[Q;2],
-)->Result<bool>{
-    if zero_at(ad,f,root)? || zero_at(bd,f,root)?{return Err(refused("Periodic transition coordinate denominator vanishes"));}
-    let denominators=product(ad,bd);
-    let difference=sub(&sub(&product(bn,ad),&product(an,bd)),&denominators.iter().map(|q|q*shift).collect::<Poly>());
-    zero_at(&modulo(&difference,f)?,f,root)
+    an: &Poly,
+    ad: &Poly,
+    bn: &Poly,
+    bd: &Poly,
+    shift: &Q,
+    f: &Poly,
+    root: &[Q; 2],
+) -> Result<bool> {
+    if zero_at(ad, f, root)? || zero_at(bd, f, root)? {
+        return Err(refused(
+            "Periodic transition coordinate denominator vanishes",
+        ));
+    }
+    let denominators = product(ad, bd);
+    let difference = sub(
+        &sub(&product(bn, ad), &product(an, bd)),
+        &denominators.iter().map(|q| q * shift).collect::<Poly>(),
+    );
+    zero_at(&modulo(&difference, f)?, f, root)
 }

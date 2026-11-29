@@ -277,39 +277,50 @@ impl ExpressionShell<'_, '_, '_, '_, '_, '_, '_, '_> {
     /// Only complete owned contour winding can exclude an entire rectangle.
     /// Mixed transition/source loops and exhausted work remain candidates.
     pub fn inspect_support_trim_outside(
-        &self, face:usize, uv:[[f64;2];2], tolerance_uv:f64, max_cells:usize,
-    ) -> Result<(Option<bool>,usize)> {
-        self.enclose_support_derivatives(face,uv,0,0)?;
-        if !tolerance_uv.is_finite() || tolerance_uv<=0. || max_cells>100000 {
-            return Err(Error::new("BREP_EXPRESSION_TRIM","Bound trim tolerance and work"));
+        &self,
+        face: usize,
+        uv: [[f64; 2]; 2],
+        tolerance_uv: f64,
+        max_cells: usize,
+    ) -> Result<(Option<bool>, usize)> {
+        self.enclose_support_derivatives(face, uv, 0, 0)?;
+        if !tolerance_uv.is_finite() || tolerance_uv <= 0. || max_cells > 100000 {
+            return Err(Error::new(
+                "BREP_EXPRESSION_TRIM",
+                "Bound trim tolerance and work",
+            ));
         }
-        if max_cells==0 || self.faces[face].kind==ShellFaceKind::Transition {
-            return Ok((None,0));
+        if max_cells == 0 || self.faces[face].kind == ShellFaceKind::Transition {
+            return Ok((None, 0));
         }
-        let mut loops=Vec::new();
+        let mut loops = Vec::new();
         for wire in &self.faces[face].loops {
-            let mut fragments=Vec::new();
+            let mut fragments = Vec::new();
             for usage in wire {
                 match usage {
-                    ShellUse::Source(fragment)=>fragments.push(fragment.clone()),
-                    ShellUse::Transition(_)=>return Ok((None,0)),
+                    ShellUse::Source(fragment) => fragments.push(fragment.clone()),
+                    ShellUse::Transition(_) => return Ok((None, 0)),
                 }
             }
             loops.push(fragments);
         }
-        if loops.is_empty() || loops.len()>16 || loops.iter().map(Vec::len).sum::<usize>()>256 {
-            return Ok((None,0));
+        if loops.is_empty() || loops.len() > 16 || loops.iter().map(Vec::len).sum::<usize>() > 256 {
+            return Ok((None, 0));
         }
-        if loops.iter().flatten().any(|f|f.curve().degree>25 || f.curve().control_points.len()>256) {
-            return Ok((None,0));
+        if loops
+            .iter()
+            .flatten()
+            .any(|f| f.curve().degree > 25 || f.curve().control_points.len() > 256)
+        {
+            return Ok((None, 0));
         }
-        let report=crate::source_contour_winding::classify(&loops,uv,tolerance_uv,max_cells)?;
-        let outside=match report.location {
-            nurbs_core::trim_domain::Location::Outside=>Some(true),
-            nurbs_core::trim_domain::Location::Inside=>Some(false),
-            _=>None,
+        let report = crate::source_contour_winding::classify(&loops, uv, tolerance_uv, max_cells)?;
+        let outside = match report.location {
+            nurbs_core::trim_domain::Location::Outside => Some(true),
+            nurbs_core::trim_domain::Location::Inside => Some(false),
+            _ => None,
         };
-        Ok((outside,report.cells))
+        Ok((outside, report.cells))
     }
 }
 impl ExpressionShell<'_, '_, '_, '_, '_, '_, '_, '_> {
@@ -519,11 +530,7 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
             controls, spans, ..
         } = limits;
         let shell = self.shell();
-        let boundary = shell.inspect_trimmed_line_roots(
-            origin,
-            direction,
-            limits,
-        )?;
+        let boundary = shell.inspect_trimmed_line_roots(origin, direction, limits)?;
         let mut out = ExpressionMaterialLineReport {
             boundary,
             intervals: None,
@@ -626,11 +633,7 @@ impl<'g, 'x, 'o, 'i, 'f, 'a, 's, 'p, 'b>
         direction: [f64; 3],
         limits: LineRootLimits,
     ) -> Result<ExpressionMaterialLineQualification<'v, 'g, 'x, 'o, 'i, 'f, 'a, 's, 'p, 'b>> {
-        let report = self.inspect_material_line(
-            origin,
-            direction,
-            limits,
-        )?;
+        let report = self.inspect_material_line(origin, direction, limits)?;
         let certificate = report
             .intervals
             .as_ref()

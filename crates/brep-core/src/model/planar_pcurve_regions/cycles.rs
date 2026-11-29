@@ -1,4 +1,4 @@
-use super::{Curve, PlanarOperation, Q, Result, reverse_exact, unsupported};
+use super::{Curve, PlanarOperation, Q, Result, exact, reverse_exact, unsupported};
 use crate::profile::pcurve_trim::materialize_span;
 use crate::profile_certificate::{certify_rational_point_winding, exact_curve_bernstein_interval};
 use nurbs_core::curve_partition_agreement::exact_bezier_span_partition;
@@ -6,9 +6,14 @@ use std::collections::BTreeMap;
 
 type Point = [Q; 3];
 
-fn split(mut poles: Vec<Point>, t: &Q) -> [Vec<Point>; 2] {
+fn split(mut poles: Vec<Point>, t: &Q) -> Result<[Vec<Point>; 2]> {
     let mut left = vec![poles[0].clone()];
-    let mut right = vec![poles.last().unwrap().clone()];
+    let mut right = vec![
+        poles
+            .last()
+            .ok_or_else(|| unsupported("Empty Bezier fragment"))?
+            .clone(),
+    ];
     for width in (1..poles.len()).rev() {
         for i in 0..width {
             poles[i] = std::array::from_fn(|axis| {
@@ -19,7 +24,7 @@ fn split(mut poles: Vec<Point>, t: &Q) -> [Vec<Point>; 2] {
         right.push(poles[width - 1].clone());
     }
     right.reverse();
-    [left, right]
+    Ok([left, right])
 }
 
 fn homogeneous(curve: &Curve) -> Result<Vec<Point>> {
@@ -28,19 +33,15 @@ fn homogeneous(curve: &Curve) -> Result<Vec<Point>> {
             "Curved contact needs bounded single-span fragments",
         ));
     }
-    Ok(curve
+    curve
         .control_points
         .iter()
         .zip(&curve.weights)
         .map(|(p, &w)| {
-            let w = Q::from_float(w).unwrap();
-            [
-                &w * Q::from_float(p[0]).unwrap(),
-                &w * Q::from_float(p[1]).unwrap(),
-                w,
-            ]
+            let w = exact(w)?;
+            Ok([&w * exact(p[0])?, &w * exact(p[1])?, w])
         })
-        .collect())
+        .collect()
 }
 
 pub(crate) type CurveCuts = (Vec<Q>, Vec<([Q; 2], bool)>);
@@ -60,7 +61,7 @@ fn select_fragments(
             let native = &curve.knots[curve.degree..=curve.control_points.len()];
             let active: Vec<_> = native.windows(2).filter(|k| k[0] < k[1]).collect();
             for (span_index, domain) in active.iter().enumerate() {
-                let domain = [domain[0], domain[1]].map(|v| Q::from_float(v).unwrap());
+                let domain = [exact(domain[0])?, exact(domain[1])?];
                 let mut cuts: Vec<_> = cuts
                     .iter()
                     .filter(|&t| &domain[0] < t && t < &domain[1])
@@ -80,8 +81,8 @@ fn select_fragments(
                     let exact = |value: &Q| (value - lo) / &span;
                     let a = exact(&interval[0]);
                     let b = exact(&interval[1]);
-                    let [prefix, _] = split(poles.clone(), &b);
-                    let [_, fragment] = split(prefix, &(a / b));
+                    let [prefix, _] = split(poles.clone(), &b)?;
+                    let [_, fragment] = split(prefix, &(a / b))?;
                     let mut common = shared
                         .iter()
                         .filter(|(range, _)| range[0] <= interval[0] && interval[1] <= range[1]);
@@ -93,8 +94,10 @@ fn select_fragments(
                         }
                         *keep
                     } else {
-                        let [left, _] = split(fragment.clone(), &half);
-                        let [x, y, w] = left.last().unwrap();
+                        let [left, _] = split(fragment.clone(), &half)?;
+                        let [x, y, w] = left
+                            .last()
+                            .ok_or_else(|| unsupported("Empty Bezier fragment"))?;
                         let point =
                             [x / w, y / w].map(|x| [x.numer().to_string(), x.denom().to_string()]);
                         let inside = certify_rational_point_winding(other, point)?
@@ -131,13 +134,16 @@ fn select_fragments(
     Ok(retained)
 }
 
-fn endpoint(curve: &Curve, end: bool) -> [u64; 2] {
+fn endpoint(curve: &Curve, end: bool) -> Result<[u64; 2]> {
     let p = if end {
-        curve.control_points.last().unwrap()
+        curve
+            .control_points
+            .last()
+            .ok_or_else(|| unsupported("Empty contact fragment"))?
     } else {
         &curve.control_points[0]
     };
-    [0, 1].map(|axis| if p[axis] == 0. { 0 } else { p[axis].to_bits() })
+    Ok([0, 1].map(|axis| if p[axis] == 0. { 0 } else { p[axis].to_bits() }))
 }
 
 pub(crate) fn trace_cycles(
@@ -147,7 +153,7 @@ pub(crate) fn trace_cycles(
 ) -> Result<Vec<Vec<Curve>>> {
     let mut outgoing = BTreeMap::new();
     for curve in select_fragments(wires, cuts, operation)? {
-        if outgoing.insert(endpoint(&curve, false), curve).is_some() {
+        if outgoing.insert(endpoint(&curve, false)?, curve).is_some() {
             return Err(unsupported(
                 "Curved contact boundary has ambiguous outgoing branches",
             ));
@@ -155,13 +161,13 @@ pub(crate) fn trace_cycles(
     }
     let mut cycles = Vec::new();
     while let Some((start, first)) = outgoing.pop_first() {
-        let mut next = endpoint(&first, true);
+        let mut next = endpoint(&first, true)?;
         let mut cycle = vec![first];
         while next != start {
             let curve = outgoing
                 .remove(&next)
                 .ok_or_else(|| unsupported("Curved contact boundary is open"))?;
-            next = endpoint(&curve, true);
+            next = endpoint(&curve, true)?;
             cycle.push(curve);
         }
         cycles.push(cycle);
@@ -184,7 +190,7 @@ mod tests {
             weights: vec![1., 1., 4.],
             periodic: false,
         };
-        let [prefix, _] = split(homogeneous(&curve).unwrap(), &Q::new(1.into(), 3.into()));
+        let [prefix, _] = split(homogeneous(&curve).unwrap(), &Q::new(1.into(), 3.into())).unwrap();
         assert!(representable(&prefix[2][2]).is_err());
         let piece =
             materialize_span(&curve, &prefix, &[Q::zero(), Q::new(1.into(), 3.into())]).unwrap();

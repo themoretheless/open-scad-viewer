@@ -371,8 +371,10 @@ fn closed_positionally_matching_network_with_a_new_g2_crease_is_refused() {
     }
     // The crease polynomial is authored in a quintic basis; production charts
     // may now preserve their exact lower degree.
-    let elevated = nurbs_core::surface_edit::elevate(&f.chart, nurbs_core::surface::Axis::U, 5).unwrap();
-    let mut kink = nurbs_core::surface_edit::elevate(&elevated, nurbs_core::surface::Axis::V, 5).unwrap();
+    let elevated =
+        nurbs_core::surface_edit::elevate(&f.chart, nurbs_core::surface::Axis::U, 5).unwrap();
+    let mut kink =
+        nurbs_core::surface_edit::elevate(&elevated, nurbs_core::surface::Axis::V, 5).unwrap();
     assert_eq!((kink.degree_u, kink.degree_v), (5, 5));
     let choose = |n: usize, k: usize| {
         if k > n {

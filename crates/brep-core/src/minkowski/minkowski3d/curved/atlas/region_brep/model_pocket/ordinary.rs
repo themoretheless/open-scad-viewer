@@ -135,9 +135,9 @@ mod tests;
 
 mod frame;
 pub use frame::{
+    CertifiedFramedPocketModel, CertifiedPocketModelBatch, FramedPocketModelCertificate,
+    ModelPocketRequest, PocketCoordinateFrame, PocketModelBatchCertificate,
     certify_framed_pocket_boolean_model, certify_model_pocket_batch,
     certify_oriented_pocket_boolean_model, verify_framed_pocket_boolean_model,
-    verify_model_pocket_batch, CertifiedFramedPocketModel, CertifiedPocketModelBatch,
-    FramedPocketModelCertificate, ModelPocketRequest, PocketCoordinateFrame,
-    PocketModelBatchCertificate,
+    verify_model_pocket_batch,
 };

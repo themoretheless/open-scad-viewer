@@ -231,7 +231,13 @@ pub(super) fn append(
     limit: &Q,
     work: &mut Work,
 ) -> Result<()> {
-    let TessellationOutput { vertices, triangles, seams, tubes, maximum } = output;
+    let TessellationOutput {
+        vertices,
+        triangles,
+        seams,
+        tubes,
+        maximum,
+    } = output;
     let face = &m.faces[use_.face];
     let s = &face.surface;
     let lo = [s.knots_u[s.degree_u], s.knots_v[s.degree_v]];

@@ -115,20 +115,24 @@ fn qualify_closed_spatial_rmf_source(
         periodic: false,
     };
     if rational {
-        let fractions=[0.,0.125,0.375,0.75,1.];
+        let fractions = [0., 0.125, 0.375, 0.75, 1.];
         for segment in 0..4 {
-            let first=segment*3;
-            let ratio=4.*(fractions[segment+1]-fractions[segment]);
+            let first = segment * 3;
+            let ratio = 4. * (fractions[segment + 1] - fractions[segment]);
             for k in 0..3 {
-                path.control_points[first+1][k]=path.control_points[first][k]
-                    +ratio*(path.control_points[first+1][k]-path.control_points[first][k]);
-                path.control_points[first+2][k]=path.control_points[first+3][k]
-                    +ratio*(path.control_points[first+2][k]-path.control_points[first+3][k]);
+                path.control_points[first + 1][k] = path.control_points[first][k]
+                    + ratio * (path.control_points[first + 1][k] - path.control_points[first][k]);
+                path.control_points[first + 2][k] = path.control_points[first + 3][k]
+                    + ratio
+                        * (path.control_points[first + 2][k] - path.control_points[first + 3][k]);
             }
-            path.weights[first+1]=1.25;
-            path.weights[first+2]=1.25;
+            path.weights[first + 1] = 1.25;
+            path.weights[first + 2] = 1.25;
         }
-        path.knots=vec![0.,0.,0.,0.,0.125,0.125,0.125,0.375,0.375,0.375,0.75,0.75,0.75,1.,1.,1.,1.];
+        path.knots = vec![
+            0., 0., 0., 0., 0.125, 0.125, 0.125, 0.375, 0.375, 0.375, 0.75, 0.75, 0.75, 1., 1., 1.,
+            1.,
+        ];
     }
     if periodic {
         let ring = [
@@ -150,43 +154,81 @@ fn qualify_closed_spatial_rmf_source(
         };
     }
     if antipodal {
-        let directions: [[f64;3];11]=[[1.,0.,0.],[0.,1.,0.],[0.,0.,1.],[1.,0.,0.],[0.,1.,0.],
-            [-1.,0.,0.],[0.,0.,-1.],[0.,-1.,0.],[-1.,0.,0.],[0.,-1.,0.],[1.,0.,0.]];
-        let mut position=[0.;3];let mut points=vec![position.to_vec()];
+        let directions: [[f64; 3]; 11] = [
+            [1., 0., 0.],
+            [0., 1., 0.],
+            [0., 0., 1.],
+            [1., 0., 0.],
+            [0., 1., 0.],
+            [-1., 0., 0.],
+            [0., 0., -1.],
+            [0., -1., 0.],
+            [-1., 0., 0.],
+            [0., -1., 0.],
+            [1., 0., 0.],
+        ];
+        let mut position = [0.; 3];
+        let mut points = vec![position.to_vec()];
         for pair in directions.windows(2) {
-            points.push((0..3).map(|k|position[k]+pair[0][k]).collect());
-            position=std::array::from_fn(|k|position[k]+pair[0][k]+pair[1][k]);
+            points.push((0..3).map(|k| position[k] + pair[0][k]).collect());
+            position = std::array::from_fn(|k| position[k] + pair[0][k] + pair[1][k]);
             points.push(position.to_vec());
         }
-        let mut knots=vec![0.;3];for i in 1..10 {knots.extend([i as f64;2]);}knots.extend([10.;3]);
-        path=Curve {degree:2,knots,weights:vec![1.;21],control_points:points,periodic:false};
+        let mut knots = vec![0.; 3];
+        for i in 1..10 {
+            knots.extend([i as f64; 2]);
+        }
+        knots.extend([10.; 3]);
+        path = Curve {
+            degree: 2,
+            knots,
+            weights: vec![1.; 21],
+            control_points: points,
+            periodic: false,
+        };
     }
     let start = path.evaluate(path.domain()[0]).unwrap();
-    let origin = if antipodal {[0.;3]} else if periodic {
+    let origin = if antipodal {
+        [0.; 3]
+    } else if periodic {
         std::array::from_fn(|k| start.point[k])
     } else {
         [1., 0., 0.]
     };
-    let normal = if antipodal {[1.,0.,0.]} else if periodic {
+    let normal = if antipodal {
+        [1., 0., 0.]
+    } else if periodic {
         std::array::from_fn(|k| start.d1.as_ref().unwrap()[k])
     } else {
         [0., 1., 1.]
     };
     let profile = nurbs_core::primitives::circle(origin, normal, 0.05).unwrap();
     let mut profiles = vec![profile];
-    if holes==1 {
+    if holes == 1 {
         profiles.push(nurbs_core::primitives::circle(origin, normal.map(|v| -v), 0.02).unwrap());
     }
-    if holes>1 {
-        let length=normal.iter().map(|v|v*v).sum::<f64>().sqrt();
-        let unit=normal.map(|v|v/length);
-        let x=[1.-unit[0]*unit[0],-unit[0]*unit[1],-unit[0]*unit[2]];
-        let length=x.iter().map(|v|v*v).sum::<f64>().sqrt();
-        let x=x.map(|v|v/length);
-        let y=[unit[1]*x[2]-unit[2]*x[1],unit[2]*x[0]-unit[0]*x[2],unit[0]*x[1]-unit[1]*x[0]];
-        for offset in [[0.02,0.],[-0.02,0.],[0.,0.02]].into_iter().take(holes) {
-            let center=std::array::from_fn(|k|origin[k]+offset[0]*x[k]+offset[1]*y[k]);
-            profiles.push(nurbs_core::primitives::circle(center,normal.map(|v|-v),0.0075).unwrap());
+    if holes > 1 {
+        let length = normal.iter().map(|v| v * v).sum::<f64>().sqrt();
+        let unit = normal.map(|v| v / length);
+        let x = [
+            1. - unit[0] * unit[0],
+            -unit[0] * unit[1],
+            -unit[0] * unit[2],
+        ];
+        let length = x.iter().map(|v| v * v).sum::<f64>().sqrt();
+        let x = x.map(|v| v / length);
+        let y = [
+            unit[1] * x[2] - unit[2] * x[1],
+            unit[2] * x[0] - unit[0] * x[2],
+            unit[0] * x[1] - unit[1] * x[0],
+        ];
+        for offset in [[0.02, 0.], [-0.02, 0.], [0., 0.02]]
+            .into_iter()
+            .take(holes)
+        {
+            let center = std::array::from_fn(|k| origin[k] + offset[0] * x[k] + offset[1] * y[k]);
+            profiles
+                .push(nurbs_core::primitives::circle(center, normal.map(|v| -v), 0.0075).unwrap());
         }
     }
     let loops = profiles
@@ -211,20 +253,46 @@ fn qualify_closed_spatial_rmf_source(
     let twist = law([0.125, 0., 0.], [0.2, 0., 0.]);
     let axes = law([1., 1.25, 0.75], [1.2, 1.1, 0.8]);
     let center = law([0.01, -0.02, 0.03], [0.02, 0., 0.01]);
-    let stations=if holes>1||rational||antipodal {65}else{129};
+    let stations = if holes > 1 || rational || antipodal {
+        65
+    } else {
+        129
+    };
     let options = Options {
-        normal: if antipodal {[0.,0.,1.]} else {[1., 0., 0.]},
+        normal: if antipodal {
+            [0., 0., 1.]
+        } else {
+            [1., 0., 0.]
+        },
         orientation: Orientation::RotationMinimizing,
-        spacing: if parameter {Spacing::Parameter} else {Spacing::ArcLength {
-            tolerance: if rational||antipodal {0.001}else{0.0001},
-            max_cells: 100000,
-        }},
+        spacing: if parameter {
+            Spacing::Parameter
+        } else {
+            Spacing::ArcLength {
+                tolerance: if rational || antipodal { 0.001 } else { 0.0001 },
+                max_cells: 100000,
+            }
+        },
         initial_sections: stations,
         max_sections: stations,
-        max_deviation: if antipodal {1.} else if rational {0.4}else{0.25},
+        max_deviation: if antipodal {
+            1.
+        } else if rational {
+            0.4
+        } else {
+            0.25
+        },
     };
     let body = crate::analytic::progressive_profile_body_with_rmf_policy(
-        crate::analytic::ProgressiveLaws { loops: &loops, path: &path, scale: &scale, twist: &twist, affine: Some((&axes, &center)), frames: None, guidance: None },
+        crate::analytic::ProgressiveLaws {
+            loops: &loops,
+            path: &path,
+            scale: &scale,
+            twist: &twist,
+            affine: Some((&axes, &center)),
+            frames: None,
+            guidance: None,
+        },
         options,
         None,
         Some((4096, 100000, 1000000)),
@@ -232,9 +300,18 @@ fn qualify_closed_spatial_rmf_source(
     .unwrap_or_else(|error| {
         let diagnostic = nurbs_core::progressive_sweep::approximate_spatial_rmf_profiles(
             &profiles,
-            nurbs_core::progressive_sweep::SweepLaws { path: &path, scale: &scale, twist: &twist, affine: Some((&axes, &center)) },
+            nurbs_core::progressive_sweep::SweepLaws {
+                path: &path,
+                scale: &scale,
+                twist: &twist,
+                affine: Some((&axes, &center)),
+            },
             options,
-            nurbs_core::progressive_sweep::RmfTransport { steps: 4096, max_cells: 100000, max_products: 1000000 },
+            nurbs_core::progressive_sweep::RmfTransport {
+                steps: 4096,
+                max_cells: 100000,
+                max_products: 1000000,
+            },
         )
         .unwrap();
         panic!(
@@ -264,14 +341,25 @@ fn qualify_closed_spatial_rmf_source(
         })
         .collect::<Vec<Vec<Vec<Curve>>>>();
     assert_eq!(body.boundary_error_within_budget, Some(true));
-    assert!(body.boundary_error_upper.is_some_and(|e| e <= options.max_deviation));
+    assert!(
+        body.boundary_error_upper
+            .is_some_and(|e| e <= options.max_deviation)
+    );
     assert!(body.retained_walls.certified);
     if periodic {
         let mut damaged = path.clone();
         damaged.knots[1] = 1_f64.next_up();
         damaged.validate().unwrap();
         let refused = crate::analytic::progressive_profile_body_with_rmf_policy(
-            crate::analytic::ProgressiveLaws { loops: &loops, path: &damaged, scale: &scale, twist: &twist, affine: Some((&axes, &center)), frames: None, guidance: None },
+            crate::analytic::ProgressiveLaws {
+                loops: &loops,
+                path: &damaged,
+                scale: &scale,
+                twist: &twist,
+                affine: Some((&axes, &center)),
+                frames: None,
+                guidance: None,
+            },
             options,
             None,
             Some((4096, 100000, 1000000)),
@@ -282,16 +370,21 @@ fn qualify_closed_spatial_rmf_source(
     }
     let model = body.model;
     model.validate().unwrap();
-    assert_eq!(model.shells.len(),holes+1);
-    assert_eq!(
-        model.bodies[0].inner_shells.len(),
-        holes
-    );
+    assert_eq!(model.shells.len(), holes + 1);
+    assert_eq!(model.bodies[0].inner_shells.len(), holes);
     assert_eq!(model.bodies.len(), 1);
-    if holes>1 {
-        if let Ok(directory)=std::env::var("OSV_SWEEP_QUALIFICATION_MODEL_DIR") {
-            let name=if parameter {"periodic-spatial-rmf-three-holes-parameter.json"} else {"periodic-spatial-rmf-three-holes-arc.json"};
-            std::fs::write(std::path::Path::new(&directory).join(name),value_codec::to_string(&model).unwrap()).unwrap();
+    if holes > 1 {
+        if let Ok(directory) = std::env::var("OSV_SWEEP_QUALIFICATION_MODEL_DIR") {
+            let name = if parameter {
+                "periodic-spatial-rmf-three-holes-parameter.json"
+            } else {
+                "periodic-spatial-rmf-three-holes-arc.json"
+            };
+            std::fs::write(
+                std::path::Path::new(&directory).join(name),
+                value_codec::to_string(&model).unwrap(),
+            )
+            .unwrap();
         }
     }
     let walls =
@@ -318,25 +411,57 @@ fn qualify_closed_spatial_rmf_source(
     .unwrap();
     // Require the separate global proof: topology and retained-wall coverage
     // alone must never substitute for boundary, nesting and orientation evidence.
-    assert!(volume.proven && volume.boundary.proven,
+    assert!(
+        volume.proven && volume.boundary.proven,
         "volume={} boundary={} agreement={}/{} trim={} injectivity={} pairs={} next={:?} individual={} grouped={} cells={} reasons={:?} nesting={:?} orientation={:?}",
-        volume.proven,volume.boundary.proven,volume.boundary.agreement.all_equal,volume.boundary.agreement.all_joins_exact,
-        volume.boundary.trim.all_valid,volume.boundary.intersections.faces.all_faces_injective,
-        volume.boundary.intersections.pairs.all_pairs_classified,volume.boundary.intersections.pairs.next_pair,
-        volume.boundary.intersections.pairs.pairs.len(),volume.boundary.intersections.pairs.grouped_pairs,
+        volume.proven,
+        volume.boundary.proven,
+        volume.boundary.agreement.all_equal,
+        volume.boundary.agreement.all_joins_exact,
+        volume.boundary.trim.all_valid,
+        volume.boundary.intersections.faces.all_faces_injective,
+        volume.boundary.intersections.pairs.all_pairs_classified,
+        volume.boundary.intersections.pairs.next_pair,
+        volume.boundary.intersections.pairs.pairs.len(),
+        volume.boundary.intersections.pairs.grouped_pairs,
         volume.boundary.intersections.pairs.cells,
-        volume.boundary.intersections.pairs.pairs.iter().filter(|p| !p.hull_disjoint&&p.reason!="pair-disjoint"&&p.reason!="shared-boundary").take(8).map(|p|(p.faces,p.reason)).collect::<Vec<_>>(),
-        volume.nesting.as_ref().map(|n|(&n.parents,n.roles_consistent)),
-        volume.orientations.iter().map(|o|(o.expected_outward,o.outward)).collect::<Vec<_>>());
-    if holes>1 {
-        let mut parents=vec![None];parents.extend((0..holes).map(|_|Some(0)));
-        assert_eq!(volume.nesting.as_ref().unwrap().parents,Some(parents));
-        assert_eq!(volume.nesting.as_ref().unwrap().roles_consistent,Some(true));
+        volume
+            .boundary
+            .intersections
+            .pairs
+            .pairs
+            .iter()
+            .filter(|p| !p.hull_disjoint
+                && p.reason != "pair-disjoint"
+                && p.reason != "shared-boundary")
+            .take(8)
+            .map(|p| (p.faces, p.reason))
+            .collect::<Vec<_>>(),
+        volume
+            .nesting
+            .as_ref()
+            .map(|n| (&n.parents, n.roles_consistent)),
+        volume
+            .orientations
+            .iter()
+            .map(|o| (o.expected_outward, o.outward))
+            .collect::<Vec<_>>()
+    );
+    if holes > 1 {
+        let mut parents = vec![None];
+        parents.extend((0..holes).map(|_| Some(0)));
+        assert_eq!(volume.nesting.as_ref().unwrap().parents, Some(parents));
+        assert_eq!(
+            volume.nesting.as_ref().unwrap().roles_consistent,
+            Some(true)
+        );
     }
-    assert!(volume
-        .orientations
-        .iter()
-        .all(|o| o.outward == Some(o.expected_outward)));
+    assert!(
+        volume
+            .orientations
+            .iter()
+            .all(|o| o.outward == Some(o.expected_outward))
+    );
     eprintln!(
         "spatial RMF volume proven={} boundary={} nesting={:?} orientations={:?}",
         volume.proven,
@@ -355,7 +480,6 @@ fn qualify_closed_spatial_rmf_source(
         level.report.continuous_error_upper
     );
 }
-
 
 #[test]
 fn open_spatial_rmf_corrected_filled_caps_complete_boundary() {
@@ -441,7 +565,15 @@ fn qualify_open_spatial_rmf_with_spacing(hollow: bool, parameter: bool) {
         max_work: 1000000,
     };
     let body = crate::analytic::progressive_profile_body_with_rmf_policy(
-        crate::analytic::ProgressiveLaws { loops: &loops, path: &path, scale: &scale, twist: &twist, affine: Some((&axes, &center)), frames: None, guidance: None },
+        crate::analytic::ProgressiveLaws {
+            loops: &loops,
+            path: &path,
+            scale: &scale,
+            twist: &twist,
+            affine: Some((&axes, &center)),
+            frames: None,
+            guidance: None,
+        },
         options,
         Some(correction),
         Some((4096, 100000, 1000000)),

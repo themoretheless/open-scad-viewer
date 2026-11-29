@@ -455,7 +455,15 @@ fn finish_model(
     partition: CutPartition,
 ) -> Result<(Model, Record)> {
     let CapCurves { uv, world, fitting } = curves;
-    let CutPartition { model, parent, faces, identities, edges, cells, exact_work } = partition;
+    let CutPartition {
+        model,
+        parent,
+        faces,
+        identities,
+        edges,
+        cells,
+        exact_work,
+    } = partition;
     let boundary = crate::boundary_agreement::verify(&model, limits.boundary_cells)?;
     require(
         boundary.complete,

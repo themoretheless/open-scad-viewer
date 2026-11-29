@@ -163,13 +163,8 @@ pub(crate) fn valence3_cuboid_max_corner(
             ..curve.clone()
         }
     };
-    let co = |a: usize, b: usize, pcurve: Curve| -> Coedge {
-        Coedge::new(
-            eid(a, b),
-            a > b,
-            pcurve,
-        )
-    };
+    let co =
+        |a: usize, b: usize, pcurve: Curve| -> Coedge { Coedge::new(eid(a, b), a > b, pcurve) };
     let xy = |p: &[f64]| vec![(p[0] - lx) / (hx - lx), (p[1] - ly) / (hy - ly)];
     let xz = |p: &[f64]| vec![(p[0] - lx) / (hx - lx), (p[2] - lz) / (hz - lz)];
     let yz = |p: &[f64]| vec![(p[1] - ly) / (hy - ly), (p[2] - lz) / (hz - lz)];

@@ -127,7 +127,7 @@ pub(super) fn with_obstacles(v: &Value, run: impl FnOnce(&[ToolpathObstacle]) ->
             4 => ToolpathObstacle::Sphere(SphericalObstacle { center: &p[..3], radius: p[3] }),
             6 => ToolpathObstacle::Box(BoxObstacle { minimum: &p[..3], maximum: &p[3..] }),
             7 => ToolpathObstacle::Capsule(CapsuleObstacle { endpoints: [&p[..3], &p[3..6]], radius: p[6] }),
-            15 => ToolpathObstacle::OrientedBox(OrientedBoxObstacle { center: &p[..3], axes: axes.as_ref().unwrap(), half_extents: &p[12..] }),
+            15 => ToolpathObstacle::OrientedBox(OrientedBoxObstacle { center: &p[..3], axes: axes.as_ref().ok_or_else(|| input("Oriented box obstacle requires 15 coordinates"))?, half_extents: &p[12..] }),
             _ => return Err(input("Mixed obstacles require 4, 6, 7 or 15 coordinates")),
         })
     }).collect::<Result<Vec<_>>>()?;

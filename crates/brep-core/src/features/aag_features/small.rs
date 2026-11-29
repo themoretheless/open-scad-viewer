@@ -75,7 +75,11 @@ fn model_bbox_diagonal(model: &Model) -> f64 {
         }
     }
     let diagonal = norm([hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]);
-    if diagonal.is_finite() && diagonal > 0. { diagonal } else { 1. }
+    if diagonal.is_finite() && diagonal > 0. {
+        diagonal
+    } else {
+        1.
+    }
 }
 
 fn positive_threshold(value: f64, name: &'static str) -> Result<f64> {

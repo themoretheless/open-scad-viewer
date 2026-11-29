@@ -126,14 +126,7 @@ pub fn sew_g2_patch_set(
     tolerance_uv: f64,
     limits: ContactQualificationLimits,
 ) -> Result<SewnPatchSet> {
-    sew_g2_patch_set_impl(
-        source,
-        replacement,
-        key,
-        tolerance_uv,
-        limits,
-        None,
-    )
+    sew_g2_patch_set_impl(source, replacement, key, tolerance_uv, limits, None)
 }
 /// Same saved-body admission with an additional explicit coefficient ledger.
 /// No proposal reports are accepted; every graph proof inspects saved coedges.

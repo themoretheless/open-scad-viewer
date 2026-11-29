@@ -1,6 +1,8 @@
 //! Sufficient geometric volume evidence; unsupported or exhausted stages remain
 //! unproven. Uses authored boundary geometry, not a tessellated volume estimate.
-use crate::{Error, Model, Result, boundary_embedding, shell_nesting, shell_orientation, solid_audit};
+use crate::{
+    Error, Model, Result, boundary_embedding, shell_nesting, shell_orientation, solid_audit,
+};
 #[derive(Clone, Copy)]
 pub struct Limits {
     pub boundary: boundary_embedding::Limits,
@@ -27,35 +29,86 @@ pub struct Report {
 }
 pub fn inspect(model: &Model, tolerance_uv: f64, limits: Limits) -> Result<Report> {
     validate_limits(limits)?;
-    let boundary=boundary_embedding::inspect(model,tolerance_uv,limits.boundary)?;
-    complete_after_boundary(model,tolerance_uv,limits,boundary)
+    let boundary = boundary_embedding::inspect(model, tolerance_uv, limits.boundary)?;
+    complete_after_boundary(model, tolerance_uv, limits, boundary)
 }
 /// Joint sweep boundary evidence precedes nesting and material orientation.
 /// Empty cap selection is the closed no-cap case; no artificial caps are inferred.
-pub fn inspect_sweep(model:&Model,tolerance_uv:f64,limits:Limits,max_linear_cells:usize,
-    caps:&[usize],cap_limits:crate::sweep_cap_contacts::Budgets)->Result<Report> {
-    inspect_impl(model,tolerance_uv,limits,max_linear_cells,Some((caps,cap_limits)),&[])
+pub fn inspect_sweep(
+    model: &Model,
+    tolerance_uv: f64,
+    limits: Limits,
+    max_linear_cells: usize,
+    caps: &[usize],
+    cap_limits: crate::sweep_cap_contacts::Budgets,
+) -> Result<Report> {
+    inspect_impl(
+        model,
+        tolerance_uv,
+        limits,
+        max_linear_cells,
+        Some((caps, cap_limits)),
+        &[],
+    )
 }
-pub fn inspect_sweep_with_projections(model:&Model,tolerance_uv:f64,limits:Limits,max_linear_cells:usize,
-    caps:&[usize],cap_limits:crate::sweep_cap_contacts::Budgets,proposals:&[Option<[[i8;3];2]>])->Result<Report> {
-    inspect_impl(model,tolerance_uv,limits,max_linear_cells,Some((caps,cap_limits)),proposals)
+pub fn inspect_sweep_with_projections(
+    model: &Model,
+    tolerance_uv: f64,
+    limits: Limits,
+    max_linear_cells: usize,
+    caps: &[usize],
+    cap_limits: crate::sweep_cap_contacts::Budgets,
+    proposals: &[Option<[[i8; 3]; 2]>],
+) -> Result<Report> {
+    inspect_impl(
+        model,
+        tolerance_uv,
+        limits,
+        max_linear_cells,
+        Some((caps, cap_limits)),
+        proposals,
+    )
 }
-pub fn inspect_sweep_with_projections_and_charts(model:&Model,tolerance_uv:f64,limits:Limits,max_linear_cells:usize,
-    caps:&[usize],cap_limits:crate::sweep_cap_contacts::Budgets,proposals:&[Option<[[i8;3];2]>])
-    ->Result<(Report,crate::sweep_retained_charts::Report)> {
-    let volume=inspect_sweep_with_projections(model,tolerance_uv,limits,max_linear_cells,caps,cap_limits,proposals)?;
-    let charts=crate::sweep_retained_charts::inspect_with_face_proofs(model,caps,max_linear_cells,proposals,&volume.boundary.intersections.faces)?;
-    Ok((volume,charts))
+pub fn inspect_sweep_with_projections_and_charts(
+    model: &Model,
+    tolerance_uv: f64,
+    limits: Limits,
+    max_linear_cells: usize,
+    caps: &[usize],
+    cap_limits: crate::sweep_cap_contacts::Budgets,
+    proposals: &[Option<[[i8; 3]; 2]>],
+) -> Result<(Report, crate::sweep_retained_charts::Report)> {
+    let volume = inspect_sweep_with_projections(
+        model,
+        tolerance_uv,
+        limits,
+        max_linear_cells,
+        caps,
+        cap_limits,
+        proposals,
+    )?;
+    let charts = crate::sweep_retained_charts::inspect_with_face_proofs(
+        model,
+        caps,
+        max_linear_cells,
+        proposals,
+        &volume.boundary.intersections.faces,
+    )?;
+    Ok((volume, charts))
 }
 
-fn validate_limits(limits: Limits)->Result<()> {
+fn validate_limits(limits: Limits) -> Result<()> {
     if !(1..=1000000).contains(&limits.orientation_cells)
         || !(1..=8000000).contains(&limits.orientation_domain_cells)
         || !(1..=100000).contains(&limits.orientation_spans)
         || !(1..=100000).contains(&limits.nesting_pairs)
         || !(2..=1000000).contains(&limits.nesting_cells)
-        || !(2..=8000000).contains(&limits.nesting_domain_cells) {
-        return Err(Error::new("BREP_INVALID_INPUT", "Volume audit requires bounded positive stage budgets"));
+        || !(2..=8000000).contains(&limits.nesting_domain_cells)
+    {
+        return Err(Error::new(
+            "BREP_INVALID_INPUT",
+            "Volume audit requires bounded positive stage budgets",
+        ));
     }
     Ok(())
 }
@@ -442,34 +495,36 @@ fn frozen_inspect_impl(
         // rays can miss it. Propose additional rays aimed at a retained chart.
         // Evaluated points only propose origins; every crossing and its normal
         // still require the independent interval ray/orientation certificate.
-        let s=&shell.faces[0].surface;
+        let s = &shell.faces[0].surface;
         // Avoid targeting the dyadic subdivision seam itself, where a strict
         // interior root certificate may remain unresolved in both children.
-        let u=s.knots_u[s.degree_u]*0.629+s.knots_u[s.control_points.len()]*0.371;
-        let v=s.knots_v[s.degree_v]*0.581+s.knots_v[s.control_points[0].len()]*0.419;
-        if let Ok(target)=s.evaluate(u,v) {
-            let reach=bounds.iter().map(|b|b[1]-b[0]).fold(0_f64,f64::max)*4.;
+        let u = s.knots_u[s.degree_u] * 0.629 + s.knots_u[s.control_points.len()] * 0.371;
+        let v = s.knots_v[s.degree_v] * 0.581 + s.knots_v[s.control_points[0].len()] * 0.419;
+        if let Ok(target) = s.evaluate(u, v) {
+            let reach = bounds.iter().map(|b| b[1] - b[0]).fold(0_f64, f64::max) * 4.;
             for direction in directions {
-                let origin=std::array::from_fn(|k|target.point[k]-direction[k]*reach);
-                if reach>0. && reach.is_finite() && origin.iter().all(|x|x.is_finite()) {
-                    rays.push((origin,direction));
+                let origin = std::array::from_fn(|k| target.point[k] - direction[k] * reach);
+                if reach > 0. && reach.is_finite() && origin.iter().all(|x| x.is_finite()) {
+                    rays.push((origin, direction));
                 }
             }
         }
-        let ray_count=rays.len();
-        for (attempt, (origin,direction)) in rays.into_iter().enumerate() {
-            let cells = limits.orientation_cells-out.orientation_cells;
-            let domains = limits.orientation_domain_cells-out.orientation_domain_cells;
-            if cells == 0 || domains == 0 { break; }
-            let remaining = (model.shells.len()-i-1)*6+ray_count-attempt;
+        let ray_count = rays.len();
+        for (attempt, (origin, direction)) in rays.into_iter().enumerate() {
+            let cells = limits.orientation_cells - out.orientation_cells;
+            let domains = limits.orientation_domain_cells - out.orientation_domain_cells;
+            if cells == 0 || domains == 0 {
+                break;
+            }
+            let remaining = (model.shells.len() - i - 1) * 6 + ray_count - attempt;
             let r = shell_orientation::inspect(
                 &shell,
                 origin,
                 direction,
                 tolerance_uv,
                 shell_orientation::RayBudget {
-                    max_cells: (cells/remaining).max(1),
-                    max_domain_cells: (domains/remaining).max(1),
+                    max_cells: (cells / remaining).max(1),
+                    max_domain_cells: (domains / remaining).max(1),
                     max_spans: limits.orientation_spans,
                 },
             )?;
@@ -477,10 +532,15 @@ fn frozen_inspect_impl(
             out.orientation_domain_cells += r.ray.domain_cells;
             out.orientations[i].outward = r.outward;
             out.orientations[i].attempts.push(r);
-            if out.orientations[i].outward.is_some() { break; }
+            if out.orientations[i].outward.is_some() {
+                break;
+            }
         }
     }
-    out.proven = out.orientations.iter().all(|r| r.outward == Some(r.expected_outward));
+    out.proven = out
+        .orientations
+        .iter()
+        .all(|r| r.outward == Some(r.expected_outward));
     Ok(out)
 }
 #[cfg(test)]

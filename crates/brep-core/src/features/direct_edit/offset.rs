@@ -90,7 +90,10 @@ pub fn offset_face(
     let snapshot = ModelSnapshot::new(model.clone())?;
     let source = snapshot.model();
     if face >= source.faces.len() {
-        return Err(error(OFFSET_INVALID, format!("Face {face} is out of range")));
+        return Err(error(
+            OFFSET_INVALID,
+            format!("Face {face} is out of range"),
+        ));
     }
     if !(offset_mm.is_finite() && offset_mm.abs() <= 1e6) {
         return Err(error(
@@ -105,13 +108,20 @@ pub fn offset_face(
     let mut aag = crate::aag::Aag::build(source, budget)?;
     aag.attach_face_attrs(source, budget)?;
     let attrs = aag.nodes[face].attrs.as_ref().ok_or_else(|| {
-        error(OFFSET_INVALID, format!("Face {face} carries no fitted attributes"))
+        error(
+            OFFSET_INVALID,
+            format!("Face {face} carries no fitted attributes"),
+        )
     })?;
     match attrs.class {
         SurfaceClass::Plane => {
             // Offset of a planar face = move along the outward normal.
             let raw = face_plane_fit(source, face)?;
-            let sign = if face_use_reversed(source, face) { -1. } else { 1. };
+            let sign = if face_use_reversed(source, face) {
+                -1.
+            } else {
+                1.
+            };
             let outward = mul(raw.normal, sign);
             let moved = move_face(source, face, outward, offset_mm, budget)?;
             return Ok(OffsetFaceReport {
@@ -257,7 +267,10 @@ fn plan_cylinder_offset(
     let group_faces: BTreeSet<usize> = groups.iter().flat_map(|(_, f)| f.iter().copied()).collect();
     for aag_edge in &aag.edges {
         guard.tick()?;
-        if !matches!(aag_edge.class, DihedralClass::Smooth | DihedralClass::Tangent) {
+        if !matches!(
+            aag_edge.class,
+            DihedralClass::Smooth | DihedralClass::Tangent
+        ) {
             continue;
         }
         if aag_edge.uses.iter().any(|u| group_faces.contains(&u.face)) {
@@ -285,9 +298,7 @@ fn plan_cylinder_offset(
         if !(new_r.is_finite() && new_r > linear) {
             return Err(error(
                 OFFSET_UNSUPPORTED,
-                format!(
-                    "Offset consumes the wall at radius {old_r} (new radius {new_r}); refused"
-                ),
+                format!("Offset consumes the wall at radius {old_r} (new radius {new_r}); refused"),
             ));
         }
         plan.push((*old_r, new_r, faces.clone()));
@@ -345,7 +356,12 @@ fn stage_radial_group_mutations(
         }
         let moved: BTreeMap<usize, [f64; 3]> = moved_vertices
             .iter()
-            .map(|&v| (v, radial_scale(axis, *old_r, *new_r, model.vertices[v].point)))
+            .map(|&v| {
+                (
+                    v,
+                    radial_scale(axis, *old_r, *new_r, model.vertices[v].point),
+                )
+            })
             .collect();
         for (&v, &point) in &moved {
             staged.vertices[v].point = point;
@@ -443,7 +459,11 @@ fn retrim_cap_faces(
             ));
         }
         let s = &staged.faces[f].surface;
-        if s.degree_u != 1 || s.degree_v != 1 || s.control_points.len() != 2 || s.control_points[0].len() != 2 {
+        if s.degree_u != 1
+            || s.degree_v != 1
+            || s.control_points.len() != 2
+            || s.control_points[0].len() != 2
+        {
             return Err(error(
                 OFFSET_UNSUPPORTED,
                 format!(
@@ -458,7 +478,8 @@ fn retrim_cap_faces(
             .filter_map(|c| {
                 let v = model.edges[c.edge].vertices[0];
                 let d = radial_distance(axis, model.vertices[v].point);
-                plan.iter().position(|(old_r, _, _)| (d - old_r).abs() <= linear)
+                plan.iter()
+                    .position(|(old_r, _, _)| (d - old_r).abs() <= linear)
             })
             .collect();
         if face_groups.is_empty() {
@@ -477,7 +498,9 @@ fn retrim_cap_faces(
                 ));
             }
             let d = radial_distance(axis, [p[0], p[1], p[2]]);
-            let on = face_groups.iter().find(|&&g| (d - plan[g].0).abs() <= linear);
+            let on = face_groups
+                .iter()
+                .find(|&&g| (d - plan[g].0).abs() <= linear);
             let factor = match on {
                 Some(&g) => factors[g],
                 None if d >= max_old => factors[outer_group],
@@ -533,7 +556,8 @@ fn retrim_cap_faces(
                 if coedge.reversed {
                     curve = curve.reverse()?;
                 }
-                staged.loops[ring].coedges[ci].pcurve = curve_to_uv(&curve, origin, u, v, len_u, len_v)?;
+                staged.loops[ring].coedges[ci].pcurve =
+                    curve_to_uv(&curve, origin, u, v, len_u, len_v)?;
                 recomputed_pcurves += 1;
             }
         }

@@ -250,7 +250,8 @@ fn all_retained_roots_partition_atomically_and_empty_coverage_is_unchanged() {
     let before = model.clone();
     for hole in [None, Some([[-2., 2.], [-2., 2.]])] {
         let cutter = support(hole, false);
-        let out = edge_partition::partition_all_at_face(&model, edge, &cutter, 0, 1e-8, 100000).unwrap();
+        let out =
+            edge_partition::partition_all_at_face(&model, edge, &cutter, 0, 1e-8, 100000).unwrap();
         assert!(out.coverage.complete);
         assert!(out.cells <= 100000);
         assert_eq!(out.edges.len(), out.vertices.len() + 1);
@@ -261,13 +262,22 @@ fn all_retained_roots_partition_atomically_and_empty_coverage_is_unchanged() {
             assert_eq!(out.vertices.len(), 1);
             assert_eq!(out.model.edges[out.edges[0]].vertices[1], out.vertices[0]);
             assert_eq!(out.model.edges[out.edges[1]].vertices[0], out.vertices[0]);
-            assert_eq!(brep_core::watertight::inspect(&out.model, 100000).unwrap().status,
-                brep_core::watertight::Closure::WithinTolerance);
+            assert_eq!(
+                brep_core::watertight::inspect(&out.model, 100000)
+                    .unwrap()
+                    .status,
+                brep_core::watertight::Closure::WithinTolerance
+            );
         }
     }
     let ambiguous = support(Some([[-2., 0.], [-2., 2.]]), false);
-    assert!(edge_partition::partition_all_at_face(&model, edge, &ambiguous, 0, 1e-8, 100000).is_err());
-    assert!(edge_partition::partition_all_at_face(&model, edge, &support(None, false), 0, 1e-8, 1).is_err());
+    assert!(
+        edge_partition::partition_all_at_face(&model, edge, &ambiguous, 0, 1e-8, 100000).is_err()
+    );
+    assert!(
+        edge_partition::partition_all_at_face(&model, edge, &support(None, false), 0, 1e-8, 1)
+            .is_err()
+    );
     assert_eq!(model, before);
 }
 
@@ -275,34 +285,71 @@ fn all_retained_roots_partition_atomically_and_empty_coverage_is_unchanged() {
 fn all_two_curved_face_roots_share_vertices_and_original_parameter_order() {
     let (model, edge) = source();
     let mut cutter = parabolic_support([[4., 6.], [4., 6.]]);
-    for v in &mut cutter.vertices { v.point[2] -= 9.; }
-    for e in &mut cutter.edges { for p in &mut e.curve.control_points { p[2] -= 9.; } }
-    for row in &mut cutter.faces[0].surface.control_points { for p in row { p[2] -= 9.; } }
+    for v in &mut cutter.vertices {
+        v.point[2] -= 9.;
+    }
+    for e in &mut cutter.edges {
+        for p in &mut e.curve.control_points {
+            p[2] -= 9.;
+        }
+    }
+    for row in &mut cutter.faces[0].surface.control_points {
+        for p in row {
+            p[2] -= 9.;
+        }
+    }
     cutter.rebuild_topology_ids();
     let before = (model.clone(), cutter.clone());
-    let out = edge_partition::partition_all_at_face(&model, edge, &cutter, 0, 1e-8, 1000000).unwrap();
+    let out =
+        edge_partition::partition_all_at_face(&model, edge, &cutter, 0, 1e-8, 1000000).unwrap();
     assert_eq!(out.coverage.eligible.len(), 2);
     assert_eq!(out.edges.len(), 3);
     assert_eq!(out.vertices.len(), 2);
     for (i, expected) in [2., 8.].into_iter().enumerate() {
-        assert!((out.model.vertices[out.vertices[i]].point[0] - expected).abs() <= model.tolerance_mm);
+        assert!(
+            (out.model.vertices[out.vertices[i]].point[0] - expected).abs() <= model.tolerance_mm
+        );
         assert_eq!(out.model.edges[out.edges[i]].vertices[1], out.vertices[i]);
-        assert_eq!(out.model.edges[out.edges[i + 1]].vertices[0], out.vertices[i]);
+        assert_eq!(
+            out.model.edges[out.edges[i + 1]].vertices[0],
+            out.vertices[i]
+        );
     }
     for &e in &out.edges {
-        assert_eq!(out.model.loops.iter().flat_map(|l| &l.coedges).filter(|c| c.edge == e).count(), 2);
+        assert_eq!(
+            out.model
+                .loops
+                .iter()
+                .flat_map(|l| &l.coedges)
+                .filter(|c| c.edge == e)
+                .count(),
+            2
+        );
     }
     assert!(out.cells <= 1000000);
     assert!(out.model.persistent_naming_complete());
     let original_domain = model.edges[edge].curve.domain();
-    assert_eq!(out.model.edges[out.edges[0]].curve.domain()[0], original_domain[0]);
-    assert_eq!(out.model.edges[*out.edges.last().unwrap()].curve.domain()[1], original_domain[1]);
+    assert_eq!(
+        out.model.edges[out.edges[0]].curve.domain()[0],
+        original_domain[0]
+    );
+    assert_eq!(
+        out.model.edges[*out.edges.last().unwrap()].curve.domain()[1],
+        original_domain[1]
+    );
     for pair in out.edges.windows(2) {
-        assert_eq!(out.model.edges[pair[0]].curve.domain()[1], out.model.edges[pair[1]].curve.domain()[0]);
+        assert_eq!(
+            out.model.edges[pair[0]].curve.domain()[1],
+            out.model.edges[pair[1]].curve.domain()[0]
+        );
     }
     assert!(out.cells > out.coverage.cells);
     assert!(edge_partition::partition_all_at_face(&model, edge, &cutter, 0, 1e-8, 1).is_err());
-    assert_eq!(brep_core::watertight::inspect(&out.model, 100000).unwrap().status,
-        brep_core::watertight::Closure::WithinTolerance);
+    assert_eq!(
+        brep_core::watertight::inspect(&out.model, 100000)
+            .unwrap()
+            .status,
+        brep_core::watertight::Closure::WithinTolerance
+    );
     assert_eq!((model, cutter), before);
 }

@@ -285,4 +285,3 @@ pub fn interchange_certificate(
         supplemental_incidence_preserved: true,
     }
 }
-

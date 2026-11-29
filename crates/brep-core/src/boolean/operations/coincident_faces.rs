@@ -15,7 +15,9 @@
 //!   polygonal model, cancels their shared edges and removes vertices left
 //!   collinear between exactly two edges, then rebuilds valid topology.
 use super::*;
-use crate::boolean_robustness::{CoincidentFaceClass, preclassify_coincident_faces, surface_uv_domains};
+use crate::boolean_robustness::{
+    CoincidentFaceClass, preclassify_coincident_faces, surface_uv_domains,
+};
 use crate::same_surface_uv_boolean::{
     SameSurfaceUvLimits, UvBooleanOperation, UvRegion, boolean_uv_regions,
 };
@@ -25,8 +27,8 @@ use nurbs_core::analysis::analytic_recognition::{
 
 mod exact_overlap;
 pub use exact_overlap::{
-    exact_coplanar_intersection_patch, exact_coplanar_intersection_patches,
-    exact_convex_coplanar_overlap,
+    exact_convex_coplanar_overlap, exact_coplanar_intersection_patch,
+    exact_coplanar_intersection_patches,
 };
 
 /// Carrier kind of a coincident face pair.
@@ -50,7 +52,10 @@ pub enum CarrierCoincidence {
         deviation_mm: f64,
     },
     /// Inside the 4x arbitration band: must not be marched, must not be merged.
-    NearCoincident { kind: CarrierKind, deviation_mm: f64 },
+    NearCoincident {
+        kind: CarrierKind,
+        deviation_mm: f64,
+    },
     Distinct,
 }
 
@@ -64,7 +69,11 @@ fn implicit(primitive: &AnalyticPrimitive, p: [f64; 3]) -> f64 {
     match *primitive {
         AnalyticPrimitive::Plane { normal, offset } => dot(normal, p) + offset,
         AnalyticPrimitive::Sphere { center, radius } => norm(sub(p, center)) - radius,
-        AnalyticPrimitive::Cylinder { point, axis, radius } => {
+        AnalyticPrimitive::Cylinder {
+            point,
+            axis,
+            radius,
+        } => {
             let d = sub(p, point);
             norm(sub(d, mul(axis, dot(d, axis)))) - radius
         }
@@ -122,30 +131,66 @@ fn primitive_mismatch(a: &AnalyticPrimitive, b: &AnalyticPrimitive, size: f64) -
     use AnalyticPrimitive::*;
     match (*a, *b) {
         (
-            Plane { normal: n1, offset: o1 },
-            Plane { normal: n2, offset: o2 },
+            Plane {
+                normal: n1,
+                offset: o1,
+            },
+            Plane {
+                normal: n2,
+                offset: o2,
+            },
         ) => parallel(n1, n2).then(|| (o1 - dot(n1, n2).signum() * o2).abs()),
         (
-            Sphere { center: c1, radius: r1 },
-            Sphere { center: c2, radius: r2 },
+            Sphere {
+                center: c1,
+                radius: r1,
+            },
+            Sphere {
+                center: c2,
+                radius: r2,
+            },
         ) => Some(norm(sub(c1, c2)) + (r1 - r2).abs()),
         (
-            Cylinder { point: p1, axis: a1, radius: r1 },
-            Cylinder { point: p2, axis: a2, radius: r2 },
+            Cylinder {
+                point: p1,
+                axis: a1,
+                radius: r1,
+            },
+            Cylinder {
+                point: p2,
+                axis: a2,
+                radius: r2,
+            },
         ) => parallel(a1, a2).then(|| {
             let d = sub(p2, p1);
             norm(sub(d, mul(a1, dot(d, a1)))) + (r1 - r2).abs()
         }),
         (
-            Cone { apex: p1, axis: a1, half_angle: t1 },
-            Cone { apex: p2, axis: a2, half_angle: t2 },
-        ) => (dot(a1, a2) >= 1. - 1e-9)
-            .then(|| norm(sub(p1, p2)) + (t1 - t2).abs() * size),
+            Cone {
+                apex: p1,
+                axis: a1,
+                half_angle: t1,
+            },
+            Cone {
+                apex: p2,
+                axis: a2,
+                half_angle: t2,
+            },
+        ) => (dot(a1, a2) >= 1. - 1e-9).then(|| norm(sub(p1, p2)) + (t1 - t2).abs() * size),
         (
-            Torus { center: c1, axis: a1, major_radius: r1, minor_radius: s1 },
-            Torus { center: c2, axis: a2, major_radius: r2, minor_radius: s2 },
-        ) => parallel(a1, a2)
-            .then(|| norm(sub(c1, c2)) + (r1 - r2).abs() + (s1 - s2).abs()),
+            Torus {
+                center: c1,
+                axis: a1,
+                major_radius: r1,
+                minor_radius: s1,
+            },
+            Torus {
+                center: c2,
+                axis: a2,
+                major_radius: r2,
+                minor_radius: s2,
+            },
+        ) => parallel(a1, a2).then(|| norm(sub(c1, c2)) + (r1 - r2).abs() + (s1 - s2).abs()),
         _ => None,
     }
 }
@@ -178,7 +223,10 @@ fn cylinder_candidate(surface: &Surface) -> Option<AnalyticPrimitive> {
     let d = surface_uv_domains(surface);
     let at = |s: f64, t: f64| -> Option<([f64; 3], [f64; 3])> {
         let e = surface
-            .evaluate(d[0][0] + s * (d[0][1] - d[0][0]), d[1][0] + t * (d[1][1] - d[1][0]))
+            .evaluate(
+                d[0][0] + s * (d[0][1] - d[0][0]),
+                d[1][0] + t * (d[1][1] - d[1][0]),
+            )
             .ok()?;
         let (su, sv) = e.first_derivatives()?;
         Some((e.point, cross(su, sv)))
@@ -197,12 +245,19 @@ fn cylinder_candidate(surface: &Surface) -> Option<AnalyticPrimitive> {
     let center = add(
         a,
         mul(
-            add(mul(cross(n, ab), dot(ac, ac)), mul(cross(ac, n), dot(ab, ab))),
+            add(
+                mul(cross(n, ab), dot(ac, ac)),
+                mul(cross(ac, n), dot(ab, ab)),
+            ),
             0.5 / nn,
         ),
     );
     let radius = norm(sub(a, center));
-    Some(AnalyticPrimitive::Cylinder { point: center, axis, radius })
+    Some(AnalyticPrimitive::Cylinder {
+        point: center,
+        axis,
+        radius,
+    })
 }
 
 fn recognize(surface: &Surface, tolerance: f64) -> Result<Option<Recognition>> {
@@ -263,10 +318,7 @@ pub fn classify_carrier_coincidence(
         CoincidentFaceClass::NearCoincident | CoincidentFaceClass::NonCoincident => {}
     }
     let (sa, sb) = (&a.faces[face_a].surface, &b.faces[face_b].surface);
-    let (Some(ra), Some(rb)) = (
-        recognize(sa, tolerance)?,
-        recognize(sb, tolerance)?,
-    ) else {
+    let (Some(ra), Some(rb)) = (recognize(sa, tolerance)?, recognize(sb, tolerance)?) else {
         return Ok(CarrierCoincidence::Distinct);
     };
     let (la, ha) = surface_box(sa);
@@ -286,12 +338,14 @@ pub fn classify_carrier_coincidence(
             deviation_mm: deviation,
         });
     }
-    let (Some((pa, na)), Some((pb, nb))) = (sample_point_normal(sa), sample_point_normal(sb)) else {
+    let (Some((pa, na)), Some((pb, nb))) = (sample_point_normal(sa), sample_point_normal(sb))
+    else {
         return Ok(CarrierCoincidence::Distinct);
     };
     let h = (size * 1e-6).max(1e-9);
     // Material side: surface normal combined with the shell face sense.
-    let side = |p, n, reversed: bool| (dot(implicit_gradient(&ra.primitive, p, h), n) >= 0.) != reversed;
+    let side =
+        |p, n, reversed: bool| (dot(implicit_gradient(&ra.primitive, p, h), n) >= 0.) != reversed;
     Ok(CarrierCoincidence::Coincident {
         kind,
         opposite_normals: side(pa, na, face_use_reversed(a, face_a))
@@ -371,21 +425,20 @@ fn oriented_rings(model: &Model, face: usize) -> Result<Vec<Vec<usize>>> {
 
 fn newell(points: &[[f64; 3]]) -> [f64; 3] {
     (0..points.len()).fold([0.; 3], |s, i| {
-        add(
-            s,
-            cross(points[i], points[(i + 1) % points.len()]),
-        )
+        add(s, cross(points[i], points[(i + 1) % points.len()]))
     })
 }
 
 fn linear_face(model: &Model, face: usize) -> bool {
     let f = &model.faces[face];
-    std::iter::once(f.outer).chain(f.holes.iter().copied()).all(|l| {
-        model.loops[l]
-            .coedges
-            .iter()
-            .all(|c| model.edges[c.edge].curve.degree == 1)
-    })
+    std::iter::once(f.outer)
+        .chain(f.holes.iter().copied())
+        .all(|l| {
+            model.loops[l]
+                .coedges
+                .iter()
+                .all(|c| model.edges[c.edge].curve.degree == 1)
+        })
 }
 
 /// Boolean of the trimmed regions of two coplanar, polygonally bounded faces,
@@ -408,10 +461,14 @@ pub fn coplanar_face_region_boolean(
             ..
         }
     ) {
-        return Err(unsupported("Faces are not coplanar within the effective tolerance"));
+        return Err(unsupported(
+            "Faces are not coplanar within the effective tolerance",
+        ));
     }
     if !linear_face(a, face_a) || !linear_face(b, face_b) {
-        return Err(unsupported("Coplanar region Boolean needs polygonal face boundaries"));
+        return Err(unsupported(
+            "Coplanar region Boolean needs polygonal face boundaries",
+        ));
     }
     let tolerance = a.tolerance_mm.max(b.tolerance_mm);
     let rings = |m: &Model, f| -> Result<Vec<Vec<[f64; 3]>>> {
@@ -439,8 +496,10 @@ pub fn coplanar_face_region_boolean(
             / 2.
     };
     let region = |rings: &[Vec<[f64; 3]>]| -> UvRegion {
-        let mut loops: Vec<Vec<[f64; 2]>> =
-            rings.iter().map(|r| r.iter().map(|&p| to2(p)).collect()).collect();
+        let mut loops: Vec<Vec<[f64; 2]>> = rings
+            .iter()
+            .map(|r| r.iter().map(|&p| to2(p)).collect())
+            .collect();
         for (k, l) in loops.iter_mut().enumerate() {
             let want_positive = k == 0;
             if (area2(l) > 0.) != want_positive {
@@ -448,7 +507,10 @@ pub fn coplanar_face_region_boolean(
             }
         }
         let outer = loops.remove(0);
-        UvRegion { outer, holes: loops }
+        UvRegion {
+            outer,
+            holes: loops,
+        }
     };
     let limits = SameSurfaceUvLimits {
         tolerance_uv: tolerance,
@@ -461,7 +523,11 @@ pub fn coplanar_face_region_boolean(
         .map(|r| PlanarRegion {
             normal,
             outer: r.outer.iter().map(lift).collect(),
-            holes: r.holes.iter().map(|h| h.iter().map(lift).collect()).collect(),
+            holes: r
+                .holes
+                .iter()
+                .map(|h| h.iter().map(lift).collect())
+                .collect(),
         })
         .collect())
 }
@@ -490,12 +556,15 @@ pub fn merge_coplanar_faces(model: &Model) -> Result<(Model, CoplanarMergeReport
     if model.edges.iter().any(|e| e.curve.degree != 1)
         || (0..model.faces.len()).any(|f| face_plane(model, f).is_err())
     {
-        return Err(unsupported("Coplanar face merge needs a planar polygonal model"));
+        return Err(unsupported(
+            "Coplanar face merge needs a planar polygonal model",
+        ));
     }
     let mut rings: Vec<Vec<Vec<usize>>> = (0..model.faces.len())
         .map(|f| oriented_rings(model, f))
         .collect::<Result<_>>()?;
-    let points = |ids: &[usize]| -> Vec<[f64; 3]> { ids.iter().map(|&v| model.vertices[v].point).collect() };
+    let points =
+        |ids: &[usize]| -> Vec<[f64; 3]> { ids.iter().map(|&v| model.vertices[v].point).collect() };
     let planes: Vec<([f64; 3], f64)> = rings
         .iter()
         .map(|r| {
@@ -606,7 +675,9 @@ pub fn merge_coplanar_faces(model: &Model) -> Result<(Model, CoplanarMergeReport
         new_rings.push(merged);
     }
     if merged_face_groups == 0 {
-        return Err(unsupported("Coplanar groups need a choice the cleanup does not make"));
+        return Err(unsupported(
+            "Coplanar groups need a choice the cleanup does not make",
+        ));
     }
     // Remove vertices that now lie between exactly two collinear neighbors.
     let mut removed_vertices = 0;

@@ -9,7 +9,10 @@ pub struct MaterialFluxReport {
     pub domain_cells: usize,
     pub reason: &'static str,
 }
-fn unknown_material_mask(flux: &nurbs_core::surface_flux::Bound, domain: [[f64; 2]; 2]) -> Result<I> {
+fn unknown_material_mask(
+    flux: &nurbs_core::surface_flux::Bound,
+    domain: [[f64; 2]; 2],
+) -> Result<I> {
     let mut area = I::point(1.);
     for range in domain {
         area = area.mul(I::point(range[1]).sub(I::point(range[0]))?)?;
@@ -40,16 +43,32 @@ impl ExpressionShell<'_, '_, '_, '_, '_, '_, '_, '_> {
             spans,
             domain_cells,
         } = limits;
-        if !tolerance_uv.is_finite() || tolerance_uv <= 0. || domain_cells > 100000
-            || controls > 1000000 || spans > 100000 || axis >= 3 || !origin.is_finite()
+        if !tolerance_uv.is_finite()
+            || tolerance_uv <= 0.
+            || domain_cells > 100000
+            || controls > 1000000
+            || spans > 100000
+            || axis >= 3
+            || !origin.is_finite()
         {
-            return Err(Error::new("BREP_PROFILE_FLUX", "Bound material classification tolerance and work"));
+            return Err(Error::new(
+                "BREP_PROFILE_FLUX",
+                "Bound material classification tolerance and work",
+            ));
         }
         let natural = self.support_domain(face)?;
         if (0..2).any(|a| domain[a][0] < natural[a][0] || domain[a][1] > natural[a][1]) {
-            return Err(Error::new("BREP_PROFILE_FLUX", "Keep flux rectangle in owned support domain"));
+            return Err(Error::new(
+                "BREP_PROFILE_FLUX",
+                "Keep flux rectangle in owned support domain",
+            ));
         }
-        let mut out = MaterialFluxReport { bound: None, spans: 0, domain_cells: 0, reason: "expression-flux-enclosure-unproven" };
+        let mut out = MaterialFluxReport {
+            bound: None,
+            spans: 0,
+            domain_cells: 0,
+            reason: "expression-flux-enclosure-unproven",
+        };
         let root = self.assembly.patch.rails.face.boundary.rooted[0];
         let source = root.restricted.proposal.body.geometry().shell();
         let unchanged = self.equivalent_original_face(face);
@@ -116,9 +135,14 @@ impl ExpressionShell<'_, '_, '_, '_, '_, '_, '_, '_> {
             }
         };
         if winding != 1 && winding != -1 {
-            return Err(Error::new("BREP_PROFILE_FLUX", "Require admitted chart orientation"));
+            return Err(Error::new(
+                "BREP_PROFILE_FLUX",
+                "Require admitted chart orientation",
+            ));
         }
-        if winding == -1 { integral = integral.mul(I::point(-1.))?; }
+        if winding == -1 {
+            integral = integral.mul(I::point(-1.))?;
+        }
         out.bound = Some([integral.lo, integral.hi]);
         out.reason = "expression-oriented-material-flux-enclosed";
         Ok(out)
@@ -129,13 +153,28 @@ mod tests {
     use super::*;
     #[test]
     fn mask_contains_full_flux_with_identical_outward_area_rounding() {
-        let derivatives = [[[1.,1.],[0.,0.],[0.,0.]],[[0.,0.],[1.,1.],[0.,0.]]];
-        for z in [[2.,3.],[-3.,-2.],[-2.,3.]] {
-            for domain in [[[0.2,0.3],[0.2,0.3]],[[0.9,1.],[0.,1.]],[[0.,2.],[0.,3.]]] {
-                let flux=nurbs_core::surface_flux::bound_expression([[0.,1.],[0.,1.],z],derivatives,domain,2,0.,false).unwrap();
-                let mask=unknown_material_mask(&flux,domain).unwrap();
-                assert!(mask.lo<=flux.integral[0] && flux.integral[1]<=mask.hi);
-                assert!(mask.lo<=0. && mask.hi>=0.);
+        let derivatives = [
+            [[1., 1.], [0., 0.], [0., 0.]],
+            [[0., 0.], [1., 1.], [0., 0.]],
+        ];
+        for z in [[2., 3.], [-3., -2.], [-2., 3.]] {
+            for domain in [
+                [[0.2, 0.3], [0.2, 0.3]],
+                [[0.9, 1.], [0., 1.]],
+                [[0., 2.], [0., 3.]],
+            ] {
+                let flux = nurbs_core::surface_flux::bound_expression(
+                    [[0., 1.], [0., 1.], z],
+                    derivatives,
+                    domain,
+                    2,
+                    0.,
+                    false,
+                )
+                .unwrap();
+                let mask = unknown_material_mask(&flux, domain).unwrap();
+                assert!(mask.lo <= flux.integral[0] && flux.integral[1] <= mask.hi);
+                assert!(mask.lo <= 0. && mask.hi >= 0.);
             }
         }
     }

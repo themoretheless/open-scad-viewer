@@ -12,14 +12,7 @@ fn graph_with_attrs(model: &Model) -> Aag {
 
 /// Cup profile in the (r, z) half-plane: outer radius 5, height 6, bore
 /// radius 2 from z=2 to z=6 (blind hole, floor at z=2). CCW.
-const CUP: [[f64; 2]; 6] = [
-    [0., 0.],
-    [5., 0.],
-    [5., 6.],
-    [2., 6.],
-    [2., 2.],
-    [0., 2.],
-];
+const CUP: [[f64; 2]; 6] = [[0., 0.], [5., 0.], [5., 6.], [2., 6.], [2., 2.], [0., 2.]];
 
 #[test]
 fn through_hole_in_tube() {
@@ -32,8 +25,16 @@ fn through_hole_in_tube() {
     let hole = &holes[0];
     assert_eq!(hole.kind, HoleKind::Through);
     assert_eq!(hole.entry, HoleEntry::Plain);
-    assert!(hole.faces.len() >= 4, "all inner patches merged: {:?}", hole.faces);
-    assert!((hole.diameter - 4.).abs() < 1e-4, "diameter: {}", hole.diameter);
+    assert!(
+        hole.faces.len() >= 4,
+        "all inner patches merged: {:?}",
+        hole.faces
+    );
+    assert!(
+        (hole.diameter - 4.).abs() < 1e-4,
+        "diameter: {}",
+        hole.diameter
+    );
     assert!((hole.depth - 6.).abs() < 1e-6, "depth: {}", hole.depth);
     assert!(
         (hole.angle_span - 2. * std::f64::consts::PI).abs() < 0.3,
@@ -60,7 +61,11 @@ fn blind_hole_in_revolved_cup() {
     assert_eq!(hole.kind, HoleKind::Blind);
     assert_eq!(hole.entry, HoleEntry::Plain);
     assert!((hole.diameter - 4.).abs() < 1e-4);
-    assert!((hole.depth - 4.).abs() < 1e-6, "depth z=2..6: {}", hole.depth);
+    assert!(
+        (hole.depth - 4.).abs() < 1e-6,
+        "depth z=2..6: {}",
+        hole.depth
+    );
     assert!(!hole.bottom_faces.is_empty(), "floor face reported");
     let axis = hole.axis;
     assert!((axis.direction[2].abs() - 1.).abs() < 1e-6, "bore along z");
@@ -91,9 +96,9 @@ fn countersink_blind_hole() {
         "cone step faces reported (one per patch)"
     );
     assert!(
-        hole.step_faces.iter().all(|&f| {
-            graph.nodes[f].attrs.as_ref().unwrap().class == SurfaceClass::Cone
-        }),
+        hole.step_faces
+            .iter()
+            .all(|&f| { graph.nodes[f].attrs.as_ref().unwrap().class == SurfaceClass::Cone }),
         "step faces are the cone patches"
     );
 }
@@ -119,7 +124,10 @@ fn counterbore_blind_hole() {
     assert_eq!(hole.kind, HoleKind::Blind);
     assert_eq!(hole.entry, HoleEntry::Counterbore);
     assert!((hole.diameter - 4.).abs() < 1e-4);
-    assert!(!hole.step_faces.is_empty(), "counterbore step faces reported");
+    assert!(
+        !hole.step_faces.is_empty(),
+        "counterbore step faces reported"
+    );
 }
 
 #[test]
@@ -183,8 +191,14 @@ fn corpus_precision_recall_and_through_blind() {
     // controls with none. Precision and recall must both be 100% (≥ 95%
     // required) and through/blind must be exact on 100% of the corpus.
     let cases: Vec<(Model, Option<HoleKind>)> = vec![
-        (crate::analytic::tube(5., 2., 6.).unwrap(), Some(HoleKind::Through)),
-        (crate::analytic::revolve(&CUP).unwrap(), Some(HoleKind::Blind)),
+        (
+            crate::analytic::tube(5., 2., 6.).unwrap(),
+            Some(HoleKind::Through),
+        ),
+        (
+            crate::analytic::revolve(&CUP).unwrap(),
+            Some(HoleKind::Blind),
+        ),
         (
             crate::analytic::revolve(&[
                 [0., 0.],
@@ -313,12 +327,7 @@ fn drafted_pocket_reports_draft_angle() {
     // Truncated-pyramid tool: 16×16 at z=2 growing to 22×22 at z=25,
     // i.e. 3 mm of lean over 23 mm of height on each side.
     let tool = crate::operations::faceted_loft(&[
-        vec![
-            [12., 7., 2.],
-            [28., 7., 2.],
-            [28., 23., 2.],
-            [12., 23., 2.],
-        ],
+        vec![[12., 7., 2.], [28., 7., 2.], [28., 23., 2.], [12., 23., 2.]],
         vec![
             [9., 4., 25.],
             [31., 4., 25.],
@@ -498,7 +507,11 @@ fn nested_pockets_form_a_hierarchy() {
     assert!(outer.parent.is_none(), "outer is top-level");
     assert_eq!(inner.parent, Some(outer_i[0].0), "inner nests in outer");
     assert_eq!(outer.children, vec![inner_i[0].0]);
-    assert!((inner.depth - 1.).abs() < 1e-6, "inner depth: {}", inner.depth);
+    assert!(
+        (inner.depth - 1.).abs() < 1e-6,
+        "inner depth: {}",
+        inner.depth
+    );
     // The inner rim must land on the outer pocket's floor.
     assert!(
         inner
@@ -557,12 +570,7 @@ fn pocket_corpus_recall_and_hierarchy() {
     // controls (boss, plain block). Recall ≥ 90% required; hierarchy and
     // zero boss false positives asserted exactly.
     let drafted_tool = crate::operations::faceted_loft(&[
-        vec![
-            [12., 7., 2.],
-            [28., 7., 2.],
-            [28., 23., 2.],
-            [12., 23., 2.],
-        ],
+        vec![[12., 7., 2.], [28., 7., 2.], [28., 23., 2.], [12., 23., 2.]],
         vec![
             [9., 4., 25.],
             [31., 4., 25.],

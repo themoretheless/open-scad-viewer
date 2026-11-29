@@ -1,7 +1,7 @@
 //! healing report operations: validate.
 use super::*;
 impl HealingReport {
-pub fn validate(&self) -> Result<()> {
+    pub fn validate(&self) -> Result<()> {
         let invalid = |message: &str| report_error(HEALING_REPORT_INVALID, message);
         if !valid_hash(&self.input_hash) || !valid_hash(&self.output_hash) {
             return Err(invalid(
@@ -112,9 +112,9 @@ pub fn validate(&self) -> Result<()> {
                 || stage.skipped_details.iter().any(|skip| {
                     skip.code.is_empty()
                         || skip.message.is_empty()
-                        || skip.measured_mm.is_some_and(|value| {
-                            !value.is_finite() || value < 0.
-                        })
+                        || skip
+                            .measured_mm
+                            .is_some_and(|value| !value.is_finite() || value < 0.)
                 })
             {
                 return Err(invalid("Invalid healing stage metrics or skip evidence"));
@@ -145,7 +145,7 @@ pub fn validate(&self) -> Result<()> {
         }
         Ok(())
     }
-/// Fail CI when unresolved defects exceed the caller's explicit threshold.
+    /// Fail CI when unresolved defects exceed the caller's explicit threshold.
     pub fn validate_ci_gate(&self, max_unresolved: usize) -> Result<()> {
         self.validate()?;
         if self.unresolved_defects.len() > max_unresolved {
@@ -159,7 +159,7 @@ pub fn validate(&self) -> Result<()> {
         }
         Ok(())
     }
-pub fn to_json(&self) -> Result<String> {
+    pub fn to_json(&self) -> Result<String> {
         self.validate()?;
         value_codec::to_string(&self.to_value()).map_err(|error| {
             report_error(
@@ -168,7 +168,7 @@ pub fn to_json(&self) -> Result<String> {
             )
         })
     }
-pub fn from_json(text: &str) -> Result<Self> {
+    pub fn from_json(text: &str) -> Result<Self> {
         let value: Value = value_codec::from_str_strict(text).map_err(|error| {
             report_error(
                 HEALING_REPORT_CODEC,

@@ -6,7 +6,7 @@ use nurbs_core::{
     Error, Result, curve::Curve, interval_eval::Interval as I, surface::Surface,
     surface_coordinate_flow, surface_g2_pcurves,
 };
-#[derive(Clone,Debug)]
+#[derive(Clone, Debug)]
 pub struct Certificate {
     pub faces: [usize; 2],
     pub vertex: usize,

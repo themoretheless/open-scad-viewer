@@ -13,6 +13,8 @@ pub use envelope::{
     ClosedGraphEnvelope, GraphEnvelopeLimits, GraphEnvelopeOperation,
     assemble_closed_graph_envelope,
 };
+mod two_loops;
+pub(crate) use two_loops::two_loop_difference;
 mod lens;
 pub use lens::{ClosedGraphLens, GraphLensLimits, assemble_closed_graph_lens};
 mod material;

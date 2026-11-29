@@ -51,7 +51,8 @@ fn check(s: [Surface; 2], reverse: [bool; 2], band: Band, normal: f64, seam: [us
             sewing: 1e-7,
         },
         l,
-    ).unwrap();
+    )
+    .unwrap();
     assert_eq!(r.source_seam(), seam);
     assert_eq!(r.model().faces.len(), 10);
     assert_eq!(r.constructed().exposed_boundaries().len(), 6);
@@ -144,18 +145,21 @@ fn exhausted_shared_work_never_publishes_a_partial_body_or_mutates_sources() {
             6 => l.sewing.exact_work = 1,
             _ => l.sewing.proof.max_cells = 1,
         }
-        assert!(thicken(
-            &s,
-            [false; 2],
-            0.1,
-            b,
-            Tolerances {
-                uv: 1e-7,
-                normal: 1e-5,
-                sewing: 1e-7,
-            },
-            l,
-        ).is_err());
+        assert!(
+            thicken(
+                &s,
+                [false; 2],
+                0.1,
+                b,
+                Tolerances {
+                    uv: 1e-7,
+                    normal: 1e-5,
+                    sewing: 1e-7,
+                },
+                l,
+            )
+            .is_err()
+        );
     }
     assert_eq!(s, saved);
 }
@@ -227,7 +231,8 @@ fn unseeded_discovery_constructs_local_skin_and_retains_boundary_pending() {
             sewing: 1e-7,
         },
         limits,
-    ).unwrap();
+    )
+    .unwrap();
     assert!(!r.attempts().is_empty(), "no qualified discovered path");
     let a = &r.attempts()[0];
     assert!(a.local_skin().is_some(), "{}", a.reason());
@@ -284,21 +289,25 @@ fn automatic_absence_and_exhaustion_never_become_a_complete_skin() {
             sewing: 1e-7,
         },
         l,
-    ).unwrap();
+    )
+    .unwrap();
     assert!(!r.complete_contact_coverage());
     assert!(!r.discovery().coverage.pending.is_empty());
     l.max_constructions = 0;
-    assert!(discover(
-        &s,
-        [false; 2],
-        0.1,
-        Tolerances {
-            uv: 1e-7,
-            normal: 1e-5,
-            sewing: 1e-7,
-        },
-        l,
-    ).is_err());
+    assert!(
+        discover(
+            &s,
+            [false; 2],
+            0.1,
+            Tolerances {
+                uv: 1e-7,
+                normal: 1e-5,
+                sewing: 1e-7,
+            },
+            l,
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -318,7 +327,8 @@ fn unseeded_nonlinear_pair_builds_from_discovered_original_paths() {
             sewing: 1e-7,
         },
         l,
-    ).unwrap();
+    )
+    .unwrap();
     assert!(
         r.attempts().iter().any(|a| a.local_skin().is_some()),
         "paths={} reasons={:?} predictors={} path_attempts={} proposal_cells={} numerical_errors={:?}",

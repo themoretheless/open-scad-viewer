@@ -1,5 +1,5 @@
 use super::*;
-use poly::{add, mul, scale, Poly};
+use poly::{Poly, add, mul, scale};
 #[derive(Clone)]
 pub(super) struct ArcData {
     pub curve: crate::Curve,
@@ -165,7 +165,9 @@ fn vertex(p: &domains::DomainPartition, id: u32) -> Result<[Q; 2]> {
     let v = &p.vertices[id as usize];
     let cut = &p.arrangement.cuts[v.cut];
     if cut.parameter[0] != cut.parameter[1] || cut.fibers[v.rank][0] != cut.fibers[v.rank][1] {
-        return Err(fail("automatic rational arc construction needs exact rational critical vertices; supply an exact arc witness"));
+        return Err(fail(
+            "automatic rational arc construction needs exact rational critical vertices; supply an exact arc witness",
+        ));
     }
     Ok([
         roots::decode(&cut.parameter[0])?,

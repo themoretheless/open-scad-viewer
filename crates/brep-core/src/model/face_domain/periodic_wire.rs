@@ -179,8 +179,10 @@ fn clip_curved_copies(
                     p[axis] = representable(Q::from_float(p[axis]).unwrap() - &shifts[axis][slot])?;
                 }
             }
-            let patch =
-                crate::model::planar_pcurve_regions::intersect_planar_pcurves([&translated, &region], 4096)?;
+            let patch = crate::model::planar_pcurve_regions::intersect_planar_pcurves(
+                [&translated, &region],
+                4096,
+            )?;
             if patch.is_empty() {
                 continue;
             }

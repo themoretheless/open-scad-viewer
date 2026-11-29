@@ -194,8 +194,12 @@ fn derive(
     Ok((groups, vertex_groups, shifts, comparisons))
 }
 impl OwnedOriginalChartVertices {
-    pub(super) fn chart(&self)->[[f64;2];2]{self.chart}
-    pub(super) fn wrapped(&self)->[bool;2]{self.wrapped}
+    pub(super) fn chart(&self) -> [[f64; 2]; 2] {
+        self.chart
+    }
+    pub(super) fn wrapped(&self) -> [bool; 2] {
+        self.wrapped
+    }
     pub fn graph(&self) -> &Arc<OwnedOriginalCarrierGraph> {
         &self.graph
     }

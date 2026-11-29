@@ -84,29 +84,52 @@ impl ExpressionShell<'_, '_, '_, '_, '_, '_, '_, '_> {
     /// Fresh bounded contact pipeline for reconstructed expression owners.
     /// Every stage shares cumulative work limits; unresolved pairs remain pending.
     pub fn inspect_reconstructed_contacts<'g>(
-        &'g self,limits:ContactAuditLimits,region:&ProfileProjectedRegion<'_, '_, '_, '_, '_>,
-        max_linear_cells:usize,linear_cells_per_pair:usize,refinement_cells_per_pair:usize,
-    )->Result<ShellContactAudit<'g>> {
-        if max_linear_cells>100000 || linear_cells_per_pair>100000 || refinement_cells_per_pair>100000 {
-            return Err(Error::new("BREP_PROFILE_CONTACT_AUDIT","Bound reconstructed contact refinement work"));
+        &'g self,
+        limits: ContactAuditLimits,
+        region: &ProfileProjectedRegion<'_, '_, '_, '_, '_>,
+        max_linear_cells: usize,
+        linear_cells_per_pair: usize,
+        refinement_cells_per_pair: usize,
+    ) -> Result<ShellContactAudit<'g>> {
+        if max_linear_cells > 100000
+            || linear_cells_per_pair > 100000
+            || refinement_cells_per_pair > 100000
+        {
+            return Err(Error::new(
+                "BREP_PROFILE_CONTACT_AUDIT",
+                "Bound reconstructed contact refinement work",
+            ));
         }
-        let mut audit=self.inspect_contacts_with_profile_region_refined(limits,region,refinement_cells_per_pair)?;
-        self.resume_contact_audit(&mut audit,limits,refinement_cells_per_pair)?;
-        self.qualify_remaining_original_contacts(&mut audit,limits,max_linear_cells,linear_cells_per_pair)?;
-        self.qualify_remaining_original_hulls(&mut audit,limits)?;
-        self.qualify_remaining_original_poles(&mut audit,limits)?;
-        self.qualify_remaining_profile_hulls(&mut audit,limits)?;
-        self.qualify_remaining_original_boundaries(&mut audit,limits)?;
-        self.qualify_remaining_transition_xy_hulls(&mut audit,limits,region)?;
-        self.qualify_remaining_transition_xy_bounds(&mut audit,limits,region)?;
-        self.qualify_remaining_transition_xy_material_bounds(&mut audit,limits,region)?;
-        self.qualify_remaining_transition_coordinates(&mut audit,limits,refinement_cells_per_pair)?;
-        self.resume_transition_contact_audit(&mut audit,limits,refinement_cells_per_pair)?;
-        self.qualify_remaining_profile_vertices(&mut audit,limits)?;
-        self.qualify_remaining_profile_boundaries(&mut audit,limits)?;
-        self.qualify_remaining_profile_ruled_contacts(&mut audit,limits)?;
-        self.qualify_remaining_profile_paired_contacts(&mut audit,limits)?;
-        self.qualify_remaining_transition_xy_material_planes(&mut audit,limits,region)?;
+        let mut audit = self.inspect_contacts_with_profile_region_refined(
+            limits,
+            region,
+            refinement_cells_per_pair,
+        )?;
+        self.resume_contact_audit(&mut audit, limits, refinement_cells_per_pair)?;
+        self.qualify_remaining_original_contacts(
+            &mut audit,
+            limits,
+            max_linear_cells,
+            linear_cells_per_pair,
+        )?;
+        self.qualify_remaining_original_hulls(&mut audit, limits)?;
+        self.qualify_remaining_original_poles(&mut audit, limits)?;
+        self.qualify_remaining_profile_hulls(&mut audit, limits)?;
+        self.qualify_remaining_original_boundaries(&mut audit, limits)?;
+        self.qualify_remaining_transition_xy_hulls(&mut audit, limits, region)?;
+        self.qualify_remaining_transition_xy_bounds(&mut audit, limits, region)?;
+        self.qualify_remaining_transition_xy_material_bounds(&mut audit, limits, region)?;
+        self.qualify_remaining_transition_coordinates(
+            &mut audit,
+            limits,
+            refinement_cells_per_pair,
+        )?;
+        self.resume_transition_contact_audit(&mut audit, limits, refinement_cells_per_pair)?;
+        self.qualify_remaining_profile_vertices(&mut audit, limits)?;
+        self.qualify_remaining_profile_boundaries(&mut audit, limits)?;
+        self.qualify_remaining_profile_ruled_contacts(&mut audit, limits)?;
+        self.qualify_remaining_profile_paired_contacts(&mut audit, limits)?;
+        self.qualify_remaining_transition_xy_material_planes(&mut audit, limits, region)?;
         Ok(audit)
     }
     pub fn inspect_contacts_with_profile_region_refined(
@@ -417,80 +440,117 @@ impl ExpressionShell<'_, '_, '_, '_, '_, '_, '_, '_> {
         Ok(())
     }
     pub fn qualify_remaining_profile_ruled_contacts<'x>(
-        &'x self, audit:&mut ShellContactAudit<'x>, limits:ContactAuditLimits,
+        &'x self,
+        audit: &mut ShellContactAudit<'x>,
+        limits: ContactAuditLimits,
     ) -> Result<()> {
-        self.resume_contact_audit(audit,limits,0)?;
-        let candidate=|p:&AuditedContactPair<'_>| {
-            matches!(p.proof,PairContactProof::Pending)
-                && matches!(p.support.faces.map(|i|self.faces[i].kind()),
-                    [ShellFaceKind::Original(_),ShellFaceKind::Retained(_)]
-                    | [ShellFaceKind::Retained(_),ShellFaceKind::Original(_)])
+        self.resume_contact_audit(audit, limits, 0)?;
+        let candidate = |p: &AuditedContactPair<'_>| {
+            matches!(p.proof, PairContactProof::Pending)
+                && matches!(
+                    p.support.faces.map(|i| self.faces[i].kind()),
+                    [ShellFaceKind::Original(_), ShellFaceKind::Retained(_)]
+                        | [ShellFaceKind::Retained(_), ShellFaceKind::Original(_)]
+                )
         };
-        let mut remaining=audit.pairs.iter().filter(|p|candidate(p)).count();
+        let mut remaining = audit.pairs.iter().filter(|p| candidate(p)).count();
         for pair in &mut audit.pairs {
-            if !candidate(pair) {continue;}
-            let work=(limits.exact_work-audit.exact_work)/remaining as u64;
-            let drivers=(limits.driver_cells-audit.driver_cells)/remaining;
-            let cells=((limits.domain_cells-audit.domain_cells)/remaining).min(100000);
-            remaining-=1;
-            if work==0 || drivers==0 || cells==0 || limits.controls_per_enclosure==0 {continue;}
-            let report=self.qualify_profile_ruled_contact(pair.support.faces,limits.tolerance_uv,
-                limits.controls_per_enclosure,work,cells,drivers)?;
-            audit.exact_work+=report.exact_work;
-            audit.driver_cells+=report.driver_cells;
-            audit.domain_cells+=report.boundary_cells;
-            pair.reason=report.reason;
-            if let Some(c)=report.certificate {pair.proof=PairContactProof::ProfileRuled(c);}
+            if !candidate(pair) {
+                continue;
+            }
+            let work = (limits.exact_work - audit.exact_work) / remaining as u64;
+            let drivers = (limits.driver_cells - audit.driver_cells) / remaining;
+            let cells = ((limits.domain_cells - audit.domain_cells) / remaining).min(100000);
+            remaining -= 1;
+            if work == 0 || drivers == 0 || cells == 0 || limits.controls_per_enclosure == 0 {
+                continue;
+            }
+            let report = self.qualify_profile_ruled_contact(
+                pair.support.faces,
+                limits.tolerance_uv,
+                limits.controls_per_enclosure,
+                work,
+                cells,
+                drivers,
+            )?;
+            audit.exact_work += report.exact_work;
+            audit.driver_cells += report.driver_cells;
+            audit.domain_cells += report.boundary_cells;
+            pair.reason = report.reason;
+            if let Some(c) = report.certificate {
+                pair.proof = PairContactProof::ProfileRuled(c);
+            }
         }
         Ok(())
     }
     pub fn qualify_remaining_profile_paired_contacts<'x>(
-        &'x self, audit: &mut ShellContactAudit<'x>, limits: ContactAuditLimits,
+        &'x self,
+        audit: &mut ShellContactAudit<'x>,
+        limits: ContactAuditLimits,
     ) -> Result<()> {
         self.resume_contact_audit(audit, limits, 0)?;
         let candidate = |p: &AuditedContactPair<'_>| {
             matches!(p.proof, PairContactProof::Pending)
-                && matches!(p.support.faces.map(|i|self.faces[i].kind()),
-                    [ShellFaceKind::Original(_),ShellFaceKind::Retained(_)]
-                    | [ShellFaceKind::Retained(_),ShellFaceKind::Original(_)])
+                && matches!(
+                    p.support.faces.map(|i| self.faces[i].kind()),
+                    [ShellFaceKind::Original(_), ShellFaceKind::Retained(_)]
+                        | [ShellFaceKind::Retained(_), ShellFaceKind::Original(_)]
+                )
         };
-        let mut remaining=audit.pairs.iter().filter(|p|candidate(p)).count();
+        let mut remaining = audit.pairs.iter().filter(|p| candidate(p)).count();
         for pair in &mut audit.pairs {
-            if !candidate(pair) {continue;}
-            let work=(limits.exact_work-audit.exact_work)/remaining as u64;
-            let drivers=(limits.driver_cells-audit.driver_cells)/remaining;
-            remaining-=1;
-            if work==0 || drivers==0 {continue;}
-            let report=self.qualify_profile_paired_contact(pair.support.faces,work,drivers)?;
-            audit.exact_work+=report.exact_work;
-            audit.driver_cells+=report.driver_cells;
-            pair.reason=report.reason;
-            if let Some(c)=report.certificate {pair.proof=PairContactProof::ProfilePaired(c);}
+            if !candidate(pair) {
+                continue;
+            }
+            let work = (limits.exact_work - audit.exact_work) / remaining as u64;
+            let drivers = (limits.driver_cells - audit.driver_cells) / remaining;
+            remaining -= 1;
+            if work == 0 || drivers == 0 {
+                continue;
+            }
+            let report = self.qualify_profile_paired_contact(pair.support.faces, work, drivers)?;
+            audit.exact_work += report.exact_work;
+            audit.driver_cells += report.driver_cells;
+            pair.reason = report.reason;
+            if let Some(c) = report.certificate {
+                pair.proof = PairContactProof::ProfilePaired(c);
+            }
         }
         Ok(())
     }
     pub fn qualify_remaining_profile_boundaries<'x>(
-        &'x self, audit: &mut ShellContactAudit<'x>, limits: ContactAuditLimits,
+        &'x self,
+        audit: &mut ShellContactAudit<'x>,
+        limits: ContactAuditLimits,
     ) -> Result<()> {
         self.resume_contact_audit(audit, limits, 0)?;
         let candidate = |p: &AuditedContactPair<'_>| {
             matches!(p.proof, PairContactProof::Pending)
-                && matches!(p.support.faces.map(|i|self.faces[i].kind()),
-                    [ShellFaceKind::Original(_),ShellFaceKind::Retained(_)]
-                    | [ShellFaceKind::Retained(_),ShellFaceKind::Original(_)])
+                && matches!(
+                    p.support.faces.map(|i| self.faces[i].kind()),
+                    [ShellFaceKind::Original(_), ShellFaceKind::Retained(_)]
+                        | [ShellFaceKind::Retained(_), ShellFaceKind::Original(_)]
+                )
         };
-        let mut remaining=audit.pairs.iter().filter(|p|candidate(p)).count();
+        let mut remaining = audit.pairs.iter().filter(|p| candidate(p)).count();
         for pair in &mut audit.pairs {
-            if !candidate(pair) {continue;}
-            let work=(limits.exact_work-audit.exact_work)/remaining as u64;
-            let drivers=(limits.driver_cells-audit.driver_cells)/remaining;
-            remaining-=1;
-            if work==0 || drivers==0 {continue;}
-            let report=self.qualify_profile_boundary_contact(pair.support.faces,work,drivers)?;
-            audit.exact_work+=report.exact_work;
-            audit.driver_cells+=report.driver_cells;
-            pair.reason=report.reason;
-            if let Some(c)=report.certificate {pair.proof=PairContactProof::ProfileBoundary(c);}
+            if !candidate(pair) {
+                continue;
+            }
+            let work = (limits.exact_work - audit.exact_work) / remaining as u64;
+            let drivers = (limits.driver_cells - audit.driver_cells) / remaining;
+            remaining -= 1;
+            if work == 0 || drivers == 0 {
+                continue;
+            }
+            let report =
+                self.qualify_profile_boundary_contact(pair.support.faces, work, drivers)?;
+            audit.exact_work += report.exact_work;
+            audit.driver_cells += report.driver_cells;
+            pair.reason = report.reason;
+            if let Some(c) = report.certificate {
+                pair.proof = PairContactProof::ProfileBoundary(c);
+            }
         }
         Ok(())
     }
@@ -563,28 +623,39 @@ impl ExpressionShell<'_, '_, '_, '_, '_, '_, '_, '_> {
         Ok(())
     }
     pub fn qualify_remaining_transition_xy_material_planes<'x>(
-        &'x self, audit:&mut ShellContactAudit<'x>, limits:ContactAuditLimits,
-        region:&ProfileProjectedRegion<'_, '_, '_, '_, '_>,
+        &'x self,
+        audit: &mut ShellContactAudit<'x>,
+        limits: ContactAuditLimits,
+        region: &ProfileProjectedRegion<'_, '_, '_, '_, '_>,
     ) -> Result<()> {
-        self.resume_contact_audit(audit,limits,0)?;
-        let candidate=|p:&AuditedContactPair<'_>| {
-            matches!(p.proof,PairContactProof::Pending)
-                && matches!(p.support.faces.map(|i|self.faces[i].kind()),
-                    [ShellFaceKind::Original(_),ShellFaceKind::Transition]
-                    | [ShellFaceKind::Transition,ShellFaceKind::Original(_)])
+        self.resume_contact_audit(audit, limits, 0)?;
+        let candidate = |p: &AuditedContactPair<'_>| {
+            matches!(p.proof, PairContactProof::Pending)
+                && matches!(
+                    p.support.faces.map(|i| self.faces[i].kind()),
+                    [ShellFaceKind::Original(_), ShellFaceKind::Transition]
+                        | [ShellFaceKind::Transition, ShellFaceKind::Original(_)]
+                )
         };
-        let mut remaining=audit.pairs.iter().filter(|p|candidate(p)).count();
+        let mut remaining = audit.pairs.iter().filter(|p| candidate(p)).count();
         for pair in &mut audit.pairs {
-            if !candidate(pair) {continue;}
-            let work=(limits.exact_work-audit.exact_work)/remaining as u64;
-            let spans=(limits.spans-audit.spans)/remaining;
-            remaining-=1;
-            if work==0 || spans==0 {continue;}
-            let report=self.qualify_transition_xy_material_plane(pair.support.faces,region,spans,work)?;
-            audit.exact_work+=report.exact_work;
-            audit.spans+=report.spans;
-            pair.reason=report.reason;
-            if let Some(c)=report.certificate {pair.proof=PairContactProof::TransitionXyPlane(c);}
+            if !candidate(pair) {
+                continue;
+            }
+            let work = (limits.exact_work - audit.exact_work) / remaining as u64;
+            let spans = (limits.spans - audit.spans) / remaining;
+            remaining -= 1;
+            if work == 0 || spans == 0 {
+                continue;
+            }
+            let report =
+                self.qualify_transition_xy_material_plane(pair.support.faces, region, spans, work)?;
+            audit.exact_work += report.exact_work;
+            audit.spans += report.spans;
+            pair.reason = report.reason;
+            if let Some(c) = report.certificate {
+                pair.proof = PairContactProof::TransitionXyPlane(c);
+            }
         }
         Ok(())
     }

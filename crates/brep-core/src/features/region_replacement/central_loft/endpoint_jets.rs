@@ -350,10 +350,22 @@ pub(super) fn reconcile(
                     let r2 = D::new(s.weights[ids[2]][row]).div(D::new(s.weights[ids[0]][row]));
                     let target_first = first.mul(h).mul(D::new(sign));
                     let boundary_row = row < 3 || row + 3 >= s.control_points[0].len();
-                    let (values, updated) = choose_endpoint(EndpointChart { root: root, degree: degree, r1: r1, r2: r2 }, [target_first, second.mul(h.mul(h))], [
+                    let (values, updated) = choose_endpoint(
+                        EndpointChart {
+                            root: root,
+                            degree: degree,
+                            r1: r1,
+                            r2: r2,
+                        },
+                        [target_first, second.mul(h.mul(h))],
+                        [
                             s.control_points[ids[1]][row][axis],
                             s.control_points[ids[2]][row][axis],
-                        ], motion[side], boundary_row.then_some(maximum_change), work)?;
+                        ],
+                        motion[side],
+                        boundary_row.then_some(maximum_change),
+                        work,
+                    )?;
                     motion[side] = updated;
                     s.control_points[ids[1]][row][axis] = values[0];
                     s.control_points[ids[2]][row][axis] = values[1];
@@ -735,10 +747,22 @@ pub(super) fn move_free_seam_control(
         let degree = D::new(s.degree_u as f64);
         let r1 = D::new(s.weights[ids[1]][row]).div(D::new(s.weights[ids[0]][row]));
         let r2 = D::new(s.weights[ids[2]][row]).div(D::new(s.weights[ids[0]][row]));
-        let (p, _) = choose_endpoint(EndpointChart { root: root, degree: degree, r1: r1, r2: r2 }, [first.mul(h).mul(D::new(sign)), second.mul(h.mul(h))], [
+        let (p, _) = choose_endpoint(
+            EndpointChart {
+                root: root,
+                degree: degree,
+                r1: r1,
+                r2: r2,
+            },
+            [first.mul(h).mul(D::new(sign)), second.mul(h.mul(h))],
+            [
                 s.control_points[ids[1]][row][axis],
                 s.control_points[ids[2]][row][axis],
-            ], [0.; 2], None, work)?;
+            ],
+            [0.; 2],
+            None,
+            work,
+        )?;
         s.control_points[ids[0]][row][axis] = new_root;
         s.control_points[ids[1]][row][axis] = p[0];
         s.control_points[ids[2]][row][axis] = p[1];

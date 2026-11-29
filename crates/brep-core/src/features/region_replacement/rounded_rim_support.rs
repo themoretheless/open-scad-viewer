@@ -5,9 +5,9 @@ use num_rational::BigRational as Q;
 use num_traits::{Signed, Zero};
 use nurbs_core::{Result, surface::Surface};
 
-fn exact(x: f64) -> Q {
+fn exact(x: f64) -> Option<Q> {
     // Model validation guarantees finite controls.
-    Q::from_float(x).expect("finite validated control")
+    Q::from_float(x)
 }
 
 fn same_angular_basis(a: &Surface, b: &Surface) -> bool {
@@ -34,13 +34,19 @@ fn match_rail(patch: &Surface, end: usize, support: &Surface, other_end: usize) 
                 return false;
             }
             let i = 2 * end;
-            let a = exact(q[i][k]);
-            let b = exact(q[i + 1][k]);
-            let c = exact(q[i + 2][k]);
+            let (Some(a), Some(b), Some(c), Some(s0), Some(s1)) = (
+                exact(q[i][k]),
+                exact(q[i + 1][k]),
+                exact(q[i + 2][k]),
+                exact(s[0][k]),
+                exact(s[1][k]),
+            ) else {
+                return false;
+            };
             if &a + &c != &b + &b {
                 return false;
             }
-            let d = exact(s[1][k]) - exact(s[0][k]);
+            let d = s1 - s0;
             let e = if end == 0 { b - a } else { c - b };
             if d.is_zero() {
                 if !e.is_zero() {

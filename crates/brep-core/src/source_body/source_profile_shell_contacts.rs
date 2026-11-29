@@ -469,10 +469,12 @@ mod tests {
             .map(volume)
             .sum::<f64>();
         assert_eq!(covered, 1.);
-        assert!(report
-            .pending
-            .iter()
-            .any(|r| r[0][1][0] <= 0.5 && r[0][1][1] >= 0.5 && r[1][1][0] == 0.));
+        assert!(
+            report
+                .pending
+                .iter()
+                .any(|r| r[0][1][0] <= 0.5 && r[0][1][1] >= 0.5 && r[1][1][0] == 0.)
+        );
         let no_work = inspect(domain, 0, 100, |_, _, _| panic!("must not evaluate")).unwrap();
         assert_eq!(no_work.pending, vec![domain]);
         let no_spans = inspect(domain, 10, 0, |_, _, _| Ok((None, 0))).unwrap();
@@ -501,10 +503,12 @@ mod tests {
             .map(volume)
             .sum::<f64>();
         assert_eq!(covered, 1.);
-        assert!(report
-            .outside
-            .iter()
-            .all(|r| r.iter().any(|side| side[0][1] < 0.75)));
+        assert!(
+            report
+                .outside
+                .iter()
+                .all(|r| r.iter().any(|side| side[0][1] < 0.75))
+        );
         let none = inspect_regions(
             domain,
             1,

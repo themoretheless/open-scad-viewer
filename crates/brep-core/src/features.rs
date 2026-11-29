@@ -25,7 +25,7 @@ pub mod pcurve_repair;
 pub mod region_replacement;
 pub mod rounded_patch_network;
 pub mod section_solid;
+pub mod tolerance_hierarchy;
 #[cfg(feature = "codec")]
 pub mod tolerance_unify;
-pub mod tolerance_hierarchy;
 pub mod transactions;

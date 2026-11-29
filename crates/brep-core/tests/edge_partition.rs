@@ -1,4 +1,7 @@
-use brep_core::{Model, edge_partition::{self, PcurveCut}};
+use brep_core::{
+    Model,
+    edge_partition::{self, PcurveCut},
+};
 fn cuts(model: &Model, edge: usize, fraction: f64) -> Vec<PcurveCut> {
     model
         .loops
@@ -500,12 +503,14 @@ fn shared_vertex_proposal_preserves_partial_trim_windows_on_both_children() {
         .try_into()
         .unwrap();
     let cuts = cuts(&model, edge, fraction);
-    assert!(cuts.iter().any(|cut| {
-        model.loops[cut.wire].coedges[cut.coedge].reversed
-    }));
-    assert!(cuts.iter().any(|cut| {
-        !model.loops[cut.wire].coedges[cut.coedge].reversed
-    }));
+    assert!(
+        cuts.iter()
+            .any(|cut| { model.loops[cut.wire].coedges[cut.coedge].reversed })
+    );
+    assert!(
+        cuts.iter()
+            .any(|cut| { !model.loops[cut.wire].coedges[cut.coedge].reversed })
+    );
     let uv: Vec<[f64; 2]> = cuts
         .iter()
         .map(|cut| {

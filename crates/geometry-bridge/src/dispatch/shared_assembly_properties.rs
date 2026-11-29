@@ -16,7 +16,7 @@ fn from_parts(v:&Value)->Result<cad_step::StepSharedAssembly> {
     let matrices:Vec<[[f64;4];4]>=field(v,"placements")?;
     if ids.len()!=matrices.len() {return Err(input("Supply one placement per occurrence"));}
     let placements=ids.into_iter().zip(matrices).map(|(definition,transform)|cad_step::StepAssemblyOccurrence{definition,transform}).collect();
-    Ok(cad_step::StepSharedAssembly::from_placed_solids(models,placements)?)
+    cad_step::StepSharedAssembly::from_placed_solids(models,placements)
 }
 
 pub(super) fn apply(v:&Value)->Result<Value> {

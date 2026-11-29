@@ -1,10 +1,10 @@
 //! source profile body operations: restricted.
 use super::*;
 impl<'p, 'b> RootEndedSeam<'p, 'b> {
-pub fn restricted(&self) -> &RestrictedSeam<'_, '_> {
+    pub fn restricted(&self) -> &RestrictedSeam<'_, '_> {
         &self.restricted
     }
-/// Persist authored cuts and their exact owner; carrier roots are rebuilt.
+    /// Persist authored cuts and their exact owner; carrier roots are rebuilt.
     #[cfg(feature = "codec")]
     pub fn definition(&self) -> Result<value_codec::Value> {
         let end = |parameter| {
@@ -18,10 +18,10 @@ pub fn restricted(&self) -> &RestrictedSeam<'_, '_> {
             "ends":[end(self.parameters[0]),end(self.parameters[1])]}),
         )
     }
-pub fn points(&self) -> &[crate::source_carrier_point::Point; 2] {
+    pub fn points(&self) -> &[crate::source_carrier_point::Point; 2] {
         &self.points
     }
-/// Bind only the full Hermite-corrected expression with this exact recipe.
+    /// Bind only the full Hermite-corrected expression with this exact recipe.
     pub fn qualify_transition_side<'s>(
         &'s self,
         bridge: &nurbs_core::normal_alignment::RailConstrainedBridge<'_, '_, '_, '_, '_>,
@@ -53,7 +53,7 @@ pub fn points(&self) -> &[crate::source_carrier_point::Point; 2] {
         out.regularity = Some(report);
         Ok(out)
     }
-/// Retain exactly the original interval between both roots on each use.
+    /// Retain exactly the original interval between both roots on each use.
     /// Traversal follows the original incident use, preserving opposite sides.
     pub fn incident_fragments(&self) -> Result<[crate::source_boundary_fragment::Fragment; 2]> {
         use crate::source_boundary_fragment::{Endpoint, Fragment};
@@ -94,7 +94,7 @@ pub fn points(&self) -> &[crate::source_carrier_point::Point; 2] {
         }
         Ok([fragments.remove(0), fragments.remove(0)])
     }
-/// Split both original incident contours at the same carrier roots.
+    /// Split both original incident contours at the same carrier roots.
     /// The middle use is ready for sewing to the exact transition rail.
     pub fn propose_incident_contours(&self, max_fragments: usize) -> Result<IncidentContourReport> {
         use crate::source_boundary_fragment::Fragment;
@@ -166,7 +166,7 @@ pub fn points(&self) -> &[crate::source_carrier_point::Point; 2] {
         out.reason = "profile-incident-contours-source-joins-qualified";
         Ok(out)
     }
-/// Rebuild shared-edge authority over both retained original uses.
+    /// Rebuild shared-edge authority over both retained original uses.
     pub fn qualify_incident_edge(
         &self,
         max_work: u64,

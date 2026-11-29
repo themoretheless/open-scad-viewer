@@ -161,11 +161,10 @@ impl Compiler {
             }
         }
         let is_progressive = matches!(name, "progressive_sweep" | "brep_progressive_sweep");
-        if is_progressive {
-            if let Some(val) = take_optional(&mut args, "orientation_guide") {
+        if is_progressive
+            && let Some(val) = take_optional(&mut args, "orientation_guide") {
                 node["orientation_guide"] = json!(self.geometry(val)?);
             }
-        }
         let keys: &[&str] = match name {
             "progressive_sweep" | "brep_progressive_sweep" => {
                 &["scale", "twist", "normal", "max_deviation"]

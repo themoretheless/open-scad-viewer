@@ -177,7 +177,7 @@ impl PathWalk<'_, '_, '_> {
     }
 }
 impl<'a> Proposal<'a> {
-pub(super) fn inspect_curved_edge_interval_policy(
+    pub(super) fn inspect_curved_edge_interval_policy(
         &self,
         edge: EdgeInterval,
         threshold: f64,
@@ -238,22 +238,22 @@ pub(super) fn inspect_curved_edge_interval_policy(
         };
         walk.run(out)
     }
-pub fn original_body(&self) -> &'a Body {
+    pub fn original_body(&self) -> &'a Body {
         self.body
     }
-pub fn profile(&self, face: usize) -> Option<&WeightProfile<'a>> {
+    pub fn profile(&self, face: usize) -> Option<&WeightProfile<'a>> {
         self.faces
             .iter()
             .find(|f| f.spec.face == face)
             .map(|f| &f.profile)
     }
-pub fn specs(&self) -> Vec<FaceSpec> {
+    pub fn specs(&self) -> Vec<FaceSpec> {
         self.faces.iter().map(|f| f.spec).collect()
     }
-pub fn axis_deviation_upper(&self) -> [f64; 3] {
+    pub fn axis_deviation_upper(&self) -> [f64; 3] {
         self.axis_deviation_upper
     }
-/// Persist source and exact factor recipes, never flattened target weights or
+    /// Persist source and exact factor recipes, never flattened target weights or
     /// claimed geometry certificates. Restoration must rerun all admission gates.
     #[cfg(feature = "codec")]
     pub fn definition(&self) -> Result<value_codec::Value> {

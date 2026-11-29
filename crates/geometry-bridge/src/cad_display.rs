@@ -132,14 +132,13 @@ pub fn prepare(v: Value) -> Result<Value> {
         // Do not use the approximate picking correspondence for visibility.
         if model.shells.iter().any(|s| s.closed) && model.shells.iter().any(|s| !s.closed) {
             for detail in [segments, 4, 1].into_iter().chain(2..=32) {
-                if let Ok(tess) = brep::nurbs(&model, detail) {
-                    if tess.built.mesh.positions == mesh.positions
+                if let Ok(tess) = brep::nurbs(&model, detail)
+                    && tess.built.mesh.positions == mesh.positions
                         && tess.built.mesh.indices == mesh.indices
                     {
                         work_closed = tess.closed_triangles;
                         break;
                     }
-                }
             }
         }
         // Refinement failure keeps the working mesh, just like the existing UI.

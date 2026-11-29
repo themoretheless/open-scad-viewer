@@ -646,7 +646,7 @@ mod cooperative_tests {
     fn invalid_input_scanning_is_also_interruptible() {
         let vertices = [0f32; 18];
         let indices = vec![0u32; COOPERATIVE_BATCH * 9];
-        let mut future = Box::pin(build_mesh_bvh_cooperative(&vertices, &indices, 6, 8));
+        let mut future = std::pin::pin!(build_mesh_bvh_cooperative(&vertices, &indices, 6, 8));
         let mut cx = Context::from_waker(Waker::noop());
         let mut pending = 0;
         loop {
@@ -673,7 +673,7 @@ mod cooperative_tests {
         }
         drop(abandoned);
         let expected = build_mesh_bvh(&vertices, &indices, 3, 8);
-        let mut resumed = Box::pin(build_mesh_bvh_cooperative(&vertices, &indices, 3, 8));
+        let mut resumed = std::pin::pin!(build_mesh_bvh_cooperative(&vertices, &indices, 3, 8));
         let mut polls = 0;
         let actual = loop {
             polls += 1;

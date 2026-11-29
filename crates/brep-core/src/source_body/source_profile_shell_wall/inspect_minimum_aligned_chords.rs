@@ -1,7 +1,7 @@
 //! source profile shell wall operations: inspect_minimum_aligned_chords.
 use super::*;
 impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
-/// Exclude all geometrical endpoint-aligned chords shorter than minimum.
+    /// Exclude all geometrical endpoint-aligned chords shorter than minimum.
     /// Whole-support supersets include chords outside material. Complete
     /// exclusion therefore bounds material chords, but never supplies a local
     /// witness or proves that this requested minimum is attained.

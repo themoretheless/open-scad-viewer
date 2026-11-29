@@ -22,7 +22,6 @@ import {
 import { inspectWholeWall } from './solidWholeWall'
 import { inspectMaterialWall } from './solidMaterialWall'
 import { inspectMaterialSegment, inspectMaterialChord } from './solidMaterialVolume'
-import { solidPartialAnnularPreview } from './solidPartialAnnularPreview'
 import { inspectProfileIntersections } from './geometry/profileIntersections'
 import { measureSolidDistance } from './solidDistance'
 import { inspectSelfIntersection } from './solidSelfIntersection'
@@ -33,7 +32,7 @@ import { measureNurbsCurveDistance } from './nurbsCurve'
 import { sketchSnapGeometry } from '../app/modelingSnaps'
 import { bodySnapGeometry } from './solidSnapGeometry'
 import { prepareSolidFaceSketch } from './solidFaceSketch'
-import { solidBodyEdges } from './solidBodyEdges'
+import { stringifyMeshJson } from '../exchange/meshJson'
 import { solidTopology } from '../app/directSolidTools'
 import { retainedProfileDisplay } from '../app/retainedSketchProfile'
 import { tessellateSolidNurbsSurface, sampleSolidNurbsCurve } from './solidNurbs'
@@ -57,12 +56,13 @@ import { applySolidSketchEdit } from './solidSketchEdit'
 import { applySolidBoolean } from './solidBoolean'
 import { applySolidSceneEdit } from './solidSceneEdit'
 import { matchSolidCurve } from './solidCurveMatching'
-import { matchSolidSurface, prepareSolidSurfaceSeams } from './solidSurfaceMatching'
+import { editSolidSurfaces, loadSolidActions } from '../forma/solidActions.mjs'
+import { installSolidGeometryHost } from '../forma/solidGeometryHost.mjs'
 import { buildSolidSurface } from './solidSurfaceConstruction'
 import { refitSolidNurbs } from './solidCurveReduction'
 import { prepareSolidProfile } from './solidProfilePreparation'
 import { applySolidProfileEdit } from './solidProfileEdit'
-import { applySolidBodyEdit } from './solidBodyEdit'
+import { normalizePolygonMesh } from './geometry/polygon'
 import { applySolidFullRound, restoreSolidFullRoundBodies } from './solidFullRound'
 import { applySolidRevolve } from './solidRevolve'
 import { applyDirectExtrusionProfile } from '../app/directExtrusion'
@@ -83,7 +83,7 @@ import {
   checkLatticeGraphMeshInput,
   isNominalLatticeGraph,
 } from '../fabrication/latticeGraphProtocol'
-import { warmGeometryKernel } from './geometry/kernel'
+import { callGeometryRust, warmGeometryKernel } from './geometry/kernel'
 import { prepareMainSolidTransfer } from './mainSolidWorkerTransport'
 import { createWorkerHandler } from '../core/workerHandlerRuntime'
 import { directDocumentDelta, directSnapshotDelta, snapshotReusableInstances } from './directDocumentDelta'
@@ -100,6 +100,10 @@ import {
 } from './mainSolidProtocol'
 
 /** Run the authoritative history parser here so the UI can commit without re-validating on its thread. */
+installSolidGeometryHost(requestJson => {
+  const { op, ...args } = JSON.parse(requestJson) as { op: string } & Record<string, unknown>
+  return stringifyMeshJson(callGeometryRust(op, args)) ?? 'null'
+})
 const validatedDocumentResult = <T extends { document: DirectDocument }>(result: T): T => ({
   ...result,
   document: parseDirectDocument(serializeDirectDocument(result.document), instanceCache),
@@ -193,7 +197,7 @@ async function execute(
     case 'faceSketch':
       return prepareSolidFaceSketch(job.body, job.face)
     case 'bodyEdges':
-      return solidBodyEdges(job.body)
+      return JSON.parse((await loadSolidActions()).solidBodyEdges(stringifyMeshJson(job.body)))
     case 'topology':
       return solidTopology(job.mesh)
     case 'curveDisplay':
@@ -312,9 +316,9 @@ async function execute(
     case 'curveMatch':
       return matchSolidCurve(...job.args)
     case 'surfaceMatch':
-      return matchSolidSurface(...job.args)
+      return editSolidSurfaces(false, ...job.args)
     case 'seamPrepare':
-      return prepareSolidSurfaceSeams(...job.args)
+      return editSolidSurfaces(true, ...job.args)
     case 'surfaceBuild':
       return buildSolidSurface(job.document, job.options)
     case 'nurbsRefit':
@@ -325,10 +329,17 @@ async function execute(
       return prepareSolidProfile(job.document, job.ids, job.tolerance)
     case 'profileEdit':
       return applySolidProfileEdit(job.document, job.options)
-    case 'partialAnnularPreview':
-      return solidPartialAnnularPreview(job.body, job.edge, job.radius)
-    case 'bodyEdit':
-      return applySolidBodyEdit(job.document, job.options)
+    case 'partialAnnularPreview': {
+      const kernel = await loadSolidActions()
+      const preview = JSON.parse(kernel.partialAnnularPreview(stringifyMeshJson(job.body), job.edge, job.radius))
+      preview.body.mesh = normalizePolygonMesh(preview.body.mesh)
+      return preview
+    }
+    case 'bodyEdit': {
+      const kernel = await loadSolidActions()
+      const result = kernel.planarBodyEdit(serializeDirectDocument(job.document), JSON.stringify(job.options))
+      return parseDirectDocument(result, instanceCache)
+    }
     case 'fullRound':
       return applySolidFullRound(job.document, job.options)
     case 'revolve':
@@ -398,6 +409,13 @@ export function createMainSolidWorkerHandler(
     },
     busyError: { name: 'Error', code: 'CAD_BUSY', message: 'CAD worker is busy' },
     beforeExecute: async request => {
+      if (request.job.kind === 'surfaceMatch' || request.job.kind === 'seamPrepare') {
+        const start = performance.now()
+        await loadSolidActions()
+        if (request.traceTiming)
+          timing.set(request.id, { warmupMs: performance.now() - start, executeMs: 0, prepareMs: 0 })
+        return
+      }
       if (request.traceTiming !== true) {
         if (!kernelWarm) {
           await warmGeometryKernel()

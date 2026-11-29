@@ -131,12 +131,7 @@ pub fn construct_rational_closed_material(
     tolerance_uv: f64,
     l: RationalClosedLimits,
 ) -> Result<RationalClosedAttempt> {
-    rational_closed_impl(
-        source,
-        tolerance_uv,
-        l,
-        None,
-    )
+    rational_closed_impl(source, tolerance_uv, l, None)
 }
 
 /// Reprove every original source, exact actual face, orientation and complete
@@ -149,12 +144,7 @@ pub fn verify_rational_closed_material(
     model: &Model,
 ) -> Result<RationalClosedAttempt> {
     model.validate()?;
-    rational_closed_impl(
-        source,
-        tolerance_uv,
-        l,
-        Some(model),
-    )
+    rational_closed_impl(source, tolerance_uv, l, Some(model))
 }
 
 fn rational_closed_impl(
@@ -388,8 +378,10 @@ fn rational_closed_impl(
         chart.report().orientation_parameter
     } else {
         [
-            r.chart.proof_uv_window[0][0] + (r.chart.proof_uv_window[0][1] - r.chart.proof_uv_window[0][0]) * 0.5,
-            r.chart.proof_uv_window[1][0] + (r.chart.proof_uv_window[1][1] - r.chart.proof_uv_window[1][0]) * 0.5,
+            r.chart.proof_uv_window[0][0]
+                + (r.chart.proof_uv_window[0][1] - r.chart.proof_uv_window[0][0]) * 0.5,
+            r.chart.proof_uv_window[1][0]
+                + (r.chart.proof_uv_window[1][1] - r.chart.proof_uv_window[1][0]) * 0.5,
             0.5,
         ]
     };
@@ -539,7 +531,13 @@ fn rational_closed_impl(
                 return Ok(refuse(r, "rational-face-orientation-work-limit"));
             }
             r.work.orientation_cells += 1;
-            let Some(parity) = r.audits.binding.as_ref().unwrap().orientation_reversed(u.face) else {
+            let Some(parity) = r
+                .audits
+                .binding
+                .as_ref()
+                .unwrap()
+                .orientation_reversed(u.face)
+            else {
                 return Ok(refuse(r, "rational-face-chart-orientation-unproved"));
             };
             let expected = reversed ^ parity;
@@ -591,7 +589,8 @@ fn rational_closed_impl(
         let offset = profiles[..cap.ring].iter().map(Vec::len).sum::<usize>() + cap.span;
         for layer in 0..motion.len() {
             let Some(face) = r
-                .audits.binding
+                .audits
+                .binding
                 .as_ref()
                 .unwrap()
                 .source_face(layer * spans + offset)

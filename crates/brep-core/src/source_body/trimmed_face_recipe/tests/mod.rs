@@ -110,22 +110,24 @@ fn corner_replacement_preserves_support_and_kept_world_edges() {
     let (surface, wire) = fixture();
     let contact = &wire[0][0];
     let points = [vec![1., 0.], vec![1., 1.], vec![0., 1.], vec![0., 0.]];
-    let original = vec![(0..4)
-        .map(|i| {
-            let pcurve =
-                Curve::from_polyline(vec![points[i].clone(), points[(i + 1) % 4].clone()])
-                    .unwrap();
-            let mut curve = pcurve.clone();
-            for p in &mut curve.control_points {
-                p.push(1.);
-            }
-            Boundary {
-                curve,
-                pcurve,
-                reversed: false,
-            }
-        })
-        .collect::<Vec<_>>()];
+    let original = vec![
+        (0..4)
+            .map(|i| {
+                let pcurve =
+                    Curve::from_polyline(vec![points[i].clone(), points[(i + 1) % 4].clone()])
+                        .unwrap();
+                let mut curve = pcurve.clone();
+                for p in &mut curve.control_points {
+                    p.push(1.);
+                }
+                Boundary {
+                    curve,
+                    pcurve,
+                    reversed: false,
+                }
+            })
+            .collect::<Vec<_>>(),
+    ];
     let r = replace_boundary_arc(
         &ToleranceContext::default_valid(),
         &surface,
@@ -249,10 +251,12 @@ fn canonical_rational_face_preserves_definitions_and_closed_world_incidence() {
     }
     assert!(face.loops()[0].coedges[1].reversed);
     assert_eq!(face.edges()[1].vertices, [2, 1]);
-    assert!(report
-        .agreements
-        .iter()
-        .all(|r| r.status == agreement::Status::WithinTolerance));
+    assert!(
+        report
+            .agreements
+            .iter()
+            .all(|r| r.status == agreement::Status::WithinTolerance)
+    );
 }
 #[test]
 fn world_gap_and_wrong_source_lift_never_produce_a_face() {
@@ -291,14 +295,16 @@ fn exhausted_region_budget_cannot_hide_malformed_world_geometry() {
         domain_cells: 1,
         agreement_cells: 1,
     };
-    assert!(assemble(
-        &ToleranceContext::default_valid(),
-        &surface,
-        &wires,
-        1e-8,
-        work
-    )
-    .is_err());
+    assert!(
+        assemble(
+            &ToleranceContext::default_valid(),
+            &surface,
+            &wires,
+            1e-8,
+            work
+        )
+        .is_err()
+    );
 }
 #[test]
 fn source_endpoint_partitions_feed_face_replacement_with_reversed_world_edge() {
@@ -316,16 +322,27 @@ fn source_endpoint_partitions_feed_face_replacement_with_reversed_world_edge() {
             reversed: false,
         }
     };
-    let mut wires = vec![(0..4)
-        .map(|i| make(vec![points[i].clone(), points[(i + 1) % 4].clone()]))
-        .collect::<Vec<_>>()];
+    let mut wires = vec![
+        (0..4)
+            .map(|i| make(vec![points[i].clone(), points[(i + 1) % 4].clone()]))
+            .collect::<Vec<_>>(),
+    ];
     wires[0][0].curve.control_points.reverse();
     wires[0][0].reversed = true;
     let contact = make(vec![vec![1., 0.5], vec![0.5, 1.]]);
     let r = partition_and_replace_path(
         &ToleranceContext::default_valid(),
-        FaceBoundary { surface: &surface, wires: &wires },
-        PathCuts { loop_index: 0, start_edge: 0, start_fraction: 0.5, end_edge: 1, end_fraction: 0.5 },
+        FaceBoundary {
+            surface: &surface,
+            wires: &wires,
+        },
+        PathCuts {
+            loop_index: 0,
+            start_edge: 0,
+            start_fraction: 0.5,
+            end_edge: 1,
+            end_fraction: 0.5,
+        },
         &[contact.clone()],
         1e-8,
         100000,
@@ -341,8 +358,17 @@ fn source_endpoint_partitions_feed_face_replacement_with_reversed_world_edge() {
     let wrapped = make(vec![vec![0.5, 0.], vec![1., 0.5]]);
     let r = partition_and_replace_path(
         &ToleranceContext::default_valid(),
-        FaceBoundary { surface: &surface, wires: &wires },
-        PathCuts { loop_index: 0, start_edge: 3, start_fraction: 0.5, end_edge: 0, end_fraction: 0.5 },
+        FaceBoundary {
+            surface: &surface,
+            wires: &wires,
+        },
+        PathCuts {
+            loop_index: 0,
+            start_edge: 3,
+            start_fraction: 0.5,
+            end_edge: 0,
+            end_fraction: 0.5,
+        },
         &[wrapped.clone()],
         1e-8,
         100000,
@@ -356,8 +382,17 @@ fn source_endpoint_partitions_feed_face_replacement_with_reversed_world_edge() {
     wrong.curve.control_points[0][0] -= 1e-9;
     let r = partition_and_replace_path(
         &ToleranceContext::default_valid(),
-        FaceBoundary { surface: &surface, wires: &wires },
-        PathCuts { loop_index: 0, start_edge: 0, start_fraction: 0.5, end_edge: 1, end_fraction: 0.5 },
+        FaceBoundary {
+            surface: &surface,
+            wires: &wires,
+        },
+        PathCuts {
+            loop_index: 0,
+            start_edge: 0,
+            start_fraction: 0.5,
+            end_edge: 1,
+            end_fraction: 0.5,
+        },
         &[wrong],
         1e-8,
         100000,
@@ -398,30 +433,46 @@ fn source_face_crossing_search_retains_original_addresses_and_shared_budget() {
     assert_eq!(roots.len(), 2);
     let mapped = locate_source_contact_points(
         &ToleranceContext::default_valid(),
-        FaceBoundary { surface: &surface, wires: &wires },
+        FaceBoundary {
+            surface: &surface,
+            wires: &wires,
+        },
         &contact,
         1e-8,
         limits(),
         [1e-7, 1e-7],
-        SearchBudget { cells: 10000, point_checks: 16, mapping_cells: 16 },
+        SearchBudget {
+            cells: 10000,
+            point_checks: 16,
+            mapping_cells: 16,
+        },
     )
     .unwrap();
     assert!(mapped.complete);
     assert_eq!(mapped.points.len(), 2);
     assert_eq!(mapped.point_checks, 2);
     assert_eq!(mapped.mapping_cells, 2);
-    assert!(mapped
-        .points
-        .iter()
-        .all(|p| p.report.as_ref().unwrap().point.is_some()));
+    assert!(
+        mapped
+            .points
+            .iter()
+            .all(|p| p.report.as_ref().unwrap().point.is_some())
+    );
     let stopped = locate_source_contact_points(
         &ToleranceContext::default_valid(),
-        FaceBoundary { surface: &surface, wires: &wires },
+        FaceBoundary {
+            surface: &surface,
+            wires: &wires,
+        },
         &contact,
         1e-8,
         limits(),
         [1e-7, 1e-7],
-        SearchBudget { cells: 10000, point_checks: 16, mapping_cells: 1 },
+        SearchBudget {
+            cells: 10000,
+            point_checks: 16,
+            mapping_cells: 1,
+        },
     )
     .unwrap();
     assert!(!stopped.complete);
@@ -447,7 +498,9 @@ fn source_face_crossing_search_retains_original_addresses_and_shared_budget() {
     assert!(!r.complete && !r.precision_proven);
     assert_eq!(r.visited, 1);
     assert_eq!(r.crossings.len(), 3);
-    assert!(r.crossings[1..]
-        .iter()
-        .all(|c| c.report.visited == 0 && !c.report.complete));
+    assert!(
+        r.crossings[1..]
+            .iter()
+            .all(|c| c.report.visited == 0 && !c.report.complete)
+    );
 }

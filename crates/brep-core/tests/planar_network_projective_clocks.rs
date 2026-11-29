@@ -78,11 +78,11 @@ fn cubic_projective_clocks_with_transposed_charts_and_rounded_uv_weights_are_req
         assert_eq!(r.model().faces[i].surface, s[i]);
     }
     assert!(
-        r.model().loops.iter().flat_map(|l| &l.coedges).any(|c| c
-            .pcurve
-            .weights
+        r.model()
+            .loops
             .iter()
-            .any(|w| *w == 1. / 3.))
+            .flat_map(|l| &l.coedges)
+            .any(|c| c.pcurve.weights.contains(&(1. / 3.)))
     );
     assert!((r.evidence().numerical_volume_mm3 - 0.5).abs() < 1e-5);
     assert!(r.reverify().unwrap().boundary_complete);

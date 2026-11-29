@@ -146,10 +146,10 @@ impl CappedRunoutShell<'_> {
                 .map(|e| {
                     let p = &e.pcurve.control_points;
                     let a = &p[0];
-                    let b = p.last().unwrap();
-                    a[0] * b[1] - a[1] * b[0]
+                    let b = p.last().ok_or_else(|| refused("Empty face pcurve"))?;
+                    Ok(a[0] * b[1] - a[1] * b[0])
                 })
-                .sum();
+                .sum::<Result<f64>>()?;
             if !area.is_finite() || area == 0. {
                 return Err(refused("Indeterminate face orientation"));
             }
@@ -187,7 +187,9 @@ impl CappedRunoutShell<'_> {
         m.validate()?;
         let closure = crate::watertight::inspect_with_exact(&m, 100_000, 1_000_000)?;
         if closure.closure.status != crate::watertight::Closure::WithinTolerance {
-            return Err(refused("Materialized axial shell failed continuous edge agreement"));
+            return Err(refused(
+                "Materialized axial shell failed continuous edge agreement",
+            ));
         }
         Ok(m)
     }

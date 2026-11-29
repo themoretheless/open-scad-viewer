@@ -247,12 +247,14 @@ mod base_factor_tests {
             .unwrap(),
             Some(half)
         );
-        assert!(parameter(
-            &h,
-            &[Q::new(1.into(), 2.into()), Q::one(), Q::zero()],
-            &mut Work::default()
-        )
-        .unwrap()
-        .is_none());
+        assert!(
+            parameter(
+                &h,
+                &[Q::new(1.into(), 2.into()), Q::one(), Q::zero()],
+                &mut Work::default()
+            )
+            .unwrap()
+            .is_none()
+        );
     }
 }

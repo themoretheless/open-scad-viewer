@@ -125,20 +125,15 @@ fn plane_segments_build_context_bound_dcel_and_detect_missed_branch() {
             },
         })
         .collect::<Vec<_>>();
-    let arrangement =
-        arrange_lifted_uv(&context, ChartKind::PlanePoly, &primitives, 16).unwrap();
+    let arrangement = arrange_lifted_uv(&context, ChartKind::PlanePoly, &primitives, 16).unwrap();
     assert!(arrangement.coverage.complete);
     assert_eq!(arrangement.vertices.len(), 4);
     assert_eq!(arrangement.halfedges.len(), 8);
-    crate::uv_coverage::verify_lifted_uv_arrangement_coverage(&arrangement, &context)
-        .unwrap();
+    crate::uv_coverage::verify_lifted_uv_arrangement_coverage(&arrangement, &context).unwrap();
 
     let mut missed = arrangement.clone();
     missed.halfedges.pop();
-    assert!(
-        crate::uv_coverage::verify_lifted_uv_arrangement_coverage(&missed, &context)
-            .is_err()
-    );
+    assert!(crate::uv_coverage::verify_lifted_uv_arrangement_coverage(&missed, &context).is_err());
 }
 
 fn tensor_primitives() -> Vec<LiftedUvPrimitive> {
@@ -170,19 +165,13 @@ fn tensor_primitives() -> Vec<LiftedUvPrimitive> {
 #[test]
 fn tensor_rectangle_iso_chart_builds_bounded_dcel() {
     let context = ToleranceContext::default_valid();
-    let arrangement = arrange_tensor_bezier_graph_uv(
-        &context,
-        [[0., 1.], [0., 1.]],
-        &tensor_primitives(),
-        1,
-        16,
-    )
-    .unwrap();
+    let arrangement =
+        arrange_tensor_bezier_graph_uv(&context, [[0., 1.], [0., 1.]], &tensor_primitives(), 1, 16)
+            .unwrap();
     assert_eq!(arrangement.chart, ChartKind::TensorBezierGraph);
     assert!(arrangement.coverage.complete);
     assert_eq!(arrangement.coverage.primitive_count, 5);
-    crate::uv_coverage::verify_lifted_uv_arrangement_coverage(&arrangement, &context)
-        .unwrap();
+    crate::uv_coverage::verify_lifted_uv_arrangement_coverage(&arrangement, &context).unwrap();
 }
 
 #[test]
@@ -200,19 +189,12 @@ fn tensor_chart_refuses_diagonal_missed_branch_and_resource_mutations() {
         *interval = [0.1, 0.9];
     }
     assert!(
-        arrange_tensor_bezier_graph_uv(&context, [[0., 1.], [0., 1.]], &partial, 1, 16)
-            .is_err()
+        arrange_tensor_bezier_graph_uv(&context, [[0., 1.], [0., 1.]], &partial, 1, 16).is_err()
     );
     assert_eq!(
-        arrange_tensor_bezier_graph_uv(
-            &context,
-            [[0., 1.], [0., 1.]],
-            &tensor_primitives(),
-            1,
-            4
-        )
-        .unwrap_err()
-        .code,
+        arrange_tensor_bezier_graph_uv(&context, [[0., 1.], [0., 1.]], &tensor_primitives(), 1, 4)
+            .unwrap_err()
+            .code,
         "BREP_TRIM_RESOURCE_LIMIT"
     );
     assert!(
@@ -277,8 +259,7 @@ fn lifted_uv_context_overlap_and_resource_mutations_refuse() {
     spec.policy = "foreign-uv-context".into();
     let foreign = ToleranceContext::new(spec).unwrap();
     assert!(
-        crate::uv_coverage::verify_lifted_uv_arrangement_coverage(&arrangement, &foreign)
-            .is_err()
+        crate::uv_coverage::verify_lifted_uv_arrangement_coverage(&arrangement, &foreign).is_err()
     );
 }
 
@@ -296,8 +277,7 @@ fn periodic_circle_arcs_close_across_lifted_seam() {
             },
         })
         .collect::<Vec<_>>();
-    let arrangement =
-        arrange_lifted_uv(&context, ChartKind::AnalyticCircle, &arcs, 16).unwrap();
+    let arrangement = arrange_lifted_uv(&context, ChartKind::AnalyticCircle, &arcs, 16).unwrap();
     assert_eq!(arrangement.vertices.len(), 4);
     assert!(
         arrangement
@@ -364,24 +344,16 @@ fn multispan_branch_graph_builds_global_tensor_cells() {
         32,
     )
     .unwrap();
-    let arrangement = arrange_multispan_branch_graph_uv(
-        &context,
-        [&[0., 1., 2.], &[0., 1., 2.]],
-        &graph,
-        0,
-        32,
-    )
-    .unwrap();
+    let arrangement =
+        arrange_multispan_branch_graph_uv(&context, [&[0., 1., 2.], &[0., 1., 2.]], &graph, 0, 32)
+            .unwrap();
     assert!(arrangement.permits_trim_classification());
     assert_eq!(arrangement.tensor_cell_count, 4);
     assert_eq!(arrangement.branch_count, 2);
     assert_eq!(arrangement.hole_cell_count, 0);
     assert!(arrangement.material_cell_count >= 6);
-    crate::uv_coverage::verify_lifted_uv_arrangement_coverage(
-        &arrangement.arrangement,
-        &context,
-    )
-    .unwrap();
+    crate::uv_coverage::verify_lifted_uv_arrangement_coverage(&arrangement.arrangement, &context)
+        .unwrap();
 }
 
 #[test]
@@ -396,38 +368,21 @@ fn multispan_uv_rejects_missed_crossing_resource_and_certificate_mutations() {
     )
     .unwrap();
     assert_eq!(
-        arrange_multispan_branch_graph_uv(
-            &context,
-            [&[0., 1., 2.], &[0., 1., 2.]],
-            &graph,
-            0,
-            4
-        )
-        .unwrap_err()
-        .code,
+        arrange_multispan_branch_graph_uv(&context, [&[0., 1., 2.], &[0., 1., 2.]], &graph, 0, 4)
+            .unwrap_err()
+            .code,
         "BREP_TRIM_RESOURCE_LIMIT"
     );
     let mut missed = graph.clone();
     missed.components[0].fragments.pop();
     assert!(
-        arrange_multispan_branch_graph_uv(
-            &context,
-            [&[0., 1., 2.], &[0., 1., 2.]],
-            &missed,
-            0,
-            32
-        )
-        .is_err()
+        arrange_multispan_branch_graph_uv(&context, [&[0., 1., 2.], &[0., 1., 2.]], &missed, 0, 32)
+            .is_err()
     );
 
-    let vertical = crate::nurbs_ss_g6::certify_multispan_ss(
-        &ss_wave(true),
-        &ss_plane(),
-        [3, 4],
-        &context,
-        32,
-    )
-    .unwrap();
+    let vertical =
+        crate::nurbs_ss_g6::certify_multispan_ss(&ss_wave(true), &ss_plane(), [3, 4], &context, 32)
+            .unwrap();
     let fragments = graph
         .components
         .iter()
@@ -454,14 +409,9 @@ fn multispan_uv_rejects_missed_crossing_resource_and_certificate_mutations() {
         .is_err()
     );
 
-    let arrangement = arrange_multispan_branch_graph_uv(
-        &context,
-        [&[0., 1., 2.], &[0., 1., 2.]],
-        &graph,
-        0,
-        32,
-    )
-    .unwrap();
+    let arrangement =
+        arrange_multispan_branch_graph_uv(&context, [&[0., 1., 2.], &[0., 1., 2.]], &graph, 0, 32)
+            .unwrap();
     let mut duplicate_mutation = arrangement.clone();
     duplicate_mutation.branch_count += 1;
     assert!(!duplicate_mutation.permits_trim_classification());
@@ -479,9 +429,7 @@ fn cuboid_sew_atomic_preserves_model_on_success_or_typed_refuse() {
             out.validate().unwrap();
         }
         Err(err) => {
-            assert!(
-                err.code == "BREP_UV_ARRANGEMENT_REFUSED" || err.code.starts_with("BREP_SEW_")
-            );
+            assert!(err.code == "BREP_UV_ARRANGEMENT_REFUSED" || err.code.starts_with("BREP_SEW_"));
             model.validate().unwrap();
         }
     }

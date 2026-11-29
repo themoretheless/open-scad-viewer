@@ -96,7 +96,7 @@ pub(super) fn inspect(
 mod tests {
     use super::*;
     fn face(origin: [f64; 3]) -> Model {
-        let mut m = crate::cuboid(origin, origin.map(|x|x+1.)).unwrap();
+        let mut m = crate::cuboid(origin, origin.map(|x| x + 1.)).unwrap();
         m.faces.truncate(1);
         m.shells.clear();
         m.bodies.clear();

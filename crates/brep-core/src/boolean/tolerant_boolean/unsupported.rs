@@ -196,7 +196,12 @@ pub(super) fn segment_distance(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> f64 {
 }
 
 /// Parameters (s along p->q, u along a->b) of a proper crossing.
-pub(super) fn segments_intersect(p: [f64; 2], q: [f64; 2], a: [f64; 2], b: [f64; 2]) -> Option<(f64, f64)> {
+pub(super) fn segments_intersect(
+    p: [f64; 2],
+    q: [f64; 2],
+    a: [f64; 2],
+    b: [f64; 2],
+) -> Option<(f64, f64)> {
     let r = [q[0] - p[0], q[1] - p[1]];
     let d = [b[0] - a[0], b[1] - a[1]];
     let den = r[0] * d[1] - r[1] * d[0];

@@ -9,12 +9,23 @@ pub struct Report {
     pub unresolved_faces: Vec<usize>,
 }
 pub fn inspect(model: &Model, cap_faces: &[usize], max_cells: usize) -> Result<Report> {
-    inspect_with_projections(model,cap_faces,max_cells,&[])
+    inspect_with_projections(model, cap_faces, max_cells, &[])
 }
-pub fn inspect_with_projections(model: &Model, cap_faces: &[usize], max_cells: usize, proposals: &[Option<[[i8;3];2]>]) -> Result<Report> {
-    inspect_impl(model,cap_faces,max_cells,proposals,None)
+pub fn inspect_with_projections(
+    model: &Model,
+    cap_faces: &[usize],
+    max_cells: usize,
+    proposals: &[Option<[[i8; 3]; 2]>],
+) -> Result<Report> {
+    inspect_impl(model, cap_faces, max_cells, proposals, None)
 }
-fn inspect_impl(model:&Model,cap_faces:&[usize],max_cells:usize,proposals:&[Option<[[i8;3];2]>],faces:Option<&crate::face_injectivity::Report>)->Result<Report> {
+fn inspect_impl(
+    model: &Model,
+    cap_faces: &[usize],
+    max_cells: usize,
+    proposals: &[Option<[[i8; 3]; 2]>],
+    faces: Option<&crate::face_injectivity::Report>,
+) -> Result<Report> {
     if max_cells > 100000 || model.faces.len() > MAX_FACES || cap_faces.len() > 16 {
         return Err(Error::new(
             "BREP_RETAINED_CHARTS_INVALID",
@@ -41,11 +52,20 @@ fn inspect_impl(model:&Model,cap_faces:&[usize],max_cells:usize,proposals:&[Opti
         if caps[face] {
             continue;
         }
-        let remaining=max_cells-out.cells;
-        let reused=faces.and_then(|r|r.faces.get(face)).filter(|f|f.face==face)
-            .and_then(|f|f.linear.as_ref()).filter(|p|p.certified&&p.cells>0&&p.cells<=remaining);
-        let proof=match reused {Some(p)=>p.clone(),None=>
-            surface_linear_monotonicity::inspect_candidate_with_hint(&value.surface,proposals.get(face).copied().flatten(),remaining)?};
+        let remaining = max_cells - out.cells;
+        let reused = faces
+            .and_then(|r| r.faces.get(face))
+            .filter(|f| f.face == face)
+            .and_then(|f| f.linear.as_ref())
+            .filter(|p| p.certified && p.cells > 0 && p.cells <= remaining);
+        let proof = match reused {
+            Some(p) => p.clone(),
+            None => surface_linear_monotonicity::inspect_candidate_with_hint(
+                &value.surface,
+                proposals.get(face).copied().flatten(),
+                remaining,
+            )?,
+        };
         if proof.cells > max_cells - out.cells {
             return Err(Error::new(
                 "BREP_RETAINED_CHARTS_WORK",
@@ -102,13 +122,21 @@ mod tests {
         s.control_points[2] = s.control_points[0].clone();
         let r = inspect(&folded, &caps, 10000).unwrap();
         assert!(!r.certified && r.unresolved_faces.contains(&0));
-        let mut proposals=vec![None;model.faces.len()];
-        for (face,chart) in &positive.charts { proposals[*face]=Some(chart.projection); }
-        let hinted=inspect_with_projections(&folded,&caps,10000,&proposals).unwrap();
+        let mut proposals = vec![None; model.faces.len()];
+        for (face, chart) in &positive.charts {
+            proposals[*face] = Some(chart.projection);
+        }
+        let hinted = inspect_with_projections(&folded, &caps, 10000, &proposals).unwrap();
         assert!(!hinted.certified && hinted.unresolved_faces.contains(&0));
     }
 }
 
-pub(crate) fn inspect_with_face_proofs(model:&Model,cap_faces:&[usize],max_cells:usize,proposals:&[Option<[[i8;3];2]>],faces:&crate::face_injectivity::Report)->Result<Report> {
-    inspect_impl(model,cap_faces,max_cells,proposals,Some(faces))
+pub(crate) fn inspect_with_face_proofs(
+    model: &Model,
+    cap_faces: &[usize],
+    max_cells: usize,
+    proposals: &[Option<[[i8; 3]; 2]>],
+    faces: &crate::face_injectivity::Report,
+) -> Result<Report> {
+    inspect_impl(model, cap_faces, max_cells, proposals, Some(faces))
 }

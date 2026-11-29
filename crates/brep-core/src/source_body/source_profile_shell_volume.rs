@@ -107,10 +107,22 @@ struct Node {
     children: Option<[usize; 2]>,
 }
 struct Priority(usize, f64);
-impl PartialEq for Priority { fn eq(&self, b: &Self) -> bool { self.cmp(b) == Ordering::Equal } }
+impl PartialEq for Priority {
+    fn eq(&self, b: &Self) -> bool {
+        self.cmp(b) == Ordering::Equal
+    }
+}
 impl Eq for Priority {}
-impl PartialOrd for Priority { fn partial_cmp(&self, b: &Self) -> Option<Ordering> { Some(self.cmp(b)) } }
-impl Ord for Priority { fn cmp(&self, b: &Self) -> Ordering { self.1.total_cmp(&b.1).then(self.0.cmp(&b.0)) } }
+impl PartialOrd for Priority {
+    fn partial_cmp(&self, b: &Self) -> Option<Ordering> {
+        Some(self.cmp(b))
+    }
+}
+impl Ord for Priority {
+    fn cmp(&self, b: &Self) -> Ordering {
+        self.1.total_cmp(&b.1).then(self.0.cmp(&b.0))
+    }
+}
 
 fn refine_sum(previous: I, left: I, right: I) -> Result<I> {
     let sum = left.add(right)?;
@@ -119,27 +131,49 @@ fn refine_sum(previous: I, left: I, right: I) -> Result<I> {
     I::new(previous.lo.max(sum.lo), previous.hi.min(sum.hi))
 }
 fn planar_allowance(cells: usize, spans: usize, remaining_faces: usize) -> usize {
-    if remaining_faces == 0 { return 0; }
+    if remaining_faces == 0 {
+        return 0;
+    }
     (cells.saturating_sub(remaining_faces) / remaining_faces).min(spans / remaining_faces)
 }
 
 impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
     pub fn inspect_volume(&self, limits: ExpressionVolumeLimits) -> Result<ExpressionVolumeReport> {
-        if limits.axis >= 3 || !limits.origin.is_finite()
-            || !limits.absolute_error.is_finite() || limits.absolute_error <= 0.
-            || !limits.tolerance_uv.is_finite() || limits.tolerance_uv <= 0.
+        if limits.axis >= 3
+            || !limits.origin.is_finite()
+            || !limits.absolute_error.is_finite()
+            || limits.absolute_error <= 0.
+            || !limits.tolerance_uv.is_finite()
+            || limits.tolerance_uv <= 0.
             || limits.controls_per_enclosure > 1000000
-            || limits.cells > 1000000 || limits.spans > 1000000 || limits.domain_cells > 8000000
+            || limits.cells > 1000000
+            || limits.spans > 1000000
+            || limits.domain_cells > 8000000
             || limits.domain_cells_per_rectangle > 100000
         {
-            return Err(Error::new("BREP_EXPRESSION_VOLUME", "Choose finite volume inputs and bounded work"));
+            return Err(Error::new(
+                "BREP_EXPRESSION_VOLUME",
+                "Choose finite volume inputs and bounded work",
+            ));
         }
         let shell = self.shell();
-        let mut out = ExpressionVolumeReport { signed_bounds: None, complete: false, cells: 0, spans: 0,
-            domain_cells: 0, planar_faces: 0, uncertain_face: None, uncertain_domain: None, reason: "expression-volume-initial-work-limit" };
+        let mut out = ExpressionVolumeReport {
+            signed_bounds: None,
+            complete: false,
+            cells: 0,
+            spans: 0,
+            domain_cells: 0,
+            planar_faces: 0,
+            uncertain_face: None,
+            uncertain_domain: None,
+            reason: "expression-volume-initial-work-limit",
+        };
         let evaluate = |face, domain, out: &mut ExpressionVolumeReport| -> Result<Option<I>> {
-            out.uncertain_face = Some(face); out.uncertain_domain = Some(domain);
-            if out.cells == limits.cells || out.spans == limits.spans { return Ok(None); }
+            out.uncertain_face = Some(face);
+            out.uncertain_domain = Some(domain);
+            if out.cells == limits.cells || out.spans == limits.spans {
+                return Ok(None);
+            }
             out.cells += 1;
             let report = shell.enclose_material_flux(
                 face,
@@ -150,10 +184,12 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
                     tolerance_uv: limits.tolerance_uv,
                     controls: limits.controls_per_enclosure,
                     spans: (limits.spans - out.spans).min(100000),
-                    domain_cells: (limits.domain_cells - out.domain_cells).min(limits.domain_cells_per_rectangle),
+                    domain_cells: (limits.domain_cells - out.domain_cells)
+                        .min(limits.domain_cells_per_rectangle),
                 },
             )?;
-            out.spans += report.spans; out.domain_cells += report.domain_cells;
+            out.spans += report.spans;
+            out.domain_cells += report.domain_cells;
             report.bound.map(|b| I::new(b[0], b[1])).transpose()
         };
         let mut nodes: Vec<Node> = Vec::new();
@@ -235,27 +271,52 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
                 out.uncertain_domain = Some(nodes[next.0].domain);
             }
             if out.cells.saturating_add(2) > limits.cells || out.spans == limits.spans {
-                out.reason = "expression-volume-work-limit"; return Ok(out);
+                out.reason = "expression-volume-work-limit";
+                return Ok(out);
             }
-            let Some(Priority(index, _)) = queue.pop() else { out.reason = "expression-volume-resolution-limit"; return Ok(out); };
-            let node = &nodes[index]; let domain = node.domain; let face = node.face;
+            let Some(Priority(index, _)) = queue.pop() else {
+                out.reason = "expression-volume-resolution-limit";
+                return Ok(out);
+            };
+            let node = &nodes[index];
+            let domain = node.domain;
+            let face = node.face;
             let axis = usize::from(domain[1][1] - domain[1][0] > domain[0][1] - domain[0][0]);
             let midpoint = domain[axis][0] * 0.5 + domain[axis][1] * 0.5;
-            if !(domain[axis][0] < midpoint && midpoint < domain[axis][1]) { continue; }
-            let mut left = domain; let mut right = domain;
-            left[axis][1] = midpoint; right[axis][0] = midpoint;
-            let Some(a) = evaluate(face, left, &mut out)? else { out.reason = "expression-volume-work-limit"; return Ok(out); };
-            let Some(b) = evaluate(face, right, &mut out)? else { out.reason = "expression-volume-work-limit"; return Ok(out); };
+            if !(domain[axis][0] < midpoint && midpoint < domain[axis][1]) {
+                continue;
+            }
+            let mut left = domain;
+            let mut right = domain;
+            left[axis][1] = midpoint;
+            right[axis][0] = midpoint;
+            let Some(a) = evaluate(face, left, &mut out)? else {
+                out.reason = "expression-volume-work-limit";
+                return Ok(out);
+            };
+            let Some(b) = evaluate(face, right, &mut out)? else {
+                out.reason = "expression-volume-work-limit";
+                return Ok(out);
+            };
             let children = [nodes.len(), nodes.len() + 1];
-            nodes[index].children = Some(children); nodes[index].bound = refine_sum(nodes[index].bound, a, b)?;
+            nodes[index].children = Some(children);
+            nodes[index].bound = refine_sum(nodes[index].bound, a, b)?;
             for (domain, bound, child) in [(left, a, children[0]), (right, b, children[1])] {
-                nodes.push(Node { face, domain, bound, parent: Some(index), children: None });
+                nodes.push(Node {
+                    face,
+                    domain,
+                    bound,
+                    parent: Some(index),
+                    children: None,
+                });
                 queue.push(Priority(child, bound.hi - bound.lo));
             }
             let mut current = index;
             while let Some(parent) = nodes[current].parent {
                 let [a, b] = nodes[parent].children.unwrap();
-                nodes[parent].bound = refine_sum(nodes[parent].bound, nodes[a].bound, nodes[b].bound)?; current = parent;
+                nodes[parent].bound =
+                    refine_sum(nodes[parent].bound, nodes[a].bound, nodes[b].bound)?;
+                current = parent;
             }
         }
     }
@@ -266,7 +327,12 @@ mod tests {
     #[test]
     fn subdivision_preserves_complete_old_bounds_and_refuses_contradiction() {
         let old = I::new(10., 20.).unwrap();
-        let wide = refine_sum(old, I::new(-100., 100.).unwrap(), I::new(-100., 100.).unwrap()).unwrap();
+        let wide = refine_sum(
+            old,
+            I::new(-100., 100.).unwrap(),
+            I::new(-100., 100.).unwrap(),
+        )
+        .unwrap();
         assert_eq!([wide.lo, wide.hi], [10., 20.]);
         let tight = refine_sum(old, I::new(5., 6.).unwrap(), I::new(6., 7.).unwrap()).unwrap();
         assert!(tight.lo <= 11. && tight.hi >= 13. && tight.lo > old.lo && tight.hi < old.hi);
@@ -277,10 +343,12 @@ mod tests {
         // Reproduce the old failure: each planar query consumes its whole
         // allowance, refuses, then needs one fallback face evaluation.
         for budget in [29, 30, 512, 8192] {
-            let mut cells = budget; let mut spans = 1000000;
+            let mut cells = budget;
+            let mut spans = 1000000;
             for remaining in (1..=29).rev() {
                 let allowance = planar_allowance(cells, spans, remaining);
-                cells -= allowance; spans -= allowance;
+                cells -= allowance;
+                spans -= allowance;
                 assert!(cells >= remaining);
                 cells -= 1;
             }
@@ -291,11 +359,29 @@ mod tests {
     }
     #[test]
     fn volume_admission_refuses_pending_zero_sign_and_excess_error() {
-        assert!(admitted_volume_bounds(Some([7000., 7001.]), false, 20.).unwrap().is_none());
+        assert!(
+            admitted_volume_bounds(Some([7000., 7001.]), false, 20.)
+                .unwrap()
+                .is_none()
+        );
         assert!(admitted_volume_bounds(None, true, 20.).unwrap().is_none());
-        assert!(admitted_volume_bounds(Some([-1., 1.]), true, 20.).unwrap().is_none());
-        assert!(admitted_volume_bounds(Some([7000., 7030.]), true, 20.).unwrap().is_none());
-        assert_eq!(admitted_volume_bounds(Some([7000., 7001.]), true, 20.).unwrap(), Some(([7000., 7001.], false)));
-        assert_eq!(admitted_volume_bounds(Some([-7001., -7000.]), true, 20.).unwrap(), Some(([7000., 7001.], true)));
+        assert!(
+            admitted_volume_bounds(Some([-1., 1.]), true, 20.)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            admitted_volume_bounds(Some([7000., 7030.]), true, 20.)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            admitted_volume_bounds(Some([7000., 7001.]), true, 20.).unwrap(),
+            Some(([7000., 7001.], false))
+        );
+        assert_eq!(
+            admitted_volume_bounds(Some([-7001., -7000.]), true, 20.).unwrap(),
+            Some(([7000., 7001.], true))
+        );
     }
 }

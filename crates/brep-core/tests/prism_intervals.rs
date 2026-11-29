@@ -68,10 +68,10 @@ fn check(model: &Model, expected: &[[f64; 2]], area: f64) {
     );
     #[cfg(feature = "codec")]
     {
-    let encoded = value_codec::to_string(model).unwrap();
-    let decoded: Model = value_codec::from_str(&encoded).unwrap();
-    decoded.validate().unwrap();
-    assert_eq!(model.1.faces, decoded.1.faces);
+        let encoded = value_codec::to_string(model).unwrap();
+        let decoded: Model = value_codec::from_str(&encoded).unwrap();
+        decoded.validate().unwrap();
+        assert_eq!(model.1.faces, decoded.1.faces);
     }
 }
 #[test]
@@ -147,7 +147,6 @@ fn annular_profiles_keep_holes_in_both_interval_components() {
     );
 }
 #[test]
-
 #[cfg(feature = "codec")]
 fn disjoint_profile_difference_is_identity_and_genuine_steps_have_native_boundaries() {
     let a = cylinder(3., [0., 5.]);

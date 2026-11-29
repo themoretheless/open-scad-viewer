@@ -266,7 +266,8 @@ pub fn gear_with_report(spec: &GearSpec) -> Result<(Model, GearGeometry)> {
     let (model, deviation, certified) = build_profile_body(&loops, spec, geometry.pitch_radius)?;
     geometry.sweep_deviation = deviation;
     geometry.sweep_rounding_certified = certified;
-    geometry.ideal_wall_error_upper = ideal_wall_error_upper(certified, geometry.profile_error_upper, deviation)?;
+    geometry.ideal_wall_error_upper =
+        ideal_wall_error_upper(certified, geometry.profile_error_upper, deviation)?;
     geometry.face_count = model.faces.len();
     Ok((model, geometry))
 }
@@ -283,7 +284,11 @@ pub fn gear_from_verified_profile(profile: &VerifiedGearProfile, spec: &GearSpec
     Ok(build_profile_body(profile.profile(), spec, pitch)?.0)
 }
 
-fn build_profile_body(loops: &[Vec<Curve>], spec: &GearSpec, pitch_radius: f64) -> Result<(Model, f64, bool)> {
+fn build_profile_body(
+    loops: &[Vec<Curve>],
+    spec: &GearSpec,
+    pitch_radius: f64,
+) -> Result<(Model, f64, bool)> {
     let beta = spec.helix_angle_deg.to_radians();
     let total_twist = spec.height * beta.tan() / pitch_radius;
     let layers = axial_layers(spec, beta, total_twist);
@@ -346,7 +351,9 @@ impl PlanetGearOccurrences {
 
     /// Materialize the selected occurrence for consumers of standalone bodies.
     pub fn materialize(&self, index: usize) -> Result<Model> {
-        let placement = self.placements.get(index)
+        let placement = self
+            .placements
+            .get(index)
             .ok_or_else(|| crate::invalid("Planet gear occurrence index out of range"))?;
         crate::transform::affine(&self.prototype, *placement)
     }
@@ -359,28 +366,37 @@ pub fn planetary_gear_occurrences(
     sun_teeth: usize,
     orbit_angles_deg: &[f64],
 ) -> Result<PlanetGearOccurrences> {
-    if planet.internal || !(3..=256).contains(&sun_teeth)
+    if planet.internal
+        || !(3..=256).contains(&sun_teeth)
         || !(1..=256).contains(&orbit_angles_deg.len())
         || orbit_angles_deg.iter().any(|angle| !angle.is_finite())
     {
-        return Err(crate::invalid("Planet gear occurrences require an external planet, valid sun teeth and finite orbit angles"));
+        return Err(crate::invalid(
+            "Planet gear occurrences require an external planet, valid sun teeth and finite orbit angles",
+        ));
     }
     let prototype = gear(planet)?;
     let radius = planet.module * (sun_teeth + planet.teeth) as f64 / 2.;
     let ratio = 1. + sun_teeth as f64 / planet.teeth as f64;
     let phase = 180. - 180. / planet.teeth as f64;
-    let placements = orbit_angles_deg.iter().map(|angle| {
-        let orbit = angle.rem_euclid(360.);
-        let (orbit_sin, orbit_cos) = orbit.to_radians().sin_cos();
-        let phase_period = 360. * planet.teeth as f64;
-        let phase_angle = angle.rem_euclid(phase_period) * ratio + phase;
-        let (sin, cos) = phase_angle.to_radians().sin_cos();
-        [
-            [cos, -sin, 0., radius * orbit_cos],
-            [sin, cos, 0., radius * orbit_sin],
-            [0., 0., 1., 0.],
-            [0., 0., 0., 1.],
-        ]
-    }).collect();
-    Ok(PlanetGearOccurrences { prototype, placements })
+    let placements = orbit_angles_deg
+        .iter()
+        .map(|angle| {
+            let orbit = angle.rem_euclid(360.);
+            let (orbit_sin, orbit_cos) = orbit.to_radians().sin_cos();
+            let phase_period = 360. * planet.teeth as f64;
+            let phase_angle = angle.rem_euclid(phase_period) * ratio + phase;
+            let (sin, cos) = phase_angle.to_radians().sin_cos();
+            [
+                [cos, -sin, 0., radius * orbit_cos],
+                [sin, cos, 0., radius * orbit_sin],
+                [0., 0., 1., 0.],
+                [0., 0., 0., 1.],
+            ]
+        })
+        .collect();
+    Ok(PlanetGearOccurrences {
+        prototype,
+        placements,
+    })
 }

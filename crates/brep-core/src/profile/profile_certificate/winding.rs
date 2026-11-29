@@ -11,11 +11,11 @@ pub use periodic::{
     ClockMappedPeriodicRegions, ClockMappedSurfaceRegions, ExactPeriodicContactRegions,
     LinearPeriodicContactRegions, MultispanChartAlias, MultispanPeriodicRegions,
     MultispanSurfaceRegions, OwnedClockMappedFaces, OwnedMultispanPeriodicFaces,
-    OwnedPeriodicFaces, PeriodicFaceLimits, assemble_clock_mapped_surface_faces,
+    OwnedPeriodicFaces, PeriodicFaceLimits, WindingSources, assemble_clock_mapped_surface_faces,
     assemble_multispan_periodic_surface_faces, assemble_periodic_surface_faces,
     bind_clock_mapped_regions_to_surface, bind_multispan_regions_to_surface,
     regularize_clock_mapped_periodic_winding, regularize_exact_periodic_contacts,
-    regularize_linear_periodic_contacts, regularize_multispan_periodic_winding, WindingSources,
+    regularize_linear_periodic_contacts, regularize_multispan_periodic_winding,
 };
 
 #[derive(Clone, Debug)]

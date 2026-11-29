@@ -27,28 +27,44 @@ impl CappedRunoutShell<'_> {
         {
             return None;
         }
-        let q = |n| Q::from_float(n).expect("validated finite source");
+        let q = |n| Q::from_float(n);
         let mut sections = Vec::new();
         for (side, s) in sides.iter().enumerate() {
             // A degree-one strip may be stored already clipped between its
             // end planes. Express its section controls in the support basis
             // using physical X. Equal weights make every control affine in X.
-            if side == 0 && count == 2 && s.degree_u == 1 && s.control_points.len() == 2
+            if side == 0
+                && count == 2
+                && s.degree_u == 1
+                && s.control_points.len() == 2
                 && base.weights[0][0] == base.weights[1][0]
                 && s.weights.iter().flatten().all(|w| *w == s.weights[0][0])
             {
                 let ends = [s.control_points[0][0][0], s.control_points[1][0][0]];
-                if ends[0] >= ends[1] || !s.control_points.iter().zip(ends)
-                    .all(|(row, station)| row.iter().all(|p| p[0] == station))
+                if ends[0] >= ends[1]
+                    || !s
+                        .control_points
+                        .iter()
+                        .zip(ends)
+                        .all(|(row, station)| row.iter().all(|p| p[0] == station))
                 {
                     return None;
                 }
-                let rows = (0..2).map(|i| {
-                    let t = (q(x(i)) - q(ends[0])) / (q(ends[1]) - q(ends[0]));
-                    s.control_points[0].iter().zip(&s.control_points[1]).map(|(a,b)| {
-                        std::array::from_fn(|k| q(a[k+1]) + &t * (q(b[k+1]) - q(a[k+1])))
-                    }).collect()
-                }).collect();
+                let rows = (0..2)
+                    .map(|i| {
+                        let t = (q(x(i))? - q(ends[0])?) / (q(ends[1])? - q(ends[0])?);
+                        s.control_points[0]
+                            .iter()
+                            .zip(&s.control_points[1])
+                            .map(|(a, b)| {
+                                let lerp = |k: usize| {
+                                    Some(q(a[k + 1])? + &t * (q(b[k + 1])? - q(a[k + 1])?))
+                                };
+                                Some([lerp(0)?, lerp(1)?])
+                            })
+                            .collect()
+                    })
+                    .collect::<Option<_>>()?;
                 sections.push(rows);
                 continue;
             }
@@ -63,19 +79,23 @@ impl CappedRunoutShell<'_> {
                 let w = s.weights[i][0];
                 if points.iter().any(|p| p[0] != x(i))
                     || s.weights[i].iter().any(|v| *v != w)
-                    || q(w) * q(base.weights[0][0]) != q(base.weights[i][0]) * q(s.weights[0][0])
+                    || q(w)? * q(base.weights[0][0])?
+                        != q(base.weights[i][0])? * q(s.weights[0][0])?
                 {
                     return None;
                 }
-                let mut row: Row = points.iter().map(|p| [q(p[1]), q(p[2])]).collect();
+                let mut row: Row = points
+                    .iter()
+                    .map(|p| Some([q(p[1])?, q(p[2])?]))
+                    .collect::<Option<_>>()?;
                 // In ring order all five faces traverse increasing V. Only
                 // the two original support sections have a retained V trim.
                 if side == 1 || side == 4 {
                     if s.degree_v != 1 || row.len() != 2 {
                         return None;
                     }
-                    let t = (q(r.traces[usize::from(side == 1)].at) - q(s.knots_v[1]))
-                        / (q(s.knots_v[2]) - q(s.knots_v[1]));
+                    let t = (q(r.traces[usize::from(side == 1)].at)? - q(s.knots_v[1])?)
+                        / (q(s.knots_v[2])? - q(s.knots_v[1])?);
                     let cut = std::array::from_fn(|k| &row[0][k] + &t * (&row[1][k] - &row[0][k]));
                     row[usize::from(side == 4)] = cut;
                 }
@@ -93,10 +113,14 @@ impl CappedRunoutShell<'_> {
         let sections = self.common_sections()?;
         let runout = self.caps()[0].runout();
         let reference = &runout.supports[0];
-        let exact = |x| Q::from_float(x).expect("validated finite source");
-        let start = exact(reference.knots_u[reference.degree_u]);
-        let span = exact(reference.knots_u[reference.control_points.len()]) - &start;
-        let [lo, hi] = runout.traces[0].along.map(|u| (exact(u) - &start) / &span);
+        let exact = |x| Q::from_float(x);
+        let start = exact(reference.knots_u[reference.degree_u])?;
+        let span = exact(reference.knots_u[reference.control_points.len()])? - &start;
+        let along = runout.traces[0].along;
+        let [lo, hi] = [
+            (exact(along[0])? - &start) / &span,
+            (exact(along[1])? - &start) / &span,
+        ];
         let mut bounds = Vec::new();
         let mut hulls = Vec::new();
         for rows in sections {
@@ -106,10 +130,15 @@ impl CappedRunoutShell<'_> {
                     .iter()
                     .enumerate()
                     .map(|(i, row)| {
-                        let w = exact(reference.weights[i][0]);
-                        [&row[j][0] * &w, &row[j][1] * &w, exact(reference.control_points[i][0][0]) * &w, w]
+                        let w = exact(reference.weights[i][0])?;
+                        Some([
+                            &row[j][0] * &w,
+                            &row[j][1] * &w,
+                            exact(reference.control_points[i][0][0])? * &w,
+                            w,
+                        ])
                     })
-                    .collect();
+                    .collect::<Option<_>>()?;
                 // The k-th restricted control is the homogeneous blossom
                 // at n-k copies of lo and k copies of hi.
                 let n = net.len() - 1;
@@ -127,16 +156,17 @@ impl CappedRunoutShell<'_> {
                     controls.push([&h[0] / &h[3], &h[1] / &h[3], &h[2] / &h[3]]);
                 }
             }
+            let first = controls.first()?;
             bounds.push(std::array::from_fn::<_, 2, _>(|k| {
                 let values = controls.iter().map(|p| &p[k]);
                 (
-                    values.clone().min().unwrap().clone(),
-                    values.max().unwrap().clone(),
+                    values.clone().fold(&first[k], Ord::min).clone(),
+                    values.fold(&first[k], Ord::max).clone(),
                 )
             }));
             hulls.push(controls);
         }
-        Some([(0, 2), (0, 3), (1, 3), (1, 4), (2, 4)].map(|(i, j)| {
+        let [b02, b03, b13, b14, b24] = [(0, 2), (0, 3), (1, 3), (1, 4), (2, 4)].map(|(i, j)| {
             let mut lower: Q = (0..2)
                 .map(|axis| {
                     let (a, b) = (&bounds[i][axis], &bounds[j][axis]);
@@ -153,19 +183,22 @@ impl CappedRunoutShell<'_> {
                 let dx = &b[2] - &a[2];
                 for axis in 0..2 {
                     let dy = &b[axis] - &a[axis];
-                    if dx.is_zero() || dy.is_zero() { continue; }
+                    if dx.is_zero() || dy.is_zero() {
+                        continue;
+                    }
                     let range = |points: &Vec<[Q; 3]>| {
                         let values = points.iter().map(|p| &dx * &p[axis] - &dy * &p[2]);
-                        (values.clone().min().unwrap(), values.max().unwrap())
+                        Some((values.clone().min()?, values.max()?))
                     };
-                    let (amin, amax) = range(&hulls[i]);
-                    let (bmin, bmax) = range(&hulls[j]);
+                    let (amin, amax) = range(&hulls[i])?;
+                    let (bmin, bmax) = range(&hulls[j])?;
                     let gap = Q::zero().max(amin - bmax).max(bmin - amax);
                     lower = lower.max(&gap * &gap / (&dx * &dx + &dy * &dy));
                 }
             }
-            lower
-        }))
+            Some(lower)
+        });
+        Some([b02?, b03?, b13?, b14?, b24?])
     }
 
     /// Two exact cap witnesses joined by an X-directed material chord. Certify
@@ -268,8 +301,9 @@ impl CappedRunoutShell<'_> {
         let xs: Vec<Q> = surface
             .control_points
             .iter()
-            .map(|row| Q::from_float(row[0][0]).expect("validated finite control"))
-            .collect();
+            .map(|row| Q::from_float(row[0][0]))
+            .collect::<Option<_>>()
+            .ok_or_else(|| super::refused("Unrepresentable support control"))?;
         let n = xs.len();
         if n == 2 {
             // With two longitudinal rows the second normalized basis weight
@@ -278,12 +312,16 @@ impl CappedRunoutShell<'_> {
             let t = planes.map(|p| (-&p[3] / &p[0] - &xs[0]) / (&xs[1] - &xs[0]));
             let scaled_area = |t: &Q| {
                 let u = Q::from_integer(1.into()) - t;
-                &integrals[0] * &u * &u + (&integrals[1] + &integrals[2]) * &u * t
+                &integrals[0] * &u * &u
+                    + (&integrals[1] + &integrals[2]) * &u * t
                     + &integrals[3] * t * t
             };
             let mid = (&t[0] + &t[1]) / num_bigint::BigInt::from(2);
-            let volume = (scaled_area(&t[0]) + scaled_area(&mid) * num_bigint::BigInt::from(4)
-                + scaled_area(&t[1])).abs() / num_bigint::BigInt::from(6);
+            let volume = (scaled_area(&t[0])
+                + scaled_area(&mid) * num_bigint::BigInt::from(4)
+                + scaled_area(&t[1]))
+            .abs()
+                / num_bigint::BigInt::from(6);
             return Ok((!volume.is_zero()).then(|| [volume.clone(), volume]));
         }
         for a in 0..n {
@@ -296,14 +334,15 @@ impl CappedRunoutShell<'_> {
         }
         let slope = (&integrals[n * n - 1] - &integrals[0]) / (&xs[n - 1] - &xs[0]);
         let twice_mid = -&planes[0][3] / &planes[0][0] - &planes[1][3] / &planes[1][0];
-        let old_low = integrals.iter().min().unwrap().clone();
-        let old_high = integrals.iter().max().unwrap().clone();
+        let empty = || super::refused("Empty section integrals");
+        let old_low = integrals.iter().min().ok_or_else(empty)?.clone();
+        let old_high = integrals.iter().max().ok_or_else(empty)?.clone();
         for (k, coefficient) in integrals.iter_mut().enumerate() {
             *coefficient +=
                 &slope * (&twice_mid - &xs[k / n] - &xs[k % n]) / num_bigint::BigInt::from(2);
         }
-        let low = integrals.iter().min().unwrap().max(&old_low);
-        let high = integrals.iter().max().unwrap().min(&old_high);
+        let low = integrals.iter().min().ok_or_else(empty)?.max(&old_low);
+        let high = integrals.iter().max().ok_or_else(empty)?.min(&old_high);
         if low.is_positive() {
             Ok(Some([low.clone(), high.clone()]))
         } else if high.is_negative() {
@@ -346,8 +385,10 @@ impl CappedRunoutShell<'_> {
                         sections[a].iter().zip(&sections[b]).all(|(ra, rb)| {
                             let pa: Vec<_> = ra.iter().map(project).collect();
                             let pb: Vec<_> = rb.iter().map(project).collect();
-                            let upper = pa.iter().max().unwrap();
-                            let lower = pb.iter().min().unwrap();
+                            let (Some(upper), Some(lower)) = (pa.iter().max(), pb.iter().min())
+                            else {
+                                return false;
+                            };
                             if !adjacent {
                                 return upper < lower;
                             }

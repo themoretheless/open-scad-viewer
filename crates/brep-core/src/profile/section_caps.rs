@@ -68,11 +68,7 @@ fn author_caps(caps: Vec<Cap>, tolerance: f64) -> Result<(crate::Model, usize)> 
                     curve,
                     degenerate: false,
                 });
-                coedges.push(crate::Coedge::new(
-                    edge,
-                    false,
-                    pcurve,
-                ));
+                coedges.push(crate::Coedge::new(edge, false, pcurve));
             }
             loop_ids.push(model.loops.len());
             model.loops.push(crate::Loop { coedges });
@@ -120,7 +116,13 @@ pub fn build(
     }
     let projected = project_loops(loops, z_plane)?;
     if loops.iter().flatten().any(|curve| curve.degree > 2) {
-        return exact_profile::build(loops, &projected, z_plane, tolerance, max_verification_cells);
+        return exact_profile::build(
+            loops,
+            &projected,
+            z_plane,
+            tolerance,
+            max_verification_cells,
+        );
     }
     let components = planar_trim::components(&projected, tolerance)?;
     construct_caps(
@@ -268,13 +270,7 @@ pub fn build_general(
     tolerance: f64,
     limits: GeneralCapLimits,
 ) -> Result<GeneralCap> {
-    build_general_impl(
-        loops,
-        z_plane,
-        tolerance,
-        limits,
-        false,
-    )
+    build_general_impl(loops, z_plane, tolerance, limits, false)
 }
 fn build_general_impl(
     loops: &[Vec<Curve>],
@@ -373,13 +369,7 @@ pub fn build_sheet_general(
     tolerance: f64,
     limits: GeneralCapLimits,
 ) -> Result<GeneralSheet> {
-    build_sheet_general_impl(
-        loops,
-        z_plane,
-        tolerance,
-        limits,
-        false,
-    )
+    build_sheet_general_impl(loops, z_plane, tolerance, limits, false)
 }
 /// Normalize either proven winding to material-left without a control-polygon heuristic.
 /// The trim report describes the original input, and reversal is explicit.
@@ -389,13 +379,7 @@ pub fn build_sheet_general_oriented(
     tolerance: f64,
     limits: GeneralCapLimits,
 ) -> Result<GeneralSheet> {
-    build_sheet_general_impl(
-        loops,
-        z_plane,
-        tolerance,
-        limits,
-        true,
-    )
+    build_sheet_general_impl(loops, z_plane, tolerance, limits, true)
 }
 fn build_sheet_general_impl(
     loops: &[Vec<Curve>],
@@ -410,13 +394,7 @@ fn build_sheet_general_impl(
             "Sheet tolerance must be 1e-10..1e-2 mm",
         ));
     }
-    let report = build_general_impl(
-        loops,
-        z_plane,
-        tolerance,
-        limits,
-        auto_orientation,
-    )?;
+    let report = build_general_impl(loops, z_plane, tolerance, limits, auto_orientation)?;
     let model = match report.cap {
         Some(cap) => Some(author_caps(vec![cap], tolerance)?.0),
         None => None,
@@ -437,19 +415,17 @@ pub use section_sheets::{
 
 mod attach_sections;
 pub use attach_sections::{
-    AttachedSectionCaps, BoundedSectionAttachment, BoundedSectionPlane, DiscoveredBoundedSectionCaps,
-    DiscoveredSectionCaps, SectionAttachmentOptions,
-    SectionPlane, attach_section_caps, attach_section_caps_with_expanded_exact_support,
-    attach_section_caps_with_support_tolerance,
-    close_shell_with_bounded_section_caps, close_shell_with_expanded_exact_section_caps,
-    close_shell_with_section_caps, discover_and_attach_section_caps,
-    discover_and_attach_section_caps_with_expanded_exact_support,
+    AttachedSectionCaps, BoundedSectionAttachment, BoundedSectionPlane,
+    DiscoveredBoundedSectionCaps, DiscoveredSectionCaps, SectionAttachmentOptions, SectionPlane,
+    attach_section_caps, attach_section_caps_with_expanded_exact_support,
+    attach_section_caps_with_support_tolerance, close_shell_with_bounded_section_caps,
+    close_shell_with_expanded_exact_section_caps, close_shell_with_section_caps,
+    discover_and_attach_section_caps, discover_and_attach_section_caps_with_expanded_exact_support,
     discover_and_attach_section_caps_with_support_tolerance,
 };
 pub use attach_sections::{
     InferredSectionPlane, InferredSectionPlanes, close_shell_with_bounded_inferred_section_caps,
-    close_shell_with_inferred_section_caps,
-    infer_section_planes,
+    close_shell_with_inferred_section_caps, infer_section_planes,
 };
 
 pub(crate) use attach_sections::{close_inferred, invalid};

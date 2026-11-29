@@ -9,14 +9,16 @@ import { solidMaterialRgb } from './solidMaterial'
 /** Products from the native writer, including variants created by baking scale. */
 function bodiesBySharedProduct(text: string, bodies: DirectDocument['bodies']) {
   const productByFormation = new Map(
-    [...text.matchAll(/^#(\d+)=PRODUCT_DEFINITION_FORMATION\('1','',#(\d+)\)/gm)].map(
-      ([, formation, product]) => [formation, product],
-    ),
+    [...text.matchAll(/^#(\d+)=PRODUCT_DEFINITION_FORMATION\('1','',#(\d+)\)/gm)].map(([, formation, product]) => [
+      formation,
+      product,
+    ]),
   )
   const productByDefinition = new Map(
-    [...text.matchAll(/^#(\d+)=PRODUCT_DEFINITION\('design','',#(\d+),#/gm)].map(
-      ([, definition, formation]) => [definition, productByFormation.get(formation)],
-    ),
+    [...text.matchAll(/^#(\d+)=PRODUCT_DEFINITION\('design','',#(\d+),#/gm)].map(([, definition, formation]) => [
+      definition,
+      productByFormation.get(formation),
+    ]),
   )
   const byProduct = new Map<string, DirectDocument['bodies'][number]>()
   for (const [, index, definition] of text.matchAll(

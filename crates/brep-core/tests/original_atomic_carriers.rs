@@ -70,13 +70,37 @@ fn irrational_cuts_retain_original_curve_and_complete_coverage() {
 }
 #[test]
 fn self_contact_keeps_distinct_traversals_at_one_physical_point() {
-    let c=Curve{degree:3,knots:vec![0.,0.,0.,0.,1.,1.,1.,1.],weights:vec![1.;4],control_points:vec![vec![3.,-1.5],vec![-1.,3.5],vec![-1.,-3.5],vec![3.,1.5]],periodic:false};
-    let owner=own(&[c]);owner.reverify_source().unwrap();
-    assert_eq!(owner.carriers().len(),3);
-    let first=&owner.carriers()[0].cuts[1];
-    let second=&owner.carriers()[1].cuts[1];
-    match (first,second) {
-        (p::OriginalCarrierCut::Contact{parameter_group:a,point_group:x},p::OriginalCarrierCut::Contact{parameter_group:b,point_group:y})=>{assert_ne!(a,b);assert_eq!(x,y);}
-        _=>panic!("missing original self-contact cuts"),
+    let c = Curve {
+        degree: 3,
+        knots: vec![0., 0., 0., 0., 1., 1., 1., 1.],
+        weights: vec![1.; 4],
+        control_points: vec![
+            vec![3., -1.5],
+            vec![-1., 3.5],
+            vec![-1., -3.5],
+            vec![3., 1.5],
+        ],
+        periodic: false,
+    };
+    let owner = own(&[c]);
+    owner.reverify_source().unwrap();
+    assert_eq!(owner.carriers().len(), 3);
+    let first = &owner.carriers()[0].cuts[1];
+    let second = &owner.carriers()[1].cuts[1];
+    match (first, second) {
+        (
+            p::OriginalCarrierCut::Contact {
+                parameter_group: a,
+                point_group: x,
+            },
+            p::OriginalCarrierCut::Contact {
+                parameter_group: b,
+                point_group: y,
+            },
+        ) => {
+            assert_ne!(a, b);
+            assert_eq!(x, y);
+        }
+        _ => panic!("missing original self-contact cuts"),
     }
 }

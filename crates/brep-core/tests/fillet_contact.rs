@@ -202,8 +202,17 @@ fn variable_nominal_radii_build_c2_skins_with_whole_interval_plane_contacts_and_
         let mut exact = report.exact_work;
         for (side, contact) in report.contacts.as_ref().unwrap().iter().enumerate() {
             let proof = nurbs_core::surface_g2_pcurves::inspect(
-                nurbs_core::surface_g2_pcurves::PcurveSeam { curve: &contact.curve, pcurves: [&contact.support_pcurve, &contact.fillet_pcurve], surfaces: [if side == 0 { &a } else { &b }, skin], reversed: [false, false] },
-                nurbs_core::surface_g2_pcurves::G2PcurveTolerance { position: 1e-6, normal: 1e-5, curvature: 1e-4 },
+                nurbs_core::surface_g2_pcurves::PcurveSeam {
+                    curve: &contact.curve,
+                    pcurves: [&contact.support_pcurve, &contact.fillet_pcurve],
+                    surfaces: [if side == 0 { &a } else { &b }, skin],
+                    reversed: [false, false],
+                },
+                nurbs_core::surface_g2_pcurves::G2PcurveTolerance {
+                    position: 1e-6,
+                    normal: 1e-5,
+                    curvature: 1e-4,
+                },
                 (100000 - cells) / (2 - side),
                 1000000 - exact,
             )
@@ -459,8 +468,15 @@ fn refused_variable_cylinder_contact_keeps_original_support_mismatch_witness() {
         ..Default::default()
     };
     let r = fillet_contact::build(
-        [&a, &b], RadiusLaw::Linear { start: 1., end: 1.5 },
-        &options, 1e-6, 100000, 1000000,
+        [&a, &b],
+        RadiusLaw::Linear {
+            start: 1.,
+            end: 1.5,
+        },
+        &options,
+        1e-6,
+        100000,
+        1000000,
     )
     .unwrap();
     // Regression of refusal evidence, not a qualified variable-radius fixture.
@@ -472,7 +488,10 @@ fn refused_variable_cylinder_contact_keeps_original_support_mismatch_witness() {
     assert!(first.proven);
     assert!(!second.proven);
     let failed = second.sides[0].interval.as_ref().unwrap();
-    assert_eq!(failed.status, nurbs_core::curve_surface_agreement::Status::Mismatch);
+    assert_eq!(
+        failed.status,
+        nurbs_core::curve_surface_agreement::Status::Mismatch
+    );
     assert!(failed.witness.is_some_and(|q| (0. ..=1.).contains(&q)));
     assert!(failed.witness_distance.unwrap()[0] > 1e-6);
     let attempt = r.contact_attempts[1].as_ref().unwrap();
@@ -482,9 +501,16 @@ fn refused_variable_cylinder_contact_keeps_original_support_mismatch_witness() {
         lo + q * (c.knots[c.control_points.len()] - lo)
     };
     let point = attempt.curve.evaluate(map(&attempt.curve)).unwrap().point;
-    let uv = attempt.support_pcurve.evaluate(map(&attempt.support_pcurve)).unwrap().point;
+    let uv = attempt
+        .support_pcurve
+        .evaluate(map(&attempt.support_pcurve))
+        .unwrap()
+        .point;
     let support = b.evaluate(uv[0], uv[1]).unwrap().point;
-    let distance = (0..3).map(|k| (point[k] - support[k]).powi(2)).sum::<f64>().sqrt();
+    let distance = (0..3)
+        .map(|k| (point[k] - support[k]).powi(2))
+        .sum::<f64>()
+        .sqrt();
     let enclosure = failed.witness_distance.unwrap();
     assert!(enclosure[0] - 1e-12 <= distance && distance <= enclosure[1] + 1e-12);
     assert_eq!(r.cells, first.cells + second.cells);
@@ -498,9 +524,18 @@ fn variable_g2_cylinder_proposal_qualifies_original_contacts_and_prescribed_ball
     let e = b.evaluate(0.37, 0.41).unwrap();
     let n = e.unit_normal().unwrap();
     let sign = (n[0] * e.point[0] + n[2] * (e.point[2] - 4.)).signum();
-    let options = FilletOptions { side_b: sign, max_sections: 5, ..Default::default() };
-    let law = RadiusLaw::Linear { start: 1., end: 1.5 };
-    let r = fillet_contact::build_variable_g2([&a, &b], law.clone(), &options, 1e-6, 100000, 1000000).unwrap();
+    let options = FilletOptions {
+        side_b: sign,
+        max_sections: 5,
+        ..Default::default()
+    };
+    let law = RadiusLaw::Linear {
+        start: 1.,
+        end: 1.5,
+    };
+    let r =
+        fillet_contact::build_variable_g2([&a, &b], law.clone(), &options, 1e-6, 100000, 1000000)
+            .unwrap();
     assert_eq!(r.status, Status::VerifiedContacts);
     let contacts = r.contacts.as_ref().unwrap();
     assert!(r.fillet.contact_pcurves.is_some());
@@ -511,16 +546,33 @@ fn variable_g2_cylinder_proposal_qualifies_original_contacts_and_prescribed_ball
     let mut exact = r.exact_work;
     for (side, contact) in contacts.iter().enumerate() {
         let proof = nurbs_core::surface_g2_pcurves::inspect(
-            nurbs_core::surface_g2_pcurves::PcurveSeam { curve: &contact.curve, pcurves: [&contact.support_pcurve, &contact.fillet_pcurve], surfaces: [if side == 0 { &a } else { &b }, r.fillet.surface.as_ref().unwrap()], reversed: [false, false] },
-            nurbs_core::surface_g2_pcurves::G2PcurveTolerance { position: 1e-6, normal: 1e-5, curvature: 1e-4 },
-            100000-cells,
-            1000000-exact,
+            nurbs_core::surface_g2_pcurves::PcurveSeam {
+                curve: &contact.curve,
+                pcurves: [&contact.support_pcurve, &contact.fillet_pcurve],
+                surfaces: [
+                    if side == 0 { &a } else { &b },
+                    r.fillet.surface.as_ref().unwrap(),
+                ],
+                reversed: [false, false],
+            },
+            nurbs_core::surface_g2_pcurves::G2PcurveTolerance {
+                position: 1e-6,
+                normal: 1e-5,
+                curvature: 1e-4,
+            },
+            100000 - cells,
+            1000000 - exact,
         )
         .unwrap();
         cells += proof.geometric.cells;
         exact += proof.positions.exact_work;
         assert!(proof.positions.proven);
-        assert_eq!(proof.geometric.decision, nurbs_core::surface_join::Decision::WithinTolerance, "{:?}", proof.geometric);
+        assert_eq!(
+            proof.geometric.decision,
+            nurbs_core::surface_join::Decision::WithinTolerance,
+            "{:?}",
+            proof.geometric
+        );
     }
     let radius = brep_core::fillet_radius::inspect(
         [&a, &b],
@@ -530,12 +582,17 @@ fn variable_g2_cylinder_proposal_qualifies_original_contacts_and_prescribed_ball
             law: &law,
             sides: [1., sign],
             tolerance_mm: 1e-6,
-            max_cells: 100000-cells,
-            max_exact: 1000000-exact,
+            max_cells: 100000 - cells,
+            max_exact: 1000000 - exact,
         },
     )
     .unwrap();
-    assert_eq!(radius.decision, brep_core::fillet_radius::Decision::WithinTolerance, "{}", radius.reason);
+    assert_eq!(
+        radius.decision,
+        brep_core::fillet_radius::Decision::WithinTolerance,
+        "{}",
+        radius.reason
+    );
     assert!(radius.maximum_center_gap_mm.unwrap()[1] <= 1e-6);
     assert!(cells + radius.cells <= 100000);
     assert!(exact + radius.exact_work <= 1000000);
@@ -574,15 +631,26 @@ fn curved_rational_support_contacts_are_continuously_qualified_for_both_builders
         let contacts = r.contacts.as_ref().unwrap();
         assert!(contacts.iter().all(|c| c.positions.proven));
         if is_smooth {
-            assert!(r.fillet.contact_pcurves.is_some(),
-                "Constant radius on curved supports needs matched Hermite UV fields");
+            assert!(
+                r.fillet.contact_pcurves.is_some(),
+                "Constant radius on curved supports needs matched Hermite UV fields"
+            );
             assert!(r.skin_edit_error_upper.unwrap() <= 0.25e-6);
             assert!(r.skin_edit_work > 0 && r.skin_edit_work <= 2000000);
             let skin = r.fillet.surface.as_ref().unwrap();
             for (side, contact) in contacts.iter().enumerate() {
                 let proof = nurbs_core::surface_g2_pcurves::inspect(
-                    nurbs_core::surface_g2_pcurves::PcurveSeam { curve: &contact.curve, pcurves: [&contact.support_pcurve, &contact.fillet_pcurve], surfaces: [if side == 0 { &a } else { &c }, skin], reversed: [false, false] },
-                    nurbs_core::surface_g2_pcurves::G2PcurveTolerance { position: 1e-6, normal: 1e-5, curvature: 1e-4 },
+                    nurbs_core::surface_g2_pcurves::PcurveSeam {
+                        curve: &contact.curve,
+                        pcurves: [&contact.support_pcurve, &contact.fillet_pcurve],
+                        surfaces: [if side == 0 { &a } else { &c }, skin],
+                        reversed: [false, false],
+                    },
+                    nurbs_core::surface_g2_pcurves::G2PcurveTolerance {
+                        position: 1e-6,
+                        normal: 1e-5,
+                        curvature: 1e-4,
+                    },
                     100000,
                     1000000,
                 )

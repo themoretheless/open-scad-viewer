@@ -105,7 +105,9 @@ pub fn construct(outer: &[Curve], inner: &[Curve], max_work: u64) -> Result<Reta
                 return Err(refused("Annular boundary identity is not exact"));
             }
             cad_predicates::BezierIdentity::Indeterminate(reason) => {
-                return Err(refused(&format!("Annular boundary identity remains unproved: {reason:?}")));
+                return Err(refused(&format!(
+                    "Annular boundary identity remains unproved: {reason:?}"
+                )));
             }
         }
         Ok(())
@@ -173,16 +175,12 @@ pub fn replace(model: &crate::Model, face: usize, max_work: u64) -> Result<CapRe
     }) {
         return Err(refused("Cap wires must have unique face ownership"));
     }
-    let mut owner_iter = model
-        .shells
-        .iter()
-        .enumerate()
-        .flat_map(|(s, v)| {
-            v.faces
-                .iter()
-                .filter(move |u| u.face == face)
-                .map(move |u| (s, u.reversed))
-        });
+    let mut owner_iter = model.shells.iter().enumerate().flat_map(|(s, v)| {
+        v.faces
+            .iter()
+            .filter(move |u| u.face == face)
+            .map(move |u| (s, u.reversed))
+    });
     let Some(owner) = owner_iter.next() else {
         return Err(refused("Cap must have one shell owner"));
     };
@@ -281,11 +279,7 @@ pub fn replace(model: &crate::Model, face: usize, max_work: u64) -> Result<CapRe
                     uv_line([1., 0.], [1., 1.]),
                 ),
                 b,
-                crate::Coedge::new(
-                    radials[i],
-                    true,
-                    uv_line([0., 1.], [0., 0.]),
-                ),
+                crate::Coedge::new(radials[i], true, uv_line([0., 1.], [0., 0.])),
             ],
         });
         let id = result.faces.len();
@@ -323,7 +317,9 @@ pub fn replace(model: &crate::Model, face: usize, max_work: u64) -> Result<CapRe
                     return Err(refused("Assembled cap coedge identity is not exact"));
                 }
                 cad_predicates::BezierIdentity::Indeterminate(reason) => {
-                    return Err(refused(&format!("Assembled cap coedge identity remains unproved: {reason:?}")));
+                    return Err(refused(&format!(
+                        "Assembled cap coedge identity remains unproved: {reason:?}"
+                    )));
                 }
             }
         }

@@ -7,7 +7,7 @@ pub struct CapEvidence {
     groups: [Vec<usize>; 2],
     filling: source_filling::Report,
     construction_work: u64,
-    selection_work:u64,
+    selection_work: u64,
 }
 impl CapEvidence {
     pub fn face_groups(&self) -> &[Vec<usize>; 2] {
@@ -103,7 +103,11 @@ impl Boundary {
         max_work: u64,
     ) -> Result<crate::sweep_miter_owned::annular::Smoothness> {
         crate::sweep_miter_owned::annular::inspect_saved_smoothness(
-            self.model(),&self.cap_faces(),&self.cap_face_groups(),max_work)
+            self.model(),
+            &self.cap_faces(),
+            &self.cap_face_groups(),
+            max_work,
+        )
     }
 }
 
@@ -169,10 +173,13 @@ pub(super) fn assemble(
     tolerance: f64,
     tolerance_uv: f64,
     limits: Limits,
-    selection_work:u64,
+    selection_work: u64,
 ) -> Result<Assembled> {
     validate_limits(limits)?;
-    let available=limits.exact_work.checked_sub(selection_work).ok_or_else(||err("Cap selection work exhausted"))?;
+    let available = limits
+        .exact_work
+        .checked_sub(selection_work)
+        .ok_or_else(|| err("Cap selection work exhausted"))?;
     let pair = replace_pair(model, available)?;
     let filling = source_filling::inspect_smooth(
         source,

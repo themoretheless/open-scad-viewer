@@ -224,7 +224,10 @@ pub fn fillet_edges_certified(
     radius: f64,
     segments: usize,
 ) -> Result<(Model, crate::ModelToleranceHandoff)> {
-    crate::admit_operation_input(cad_predicates::OperationBoundary::Fillet, model.tolerance_mm)?;
+    crate::admit_operation_input(
+        cad_predicates::OperationBoundary::Fillet,
+        model.tolerance_mm,
+    )?;
     model.validate()?;
     let input_mm = model.tolerance_mm;
     let mut design_approximation_mm: f64 = 0.;

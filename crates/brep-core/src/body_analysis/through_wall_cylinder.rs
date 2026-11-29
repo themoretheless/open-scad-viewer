@@ -19,7 +19,13 @@ pub(crate) enum Region {
     Bore,
 }
 
-fn cylindrical_region(source: &Model, caps: [usize; 2], radius: f64, height: f64, region: Region) -> Result<Model> {
+fn cylindrical_region(
+    source: &Model,
+    caps: [usize; 2],
+    radius: f64,
+    height: f64,
+    region: Region,
+) -> Result<Model> {
     let keep_exterior = matches!(region, Region::Outside | Region::Filled);
     let refuse = || {
         Error::new(
@@ -76,7 +82,11 @@ fn cylindrical_region(source: &Model, caps: [usize; 2], radius: f64, height: f64
             source.tolerance_mm,
         )?;
         new_loops.push((cap, tool_cap.outer, rim));
-        removed_loops.insert(if keep_exterior { face.holes[0] } else { face.outer });
+        removed_loops.insert(if keep_exterior {
+            face.holes[0]
+        } else {
+            face.outer
+        });
     }
     let radial = |f: &crate::Face| {
         piecewise_axis_radius_bounds(&f.surface, 2, [0.; 3], 256)?.ok_or_else(refuse)
@@ -111,7 +121,11 @@ fn cylindrical_region(source: &Model, caps: [usize; 2], radius: f64, height: f64
             let face = &source.faces[cap];
             let hole = face.holes[0];
             stage.loops[hole] = plane::pullback::stored_affine_loop(
-                source, hole, &face.surface, true, source.tolerance_mm,
+                source,
+                hole,
+                &face.surface,
+                true,
+                source.tolerance_mm,
             )?;
             stage.faces[cap].outer = hole;
             stage.faces[cap].holes.clear();
@@ -160,7 +174,12 @@ fn cylindrical_region(source: &Model, caps: [usize; 2], radius: f64, height: f64
     compact_region(source, &stage, &removed_faces, &removed_loops)
 }
 
-fn compact_region(source: &Model, stage: &Model, removed_faces: &BTreeSet<usize>, removed_loops: &BTreeSet<usize>) -> Result<Model> {
+fn compact_region(
+    source: &Model,
+    stage: &Model,
+    removed_faces: &BTreeSet<usize>,
+    removed_loops: &BTreeSet<usize>,
+) -> Result<Model> {
     let kept_edges: BTreeSet<_> = stage
         .loops
         .iter()
@@ -230,7 +249,9 @@ pub(crate) fn try_boolean(stock: &Model, tool: &Model, region: Region) -> Option
         }
     }
     let caps = [caps[0]?, caps[1]?];
-    if carrier_top > stock_height || (matches!(region, Region::Filled | Region::Bore) && height != stock_height) {
+    if carrier_top > stock_height
+        || (matches!(region, Region::Filled | Region::Bore) && height != stock_height)
+    {
         return None;
     }
     let canonical = crate::cylinder(radius, height).ok()?;

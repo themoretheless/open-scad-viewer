@@ -52,13 +52,19 @@ pub enum SheetBooleanSemantics {
     TrimSolidBySheet,
     /// Regularized two-dimensional intersection of two sheets.
     RegularizedSheetIntersection,
-    /// Sew two sheets along a certified common boundary; no solid is implied.
+    /// Sew same-carrier sheets into their regularized union; no solid is implied.
     SewnSheetUnion,
+    /// Regularized two-dimensional difference of same-carrier sheets.
+    RegularizedSheetDifference,
+    /// Retain the sheet region inside a convex planar solid.
+    TrimSheetBySolid,
+    /// Retain the sheet region outside a convex planar solid.
+    SubtractSheetBySolid,
 }
 
-/// Explicit sheet-operation boundary. The semantics are intentionally not
-/// folded into solid CSG. Until a corresponding arrangement/closure proof is
-/// available, every request is a typed refusal rather than a guessed solid.
+/// Explicit sheet-operation boundary, never folded implicitly into solid CSG.
+/// Certified same-carrier and sheet/solid subsets return retained open sheets;
+/// operations without an arrangement/closure proof remain typed refusals.
 pub fn boolean_with_sheet_semantics(
     a: &Model,
     b: &Model,
@@ -74,8 +80,12 @@ pub fn boolean_with_sheet_semantics(
                 | [BooleanOperandKind::Sheet, BooleanOperandKind::Solid]
         ),
         SheetBooleanSemantics::RegularizedSheetIntersection
-        | SheetBooleanSemantics::SewnSheetUnion => {
+        | SheetBooleanSemantics::SewnSheetUnion
+        | SheetBooleanSemantics::RegularizedSheetDifference => {
             kinds == [BooleanOperandKind::Sheet, BooleanOperandKind::Sheet]
+        }
+        SheetBooleanSemantics::TrimSheetBySolid | SheetBooleanSemantics::SubtractSheetBySolid => {
+            kinds == [BooleanOperandKind::Sheet, BooleanOperandKind::Solid]
         }
     };
     if !shape_matches {
@@ -84,10 +94,28 @@ pub fn boolean_with_sheet_semantics(
             "Operand dimensions do not match the requested sheet Boolean semantics",
         ));
     }
-    Err(Error::new(
-        "BREP_SHEET_BOOLEAN_UNIMPLEMENTED",
-        "Sheet arrangement and material-side certification are not implemented for this request",
-    ))
+    use crate::same_surface_uv_boolean::UvBooleanOperation;
+    match semantics {
+        SheetBooleanSemantics::RegularizedSheetIntersection => {
+            crate::sheet_boolean::same_carrier_sheets(a, b, UvBooleanOperation::Intersection)
+        }
+        SheetBooleanSemantics::SewnSheetUnion => {
+            crate::sheet_boolean::same_carrier_sheets(a, b, UvBooleanOperation::Union)
+        }
+        SheetBooleanSemantics::RegularizedSheetDifference => {
+            crate::sheet_boolean::same_carrier_sheets(a, b, UvBooleanOperation::Difference)
+        }
+        SheetBooleanSemantics::TrimSheetBySolid => {
+            Ok(crate::sheet_boolean::split_sheet_by_solid(a, b)?.inside)
+        }
+        SheetBooleanSemantics::SubtractSheetBySolid => {
+            Ok(crate::sheet_boolean::split_sheet_by_solid(a, b)?.outside)
+        }
+        SheetBooleanSemantics::TrimSolidBySheet => Err(Error::new(
+            "BREP_SHEET_BOOLEAN_UNSUPPORTED",
+            "Solid trimming by a sheet requires an explicit solid material-side/cap arrangement",
+        )),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

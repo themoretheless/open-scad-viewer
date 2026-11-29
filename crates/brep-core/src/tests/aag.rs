@@ -64,7 +64,10 @@ fn revolve_wire_tangent_joints_classify_smooth() {
     );
     // The only non-matchable edges are the axis pole collapses, which are
     // genuinely degenerate geometry, not misclassified tangent joints.
-    assert_eq!(graph.edges_of_class(DihedralClass::Mixed), Vec::<usize>::new());
+    assert_eq!(
+        graph.edges_of_class(DihedralClass::Mixed),
+        Vec::<usize>::new()
+    );
     for edge in &graph.edges {
         if edge.class == DihedralClass::Degenerate {
             assert!(
@@ -133,7 +136,10 @@ fn two_quad_sheet() -> (Model, usize) {
         degree_v: 1,
         knots_u: vec![0., 0., 1., 1.],
         knots_v: vec![0., 0., 1., 1.],
-        control_points: vec![vec![c[0].to_vec(), c[3].to_vec()], vec![c[1].to_vec(), c[2].to_vec()]],
+        control_points: vec![
+            vec![c[0].to_vec(), c[3].to_vec()],
+            vec![c[1].to_vec(), c[2].to_vec()],
+        ],
         weights: vec![vec![1., 1.], vec![1., 1.]],
         periodic_u: false,
         periodic_v: false,
@@ -179,20 +185,16 @@ fn two_quad_sheet() -> (Model, usize) {
             if key == (1, 4) {
                 shared_edge = Some(edge);
             }
-            coedges.push(crate::Coedge::new(
-                edge,
-                a > b,
-                {
-                    let (a, b) = (uv[i], uv[(i + 1) % 4]);
-                    nurbs_core::curve::Curve {
-                        degree: 1,
-                        knots: vec![0., 0., 1., 1.],
-                        control_points: vec![a.to_vec(), b.to_vec()],
-                        weights: vec![1., 1.],
-                        periodic: false,
-                    }
-                },
-            ));
+            coedges.push(crate::Coedge::new(edge, a > b, {
+                let (a, b) = (uv[i], uv[(i + 1) % 4]);
+                nurbs_core::curve::Curve {
+                    degree: 1,
+                    knots: vec![0., 0., 1., 1.],
+                    control_points: vec![a.to_vec(), b.to_vec()],
+                    weights: vec![1., 1.],
+                    periodic: false,
+                }
+            }));
         }
         let outer = m.0.loops.len();
         m.0.loops.push(Loop { coedges });
@@ -286,7 +288,11 @@ fn mixed_sign_aggregation_is_flagged() {
     // Curved-edge inflection: convex and concave samples on one edge must
     // aggregate to Mixed, never to a silent majority vote.
     assert_eq!(
-        decide_class(&[SampleClass::Convex, SampleClass::Concave, SampleClass::Convex]),
+        decide_class(&[
+            SampleClass::Convex,
+            SampleClass::Concave,
+            SampleClass::Convex
+        ]),
         DihedralClass::Mixed
     );
     assert_eq!(
@@ -395,12 +401,7 @@ fn large_model_builds_within_a_second() {
     let elapsed = start.elapsed();
     assert_eq!(graph.nodes.len(), copies * 6);
     assert_eq!(graph.edges.len(), copies * 12);
-    assert!(
-        graph
-            .edges
-            .iter()
-            .all(|e| e.class == DihedralClass::Convex)
-    );
+    assert!(graph.edges.iter().all(|e| e.class == DihedralClass::Convex));
     // Hard 1 s bound applies to optimized builds; the debug suite runs
     // under parallel load, where wall-clock assertions are flaky.
     let bound = if cfg!(debug_assertions) { 20.0 } else { 1.0 };
@@ -511,7 +512,10 @@ fn sphere_patches_classify_as_sphere() {
         );
         assert!((attrs.radius.unwrap() - radius).abs() < 1e-5);
         let center = attrs.center.unwrap();
-        assert!(center.iter().all(|c| c.abs() < 1e-5), "centered: {center:?}");
+        assert!(
+            center.iter().all(|c| c.abs() < 1e-5),
+            "centered: {center:?}"
+        );
     }
 }
 
@@ -545,9 +549,7 @@ fn fillet_face_is_marked_fillet_like() {
             let domain = edge.curve.domain();
             let a = edge.curve.evaluate(domain[0]).unwrap().point;
             let b = edge.curve.evaluate(domain[1]).unwrap().point;
-            (a[0] - b[0]).abs() < 1e-12
-                && (a[1] - b[1]).abs() < 1e-12
-                && (a[2] - b[2]).abs() > 1.
+            (a[0] - b[0]).abs() < 1e-12 && (a[1] - b[1]).abs() < 1e-12 && (a[2] - b[2]).abs() > 1.
         })
         .expect("cuboid has vertical edges");
     let (model, _certificate) = crate::analytic_features::analytic_fillet(&model, vertical, 0.5)

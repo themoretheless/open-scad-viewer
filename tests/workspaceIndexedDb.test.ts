@@ -111,6 +111,20 @@ describe('IndexedDB workspace persistence', () => {
     await reopened.close()
   })
 
+  it('reopens IndexedDB after the browser closes the connection abnormally', async () => {
+    const factory = new IDBFactory()
+    const repository = new IndexedDbWorkspaceRepository(factory)
+    await repository.save(snapshot('cube(1);', 10, 1), null)
+    const database = await (repository as unknown as { database(): Promise<IDBDatabase> }).database()
+    database.close()
+    database.onclose?.call(database, new Event('close'))
+
+    const next = snapshot('cube(2);', 11, 2)
+    await repository.save(next, snapshot('cube(1);', 10, 1))
+    await expect(repository.load()).resolves.toEqual({ status: 'found', snapshot: next })
+    await repository.close()
+  })
+
   it('rejects an oversized save without replacing the last valid head', async () => {
     const repository = new IndexedDbWorkspaceRepository(new IDBFactory())
     const valid = snapshot('cube(2);', 11, 1)

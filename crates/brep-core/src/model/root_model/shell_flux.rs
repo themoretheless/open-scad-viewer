@@ -500,7 +500,10 @@ impl QualifiedRootShellPositiveFlux {
     ) -> Result<Self> {
         validate_flux_limits(limits)?;
         let (report, band_measure) = match band_measure.and_then(|measure| {
-            measure.report(limits).ok().map(|report| (report, Some(Box::new(measure))))
+            measure
+                .report(limits)
+                .ok()
+                .map(|report| (report, Some(Box::new(measure))))
         }) {
             Some(measured) => measured,
             None => (contacts.charts().signed_flux(limits)?, None),

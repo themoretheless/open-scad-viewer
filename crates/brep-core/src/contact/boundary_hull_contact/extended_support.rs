@@ -274,8 +274,7 @@ impl<'a> Pair<'a> {
                 .flat_map(|l| model.loops[l].coedges.iter().map(|c| c.edge))
                 .collect::<BTreeSet<_>>()
         });
-        let hulls =
-            faces.map(|f| hull_of(model.faces[f].surface.control_points.iter().flatten()));
+        let hulls = faces.map(|f| hull_of(model.faces[f].surface.control_points.iter().flatten()));
         Self {
             model,
             faces,
@@ -649,18 +648,34 @@ mod g2_support_regressions {
     use super::*;
     #[test]
     fn quintic_tangent_contact_is_confined_to_the_actual_shared_arc() {
-        let built=crate::analytic::g2_annular::cylinder(8.,4.,16.,0.5,1e-8).unwrap();
-        let source=built.model;
-        let cap=certify(&source,[0,28]).expect("G2 corner meets its planar annulus only at its shared circular boundary");
-        assert_eq!(cap.edges.len(),1);assert!(cap.vertex.is_none());
-        let point=certify(&source,[0,5]).expect("G2 corner and neighboring wall quadrant share only their authored vertex");
+        let built = crate::analytic::g2_annular::cylinder(8., 4., 16., 0.5, 1e-8).unwrap();
+        let source = built.model;
+        let cap = certify(&source, [0, 28])
+            .expect("G2 corner meets its planar annulus only at its shared circular boundary");
+        assert_eq!(cap.edges.len(), 1);
+        assert!(cap.vertex.is_none());
+        let point = certify(&source, [0, 5])
+            .expect("G2 corner and neighboring wall quadrant share only their authored vertex");
         assert!(point.vertex.is_some());
-        let mut crossed=source.clone();crossed.faces[0].surface.control_points[1][3][2]=-0.125;
-        assert!(certify(&crossed,[0,28]).is_none(),"A pole crossing the support plane invalidates the sufficient certificate");
-        let mut partial=source.clone();let wire=partial.faces[0].outer;
-        partial.loops[wire].coedges[0].pcurve.control_points[1][0]=0.5;
-        assert!(certify(&partial,[0,28]).is_none(),"A partial pcurve cannot claim the full supported boundary");
-        let mut moved=source.clone();let vertex=moved.edges[cap.edges[0]].vertices[0];moved.vertices[vertex].point[0]=moved.vertices[vertex].point[0].next_up();
-        assert!(certify(&moved,[0,28]).is_none(),"The supported shared edge must keep exact authored endpoints");
+        let mut crossed = source.clone();
+        crossed.faces[0].surface.control_points[1][3][2] = -0.125;
+        assert!(
+            certify(&crossed, [0, 28]).is_none(),
+            "A pole crossing the support plane invalidates the sufficient certificate"
+        );
+        let mut partial = source.clone();
+        let wire = partial.faces[0].outer;
+        partial.loops[wire].coedges[0].pcurve.control_points[1][0] = 0.5;
+        assert!(
+            certify(&partial, [0, 28]).is_none(),
+            "A partial pcurve cannot claim the full supported boundary"
+        );
+        let mut moved = source.clone();
+        let vertex = moved.edges[cap.edges[0]].vertices[0];
+        moved.vertices[vertex].point[0] = moved.vertices[vertex].point[0].next_up();
+        assert!(
+            certify(&moved, [0, 28]).is_none(),
+            "The supported shared edge must keep exact authored endpoints"
+        );
     }
 }

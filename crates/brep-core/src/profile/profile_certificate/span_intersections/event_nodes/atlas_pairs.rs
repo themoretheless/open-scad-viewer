@@ -73,16 +73,30 @@ fn derive(
     limits: OriginalAtlasPairLimits,
 ) -> Result<(Vec<[[f64; 2]; 3]>, Vec<OriginalAtlasPair>, usize, usize)> {
     atlas.reverify_source()?;
-    let chart=atlas.regularity().coverage().topology().seams().dictionary().chart();
-    cover_source_pairs(atlas.regularity().coverage().topology().seams().surface(),
-        atlas.charts(),chart.chart(),chart.wrapped(),limits)
+    let chart = atlas
+        .regularity()
+        .coverage()
+        .topology()
+        .seams()
+        .dictionary()
+        .chart();
+    cover_source_pairs(
+        atlas.regularity().coverage().topology().seams().surface(),
+        atlas.charts(),
+        chart.chart(),
+        chart.wrapped(),
+        limits,
+    )
 }
 // The caller owns a complete independently injective source-chart cover and
 // actual supporting-surface seam proofs for every advertised wrapped axis.
 pub(super) fn cover_source_pairs(
-    surface:&nurbs_core::surface::Surface, charts:&[OriginalInjectiveChart],
-    natural:[[f64;2];2],wrapped:[bool;2],limits:OriginalAtlasPairLimits,
-) -> Result<(Vec<[[f64;2];3]>,Vec<OriginalAtlasPair>,usize,usize)> {
+    surface: &nurbs_core::surface::Surface,
+    charts: &[OriginalInjectiveChart],
+    natural: [[f64; 2]; 2],
+    wrapped: [bool; 2],
+    limits: OriginalAtlasPairLimits,
+) -> Result<(Vec<[[f64; 2]; 3]>, Vec<OriginalAtlasPair>, usize, usize)> {
     surface.validate()?;
     if limits.max_pairs > 2000000
         || limits.max_span_work > 10000000

@@ -2,9 +2,9 @@
 //! back into binary64 control points. Does not certify a closed wire or Body.
 use super::*;
 use algebraic_intersections::{decode_ratio, ratio};
-pub mod wire;
 pub mod plane;
 pub mod vertical;
+pub mod wire;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Span {
     range: [Q; 2],

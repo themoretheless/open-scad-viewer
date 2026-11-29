@@ -1,6 +1,19 @@
 use super::*;
 #[test]
-fn cross_span_constant_fibers_exclude_the_global_diagonal(){let c=Curve{degree:1,control_points:vec![vec![0.5,0.];3],weights:vec![1.;3],knots:vec![0.,0.,0.5,1.,1.],periodic:false};let proof=certify_span_intersections(&c,&c,true,1e-10).unwrap();let r=verify_span_intersections(&c,&c,&proof).unwrap();assert_eq!(r.algebraic_loci.len(),3);assert!(r.algebraic_loci.iter().all(|l|l.diagonal_excluded));assert_eq!(r.stationary_spans,vec![[0.,0.5],[0.5,1.]])}
+fn cross_span_constant_fibers_exclude_the_global_diagonal() {
+    let c = Curve {
+        degree: 1,
+        control_points: vec![vec![0.5, 0.]; 3],
+        weights: vec![1.; 3],
+        knots: vec![0., 0., 0.5, 1., 1.],
+        periodic: false,
+    };
+    let proof = certify_span_intersections(&c, &c, true, 1e-10).unwrap();
+    let r = verify_span_intersections(&c, &c, &proof).unwrap();
+    assert_eq!(r.algebraic_loci.len(), 3);
+    assert!(r.algebraic_loci.iter().all(|l| l.diagonal_excluded));
+    assert_eq!(r.stationary_spans, vec![[0., 0.5], [0.5, 1.]])
+}
 fn curve(points: &[[f64; 2]]) -> Curve {
     let d = points.len() - 1;
     Curve {

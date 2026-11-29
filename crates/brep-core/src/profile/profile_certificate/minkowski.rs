@@ -6,9 +6,14 @@ use super::*;
 use num_traits::ToPrimitive;
 mod bounds;
 mod polygon;
-pub(super) fn topology_hull(p: Vec<[Q; 2]>) -> Vec<[Q; 2]> { polygon::hull(p) }
+pub(super) fn topology_hull(p: Vec<[Q; 2]>) -> Vec<[Q; 2]> {
+    polygon::hull(p)
+}
 pub(super) fn topology_erode(a: &Vec<[Q; 2]>, b: &Vec<[Q; 2]>) -> Result<Vec<[Q; 2]>> {
-    Ok(polygon::erode(&vec![a.clone()], &vec![b.clone()])?.into_iter().next().unwrap_or_default())
+    Ok(polygon::erode(&vec![a.clone()], &vec![b.clone()])?
+        .into_iter()
+        .next()
+        .unwrap_or_default())
 }
 pub type ExactRegionRings = Vec<Vec<[ExactRatio; 2]>>;
 #[derive(Clone, Debug, PartialEq)]

@@ -70,7 +70,11 @@ pub struct DefeatureOptions {
 
 impl Default for DefeatureOptions {
     fn default() -> Self {
-        Self { holes: true, pockets: true, small: None }
+        Self {
+            holes: true,
+            pockets: true,
+            small: None,
+        }
     }
 }
 
@@ -91,7 +95,11 @@ fn hole_faces(hole: &HoleFeature) -> BTreeSet<usize> {
 
 fn angular_span(hole: &HoleFeature) -> f64 {
     let full = 2. * std::f64::consts::PI;
-    if full - hole.angle_span <= 0.35 { full } else { hole.angle_span }
+    if full - hole.angle_span <= 0.35 {
+        full
+    } else {
+        hole.angle_span
+    }
 }
 
 /// Bore plus the countersink/counterbore frustum. The main and step faces
@@ -106,7 +114,9 @@ fn hole_estimate(model: &Model, hole: &HoleFeature) -> Result<f64> {
     }
     let mut rings = Vec::<(f64, f64)>::new();
     for &face in &hole.step_faces {
-        for wire in std::iter::once(model.faces[face].outer).chain(model.faces[face].holes.iter().copied()) {
+        for wire in
+            std::iter::once(model.faces[face].outer).chain(model.faces[face].holes.iter().copied())
+        {
             for vertex in crate::operations::loop_vertices(model, wire)? {
                 let p = model.vertices[vertex].point;
                 let delta = sub(p, hole.axis.point);
@@ -168,9 +178,14 @@ fn entry_fillet_estimate(
     }
     let mut levels = Vec::new();
     for &face in faces {
-        for wire in std::iter::once(model.faces[face].outer).chain(model.faces[face].holes.iter().copied()) {
+        for wire in
+            std::iter::once(model.faces[face].outer).chain(model.faces[face].holes.iter().copied())
+        {
             for vertex in crate::operations::loop_vertices(model, wire).ok()? {
-                levels.push(dot(sub(model.vertices[vertex].point, hole.axis.point), hole.axis.direction));
+                levels.push(dot(
+                    sub(model.vertices[vertex].point, hole.axis.point),
+                    hole.axis.direction,
+                ));
             }
         }
     }
@@ -190,19 +205,21 @@ fn entry_fillet_estimate(
 /// A ring fillet is represented by sibling torus patches and is not required
 /// to form one of the open, two-cap chains recognized by `find_fillet_chains`.
 /// Detect its patches directly from tangential AAG adjacency to the bore.
-fn entry_fillet_faces(
-    graph: &Aag,
-    hole: &HoleFeature,
-    budget: &Budget,
-) -> Result<Vec<usize>> {
+fn entry_fillet_faces(graph: &Aag, hole: &HoleFeature, budget: &Budget) -> Result<Vec<usize>> {
     let core = hole_faces(hole);
     let mut guard = budget.guard("defeature-entry-fillets");
     let mut faces = Vec::new();
     for (face, node) in graph.nodes.iter().enumerate() {
         guard.tick()?;
         if core.contains(&face)
-            || node.attrs.as_ref().is_none_or(|attrs| attrs.class != SurfaceClass::Torus)
-            || !node.neighbors.iter().any(|neighbor| core.contains(neighbor))
+            || node
+                .attrs
+                .as_ref()
+                .is_none_or(|attrs| attrs.class != SurfaceClass::Torus)
+            || !node
+                .neighbors
+                .iter()
+                .any(|neighbor| core.contains(neighbor))
         {
             continue;
         }
@@ -277,10 +294,16 @@ fn run(
                     SUPPRESS_UNSUPPORTED,
                 ));
             }
-            (DefeatureKind::Pocket, pocket.faces.iter().copied().collect())
+            (
+                DefeatureKind::Pocket,
+                pocket.faces.iter().copied().collect(),
+            )
         }
         FeatureRef::FilletChain(_) => {
-            return Err(error(SUPPRESS_INVALID, "Defeature accepts only holes and pockets"));
+            return Err(error(
+                SUPPRESS_INVALID,
+                "Defeature accepts only holes and pockets",
+            ));
         }
     };
     let source_faces = core.iter().copied().collect::<Vec<_>>();
@@ -295,13 +318,21 @@ fn run(
             let base = match hole_estimate(model, hole) {
                 Ok(value) => value,
                 Err(error) => {
-                    return Ok(refused(model, kind, source_faces, entry_fillet_faces, map_failure(&error), error.code));
+                    return Ok(refused(
+                        model,
+                        kind,
+                        source_faces,
+                        entry_fillet_faces,
+                        map_failure(&error),
+                        error.code,
+                    ));
                 }
             };
             if entry_fillet_faces.is_empty() {
                 base
             } else {
-                let Some(extra) = entry_fillet_estimate(model, graph, hole, &entry_fillet_faces) else {
+                let Some(extra) = entry_fillet_estimate(model, graph, hole, &entry_fillet_faces)
+                else {
                     return Ok(refused(
                         model,
                         kind,
@@ -332,7 +363,8 @@ fn run(
                 super::suppression::suppress_by_deletion(snapshot.model(), &cluster, &mut guard)?;
             staged.validate()?;
             let audit = crate::solid_audit::audit_solid(&staged)?;
-            let before = crate::analysis::mass_properties(snapshot.model(), 1e-6, 500_000)?.signed_volume_mm3;
+            let before = crate::analysis::mass_properties(snapshot.model(), 1e-6, 500_000)?
+                .signed_volume_mm3;
             let after = crate::analysis::mass_properties(&staged, 1e-6, 500_000)?.signed_volume_mm3;
             guard.check()?;
             Ok(SuppressReport {
@@ -355,7 +387,14 @@ fn run(
             if matches!(error.code, "NURBS_RESOURCE_LIMIT" | "BREP_RESOURCE_LIMIT") {
                 return Err(error);
             }
-            return Ok(refused(model, kind, source_faces, entry_fillet_faces, map_failure(&error), error.code));
+            return Ok(refused(
+                model,
+                kind,
+                source_faces,
+                entry_fillet_faces,
+                map_failure(&error),
+                error.code,
+            ));
         }
     };
     // Curved entry blends need tighter quadrature than the general-purpose
@@ -514,9 +553,13 @@ pub fn defeature_holes_and_pockets(
     }
     let removed_count = operations.iter().filter(|report| report.removed).count();
     let refused_count = operations.len() - removed_count;
-    Ok(DefeatureBatchReport { model: current, operations, removed_count, refused_count })
+    Ok(DefeatureBatchReport {
+        model: current,
+        operations,
+        removed_count,
+        refused_count,
+    })
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -527,16 +570,12 @@ mod tests {
     }
 
     fn cup() -> Model {
-        crate::analytic::revolve(&[
-            [0., 0.], [5., 0.], [5., 6.], [2., 6.], [2., 2.], [0., 2.],
-        ])
-        .unwrap()
+        crate::analytic::revolve(&[[0., 0.], [5., 0.], [5., 6.], [2., 6.], [2., 2.], [0., 2.]])
+            .unwrap()
     }
 
     fn blended_cup() -> Model {
-        let profile = [
-            [0., 0.], [6., 0.], [6., 6.], [2., 6.], [2., 2.], [0., 2.],
-        ];
+        let profile = [[0., 0.], [6., 0.], [6., 6.], [2., 6.], [2., 2.], [0., 2.]];
         let source = crate::analytic::revolve(&profile).unwrap();
         let mut curves = crate::imprint_pipeline::rounded_profile_curves(
             &source,
@@ -558,17 +597,27 @@ mod tests {
         let graph = graph(model, &budget()).unwrap();
         let holes = find_holes(model, &graph, &budget()).unwrap();
         assert_eq!(holes.len(), 1, "{holes:?}");
-        let report = defeature_hole_pocket(
-            model,
-            &FeatureRef::Hole(holes[0].clone()),
-            &budget(),
-        )
-        .unwrap();
-        assert!(report.removed, "expected {expected}, hole {:?}: {:?}: {:?}; estimate {:?}, actual {:?}", holes[0], report.failure, report.failure_code, report.delta_volume_estimate_mm3, report.delta_volume_actual_mm3);
+        let report =
+            defeature_hole_pocket(model, &FeatureRef::Hole(holes[0].clone()), &budget()).unwrap();
+        assert!(
+            report.removed,
+            "expected {expected}, hole {:?}: {:?}: {:?}; estimate {:?}, actual {:?}",
+            holes[0],
+            report.failure,
+            report.failure_code,
+            report.delta_volume_estimate_mm3,
+            report.delta_volume_actual_mm3
+        );
         let actual = report.delta_volume_actual_mm3.unwrap();
         let estimate = report.delta_volume_estimate_mm3.unwrap();
-        assert!((estimate - expected).abs() <= 0.01 * expected, "estimate {estimate} != {expected}");
-        assert!((actual - expected).abs() <= 0.01 * expected, "actual {actual} != {expected}");
+        assert!(
+            (estimate - expected).abs() <= 0.01 * expected,
+            "estimate {estimate} != {expected}"
+        );
+        assert!(
+            (actual - expected).abs() <= 0.01 * expected,
+            "actual {actual} != {expected}"
+        );
         assert!(report.audit.as_ref().unwrap().ok);
         assert_eq!(report.shell_euler.len(), report.model.shells.len());
         report.model.validate().unwrap();
@@ -590,11 +639,24 @@ mod tests {
         .unwrap();
         let through = crate::boolean(&block, &drill, "difference").unwrap();
         let countersink = crate::analytic::revolve(&[
-            [0., 0.], [5., 0.], [5., 6.], [4., 6.], [2., 4.], [2., 2.], [0., 2.],
+            [0., 0.],
+            [5., 0.],
+            [5., 6.],
+            [4., 6.],
+            [2., 4.],
+            [2., 2.],
+            [0., 2.],
         ])
         .unwrap();
         let counterbore = crate::analytic::revolve(&[
-            [0., 0.], [5., 0.], [5., 6.], [4., 6.], [4., 4.], [2., 4.], [2., 2.], [0., 2.],
+            [0., 0.],
+            [5., 0.],
+            [5., 6.],
+            [4., 6.],
+            [4., 4.],
+            [2., 4.],
+            [2., 2.],
+            [0., 2.],
         ])
         .unwrap();
         let pi = std::f64::consts::PI;
@@ -641,23 +703,33 @@ mod tests {
         assert!(!entry_faces.is_empty(), "no entry fillet patches");
         assert!(entry_fillet_estimate(&model, &source_graph, &holes[0], &entry_faces).is_some());
         let before_hash = direct_edit_model_hash(&model);
-        let report = defeature_hole_pocket(
-            &model,
-            &FeatureRef::Hole(holes[0].clone()),
-            &budget(),
-        )
-        .unwrap();
-        assert!(report.removed, "{:?}: {:?}; estimate {:?}, actual {:?}; hole {:?}", report.failure, report.failure_code, report.delta_volume_estimate_mm3, report.delta_volume_actual_mm3, holes[0]);
+        let report =
+            defeature_hole_pocket(&model, &FeatureRef::Hole(holes[0].clone()), &budget()).unwrap();
+        assert!(
+            report.removed,
+            "{:?}: {:?}; estimate {:?}, actual {:?}; hole {:?}",
+            report.failure,
+            report.failure_code,
+            report.delta_volume_estimate_mm3,
+            report.delta_volume_actual_mm3,
+            holes[0]
+        );
         assert!(!report.entry_fillet_faces.is_empty());
         let pi = std::f64::consts::PI;
         let expected = 16. * pi + 2. * pi * (2. * (1. - pi / 4.) + 5. / 6. - pi / 4.);
         assert!((report.delta_volume_estimate_mm3.unwrap() - expected).abs() <= 0.01 * expected);
         assert!((report.delta_volume_actual_mm3.unwrap() - expected).abs() <= 0.01 * expected);
         let after_graph = graph(&report.model, &budget()).unwrap();
-        assert!(find_holes(&report.model, &after_graph, &budget()).unwrap().is_empty());
-        assert!(crate::aag_fillets::find_fillet_chains(&report.model, &after_graph, &budget())
-            .unwrap()
-            .is_empty());
+        assert!(
+            find_holes(&report.model, &after_graph, &budget())
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            crate::aag_fillets::find_fillet_chains(&report.model, &after_graph, &budget())
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(direct_edit_model_hash(&model), before_hash);
     }
 
@@ -685,9 +757,15 @@ mod tests {
         };
         let report = defeature_holes_and_pockets(&model, &options, &budget()).unwrap();
         assert_eq!(report.removed_count, 1, "{:?}", report.operations);
-        assert!(find_holes(&report.model, &graph(&report.model, &budget()).unwrap(), &budget())
+        assert!(
+            find_holes(
+                &report.model,
+                &graph(&report.model, &budget()).unwrap(),
+                &budget()
+            )
             .unwrap()
-            .is_empty());
+            .is_empty()
+        );
     }
 
     #[test]
@@ -705,12 +783,7 @@ mod tests {
             .find(|pocket| pocket.kind == PocketKind::Open)
             .unwrap();
         let hash = direct_edit_model_hash(&model);
-        let report = defeature_hole_pocket(
-            &model,
-            &FeatureRef::Pocket(pocket),
-            &budget(),
-        )
-        .unwrap();
+        let report = defeature_hole_pocket(&model, &FeatureRef::Pocket(pocket), &budget()).unwrap();
         assert!(!report.removed);
         assert_eq!(report.failure, Some(DefeatureFailure::OpenPocket));
         assert_eq!(direct_edit_model_hash(&report.model), hash);

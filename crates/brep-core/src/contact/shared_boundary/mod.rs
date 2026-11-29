@@ -9,11 +9,11 @@ use cad_predicates::{
 };
 use nurbs_core::{curve::Curve, surface::Surface};
 pub mod bilinear_graph;
-pub mod closed_graph;
-pub(crate) mod opposite_rows;
-mod monotone_coordinate;
-pub(crate) mod jordan_partition;
 pub(crate) mod chart_segments;
+pub mod closed_graph;
+pub(crate) mod jordan_partition;
+mod monotone_coordinate;
+pub(crate) mod opposite_rows;
 
 mod certificate;
 mod separates_surfaces;

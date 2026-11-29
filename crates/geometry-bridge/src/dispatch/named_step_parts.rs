@@ -6,7 +6,7 @@ pub(super) const OPS:&[&str]=&["name_step_parts","read_step_names","step_parts_l
 
 fn write(assembly:&NamedStepAssembly)->Result<String> {
     let labels:Vec<_>=assembly.definition_names.iter().map(String::as_str).collect();
-    Ok(export_named_step_assembly(&assembly.assembly,&assembly.name,&labels)?)
+    export_named_step_assembly(&assembly.assembly,&assembly.name,&labels)
 }
 
 pub(super) fn apply(v:&Value)->Result<Value>{

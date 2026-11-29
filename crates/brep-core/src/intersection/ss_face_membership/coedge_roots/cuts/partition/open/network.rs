@@ -5,8 +5,8 @@ mod graph;
 mod material;
 mod material_seams;
 mod sew;
-pub use sew::assemble_exact_patch_solid;
 pub use material_seams::OpenSSBooleanEdgeUse;
+pub use sew::assemble_exact_patch_solid;
 /// Separate bounds for candidate enumeration, exact clipping and rim sewing.
 #[derive(Clone, Copy)]
 pub struct OpenSSIntersectionCompletionLimits {

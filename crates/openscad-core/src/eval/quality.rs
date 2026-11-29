@@ -33,6 +33,12 @@ impl Default for EvaluatorOptions<'_> {
 
 /// Result of a successful evaluation.
 pub struct Evaluation {
+    /// Number of recorded solid outputs for each editable top-level call.
+    pub scene_call_counts: Vec<usize>,
+    /// UTF-16 source ranges of top-level calls that emitted solid geometry before the implicit union.
+    pub scene_part_spans: Vec<std::ops::Range<usize>>,
+    /// Recorded 3D outputs before the stable profile applies its implicit scene union.
+    pub scene_part_roots: Vec<usize>,
     pub geometry: Option<geometry_ops::solid_program::Program>,
     pub shapes: Vec<ShapeDescriptor>,
     pub warnings: Vec<String>,

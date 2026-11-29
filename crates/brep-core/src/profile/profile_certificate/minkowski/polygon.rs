@@ -224,10 +224,8 @@ pub(super) fn erode(a: &Rings, b: &Rings) -> Result<Rings> {
             points.push([&p[0] + &q[0], &p[1] + &q[1]]);
         }
     }
-    let lo: Point =
-        std::array::from_fn(|k| points.iter().map(|p| &p[k]).min().unwrap() - Q::one());
-    let hi: Point =
-        std::array::from_fn(|k| points.iter().map(|p| &p[k]).max().unwrap() + Q::one());
+    let lo: Point = std::array::from_fn(|k| points.iter().map(|p| &p[k]).min().unwrap() - Q::one());
+    let hi: Point = std::array::from_fn(|k| points.iter().map(|p| &p[k]).max().unwrap() + Q::one());
     let universe = vec![vec![
         lo.clone(),
         [hi[0].clone(), lo[1].clone()],

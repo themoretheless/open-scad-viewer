@@ -239,11 +239,21 @@ pub(super) fn trimmed_cylinder(
     _radius_law: [f64; 4],
     tolerance_mm: f64,
 ) -> Result<crate::Model> {
-    if !height.is_finite()||height<=0.||rail.control_points.iter().any(|p|p[2]<=0.||p[2]>height){return Err(invalid("Cylinder contact rail must stay strictly above the bottom and below its declared height"));}
+    if !height.is_finite()
+        || height <= 0.
+        || rail
+            .control_points
+            .iter()
+            .any(|p| p[2] <= 0. || p[2] > height)
+    {
+        return Err(invalid(
+            "Cylinder contact rail must stay strictly above the bottom and below its declared height",
+        ));
+    }
     let surface = Surface {
         degree_u: rail.degree,
         degree_v: 1,
-        knots_u: rail.knots.iter().map(|k|3.*k).collect(),
+        knots_u: rail.knots.iter().map(|k| 3. * k).collect(),
         knots_v: vec![0., 0., 1., 1.],
         control_points: rail
             .control_points
@@ -274,7 +284,7 @@ pub(super) fn trimmed_cylinder(
     // A ruled cylinder chart between the original bottom and contact rail.
     // Its top is the authored rational curve itself, so no rounded polynomial
     // height law or U-coordinate degree elevation enters boundary agreement.
-    let top_uv=line(vec![0.,1.],vec![3.,1.]);
+    let top_uv = line(vec![0., 1.], vec![3., 1.]);
     let curves = [
         bottom,
         line(vec![b[0], b[1], 0.], b.clone()),
@@ -438,11 +448,7 @@ pub(crate) fn open_face(
             curve: boundary.curve,
             degenerate: boundary.collapsed_pole.is_some(),
         });
-        coedges.push(crate::Coedge::new(
-            i,
-            false,
-            boundary.pcurve,
-        ));
+        coedges.push(crate::Coedge::new(i, false, boundary.pcurve));
     }
     let mut model = crate::Model(
         brep_topology::Model {

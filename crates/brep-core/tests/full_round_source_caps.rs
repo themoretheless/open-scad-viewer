@@ -1,4 +1,7 @@
-use brep_core::{feature_ops::full_round_curved::{build, source_caps}, profile_certificate::original_restriction::plane};
+use brep_core::{
+    feature_ops::full_round_curved::{build, source_caps},
+    profile_certificate::original_restriction::plane,
+};
 use nurbs_core::{curve::Curve, surface::Surface};
 fn surface() -> Surface {
     Surface {
@@ -68,11 +71,13 @@ fn curved_native_caps_keep_nonzero_seam_bound_instead_of_claiming_exact_closure(
     let proof = r.qualify_source_caps().unwrap();
     assert_eq!(source, before);
     assert!(!proof.exact());
-    assert!(proof
-        .caps()
-        .iter()
-        .flat_map(|c| c.boundaries())
-        .any(|b| !b.proof().exact()));
+    assert!(
+        proof
+            .caps()
+            .iter()
+            .flat_map(|c| c.boundaries())
+            .any(|b| !b.proof().exact())
+    );
     proof.reverify().unwrap();
     let canonical = proof.canonical_pullbacks().unwrap();
     assert_eq!(canonical.original().source(), &before);
@@ -141,12 +146,15 @@ fn folded_chart_and_nonzero_tolerance_disguised_as_exact_are_refused() {
 fn spatial_trim_on_reflected_affine_cap_preserves_native_parameter_domain() {
     let mut cap = surface();
     cap.control_points.reverse();
-    cap.knots_u = vec![2.,2.,4.,4.];
-    let mut edge = curve(vec![vec![0.25,0.5,0.], vec![0.75,0.75,0.]]);
-    edge.knots = vec![3.,3.,7.,7.];
+    cap.knots_u = vec![2., 2., 4., 4.];
+    let mut edge = curve(vec![vec![0.25, 0.5, 0.], vec![0.75, 0.75, 0.]]);
+    edge.knots = vec![3., 3., 7., 7.];
     let proof = plane::pullback::stored_affine_trim(&cap, &edge, 0.).unwrap();
     assert!(proof.exact());
-    assert_eq!(proof.pcurve().control_points, [vec![3.5,0.5],vec![2.5,0.75]]);
+    assert_eq!(
+        proof.pcurve().control_points,
+        [vec![3.5, 0.5], vec![2.5, 0.75]]
+    );
     assert_eq!(proof.pcurve().knots, edge.knots);
     edge.control_points[1][2] = 1.;
     assert!(plane::pullback::stored_affine_trim(&cap, &edge, 1e-7).is_err());

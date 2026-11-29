@@ -230,7 +230,9 @@ impl CanonicalSphere {
     /// beyond the patch antipode. Uses the snapped certified frame, so the
     /// residual against the authored surface is bounded by `self.error`.
     pub fn invert_uv(&self, patch: usize, point: [f64; 3]) -> Option<[f64; 2]> {
-        if self.pole_surfaces.is_some() { return pole_charts::invert(self,&self.patches[patch],point); }
+        if self.pole_surfaces.is_some() {
+            return pole_charts::invert(self, &self.patches[patch], point);
+        }
         let uv = invert_patch(self, &self.patches[patch], point);
         (uv[0].abs() < 1e29 && uv[1].abs() < 1e29).then_some(uv)
     }
@@ -493,7 +495,9 @@ pub fn lift(
     normal: [f64; 3],
     middle: [f64; 3],
 ) -> Vec<SpherePatchCircle> {
-    if sphere.pole_surfaces.is_some() { return pole_charts::sections(sphere,normal,middle,None); }
+    if sphere.pole_surfaces.is_some() {
+        return pole_charts::sections(sphere, normal, middle, None);
+    }
     patch_sections(sphere, normal, middle)
         .into_iter()
         .map(|(patch, section)| {
@@ -512,7 +516,11 @@ pub fn lift(
                     periodic: false,
                 }],
             };
-            SpherePatchCircle { patch, arcs, implicit:None }
+            SpherePatchCircle {
+                patch,
+                arcs,
+                implicit: None,
+            }
         })
         .collect()
 }
@@ -547,7 +555,11 @@ pub fn ccw_intersect(a: (f64, f64), b: (f64, f64)) -> Vec<(f64, f64)> {
 /// `u = d.a / (r + d.pole)`, `v = d.b / (r + d.pole)`. Points at or beyond
 /// the patch antipode (outside this patch's hemisphere) return a far-away
 /// sentinel so downstream span membership tests reject them.
-pub(super) fn invert_patch(sphere: &CanonicalSphere, frame: &PatchFrame, point: [f64; 3]) -> [f64; 2] {
+pub(super) fn invert_patch(
+    sphere: &CanonicalSphere,
+    frame: &PatchFrame,
+    point: [f64; 3],
+) -> [f64; 2] {
     let d = sub(point, sphere.center);
     let denom = sphere.radius + dot(d, frame.pole);
     if !denom.is_finite() || denom <= UV_LINE * sphere.radius {

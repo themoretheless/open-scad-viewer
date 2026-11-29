@@ -236,8 +236,12 @@ pub(super) fn sided(first: &Surface, second: &Surface, boundary: (usize, usize))
                     return false;
                 }
             } else {
-                if s==Some(Sign::Zero){continue;}
-                if !matches!(s, Some(Sign::Positive | Sign::Negative)) {return false;}
+                if s == Some(Sign::Zero) {
+                    continue;
+                }
+                if !matches!(s, Some(Sign::Positive | Sign::Negative)) {
+                    return false;
+                }
                 if side.is_some() && side != s {
                     return false;
                 }
@@ -245,14 +249,25 @@ pub(super) fn sided(first: &Surface, second: &Surface, boundary: (usize, usize))
             }
         }
     }
-    let size=[first.control_points.len(),first.control_points[0].len()][boundary.0];
-    let opposite=if boundary.1==0{size-1}else{0};
-    let mut zeros=false;
-    for (u,row) in first.control_points.iter().enumerate(){for (v,p) in row.iter().enumerate(){
-        if [u,v][boundary.0]==boundary.1{continue;}
-        if orient(&[p0,p1,p2,p],None)==Some(Sign::Zero){zeros=true;if [u,v][boundary.0]==opposite{return side.is_some()&&bezier_plane_edge_only(first,[p0,p1,p2],boundary);}}
-    }}
-    if zeros&&size!=[first.degree_u,first.degree_v][boundary.0]+1{return false;}
+    let size = [first.control_points.len(), first.control_points[0].len()][boundary.0];
+    let opposite = if boundary.1 == 0 { size - 1 } else { 0 };
+    let mut zeros = false;
+    for (u, row) in first.control_points.iter().enumerate() {
+        for (v, p) in row.iter().enumerate() {
+            if [u, v][boundary.0] == boundary.1 {
+                continue;
+            }
+            if orient(&[p0, p1, p2, p], None) == Some(Sign::Zero) {
+                zeros = true;
+                if [u, v][boundary.0] == opposite {
+                    return side.is_some() && bezier_plane_edge_only(first, [p0, p1, p2], boundary);
+                }
+            }
+        }
+    }
+    if zeros && size != [first.degree_u, first.degree_v][boundary.0] + 1 {
+        return false;
+    }
     side.is_some()
 }
 /// Validate the diagnostic input and try the sufficient shared-edge criterion.

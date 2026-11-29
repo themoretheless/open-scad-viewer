@@ -1,6 +1,6 @@
 //! Bind a complete original NURBS image to a uniform root-solid material box.
 use super::*;
-use nurbs_core::interval_eval::{evaluate_surface_interval, Interval};
+use nurbs_core::interval_eval::{Interval, evaluate_surface_interval};
 #[derive(Clone, Copy)]
 pub struct RootSurfaceMaterialLimits {
     pub source_spans: usize,

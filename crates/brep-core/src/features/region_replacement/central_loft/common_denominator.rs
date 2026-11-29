@@ -315,9 +315,18 @@ impl CentralLoftCandidate<'_, '_, '_> {
         sweeps: usize,
         evaluations: usize,
     ) -> Result<Vec<Surface>> {
-        require(evaluations <= 2_000_000, "Bound peak refinement evaluations")?;
+        require(
+            evaluations <= 2_000_000,
+            "Bound peak refinement evaluations",
+        )?;
         curvature_search::refine_peaks(
-            patches, sweeps, self.stock, &mut Work { used: 0, max: evaluations },
+            patches,
+            sweeps,
+            self.stock,
+            &mut Work {
+                used: 0,
+                max: evaluations,
+            },
         )
     }
 
@@ -334,8 +343,14 @@ impl CentralLoftCandidate<'_, '_, '_> {
             sweeps,
             self.stock,
             seams,
-            &mut Work { used: 0, max: 4_000_000 },
-            &mut Work { used: 0, max: 4_000_000 },
+            &mut Work {
+                used: 0,
+                max: 4_000_000,
+            },
+            &mut Work {
+                used: 0,
+                max: 4_000_000,
+            },
         )
     }
 
@@ -351,7 +366,12 @@ impl CentralLoftCandidate<'_, '_, '_> {
         let patches = if let Some(degree) = degree_v {
             require(degree <= 12, "Bound curvature proof degree")?;
             elevated = interior_fairing::elevate_v(
-                patches, degree, &mut Work { used: 0, max: 500_000 },
+                patches,
+                degree,
+                &mut Work {
+                    used: 0,
+                    max: 500_000,
+                },
             )?;
             &elevated
         } else {
@@ -361,7 +381,10 @@ impl CentralLoftCandidate<'_, '_, '_> {
             patches,
             sweeps,
             self.stock,
-            &mut Work { used: 0, max: 16_000_000 },
+            &mut Work {
+                used: 0,
+                max: 16_000_000,
+            },
         )
     }
 
@@ -373,16 +396,24 @@ impl CentralLoftCandidate<'_, '_, '_> {
         face: usize,
         sweeps: usize,
     ) -> Result<Vec<Surface>> {
-        require(face > 0 && face < patches.len().saturating_sub(1),
-            "Curvature window needs a neighbor on both sides")?;
+        require(
+            face > 0 && face < patches.len().saturating_sub(1),
+            "Curvature window needs a neighbor on both sides",
+        )?;
         let mut candidate = patches.to_vec();
         let window = &mut candidate[face - 1..=face + 1];
         let refined = joint_seam_search::refine_local(
             window,
             sweeps,
             self.stock,
-            &mut Work { used: 0, max: 8_000_000 },
-            &mut Work { used: 0, max: 8_000_000 },
+            &mut Work {
+                used: 0,
+                max: 8_000_000,
+            },
+            &mut Work {
+                used: 0,
+                max: 8_000_000,
+            },
         )?;
         window.clone_from_slice(&refined);
         Ok(candidate)

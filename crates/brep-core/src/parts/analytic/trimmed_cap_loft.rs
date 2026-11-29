@@ -49,35 +49,49 @@ pub struct LoftCap {
 fn supplied_cap(definition: &LoftCap, sections: &[Vec<Curve>]) -> Result<Cap> {
     definition.surface.validate()?;
     let s = &definition.surface;
-    let loops = definition.trims.iter().map(|ring| {
-        let mut spans = Vec::new();
-        for curve in ring {
-            curve.validate()?;
-            if curve.periodic || curve.control_points[0].len() != 2 {
-                return Err(err("Cap trims must be nonperiodic 2D curves"));
+    let loops = definition
+        .trims
+        .iter()
+        .map(|ring| {
+            let mut spans = Vec::new();
+            for curve in ring {
+                curve.validate()?;
+                if curve.periodic || curve.control_points[0].len() != 2 {
+                    return Err(err("Cap trims must be nonperiodic 2D curves"));
+                }
+                for span in curve.decompose()? {
+                    let mut c = span.definition().clone();
+                    c.knots = std::iter::repeat_n(0., c.degree + 1)
+                        .chain(std::iter::repeat_n(1., c.degree + 1))
+                        .collect();
+                    spans.push(c);
+                }
             }
-            for span in curve.decompose()? {
-                let mut c = span.definition().clone();
-                c.knots = std::iter::repeat_n(0.,c.degree+1)
-                    .chain(std::iter::repeat_n(1.,c.degree+1)).collect();
-                spans.push(c);
-            }
-        }
-        Ok(spans)
-    }).collect::<Result<Vec<_>>>()?;
-    if loops.len() != sections.len() || loops.iter().zip(sections).any(|(a,b)| a.len()!=b.len()) {
+            Ok(spans)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if loops.len() != sections.len() || loops.iter().zip(sections).any(|(a, b)| a.len() != b.len())
+    {
         return Err(err("Cap trims must correspond to endpoint section spans"));
     }
-    let audit = nurbs_core::trim_region_audit::inspect(&loops,1e-10,100000,100000,1000000)?;
+    let audit = nurbs_core::trim_region_audit::inspect(&loops, 1e-10, 100000, 100000, 1000000)?;
     if audit.valid != Some(true) || audit.winding.first() != Some(&Some(1)) {
-        return Err(err("Authored cap trim region must have a resolved positive outer winding"));
+        return Err(err(
+            "Authored cap trim region must have a resolved positive outer winding",
+        ));
     }
-    let u=cap_reference::parameter(&s.knots_u,s.degree_u,s.control_points.len())?;
-    let v=cap_reference::parameter(&s.knots_v,s.degree_v,s.control_points[0].len())?;
-    let sample = s.evaluate(u,v)?;
-    let (u,v) = sample.first_derivatives().ok_or_else(|| err("Cap reference derivatives are unavailable"))?;
-    let normal = unit(cross(u,v))?;
-    Ok(Cap { normal, surface: s.clone(), loops })
+    let u = cap_reference::parameter(&s.knots_u, s.degree_u, s.control_points.len())?;
+    let v = cap_reference::parameter(&s.knots_v, s.degree_v, s.control_points[0].len())?;
+    let sample = s.evaluate(u, v)?;
+    let (u, v) = sample
+        .first_derivatives()
+        .ok_or_else(|| err("Cap reference derivatives are unavailable"))?;
+    let normal = unit(cross(u, v))?;
+    Ok(Cap {
+        normal,
+        surface: s.clone(),
+        loops,
+    })
 }
 pub(super) fn cap(loops: &[Vec<Curve>]) -> Result<Cap> {
     let origin = point(&loops[0][0], true);
@@ -167,50 +181,71 @@ pub(super) fn cap(loops: &[Vec<Curve>]) -> Result<Cap> {
     Ok(result)
 }
 
-
-
-
 /// Caps supplied loft patches with authored rational carriers, including
 /// nonplanar caps. The whole edge/lift agreement must be exact, independently
 /// of the model's sampled validation. Global embedding is a separate audit.
-pub fn capped_loft_with_caps(start: &[Vec<Curve>], end: &[Vec<Curve>],
-    sides: &[Vec<Surface>], caps: [&LoftCap;2]) -> Result<Model> {
-    let model = section_loft(&[start.to_vec(),end.to_vec()],None,Some(sides),false,Some(caps))?;
-    let agreement = crate::boundary_agreement::verify_exact(&model,1_000_000)?;
+pub fn capped_loft_with_caps(
+    start: &[Vec<Curve>],
+    end: &[Vec<Curve>],
+    sides: &[Vec<Surface>],
+    caps: [&LoftCap; 2],
+) -> Result<Model> {
+    let model = section_loft(
+        &[start.to_vec(), end.to_vec()],
+        None,
+        Some(sides),
+        false,
+        Some(caps),
+    )?;
+    let agreement = crate::boundary_agreement::verify_exact(&model, 1_000_000)?;
     if !agreement.all_equal || !agreement.all_joins_exact {
-        let unresolved = agreement.uses.iter().find(|u| !u.decision.as_ref().is_some_and(|d| d.outcome == cad_predicates::BezierIdentity::Equal));
-        return Err(err(format!("Authored cap whole-boundary agreement is not proven exact: work={}, first={:?}", agreement.work, unresolved)));
+        let unresolved = agreement.uses.iter().find(|u| {
+            !u.decision
+                .as_ref()
+                .is_some_and(|d| d.outcome == cad_predicates::BezierIdentity::Equal)
+        });
+        return Err(err(format!(
+            "Authored cap whole-boundary agreement is not proven exact: work={}, first={:?}",
+            agreement.work, unresolved
+        )));
     }
     Ok(model)
 }
 
 /// Returns a model only after whole-boundary embedding is proven. Incomplete
 /// face injectivity, unvisited pairs and unresolved contacts all refuse.
-pub fn capped_loft_with_caps_checked(start: &[Vec<Curve>], end: &[Vec<Curve>],
-    sides: &[Vec<Surface>], caps: [&LoftCap;2], tolerance_uv: f64,
-    limits: crate::boundary_embedding::Limits) -> Result<Model> {
-    let model = capped_loft_with_caps(start,end,sides,caps)?;
-    let report = crate::boundary_embedding::inspect(&model,tolerance_uv,limits)?;
+pub fn capped_loft_with_caps_checked(
+    start: &[Vec<Curve>],
+    end: &[Vec<Curve>],
+    sides: &[Vec<Surface>],
+    caps: [&LoftCap; 2],
+    tolerance_uv: f64,
+    limits: crate::boundary_embedding::Limits,
+) -> Result<Model> {
+    let model = capped_loft_with_caps(start, end, sides, caps)?;
+    let report = crate::boundary_embedding::inspect(&model, tolerance_uv, limits)?;
     if !report.proven {
-        return Err(err(format!("Loft global embedding is unproven: trims={}, injective={}, allPairsClassified={}",
-            report.trim.all_valid, report.intersections.faces.all_faces_injective,
-            report.intersections.pairs.all_pairs_classified)));
+        return Err(err(format!(
+            "Loft global embedding is unproven: trims={}, injective={}, allPairsClassified={}",
+            report.trim.all_valid,
+            report.intersections.faces.all_faces_injective,
+            report.intersections.pairs.all_pairs_classified
+        )));
     }
     Ok(model)
 }
-
 
 fn section_loft(
     sections: &[Vec<Vec<Curve>>],
     parameters: Option<&[f64]>,
     sides: Option<&[Vec<Surface>]>,
     periodic: bool,
-    caps: Option<[&LoftCap;2]>,
+    caps: Option<[&LoftCap; 2]>,
 ) -> Result<Model> {
     if !(2..=1025).contains(&sections.len()) {
         return Err(err("Need 2..1025 rational sections"));
     }
-    let parametric_edges=caps.is_some();
+    let parametric_edges = caps.is_some();
     let loop_count = sections[0].len();
     if !(1..=16).contains(&loop_count) || sections.iter().any(|s| s.len() != loop_count) {
         return Err(err("Need matching 1..16 loops per section"));
@@ -265,11 +300,7 @@ fn section_loft(
     }
     for section in &prepared[1..] {
         for (a, b) in prepared[0].iter().zip(section) {
-            if a.len() != b.len()
-                || a.iter()
-                    .zip(b)
-                    .any(|(a, b)| a.degree != b.degree)
-            {
+            if a.len() != b.len() || a.iter().zip(b).any(|(a, b)| a.degree != b.degree) {
                 return Err(err(
                     "Rational section span correspondence/degrees must match",
                 ));
@@ -303,13 +334,19 @@ fn section_loft(
             }
         }
     }
-    let lower = if let Some(caps) = caps { supplied_cap(caps[0],&prepared[0])? }
-        else { cap(&prepared[0])? };
+    let lower = if let Some(caps) = caps {
+        supplied_cap(caps[0], &prepared[0])?
+    } else {
+        cap(&prepared[0])?
+    };
     let upper = if periodic {
         None
     } else {
-        Some(if let Some(caps) = caps { supplied_cap(caps[1],prepared.last().unwrap())? }
-            else { cap(prepared.last().unwrap())? })
+        Some(if let Some(caps) = caps {
+            supplied_cap(caps[1], prepared.last().unwrap())?
+        } else {
+            cap(prepared.last().unwrap())?
+        })
     };
     let travel = minus(
         point(&prepared[1][0][0], true),
@@ -380,12 +417,25 @@ fn section_loft(
                     nurbs_core::surface::loft(&[a.clone(), b.clone()])?
                 };
                 let end_edge = side.iso(nurbs_core::surface::Axis::U, 1.)?;
-                let start_edge=side.iso(nurbs_core::surface::Axis::U,0.)?;
-                let corners=[ids[layer][ring][i],ids[layer][ring][j],ids[next][ring][j],ids[next][ring][i]];
+                let start_edge = side.iso(nurbs_core::surface::Axis::U, 0.)?;
+                let corners = [
+                    ids[layer][ring][i],
+                    ids[layer][ring][j],
+                    ids[next][ring][j],
+                    ids[next][ring][i],
+                ];
                 if parametric_edges {
-                    build.rectangular_patch_parametric(side,corners,[a.clone(),end_edge,b.reverse()?,start_edge]);
-                }else {
-                    build.rectangular_patch(side,corners,[a.clone(),end_edge,b.reverse()?,start_edge.reverse()?]);
+                    build.rectangular_patch_parametric(
+                        side,
+                        corners,
+                        [a.clone(), end_edge, b.reverse()?, start_edge],
+                    );
+                } else {
+                    build.rectangular_patch(
+                        side,
+                        corners,
+                        [a.clone(), end_edge, b.reverse()?, start_edge.reverse()?],
+                    );
                 }
                 shell_faces[ring].push(FaceUse {
                     face: build.model.faces.len() - 1,
@@ -405,10 +455,14 @@ fn section_loft(
             let mut coedges = Vec::new();
             for i in 0..uv.len() {
                 let j = (i + 1) % uv.len();
-                let (a,b)=(ids[layer][ring][i],ids[layer][ring][j]);
-                let curve=prepared[layer][ring][i].clone();let pcurve=uv[i].clone();
-                coedges.push(if parametric_edges {build.coedge_parametric(a,b,curve,pcurve,false)}
-                    else {build.coedge(a,b,curve,pcurve)});
+                let (a, b) = (ids[layer][ring][i], ids[layer][ring][j]);
+                let curve = prepared[layer][ring][i].clone();
+                let pcurve = uv[i].clone();
+                coedges.push(if parametric_edges {
+                    build.coedge_parametric(a, b, curve, pcurve, false)
+                } else {
+                    build.coedge(a, b, curve, pcurve)
+                });
             }
             wires.push(build.wire(coedges));
         }

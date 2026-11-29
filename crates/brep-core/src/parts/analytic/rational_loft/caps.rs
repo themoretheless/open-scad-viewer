@@ -1,6 +1,10 @@
 use super::*;
 
-pub(super) fn certify_cap_chart(surface: &Surface, max_cells: usize, max_spans: usize) -> Result<()> {
+pub(super) fn certify_cap_chart(
+    surface: &Surface,
+    max_cells: usize,
+    max_spans: usize,
+) -> Result<()> {
     if max_cells == 0 || max_spans == 0 {
         return Err(err("Cap chart certificate budget exhausted"));
     }
@@ -9,15 +13,24 @@ pub(super) fn certify_cap_chart(surface: &Surface, max_cells: usize, max_spans: 
     }
     let injectivity = nurbs_core::surface_injectivity::certify(surface, max_spans)?;
     if !injectivity.proven {
-        return Err(err(format!("Cap chart injectivity unproved: {}", injectivity.reason)));
+        return Err(err(format!(
+            "Cap chart injectivity unproved: {}",
+            injectivity.reason
+        )));
     }
     Ok(())
 }
 pub(super) fn cap(loops: &[Vec<Curve>]) -> Result<Cap> {
     cap_with_boundary_budget(loops, 1e-9, 100000)
 }
-pub(super) fn cap_with_boundary_budget(loops: &[Vec<Curve>], tolerance: f64, max_products: usize) -> Result<Cap> {
-    if let Some(cap)=coordinate_cap(loops,tolerance,max_products)? {return Ok(cap);}
+pub(super) fn cap_with_boundary_budget(
+    loops: &[Vec<Curve>],
+    tolerance: f64,
+    max_products: usize,
+) -> Result<Cap> {
+    if let Some(cap) = coordinate_cap(loops, tolerance, max_products)? {
+        return Ok(cap);
+    }
     let result = super::super::trimmed_cap_loft::cap(loops)?;
     certify_cap_chart(&result.surface, 1000, 1)?;
     // Verify the actual stored surface/UV data after orientation changes.
@@ -26,12 +39,18 @@ pub(super) fn cap_with_boundary_budget(loops: &[Vec<Curve>], tolerance: f64, max
     for (world_loop, uv_loop) in loops.iter().zip(&result.loops) {
         for (world_curve, uv_curve) in world_loop.iter().zip(uv_loop) {
             let report = nurbs_core::sweep_cap_boundary::inspect(
-                &result.surface, world_curve, uv_curve, tolerance, max_products - products,
+                &result.surface,
+                world_curve,
+                uv_curve,
+                tolerance,
+                max_products - products,
             )?;
             products += report.products;
             if !report.within_budget {
-                return Err(err(format!("Cap boundary composition unproved: {}",
-                    report.reason.unwrap_or("unresolved certificate"))));
+                return Err(err(format!(
+                    "Cap boundary composition unproved: {}",
+                    report.reason.unwrap_or("unresolved certificate")
+                )));
             }
         }
     }

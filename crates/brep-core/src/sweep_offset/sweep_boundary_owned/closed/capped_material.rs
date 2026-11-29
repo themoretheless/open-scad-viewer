@@ -88,9 +88,12 @@ impl<'s, 'a> OriginalClassifiedCappedMaterial<'s, 'a> {
         &self,
         endpoint: usize,
     ) -> Option<impl ExactSizeIterator<Item = OriginalTransverseCapWallSpan<'_>>> {
-        Some(self.bindings.get(endpoint)?.iter().map(move |binding| {
-            OriginalTransverseCapWallSpan { endpoint, binding }
-        }))
+        Some(
+            self.bindings
+                .get(endpoint)?
+                .iter()
+                .map(move |binding| OriginalTransverseCapWallSpan { endpoint, binding }),
+        )
     }
 
     /// Original cap/wall classification for the regular product.

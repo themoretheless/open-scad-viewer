@@ -2,8 +2,8 @@
 //! Both actual face pcurves are rotated and freshly qualified independently.
 use super::*;
 use nurbs_core::{curve::Curve, periodic_seam, section_phase};
-mod cycle;
 pub mod compact;
+mod cycle;
 mod partial;
 
 /// Direction of an actual edge in the requested cycle traversal.

@@ -88,7 +88,14 @@ pub fn verify_classified_closed_with_original_material<'s, 'a>(
     model: &Model,
 ) -> Result<ClassifiedClosedAttempt<'s, 'a>> {
     model.validate()?;
-    construct_impl(source, classes, accuracy, sharp_stations, limits, Some(model))
+    construct_impl(
+        source,
+        classes,
+        accuracy,
+        sharp_stations,
+        limits,
+        Some(model),
+    )
 }
 fn construct_impl<'s, 'a>(
     source: ClosedSweepSource<'s, 'a, '_>,
@@ -98,8 +105,16 @@ fn construct_impl<'s, 'a>(
     limits: ClassifiedClosedLimits,
     supplied: Option<&Model>,
 ) -> Result<ClassifiedClosedAttempt<'s, 'a>> {
-    let ClosedSweepSource { sweep, loop_sizes, sections, material } = source;
-    let SweepAccuracy { tolerance_uv, error_budget } = accuracy;
+    let ClosedSweepSource {
+        sweep,
+        loop_sizes,
+        sections,
+        material,
+    } = source;
+    let SweepAccuracy {
+        tolerance_uv,
+        error_budget,
+    } = accuracy;
     let l = limits.retained;
     if limits.incidence_steps > 1000000
         || l.binding_work > 1000000

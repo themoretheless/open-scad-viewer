@@ -86,29 +86,38 @@ mod tests {
     fn shared_nonzero_second_jet_is_exact_and_curvature_mutation_is_refused() {
         // Authored binary64 controls at the observed exponent-boundary case.
         // The shared second difference is nonzero; G2 does not require zero curvature.
-        let l2=f64::from_bits(0x3ff1f3b645a1c28c);
-        let l1=f64::from_bits(0x3ff84189374bc28e);
-        let station=f64::from_bits(0x3ffe8f5c28f5c28f);
-        let r1=f64::from_bits(0x40026e978d4fe148);
-        let r2=f64::from_bits(0x400595810624e148);
-        let surface=|y:[f64;6]| Surface {
-            degree_u:1,degree_v:5,knots_u:vec![0.,0.,1.,1.],
-            knots_v:[vec![0.;6],vec![1.;6]].concat(),
-            control_points:[0.,1.].into_iter().map(|x|y.iter().map(|&v|vec![x,v,0.]).collect()).collect(),
-            weights:vec![vec![1.;6];2],periodic_u:false,periodic_v:false,
+        let l2 = f64::from_bits(0x3ff1f3b645a1c28c);
+        let l1 = f64::from_bits(0x3ff84189374bc28e);
+        let station = f64::from_bits(0x3ffe8f5c28f5c28f);
+        let r1 = f64::from_bits(0x40026e978d4fe148);
+        let r2 = f64::from_bits(0x400595810624e148);
+        let surface = |y: [f64; 6]| Surface {
+            degree_u: 1,
+            degree_v: 5,
+            knots_u: vec![0., 0., 1., 1.],
+            knots_v: [vec![0.; 6], vec![1.; 6]].concat(),
+            control_points: [0., 1.]
+                .into_iter()
+                .map(|x| y.iter().map(|&v| vec![x, v, 0.]).collect())
+                .collect(),
+            weights: vec![vec![1.; 6]; 2],
+            periodic_u: false,
+            periodic_v: false,
         };
-        let left=surface([0.3,0.7,1.,l2,l1,station]);
-        let right=surface([station,r1,r2,3.1,3.5,3.9]);
-        let mut work=0;
-        assert!(shared_jets(&left,&right,&mut work,10000));
-        assert!(work>0&&work<=10000);
-        let mut changed=right.clone();
-        changed.control_points[0][2][1]=changed.control_points[0][2][1].next_up();
-        let mut changed_work=0;
-        assert!(!shared_jets(&left,&changed,&mut changed_work,10000),
-            "Equal position/first jet must not conceal a changed second jet");
-        let mut zero_work=0;
-        assert!(!shared_jets(&left,&right,&mut zero_work,0));
-        assert_eq!(zero_work,0);
+        let left = surface([0.3, 0.7, 1., l2, l1, station]);
+        let right = surface([station, r1, r2, 3.1, 3.5, 3.9]);
+        let mut work = 0;
+        assert!(shared_jets(&left, &right, &mut work, 10000));
+        assert!(work > 0 && work <= 10000);
+        let mut changed = right.clone();
+        changed.control_points[0][2][1] = changed.control_points[0][2][1].next_up();
+        let mut changed_work = 0;
+        assert!(
+            !shared_jets(&left, &changed, &mut changed_work, 10000),
+            "Equal position/first jet must not conceal a changed second jet"
+        );
+        let mut zero_work = 0;
+        assert!(!shared_jets(&left, &right, &mut zero_work, 0));
+        assert_eq!(zero_work, 0);
     }
 }

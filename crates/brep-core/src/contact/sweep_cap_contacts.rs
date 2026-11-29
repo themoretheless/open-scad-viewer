@@ -205,7 +205,7 @@ fn oblique_plane_contact(
 /// Invalid topology is refused. Unproved geometry or exhausted budgets preserve
 /// unresolved face IDs and never promote allowed contact.
 pub fn inspect(model: &Model, cap: usize, caps: &[usize], budget: Budgets) -> Result<Report> {
-    inspect_with_separation(model,cap,caps,budget,None,false,&mut |_|false)
+    inspect_with_separation(model, cap, caps, budget, None, false, &mut |_| false)
 }
 fn exact_coedge_lift(
     model: &Model,
@@ -240,7 +240,10 @@ fn certify_cap_incidences(
     let mut incidence = std::collections::BTreeMap::new();
     for f in 0..model.faces.len() {
         for c in uses(model, f) {
-            incidence.entry(c.edge).or_insert_with(Vec::new).push((f, c));
+            incidence
+                .entry(c.edge)
+                .or_insert_with(Vec::new)
+                .push((f, c));
         }
     }
     for c in cap_uses {
@@ -289,7 +292,9 @@ pub(crate) fn inspect_with_separation(
     {
         return Err(invalid("Invalid cap selection or budgets"));
     }
-    let walls: Vec<_> = (0..model.faces.len()).filter(|f| !caps.contains(f)).collect();
+    let walls: Vec<_> = (0..model.faces.len())
+        .filter(|f| !caps.contains(f))
+        .collect();
     let mut out = Report {
         cap_certified: false,
         planar_control_hull_certified: false,
@@ -428,11 +433,9 @@ fn classify_cap_wall_contact(
         && shared.len() == 1
         && let Some(side) = declaration
     {
-        allowed = sweep_cap_wall::covers_boundary(
-            &model.faces[wall].surface,
-            &shared[0].pcurve,
-            side,
-        )? && exact_coedge_lift(model, shared[0], wall, max_exact_work, &mut out.exact_work)?;
+        allowed =
+            sweep_cap_wall::covers_boundary(&model.faces[wall].surface, &shared[0].pcurve, side)?
+                && exact_coedge_lift(model, shared[0], wall, max_exact_work, &mut out.exact_work)?;
     }
     if allowed {
         out.allowed_boundaries.push([wall, shared[0].edge]);

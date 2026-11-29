@@ -17,23 +17,23 @@ pub use compressed_edit::replace_certified_profile_sector;
 
 mod agreement;
 pub use agreement::{
-    certify_projective_curve_agreement, verify_projective_curve_agreement,
-    ProjectiveCurveAgreementCertificate,
+    ProjectiveCurveAgreementCertificate, certify_projective_curve_agreement,
+    verify_projective_curve_agreement,
 };
 mod algebraic_intersections;
 mod arithmetic;
 pub(crate) mod atlas_roots;
 mod intersections;
 pub use algebraic_intersections::{
-    certify_algebraic_intersections, verify_algebraic_intersections, AlgebraicFactorWitness,
-    AlgebraicIntersectionCertificate, AlgebraicRootWitness, ExactPolynomial, ExactRatio,
-    VerifiedAlgebraicIntersections,
+    AlgebraicFactorWitness, AlgebraicIntersectionCertificate, AlgebraicRootWitness,
+    ExactPolynomial, ExactRatio, VerifiedAlgebraicIntersections, certify_algebraic_intersections,
+    verify_algebraic_intersections,
 };
 mod image_agreement;
 mod multispan;
 pub use image_agreement::{
-    certify_curve_image_agreement, verify_curve_image_agreement, CurveImageCertificate,
-    ImageCoverageWitness, ImageRelationWitness, VerifiedCurveImage,
+    CurveImageCertificate, ImageCoverageWitness, ImageRelationWitness, VerifiedCurveImage,
+    certify_curve_image_agreement, verify_curve_image_agreement,
 };
 mod branches;
 mod span_intersections;
@@ -48,30 +48,10 @@ pub(crate) fn exact_polynomial_nonnegative(p: &[Q]) -> Result<bool> {
         .all(|x| arithmetic::at(p, x) >= Q::zero()))
 }
 pub use span_intersections::{
-    assemble_original_contact_atlas, assemble_original_filled_boundaries,
-    assemble_original_filled_regions, assemble_original_physical_faces,
-    bind_original_periodic_pieces_to_surface, bind_original_seams_to_surface,
-    certify_span_intersections, classify_original_shore_carrier, compare_event_parameters,
-    own_branch_neighbourhood, own_curve_event_nodes, own_event_branch, own_original_atlas_pairs,
-    own_original_boundary_winding, own_original_carrier_cycles, own_original_carrier_graph,
-    own_original_carrier_sides, own_original_carrier_sides_automatically, own_original_carriers,
-    own_original_chart_events, own_original_chart_intervals, own_original_chart_vertices,
-    own_original_common_clips, own_original_common_dictionary, own_original_common_partition,
-    own_original_contact_port_order, own_original_filled_boundaries, own_original_filled_regions,
-    own_original_global_chart_embedding, own_original_injective_chart_atlas,
-    own_original_overlap_components, own_original_overlap_contacts, own_original_overlap_partition,
-    own_original_pair_cuts, own_original_periodic_embedding, own_original_periodic_pieces,
-    own_original_periodic_topology, own_original_periodic_wires, own_original_physical_faces,
-    own_original_point_pullback, own_original_regular_trim_surface, own_original_seam_dictionary,
-    own_original_shore_carrier, own_original_shore_pair, own_original_source_carriers,
-    own_original_trim_chart_coverage, own_original_unified_boundary_winding,
-    own_original_unified_cycles, own_original_unified_filled, own_original_unified_graph,
-    own_original_unified_ports, own_original_unified_regions, own_original_unified_rotation,
-    own_original_unified_sides, own_original_unified_sides_automatically, try_own_event_branch,
-    verify_span_intersections, AlgebraicEventNode, AlgebraicEventPosition,
-    BranchNeighbourhoodLimits, BranchNeighbourhoodRecord, ContactAtlasLimits, ContactOccurrence,
-    ContactPortOrderLimits, CurveEventNodes, EventParameterRef, LeadingBranchRay,
-    OriginalAtlasPair, OriginalAtlasPairLimits, OriginalAtlasPairProof, OriginalAtomicCarrier,
+    AlgebraicEventNode, AlgebraicEventPosition, BranchNeighbourhoodLimits,
+    BranchNeighbourhoodRecord, ContactAtlasLimits, ContactOccurrence, ContactPortOrderLimits,
+    CurveEventNodes, EventParameterRef, LeadingBranchRay, OriginalAtlasPair,
+    OriginalAtlasPairLimits, OriginalAtlasPairProof, OriginalAtomicCarrier,
     OriginalBoundaryAssemblyLimits, OriginalCarrierCut, OriginalCarrierIncidence,
     OriginalCarrierVertex, OriginalChartCoverageCell, OriginalChartCut, OriginalChartCutOrigin,
     OriginalChartInterval, OriginalChartRegion, OriginalChartShoreCell, OriginalChartShoreEvent,
@@ -109,25 +89,46 @@ pub use span_intersections::{
     OwnedOriginalUnifiedPorts, OwnedOriginalUnifiedRegions, OwnedOriginalUnifiedRotation,
     OwnedOriginalUnifiedSides, ParameterOrderLimits, QualifiedParameterOrder,
     SourceContactParameter, SpanIntersectionCertificate, SpanPairCertificate, VerifiedCurveOverlap,
-    VerifiedSpanIntersections,
+    VerifiedSpanIntersections, assemble_original_contact_atlas,
+    assemble_original_filled_boundaries, assemble_original_filled_regions,
+    assemble_original_physical_faces, bind_original_periodic_pieces_to_surface,
+    bind_original_seams_to_surface, certify_span_intersections, classify_original_shore_carrier,
+    compare_event_parameters, own_branch_neighbourhood, own_curve_event_nodes, own_event_branch,
+    own_original_atlas_pairs, own_original_boundary_winding, own_original_carrier_cycles,
+    own_original_carrier_graph, own_original_carrier_sides,
+    own_original_carrier_sides_automatically, own_original_carriers, own_original_chart_events,
+    own_original_chart_intervals, own_original_chart_vertices, own_original_common_clips,
+    own_original_common_dictionary, own_original_common_partition, own_original_contact_port_order,
+    own_original_filled_boundaries, own_original_filled_regions,
+    own_original_global_chart_embedding, own_original_injective_chart_atlas,
+    own_original_overlap_components, own_original_overlap_contacts, own_original_overlap_partition,
+    own_original_pair_cuts, own_original_periodic_embedding, own_original_periodic_pieces,
+    own_original_periodic_topology, own_original_periodic_wires, own_original_physical_faces,
+    own_original_point_pullback, own_original_regular_trim_surface, own_original_seam_dictionary,
+    own_original_shore_carrier, own_original_shore_pair, own_original_source_carriers,
+    own_original_trim_chart_coverage, own_original_unified_boundary_winding,
+    own_original_unified_cycles, own_original_unified_filled, own_original_unified_graph,
+    own_original_unified_ports, own_original_unified_regions, own_original_unified_rotation,
+    own_original_unified_sides, own_original_unified_sides_automatically, try_own_event_branch,
+    verify_span_intersections,
 };
 pub use span_intersections::{VerifiedBranchGraph, VerifiedParameterLocus};
 mod nonlinear;
 pub use agreement::{
-    certify_curve_agreement, verify_curve_agreement, CurveAgreementCertificate,
-    VerifiedCurveAgreement,
+    CurveAgreementCertificate, VerifiedCurveAgreement, certify_curve_agreement,
+    verify_curve_agreement,
 };
 pub use intersections::{
-    certify_curve_intersections, verify_curve_intersections, CurveIntersectionCertificate,
-    VerifiedCurveIntersections,
+    CurveIntersectionCertificate, VerifiedCurveIntersections, certify_curve_intersections,
+    verify_curve_intersections,
 };
 pub use multispan::{
-    certify_multispan_agreement, verify_multispan_agreement, MultispanAgreementCertificate,
-    SpanAgreementWitness,
+    MultispanAgreementCertificate, SpanAgreementWitness, certify_multispan_agreement,
+    verify_multispan_agreement,
 };
 pub use nonlinear::{
-    certify_nonlinear_curve_agreement, verify_nonlinear_curve_agreement,
-    NonlinearCurveAgreementCertificate,
+    NonlinearCurveAgreementCertificate, certify_nonlinear_curve_agreement,
+    verify_nonlinear_curve_agreement,
 };
 mod contact;
 mod extraction;
@@ -135,25 +136,25 @@ mod measure;
 mod minkowski;
 mod offset;
 mod offset_regions;
-pub(crate) use offset_regions::arrangement::intersection_rings;
 pub use minkowski::{
-    certify_minkowski_disk_offset, certify_minkowski_sum, verify_minkowski_region,
     ExactRegionRings, MinkowskiRegionCertificate, VerifiedMinkowskiRegion,
+    certify_minkowski_disk_offset, certify_minkowski_sum, verify_minkowski_region,
 };
+pub(crate) use offset_regions::arrangement::intersection_rings;
 mod offset_wire;
 pub use contact::{
-    certify_endpoint_contacts, verify_endpoint_contacts, EndpointContactCertificate,
-    VerifiedEndpointContacts,
+    EndpointContactCertificate, VerifiedEndpointContacts, certify_endpoint_contacts,
+    verify_endpoint_contacts,
 };
 pub use offset::{
-    certify_offset_curve, verify_offset_curve, OffsetCurveCertificate, VerifiedOffsetCurve,
+    OffsetCurveCertificate, VerifiedOffsetCurve, certify_offset_curve, verify_offset_curve,
 };
 pub use offset_regions::{
-    certify_offset_regions, verify_offset_regions, OffsetRegionCertificate, VerifiedOffsetRegions,
+    OffsetRegionCertificate, VerifiedOffsetRegions, certify_offset_regions, verify_offset_regions,
 };
 pub use offset_wire::{
-    certify_offset_wire, verify_offset_wire, OffsetWireCertificate, OffsetWirePart,
-    VerifiedOffsetWire,
+    OffsetWireCertificate, OffsetWirePart, VerifiedOffsetWire, certify_offset_wire,
+    verify_offset_wire,
 };
 
 pub(crate) fn nonstationary_span(c: &Curve, axis: usize) -> Result<bool> {
@@ -169,16 +170,17 @@ pub(crate) fn nonstationary_span(c: &Curve, axis: usize) -> Result<bool> {
 /// original knot cell. The caller retains the source clock separately.
 pub(crate) fn exact_curve_bernstein_interval(c: &Curve, a: &Q, b: &Q) -> Result<Vec<[Q; 3]>> {
     c.validate()?;
-    if c.periodic || c.degree == 0 || c.degree > 16
-        || c.control_points.iter().any(|p| p.len() != 2)
+    if c.periodic || c.degree == 0 || c.degree > 16 || c.control_points.iter().any(|p| p.len() != 2)
     {
-        return Err(refused("Exact restriction needs a bounded nonperiodic planar curve"));
+        return Err(refused(
+            "Exact restriction needs a bounded nonperiodic planar curve",
+        ));
     }
     extraction::interval(c, a, b)
 }
 pub use measure::{
-    certify_measure, verify_measure, ExactAreaInterval, ProfileMeasureCertificate,
-    VerifiedMeasuredProfile,
+    ExactAreaInterval, ProfileMeasureCertificate, VerifiedMeasuredProfile, certify_measure,
+    verify_measure,
 };
 #[cfg(test)]
 mod extended_tests;
@@ -190,28 +192,28 @@ mod point_winding;
 mod producer;
 pub(crate) mod topology_prisms;
 mod winding;
-pub use linear_arrangement::{regularize_linear_winding_arrangement, LinearWindingArrangement};
+pub use linear_arrangement::{LinearWindingArrangement, regularize_linear_winding_arrangement};
 pub use point_winding::{
+    PointWindingCertificate, RayCellWitness, RayRootWitness, VerifiedPointWinding,
     certify_point_winding, certify_rational_point_winding, verify_point_winding,
-    verify_rational_point_winding, PointWindingCertificate, RayCellWitness, RayRootWitness,
-    VerifiedPointWinding,
+    verify_rational_point_winding,
 };
 pub use winding::{
-    assemble_clock_mapped_surface_faces, assemble_multispan_periodic_surface_faces,
-    assemble_periodic_surface_faces, bind_clock_mapped_regions_to_surface,
-    bind_multispan_regions_to_surface, regularize_clock_mapped_periodic_winding,
-    regularize_exact_periodic_contacts, regularize_linear_periodic_contacts,
-    regularize_multispan_periodic_winding, ClockMappedPeriodicRegions, ClockMappedSurfaceRegions,
-    ExactPeriodicContactRegions, LinearPeriodicContactRegions, MultispanChartAlias,
-    MultispanPeriodicRegions, MultispanSurfaceRegions, OwnedClockMappedFaces,
-    OwnedMultispanPeriodicFaces, OwnedPeriodicFaces, PeriodicFaceLimits, WindingSources,
-};
-pub use winding::{
+    ApproximatePeriodicWindingRegions, CoherentPeriodicWindingRegions, PeriodicWindingRegions,
+    SurfacePeriodicRegions, WindingComponent, WindingRegularization,
     bind_periodic_regions_to_surface, regularize_approximated_periodic_winding,
     regularize_coherent_periodic_winding, regularize_nonzero_winding, regularize_periodic_winding,
-    regularize_projective_coherent_periodic_winding, ApproximatePeriodicWindingRegions,
-    CoherentPeriodicWindingRegions, PeriodicWindingRegions, SurfacePeriodicRegions,
-    WindingComponent, WindingRegularization,
+    regularize_projective_coherent_periodic_winding,
+};
+pub use winding::{
+    ClockMappedPeriodicRegions, ClockMappedSurfaceRegions, ExactPeriodicContactRegions,
+    LinearPeriodicContactRegions, MultispanChartAlias, MultispanPeriodicRegions,
+    MultispanSurfaceRegions, OwnedClockMappedFaces, OwnedMultispanPeriodicFaces,
+    OwnedPeriodicFaces, PeriodicFaceLimits, WindingSources, assemble_clock_mapped_surface_faces,
+    assemble_multispan_periodic_surface_faces, assemble_periodic_surface_faces,
+    bind_clock_mapped_regions_to_surface, bind_multispan_regions_to_surface,
+    regularize_clock_mapped_periodic_winding, regularize_exact_periodic_contacts,
+    regularize_linear_periodic_contacts, regularize_multispan_periodic_winding,
 };
 #[cfg(feature = "codec")]
 mod serialization;
@@ -265,8 +267,6 @@ fn refused(message: &str) -> Error {
     Error::new("BREP_PROFILE_CERTIFICATE_UNPROVEN", message)
 }
 
-
-
 #[derive(Clone)]
 struct Piece {
     wire: usize,
@@ -298,8 +298,6 @@ fn split(net: &[[Q; 3]]) -> (Vec<[Q; 3]>, Vec<[Q; 3]>) {
     right.reverse();
     (left, right)
 }
-
-
 
 fn normal(a: &Piece, b: &Piece, witness: u16) -> Option<[Q; 2]> {
     match witness {
@@ -357,7 +355,6 @@ fn adjacent(p: &[Piece], i: usize, j: usize) -> bool {
 // Exact positive-weight hull proof. All open Bernstein coefficients are
 // positive, so a nonflat net strictly leaves a supporting plane in its entire
 // open parameter interval, even at a repeated endpoint or stationary cusp.
-
 
 fn cross(a: &[Q; 2], b: &[Q; 2], p: &[Q; 2]) -> Q {
     (&b[0] - &a[0]) * (&p[1] - &a[1]) - (&b[1] - &a[1]) * (&p[0] - &a[0])
@@ -523,220 +520,223 @@ fn verify_geometry(
 #[path = "profile_certificate/tests/mod.rs"]
 mod tests;
 
-pub use span_intersections::{own_translated_span_intersections, OwnedTranslatedSpanIntersections};
+pub use span_intersections::{OwnedTranslatedSpanIntersections, own_translated_span_intersections};
 
 pub use span_intersections::{
-    own_periodic_pair_events, OriginalPieceEvent, OriginalPieceEventLocation,
-    OwnedPeriodicPairEvents,
+    OriginalPieceEvent, OriginalPieceEventLocation, OwnedPeriodicPairEvents,
+    own_periodic_pair_events,
 };
 
 pub use span_intersections::{
-    own_periodic_common_clips, OriginalPeriodicCommonClip, OwnedPeriodicCommonClips,
+    OriginalPeriodicCommonClip, OwnedPeriodicCommonClips, own_periodic_common_clips,
 };
 
 pub use span_intersections::{
-    own_periodic_arrangement_cuts, OriginalPeriodicArrangementCut,
-    OriginalPeriodicArrangementInterval, OriginalPeriodicArrangementOrigin,
-    OriginalPeriodicArrangementUse, OwnedPeriodicArrangementCuts,
+    OriginalPeriodicArrangementCut, OriginalPeriodicArrangementInterval,
+    OriginalPeriodicArrangementOrigin, OriginalPeriodicArrangementUse,
+    OwnedPeriodicArrangementCuts, own_periodic_arrangement_cuts,
 };
 
 pub use span_intersections::{
-    own_periodic_aligned_intervals, OriginalPeriodicAlignedCut, OriginalPeriodicAlignedOrigin,
-    OriginalPeriodicIntervalAlias, OriginalPeriodicIntervalBinding, OwnedPeriodicAlignedIntervals,
+    OriginalPeriodicAlignedCut, OriginalPeriodicAlignedOrigin, OriginalPeriodicIntervalAlias,
+    OriginalPeriodicIntervalBinding, OwnedPeriodicAlignedIntervals, own_periodic_aligned_intervals,
 };
 
 pub use span_intersections::{
-    own_periodic_chart_graph, OriginalPeriodicChartCarrier, OriginalPeriodicChartCutRef,
-    OriginalPeriodicChartEdge, OriginalPeriodicChartIncidence, OriginalPeriodicChartRelation,
+    OriginalPeriodicChartCarrier, OriginalPeriodicChartCutRef, OriginalPeriodicChartEdge,
+    OriginalPeriodicChartIncidence, OriginalPeriodicChartRelation,
     OriginalPeriodicChartRelationOrigin, OriginalPeriodicChartVertex, OwnedPeriodicChartGraph,
+    own_periodic_chart_graph,
 };
 
 pub use span_intersections::own_periodic_pair_events_translated;
 
 pub use span_intersections::{
-    own_periodic_seam_contacts, OriginalPeriodicSeamNode, OriginalPeriodicSeamPair,
-    OwnedPeriodicSeamContacts,
+    OriginalPeriodicSeamNode, OriginalPeriodicSeamPair, OwnedPeriodicSeamContacts,
+    own_periodic_seam_contacts,
 };
 
 pub use span_intersections::own_periodic_quotient_arrangement_cuts;
 
-pub use span_intersections::{own_periodic_quotient_graph, OwnedPeriodicQuotientGraph};
+pub use span_intersections::{OwnedPeriodicQuotientGraph, own_periodic_quotient_graph};
 
 pub use span_intersections::{
-    own_periodic_vertex_charts, OriginalPeriodicVertexChart, OriginalPeriodicVertexChartUse,
-    OwnedPeriodicVertexCharts,
+    OriginalPeriodicVertexChart, OriginalPeriodicVertexChartUse, OwnedPeriodicVertexCharts,
+    own_periodic_vertex_charts,
 };
 
-pub use span_intersections::{own_periodic_ports, OriginalPeriodicPort, OwnedPeriodicPorts};
+pub use span_intersections::{OriginalPeriodicPort, OwnedPeriodicPorts, own_periodic_ports};
 
 pub use span_intersections::{
-    own_periodic_rotation, OriginalPeriodicTangentWitness, OwnedPeriodicRotation,
+    OriginalPeriodicTangentWitness, OwnedPeriodicRotation, own_periodic_rotation,
 };
 
-pub use span_intersections::{own_periodic_cycles, OwnedPeriodicCycles};
+pub use span_intersections::{OwnedPeriodicCycles, own_periodic_cycles};
 
 pub use span_intersections::{
-    own_periodic_boundary_lifts, OriginalPeriodicBoundaryPart, OriginalPeriodicBoundaryWalk,
-    OwnedPeriodicBoundaryLifts,
-};
-
-pub use span_intersections::{
-    own_periodic_wire_jumps, OriginalPeriodicBalanceTerm, OriginalPeriodicEdgeJump,
-    OriginalPeriodicVertexBalance, OriginalPeriodicWireContribution, OriginalPeriodicWireFlux,
-    OriginalPeriodicWireJump, OwnedPeriodicWireJumps,
+    OriginalPeriodicBoundaryPart, OriginalPeriodicBoundaryWalk, OwnedPeriodicBoundaryLifts,
+    own_periodic_boundary_lifts,
 };
 
 pub use span_intersections::{
-    own_periodic_relative_winding, OriginalPeriodicPathCrossing, OwnedPeriodicRelativeWinding,
+    OriginalPeriodicBalanceTerm, OriginalPeriodicEdgeJump, OriginalPeriodicVertexBalance,
+    OriginalPeriodicWireContribution, OriginalPeriodicWireFlux, OriginalPeriodicWireJump,
+    OwnedPeriodicWireJumps, own_periodic_wire_jumps,
 };
 
 pub use span_intersections::{
-    own_periodic_material_rule, own_periodic_material_sample, OriginalPeriodicBooleanOp,
-    OriginalPeriodicFillRule, OriginalPeriodicOperand, OriginalPeriodicOperandPeriods,
-    OwnedPeriodicMaterialRule, OwnedPeriodicMaterialSample,
+    OriginalPeriodicPathCrossing, OwnedPeriodicRelativeWinding, own_periodic_relative_winding,
 };
 
 pub use span_intersections::{
-    own_periodic_chart_side_probes, own_periodic_material_sides, OwnedPeriodicChartSideProbes,
-    OwnedPeriodicMaterialSides,
+    OriginalPeriodicBooleanOp, OriginalPeriodicFillRule, OriginalPeriodicOperand,
+    OriginalPeriodicOperandPeriods, OwnedPeriodicMaterialRule, OwnedPeriodicMaterialSample,
+    own_periodic_material_rule, own_periodic_material_sample,
 };
 
 pub use span_intersections::{
-    own_periodic_boundary_selection, OriginalPeriodicSelectedEdge, OwnedPeriodicBoundarySelection,
+    OwnedPeriodicChartSideProbes, OwnedPeriodicMaterialSides, own_periodic_chart_side_probes,
+    own_periodic_material_sides,
 };
 
 pub use span_intersections::{
-    own_periodic_physical_side_probes, OriginalPeriodicSideView, OwnedPeriodicSideProbes,
+    OriginalPeriodicSelectedEdge, OwnedPeriodicBoundarySelection, own_periodic_boundary_selection,
 };
 
 pub use span_intersections::{
-    own_periodic_material_cycles, OriginalPeriodicMaterialSector, OwnedPeriodicMaterialCycles,
-};
-
-pub use span_intersections::{own_periodic_material_lifts, OwnedPeriodicMaterialLifts};
-
-pub use span_intersections::{
-    own_periodic_support_boundaries, OriginalNaturalBoundaryCurve, OriginalPeriodicNaturalBoundary,
-    OriginalPeriodicSupportWireRole, OwnedPeriodicSupportBoundaries,
+    OriginalPeriodicSideView, OwnedPeriodicSideProbes, own_periodic_physical_side_probes,
 };
 
 pub use span_intersections::{
+    OriginalPeriodicMaterialSector, OwnedPeriodicMaterialCycles, own_periodic_material_cycles,
+};
+
+pub use span_intersections::{OwnedPeriodicMaterialLifts, own_periodic_material_lifts};
+
+pub use span_intersections::{
+    OriginalNaturalBoundaryCurve, OriginalPeriodicNaturalBoundary, OriginalPeriodicSupportWireRole,
+    OwnedPeriodicSupportBoundaries, own_periodic_support_boundaries,
+};
+
+pub use span_intersections::{
+    OriginalPeriodicNaturalCarrier, OwnedPeriodicSupportMaterialRule,
+    OwnedPeriodicSupportSelection, OwnedPeriodicSupportSideProbes, OwnedPeriodicSupportSides,
     own_periodic_support_material_rule, own_periodic_support_selection,
-    own_periodic_support_side_probes, own_periodic_support_sides, OriginalPeriodicNaturalCarrier,
-    OwnedPeriodicSupportMaterialRule, OwnedPeriodicSupportSelection,
-    OwnedPeriodicSupportSideProbes, OwnedPeriodicSupportSides,
+    own_periodic_support_side_probes, own_periodic_support_sides,
 };
 
 pub use span_intersections::{
-    own_periodic_support_cycles, own_periodic_support_lifts, OriginalPeriodicSupportSector,
-    OriginalPeriodicSupportVertex, OwnedPeriodicSupportCycles, OwnedPeriodicSupportLifts,
+    OriginalPeriodicSupportSector, OriginalPeriodicSupportVertex, OwnedPeriodicSupportCycles,
+    OwnedPeriodicSupportLifts, own_periodic_support_cycles, own_periodic_support_lifts,
 };
 
-pub use span_intersections::{own_periodic_support_path, OwnedPeriodicSupportPath};
+pub use span_intersections::{OwnedPeriodicSupportPath, own_periodic_support_path};
 
 pub use span_intersections::{
-    own_periodic_support_regions, own_periodic_support_signatures, OriginalPeriodicCochainTerm,
-    OriginalPeriodicMaterialComponent, OriginalPeriodicRegionProbe,
+    OriginalPeriodicCochainTerm, OriginalPeriodicMaterialComponent, OriginalPeriodicRegionProbe,
     OriginalPeriodicSeparatingCochain, OwnedPeriodicSupportRegions, OwnedPeriodicSupportSignatures,
+    own_periodic_support_regions, own_periodic_support_signatures,
 };
 
 pub use span_intersections::{
-    construct_periodic_support_regions, PeriodicRegionSearchLimits, PeriodicRegionSearchReport,
-    PeriodicRegionSearchStop,
+    OriginalPeriodicSurfaceTrace, OriginalPeriodicSurfaceTraceEndpoint,
+    OriginalPeriodicSurfaceTracePoint, OwnedPeriodicSupportTraces, own_periodic_support_traces,
 };
 pub use span_intersections::{
-    own_periodic_support_traces, OriginalPeriodicSurfaceTrace,
-    OriginalPeriodicSurfaceTraceEndpoint, OriginalPeriodicSurfaceTracePoint,
-    OwnedPeriodicSupportTraces,
-};
-
-pub use span_intersections::{
-    own_periodic_support_incidence, OriginalPeriodicSurfaceBoundaryFan,
-    OriginalPeriodicSurfaceEndpointUse, OriginalPeriodicSurfaceIncidenceEdge,
-    OriginalPeriodicSurfaceIncidenceLoop, OriginalPeriodicSurfaceIncidenceVertex,
-    OwnedPeriodicSupportIncidence,
+    PeriodicRegionSearchLimits, PeriodicRegionSearchReport, PeriodicRegionSearchStop,
+    construct_periodic_support_regions,
 };
 
 pub use span_intersections::{
-    own_periodic_source_chart_copies, OriginalPeriodicSourceChartCopy,
-    OriginalPeriodicSourceChartWorldPoint, OwnedPeriodicSourceChartCopies,
-    PeriodicSourceChartCopyLimits,
+    OriginalPeriodicSurfaceBoundaryFan, OriginalPeriodicSurfaceEndpointUse,
+    OriginalPeriodicSurfaceIncidenceEdge, OriginalPeriodicSurfaceIncidenceLoop,
+    OriginalPeriodicSurfaceIncidenceVertex, OwnedPeriodicSupportIncidence,
+    own_periodic_support_incidence,
 };
 
 pub use span_intersections::{
-    own_periodic_native_chart_corners, OriginalPeriodicNativeChartCorner,
-    OriginalPeriodicNativeCornerVertex, OwnedPeriodicNativeChartCorners,
+    OriginalPeriodicSourceChartCopy, OriginalPeriodicSourceChartWorldPoint,
+    OwnedPeriodicSourceChartCopies, PeriodicSourceChartCopyLimits,
+    own_periodic_source_chart_copies,
 };
 
 pub use span_intersections::{
-    own_periodic_native_chart_shores, OriginalPeriodicNativeShore,
-    OriginalPeriodicNativeShorePoint, OriginalPeriodicNativeShoreRole,
-    OwnedPeriodicNativeChartShores, PeriodicNativeShoreLimits,
+    OriginalPeriodicNativeChartCorner, OriginalPeriodicNativeCornerVertex,
+    OwnedPeriodicNativeChartCorners, own_periodic_native_chart_corners,
 };
 
 pub use span_intersections::{
-    own_periodic_shore_material_samples, OriginalPeriodicShoreMaterialSample,
-    OriginalPeriodicShoreSampleOrigin, OwnedPeriodicShoreMaterialSamples,
-    PeriodicShoreMaterialSampleLimits,
+    OriginalPeriodicNativeShore, OriginalPeriodicNativeShorePoint, OriginalPeriodicNativeShoreRole,
+    OwnedPeriodicNativeChartShores, PeriodicNativeShoreLimits, own_periodic_native_chart_shores,
 };
 
 pub use span_intersections::{
-    own_periodic_shore_material_intervals, OriginalPeriodicShoreContact,
-    OriginalPeriodicShoreContactKind, OwnedPeriodicShoreMaterialIntervals,
-    PeriodicShoreMaterialIntervalLimits,
+    OriginalPeriodicShoreMaterialSample, OriginalPeriodicShoreSampleOrigin,
+    OwnedPeriodicShoreMaterialSamples, PeriodicShoreMaterialSampleLimits,
+    own_periodic_shore_material_samples,
 };
 
 pub use span_intersections::{
-    own_periodic_chart_cycles, OriginalPeriodicChartCycleEdge, OriginalPeriodicChartCycleEdgeKind,
+    OriginalPeriodicShoreContact, OriginalPeriodicShoreContactKind,
+    OwnedPeriodicShoreMaterialIntervals, PeriodicShoreMaterialIntervalLimits,
+    own_periodic_shore_material_intervals,
+};
+
+pub use span_intersections::{
+    OriginalPeriodicChartCycleEdge, OriginalPeriodicChartCycleEdgeKind,
     OriginalPeriodicChartCycleVertex, OriginalPeriodicChartVertexKey, OwnedPeriodicChartCycles,
-    PeriodicChartCycleLimits,
+    PeriodicChartCycleLimits, own_periodic_chart_cycles,
 };
 
 pub use span_intersections::{
-    construct_periodic_chart_winding, own_periodic_chart_winding, OwnedPeriodicChartWinding,
-    PeriodicChartWindingLimits,
+    OwnedPeriodicChartWinding, PeriodicChartWindingLimits, construct_periodic_chart_winding,
+    own_periodic_chart_winding,
 };
 
 pub use span_intersections::{
-    own_periodic_chart_cycle_sides, OriginalPeriodicChartCycleSides, OwnedPeriodicChartCycleSides,
-    PeriodicChartCycleOrientation, PeriodicChartCycleSideLimits,
+    OriginalPeriodicChartCycleSides, OwnedPeriodicChartCycleSides, PeriodicChartCycleOrientation,
+    PeriodicChartCycleSideLimits, own_periodic_chart_cycle_sides,
 };
 
 pub use span_intersections::{
-    own_periodic_chart_strict_patches, OriginalPeriodicChartStrictPatch,
-    OwnedPeriodicChartStrictPatches, PeriodicChartStrictPatchLimits,
+    OriginalPeriodicChartStrictPatch, OwnedPeriodicChartStrictPatches,
+    PeriodicChartStrictPatchLimits, own_periodic_chart_strict_patches,
 };
 
 pub use span_intersections::{
-    own_periodic_chart_boundary_loops, OriginalPeriodicChartBoundaryLoop,
-    OriginalPeriodicChartLoopContact, OwnedPeriodicChartBoundaryLoops,
-    PeriodicChartBoundaryLoopLimits,
+    OriginalPeriodicChartBoundaryLoop, OriginalPeriodicChartLoopContact,
+    OwnedPeriodicChartBoundaryLoops, PeriodicChartBoundaryLoopLimits,
+    own_periodic_chart_boundary_loops,
 };
 
-pub use span_intersections::{own_periodic_chart_loop_winding, OwnedPeriodicChartLoopWinding};
+pub use span_intersections::{OwnedPeriodicChartLoopWinding, own_periodic_chart_loop_winding};
 
 pub use span_intersections::{
-    own_periodic_chart_fan_patches, OwnedPeriodicChartFanPatches, PeriodicChartFanPatchLimits,
+    OwnedPeriodicChartFanPatches, PeriodicChartFanPatchLimits, own_periodic_chart_fan_patches,
 };
 
 pub use span_intersections::{
-    own_periodic_sewn_faces, sew_periodic_source_face, OriginalPeriodicSewnCoedge, OriginalPeriodicSewnEdge,
-    OriginalPeriodicSewnFace, OriginalPeriodicSewnVertex, OwnedPeriodicSewnFaces,
-    PeriodicSewnFaceLimits,
+    OriginalPeriodicSewnCoedge, OriginalPeriodicSewnEdge, OriginalPeriodicSewnFace,
+    OriginalPeriodicSewnVertex, OwnedPeriodicSewnFaces, PeriodicSewnFaceLimits,
+    own_periodic_sewn_faces, sew_periodic_source_face,
 };
 
-#[path="profile_certificate/algorithm_source_bits.rs"]
+#[path = "profile_certificate/algorithm_source_bits.rs"]
 mod algorithm_source_bits;
 use algorithm_source_bits::source_bits;
-#[path="profile_certificate/algorithm_pieces.rs"]
+#[path = "profile_certificate/algorithm_pieces.rs"]
 mod algorithm_pieces;
 use algorithm_pieces::pieces;
-#[path="profile_certificate/algorithm_separated.rs"]
+#[path = "profile_certificate/algorithm_separated.rs"]
 mod algorithm_separated;
 use algorithm_separated::separated;
 
 mod algebraic_branches;
-pub use algebraic_branches::{AlgebraicSetDimension,AlgebraicBranchKind,AlgebraicBranchEdge,AlgebraicBranchVertex,AlgebraicBranchComponent,AlgebraicBranchCertificate,VerifiedAlgebraicBranches,certify_algebraic_branches,verify_algebraic_branches};
+pub use algebraic_branches::{
+    AlgebraicBranchCertificate, AlgebraicBranchComponent, AlgebraicBranchEdge, AlgebraicBranchKind,
+    AlgebraicBranchVertex, AlgebraicSetDimension, VerifiedAlgebraicBranches,
+    certify_algebraic_branches, verify_algebraic_branches,
+};
 
 /// Green area of the represented curve. The caller owns closure, Jordan
 /// embedding and orientation authority.

@@ -358,13 +358,12 @@ fn original_root_endpoint_is_retained_under_projective_mapping() {
     let failed = crate::source_seam_tangency::qualify(&oblique, seam_limits()).unwrap();
     assert!(failed.seam.is_none());
     assert_eq!(failed.reason, "source-seam-angular-envelope-oblique");
-    let synchronized_oblique =
-        crate::source_seam_tangency::qualify_with_synchronized_boundaries(
-            &oblique,
-            seam_limits(),
-            100000,
-        )
-        .unwrap();
+    let synchronized_oblique = crate::source_seam_tangency::qualify_with_synchronized_boundaries(
+        &oblique,
+        seam_limits(),
+        100000,
+    )
+    .unwrap();
     assert!(synchronized_oblique.report.seam.is_none());
     assert_eq!(
         synchronized_oblique.report.reason,

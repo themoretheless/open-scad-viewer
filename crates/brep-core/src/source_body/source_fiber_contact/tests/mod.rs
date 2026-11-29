@@ -1,6 +1,8 @@
 use super::*;
 use crate::{
-    source_contour_proposal::{RegionAddress, RegionBudget, RegionSource, RegionTarget, qualify_original_region},
+    source_contour_proposal::{
+        RegionAddress, RegionBudget, RegionSource, RegionTarget, qualify_original_region,
+    },
     source_shell_incidence::{self, Pair},
     trimmed_face_recipe::{Boundary, Limits},
 };
@@ -14,11 +16,7 @@ fn arc(z: f64, swapped: bool, uv: bool) -> Curve {
             .iter()
             .map(|p| {
                 let [x, y] = if swapped { [p[1], p[0]] } else { *p };
-                if uv {
-                    vec![x, y]
-                } else {
-                    vec![x, y, z]
-                }
+                if uv { vec![x, y] } else { vec![x, y, z] }
             })
             .collect(),
         weights: vec![1., 0.5_f64.sqrt(), 1.],
@@ -47,27 +45,71 @@ fn plane(map: impl Fn(f64, f64) -> Vec<f64>) -> Surface {
 }
 #[test]
 fn projective_shell_retains_nonlinear_natural_fiber_ownership() {
-    let (regions,pairs)=wedge_regions(0.5);
-    let report=source_shell_incidence::assemble_regions_projective(&regions,&pairs,&[],&[],&[],100000000,10000).unwrap();
-    let shell=report.shell.expect(report.reason);
-    let mut proven=0;
-    for a in 0..regions.len() {for b in 0..regions.len() {
-        if a==b {continue;}
-        let report=certify_with_linear_chart(&shell,[a,b],10000000,10000,10000,10000).unwrap();
-        if let Some(proof)=report.certificate {
-            assert!(!proof.edges().is_empty());
-            assert_eq!(proof.faces(),[a,b]);proven+=1;
+    let (regions, pairs) = wedge_regions(0.5);
+    let report = source_shell_incidence::assemble_regions_projective(
+        &regions,
+        &pairs,
+        &[],
+        &[],
+        &[],
+        100000000,
+        10000,
+    )
+    .unwrap();
+    let shell = report.shell.expect(report.reason);
+    let mut proven = 0;
+    for a in 0..regions.len() {
+        for b in 0..regions.len() {
+            if a == b {
+                continue;
+            }
+            let report =
+                certify_with_linear_chart(&shell, [a, b], 10000000, 10000, 10000, 10000).unwrap();
+            if let Some(proof) = report.certificate {
+                assert!(!proof.edges().is_empty());
+                assert_eq!(proof.faces(), [a, b]);
+                proven += 1;
+            }
         }
-    }}
-    assert!(proven>=2,"Only {proven} original fiber contacts qualified");
-    let contacts=crate::source_face_contacts::inspect_shell_with_projective_fibers(&shell,1e-8,
-        crate::face_contacts::Limits{pairs:100,cells:1000,domain_cells:10000,cells_per_pair:100,domain_cells_per_pair:1000},
-        10000000,10000,10000,10000).unwrap();
-    assert_eq!(contacts.pairs.len(),regions.len()*(regions.len()-1)/2);
-    assert!(contacts.pairs.iter().any(|p|p.fiber.is_some()));
-    assert!(contacts.exact_work<=10000000 && contacts.spans<=10000 && contacts.driver_cells<=10000 && contacts.linear_cells<=10000);
+    }
+    assert!(
+        proven >= 2,
+        "Only {proven} original fiber contacts qualified"
+    );
+    let contacts = crate::source_face_contacts::inspect_shell_with_projective_fibers(
+        &shell,
+        1e-8,
+        crate::face_contacts::Limits {
+            pairs: 100,
+            cells: 1000,
+            domain_cells: 10000,
+            cells_per_pair: 100,
+            domain_cells_per_pair: 1000,
+        },
+        10000000,
+        10000,
+        10000,
+        10000,
+    )
+    .unwrap();
+    assert_eq!(
+        contacts.pairs.len(),
+        regions.len() * (regions.len() - 1) / 2
+    );
+    assert!(contacts.pairs.iter().any(|p| p.fiber.is_some()));
+    assert!(
+        contacts.exact_work <= 10000000
+            && contacts.spans <= 10000
+            && contacts.driver_cells <= 10000
+            && contacts.linear_cells <= 10000
+    );
 
-    assert!(certify(&shell,[0,2],1,1,1).unwrap().certificate.is_none());
+    assert!(
+        certify(&shell, [0, 2], 1, 1, 1)
+            .unwrap()
+            .certificate
+            .is_none()
+    );
 }
 fn wedge() -> Shell {
     let (regions, pairs) = wedge_regions(0.5_f64.sqrt());
@@ -209,11 +251,7 @@ fn curved_strip() -> (Vec<SourceRegion>, Vec<Pair>) {
                             u as f64
                         };
                         let z = if side {
-                            if inner {
-                                1. - u as f64
-                            } else {
-                                u as f64
-                            }
+                            if inner { 1. - u as f64 } else { u as f64 }
                         } else {
                             usize::from(top) as f64
                         };
@@ -407,22 +445,22 @@ fn root_partitioned_curved_rim_keeps_exact_original_definitions_and_ownership() 
     );
     let c = r.certificate.unwrap();
     assert_eq!(c.edges().len(), 2);
-    for edge in c.edges() { crate::source_edge_restriction::assert_replay(edge); }
+    for edge in c.edges() {
+        crate::source_edge_restriction::assert_replay(edge);
+    }
     assert!(c.edges().iter().all(|e| e.world() == &original));
-    assert!(c
-        .edges()
-        .iter()
-        .all(|e| e
+    assert!(
+        c.edges().iter().all(|e| e
             .uses()
             .iter()
             .any(|f| f.endpoints().iter().any(|x| matches!(
                 x,
                 crate::source_boundary_fragment::Endpoint::Crossing { .. }
-            )))));
+            ))))
+    );
     assert_eq!(c.fiber().boundary(), (0, true));
     assert!(r.linear_cells > 0);
-    let limited =
-        certify_with_linear_chart(&shell, [0, 2], 100_000_000, 1000, 10000, 1).unwrap();
+    let limited = certify_with_linear_chart(&shell, [0, 2], 100_000_000, 1000, 10000, 1).unwrap();
     assert!(limited.certificate.is_none());
     assert!(limited.linear_cells <= 1);
     let mut damaged = original.clone();
@@ -652,12 +690,22 @@ fn mixed_wedge(exact_candidates: bool) {
     let fragment = &regions[a.face].loops()[a.wire][a.edge];
     let cut = Curve::from_polyline(if exact_candidates {
         vec![vec![0.609375, 1.], vec![0.609375, 0.]]
-    } else { vec![vec![0.609375, 1.25], vec![0.609375, -0.25]] }).unwrap();
+    } else {
+        vec![vec![0.609375, 1.25], vec![0.609375, -0.25]]
+    })
+    .unwrap();
     let point = crate::source_contact_point::qualify(
         fragment.surface(),
         fragment.curve(),
         &cut,
-        [[0.6, 0.65], if exact_candidates {[0.12,0.16]} else {[0.24,0.28]}],
+        [
+            [0.6, 0.65],
+            if exact_candidates {
+                [0.12, 0.16]
+            } else {
+                [0.24, 0.28]
+            },
+        ],
         10000,
     )
     .unwrap();
@@ -669,12 +717,16 @@ fn mixed_wedge(exact_candidates: bool) {
     displaced[b.face] = displaced[b.face]
         .split_boundary_parameter(b.wire, b.edge, 0.375 + 1e-12)
         .unwrap();
-    assert!(regions[b.face]
-        .split_boundary_parameter(b.wire, b.edge, 0.)
-        .is_err());
-    assert!(regions[b.face]
-        .split_boundary_parameter(b.wire, b.edge, 1.)
-        .is_err());
+    assert!(
+        regions[b.face]
+            .split_boundary_parameter(b.wire, b.edge, 0.)
+            .is_err()
+    );
+    assert!(
+        regions[b.face]
+            .split_boundary_parameter(b.wire, b.edge, 1.)
+            .is_err()
+    );
     regions[b.face] = regions[b.face]
         .split_boundary_parameter(b.wire, b.edge, 0.375)
         .unwrap();
@@ -738,27 +790,84 @@ fn mixed_wedge(exact_candidates: bool) {
     let mut shell = r.shell.unwrap();
     if exact_candidates {
         let witnesses = [
-            source_shell_incidence::RootCandidates { pair: first,
-                candidates: [[None,Some([0.625,0.140625])],[None,None]] },
-            source_shell_incidence::RootCandidates { pair: first+1,
-                candidates: [[Some([0.625,0.140625]),None],[None,None]] },
+            source_shell_incidence::RootCandidates {
+                pair: first,
+                candidates: [[None, Some([0.625, 0.140625])], [None, None]],
+            },
+            source_shell_incidence::RootCandidates {
+                pair: first + 1,
+                candidates: [[Some([0.625, 0.140625]), None], [None, None]],
+            },
         ];
-        let admitted=source_shell_incidence::assemble_regions_with_endpoint_inputs(
-            &regions,&pairs,&[],&[],&witnesses,100_000_000,0).unwrap();
-        assert!(admitted.shell.is_some(), "{} {:?}", admitted.reason, admitted.uncertain_pair);
-        shell=admitted.shell.unwrap();
+        let admitted = source_shell_incidence::assemble_regions_with_endpoint_inputs(
+            &regions,
+            &pairs,
+            &[],
+            &[],
+            &witnesses,
+            100_000_000,
+            0,
+        )
+        .unwrap();
+        assert!(
+            admitted.shell.is_some(),
+            "{} {:?}",
+            admitted.reason,
+            admitted.uncertain_pair
+        );
+        shell = admitted.shell.unwrap();
         let duplicate = [
-            source_shell_incidence::RootCandidates {pair:first,candidates:witnesses[0].candidates},
-            source_shell_incidence::RootCandidates {pair:first,candidates:witnesses[0].candidates},
+            source_shell_incidence::RootCandidates {
+                pair: first,
+                candidates: witnesses[0].candidates,
+            },
+            source_shell_incidence::RootCandidates {
+                pair: first,
+                candidates: witnesses[0].candidates,
+            },
         ];
-        assert!(source_shell_incidence::assemble_regions_with_endpoint_inputs(
-            &regions,&pairs,&[],&[],&duplicate,100_000_000,0).is_err());
+        assert!(
+            source_shell_incidence::assemble_regions_with_endpoint_inputs(
+                &regions,
+                &pairs,
+                &[],
+                &[],
+                &duplicate,
+                100_000_000,
+                0
+            )
+            .is_err()
+        );
         let invalid = [source_shell_incidence::RootCandidates {
-            pair:pairs.len(), candidates:witnesses[0].candidates}];
-        assert!(source_shell_incidence::assemble_regions_with_endpoint_inputs(
-            &regions,&pairs,&[],&[],&invalid,100_000_000,0).is_err());
-        assert!(source_shell_incidence::assemble_regions_with_endpoint_inputs(
-            &displaced,&pairs,&[],&[],&witnesses,100_000_000,0).unwrap().shell.is_none());
+            pair: pairs.len(),
+            candidates: witnesses[0].candidates,
+        }];
+        assert!(
+            source_shell_incidence::assemble_regions_with_endpoint_inputs(
+                &regions,
+                &pairs,
+                &[],
+                &[],
+                &invalid,
+                100_000_000,
+                0
+            )
+            .is_err()
+        );
+        assert!(
+            source_shell_incidence::assemble_regions_with_endpoint_inputs(
+                &displaced,
+                &pairs,
+                &[],
+                &[],
+                &witnesses,
+                100_000_000,
+                0
+            )
+            .unwrap()
+            .shell
+            .is_none()
+        );
     }
     let common = shell
         .edges()
@@ -792,16 +901,18 @@ fn mixed_wedge(exact_candidates: bool) {
     .unwrap();
     assert!(audit.all_pairs_qualified);
     assert_eq!(audit.pairs.len(), 10);
-    assert!(source_shell_incidence::assemble_regions_with_root_planes(
-        &displaced,
-        &pairs,
-        &specs,
-        100_000_000,
-        10000
-    )
-    .unwrap()
-    .shell
-    .is_none());
+    assert!(
+        source_shell_incidence::assemble_regions_with_root_planes(
+            &displaced,
+            &pairs,
+            &specs,
+            100_000_000,
+            10000
+        )
+        .unwrap()
+        .shell
+        .is_none()
+    );
 }
 #[test]
 fn nonplanar_rational_rim_has_exact_pair_ownership_with_fresh_oblique_chart() {
@@ -998,11 +1109,29 @@ fn root_clipped_curved_wedge_closes_with_new_planar_cap() {
         let (start, end, driver) = cut_edges[face];
         let r = crate::source_contour_proposal::qualify_linear_region(
             &context,
-            RegionSource { surface: original[face].loops()[0][0].surface(), wires: &[wires[face].clone()], contact: &contacts[face], address: RegionAddress { loop_index: 0, start_edge: start, end_edge: end } },
+            RegionSource {
+                surface: original[face].loops()[0][0].surface(),
+                wires: &[wires[face].clone()],
+                contact: &contacts[face],
+                address: RegionAddress {
+                    loop_index: 0,
+                    start_edge: start,
+                    end_edge: end,
+                },
+            },
             1e-8,
             limits,
-            RegionTarget { width: [1e-8; 2], driver_axis: driver },
-            RegionBudget { cells: 10000, point_checks: 32, mapping_cells: 10000, driver_cells: 10000, membership_cells: 10000 },
+            RegionTarget {
+                width: [1e-8; 2],
+                driver_axis: driver,
+            },
+            RegionBudget {
+                cells: 10000,
+                point_checks: 32,
+                mapping_cells: 10000,
+                driver_cells: 10000,
+                membership_cells: 10000,
+            },
             10000,
         )
         .unwrap();
@@ -1212,12 +1341,14 @@ fn root_clipped_curved_wedge_closes_with_new_planar_cap() {
     let shell = r.shell.unwrap();
     assert_eq!(shell.faces().len(), 6);
     assert_eq!(shell.edges().len(), 12);
-    assert!(shell
-        .edges()
-        .iter()
-        .flat_map(|e| e.uses())
-        .flat_map(|f| f.endpoints())
-        .any(|e| matches!(e, Endpoint::Crossing { .. })));
+    assert!(
+        shell
+            .edges()
+            .iter()
+            .flat_map(|e| e.uses())
+            .flat_map(|f| f.endpoints())
+            .any(|e| matches!(e, Endpoint::Crossing { .. }))
+    );
     assert_eq!(shell.regions().unwrap()[5].loops()[0][0].surface(), &cap);
     let audit = crate::source_face_contacts::inspect_shell_with_boundary_fibers_and_chart_work(
         &shell,
@@ -1243,18 +1374,24 @@ fn root_clipped_curved_wedge_closes_with_new_planar_cap() {
     assert_eq!(contact.faces(), [5, 2]);
     assert_eq!(contact.fiber().coordinate(), (1, 0.625));
     assert_eq!(contact.edges().len(), 1);
-    assert!(crate::source_interior_contact::certify_with_linear_chart(
-        &shell,
-        [5, 2],
-        100_000_000,
-        10000,
-        1,
-        10000
-    )
-    .unwrap()
-    .certificate
-    .is_none());
-    println!("new cap: {} face pairs checked; complete contact qualification = {}; interior side/cap fiber qualified",audit.pairs.len(),audit.all_pairs_qualified);
+    assert!(
+        crate::source_interior_contact::certify_with_linear_chart(
+            &shell,
+            [5, 2],
+            100_000_000,
+            10000,
+            1,
+            10000
+        )
+        .unwrap()
+        .certificate
+        .is_none()
+    );
+    println!(
+        "new cap: {} face pairs checked; complete contact qualification = {}; interior side/cap fiber qualified",
+        audit.pairs.len(),
+        audit.all_pairs_qualified
+    );
     assert!(
         source_shell_incidence::assemble_regions_with_endpoint_inputs(
             &regions,
@@ -1297,17 +1434,54 @@ fn root_clipped_curved_wedge_closes_with_new_planar_cap() {
         .is_none()
     );
 
-    let projective_maps=maps.iter().map(|m|source_shell_incidence::ProjectiveMaps{pair:m.pair,ranges:m.ranges,weights:[[1.,1.];2]}).collect::<Vec<_>>();
-    let projective=source_shell_incidence::assemble_regions_projective(&regions,&pairs,&[],&projective_maps,&witnesses,100000000,10000).unwrap();
-    assert!(projective.shell.is_some(),"{} {:?}",projective.reason,projective.uncertain_pair);
-    let projective=projective.shell.unwrap();
-    let mut interior_proofs=0;
+    let projective_maps = maps
+        .iter()
+        .map(|m| source_shell_incidence::ProjectiveMaps {
+            pair: m.pair,
+            ranges: m.ranges,
+            weights: [[1., 1.]; 2],
+        })
+        .collect::<Vec<_>>();
+    let projective = source_shell_incidence::assemble_regions_projective(
+        &regions,
+        &pairs,
+        &[],
+        &projective_maps,
+        &witnesses,
+        100000000,
+        10000,
+    )
+    .unwrap();
+    assert!(
+        projective.shell.is_some(),
+        "{} {:?}",
+        projective.reason,
+        projective.uncertain_pair
+    );
+    let projective = projective.shell.unwrap();
+    let mut interior_proofs = 0;
     for a in 0..regions.len() {
-        if a==5 {continue;}
-        let r=crate::source_interior_contact::certify_with_linear_chart(&projective,[5,a],10000000,10000,10000,10000).unwrap();
-        if let Some(proof)=r.certificate {assert!(!proof.edges().is_empty());interior_proofs+=1;}
+        if a == 5 {
+            continue;
+        }
+        let r = crate::source_interior_contact::certify_with_linear_chart(
+            &projective,
+            [5, a],
+            10000000,
+            10000,
+            10000,
+            10000,
+        )
+        .unwrap();
+        if let Some(proof) = r.certificate {
+            assert!(!proof.edges().is_empty());
+            interior_proofs += 1;
+        }
     }
-    assert!(interior_proofs>0,"New cap must own a qualified original interior contact");
+    assert!(
+        interior_proofs > 0,
+        "New cap must own a qualified original interior contact"
+    );
 
     let geometry_limits = |corners, pair_count| crate::source_shell_geometry::Limits {
         tolerance_uv: 1e-8,
@@ -1365,7 +1539,9 @@ fn root_clipped_curved_wedge_closes_with_new_planar_cap() {
         geometry.shell().regions().unwrap()[5].loops()[0][0].surface(),
         &cap
     );
-    println!("embedded source shell: 8 vertex links, Euler=2, genus=0; all charts and 15 face pairs qualified");
+    println!(
+        "embedded source shell: 8 vertex links, Euler=2, genus=0; all charts and 15 face pairs qualified"
+    );
     let volume_limits = |cells, domain_cells| crate::source_volume::Limits {
         axis: 2,
         origin: 0.,
@@ -1387,7 +1563,7 @@ fn root_clipped_curved_wedge_closes_with_new_planar_cap() {
     // enclosure can now be complete while refinement remains unqualified.
     assert_eq!(stopped.reason, "source-volume-work-limit");
     assert_eq!(stopped.cells, 5);
-    let bounds=stopped.signed_bounds.unwrap();
+    let bounds = stopped.signed_bounds.unwrap();
     assert!(bounds[0] <= 0. && bounds[1] >= 0.);
     assert!(stopped.uncertain_face.is_some());
     let no_domain_geometry =
@@ -1471,12 +1647,13 @@ fn rational_wedge_has_certified_source_volume_and_keeps_authored_weights() {
     let reference = std::f64::consts::PI / 4.;
     assert!(bounds[0] <= reference && reference <= bounds[1]);
     assert!(body.reverse_orientation());
-    assert!(body
-        .geometry()
-        .shell()
-        .edges()
-        .iter()
-        .any(|e| e.world().weights.contains(&0.5_f64.sqrt())));
+    assert!(
+        body.geometry()
+            .shell()
+            .edges()
+            .iter()
+            .any(|e| e.world().weights.contains(&0.5_f64.sqrt()))
+    );
 }
 
 #[test]

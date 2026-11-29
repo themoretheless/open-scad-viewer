@@ -73,7 +73,12 @@ pub(super) struct Span {
     pub(super) loop_id: usize,
 }
 impl Span {
-    pub(super) fn from_curve(source: Curve, loop_id: usize, epsilon: f64, origin: Point) -> Result<Self> {
+    pub(super) fn from_curve(
+        source: Curve,
+        loop_id: usize,
+        epsilon: f64,
+        origin: Point,
+    ) -> Result<Self> {
         let mut curve = source.clone();
         for p in &mut curve.control_points {
             p[0] -= origin[0];

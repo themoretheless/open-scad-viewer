@@ -223,9 +223,15 @@ fn main() {
             "expected incompatible source tangent planes"
         );
         let lower = brep_core::region_replacement::cap_normal_path_lower_mm(
-            [0,1].map(|i| {let (s, uv, sides) = &corner_samples[i]; (s, *uv, *sides)}), 10.,
-        ).unwrap().unwrap();
-        assert!(lower > 0.1414 && lower <= 2_f64.sqrt()/10.);
+            [0, 1].map(|i| {
+                let (s, uv, sides) = &corner_samples[i];
+                (s, *uv, *sides)
+            }),
+            10.,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(lower > 0.1414 && lower <= 2_f64.sqrt() / 10.);
         ends.push(value_codec::json!({"joinXmm":station,"endXmm":station+length,
             "normalRotationPathLowerMm":lower,"closingVertexAbsNormalDotUpper":abs_dot_upper,"sourceContacts":contacts,"endWidthMm":end_width,"curvatureUpperPerMm":curvature,
             "joinPositionUpperMm":seam.positions.upper,"joinG2WithinTolerance":true,"surface":panel}));

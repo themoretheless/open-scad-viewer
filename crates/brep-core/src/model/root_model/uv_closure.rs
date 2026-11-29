@@ -59,7 +59,9 @@ pub fn qualify_root_uv_joint_period_delta(
             {
                 let a = triple.phase();
                 let b = plain.phase();
-                return Ok(std::array::from_fn(|axis| sign * (a[2 * ts + axis] - b[2 * ps + axis])));
+                return Ok(std::array::from_fn(|axis| {
+                    sign * (a[2 * ts + axis] - b[2 * ps + axis])
+                }));
             }
         }
     }

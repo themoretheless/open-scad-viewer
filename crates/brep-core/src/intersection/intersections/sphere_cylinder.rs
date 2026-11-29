@@ -286,4 +286,3 @@ pub fn recognize_cylinder(model: &Model) -> Result<Option<CanonicalCylinder>> {
         caps: cap_ids,
     }))
 }
-

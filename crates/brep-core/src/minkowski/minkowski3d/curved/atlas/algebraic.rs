@@ -1,7 +1,7 @@
 //! Source-bound algebraic boundary events. No root midpoint is a parameter.
 //! These certificates do not construct rational control nets at irrational cuts.
 use super::*;
-use crate::profile_certificate::{atlas_roots as roots, ExactPolynomial, ExactRatio};
+use crate::profile_certificate::{ExactPolynomial, ExactRatio, atlas_roots as roots};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AtlasAlgebraicRoot {
     pub polynomial: ExactPolynomial,

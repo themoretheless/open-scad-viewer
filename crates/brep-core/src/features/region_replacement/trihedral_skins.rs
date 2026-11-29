@@ -55,7 +55,7 @@ pub struct TrihedralStrips {
 fn refused(s: &str) -> Error {
     Error::new("BREP_TRIHEDRAL_SKIN_UNPROVEN", s)
 }
-#[path="trihedral_skins/trim_hull_separation.rs"]
+#[path = "trihedral_skins/trim_hull_separation.rs"]
 mod trim_hull_separation;
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3).map(|k| a[k] * b[k]).sum()
@@ -200,7 +200,14 @@ pub fn build_trihedral_strips(
     corner: TrihedralCorner<'_>,
     limits: StripLimits,
 ) -> Result<TrihedralStrips> {
-    let TrihedralCorner { source, shell, vertex, requested, runout_mm, span_mm } = corner;
+    let TrihedralCorner {
+        source,
+        shell,
+        vertex,
+        requested,
+        runout_mm,
+        span_mm,
+    } = corner;
     build_strips(
         TrihedralCorner {
             source,
@@ -221,7 +228,14 @@ pub fn build_trihedral_strips_with_profile(
     limits: StripLimits,
     handle_fraction: f64,
 ) -> Result<TrihedralStrips> {
-    let TrihedralCorner { source, shell, vertex, requested, runout_mm, span_mm } = corner;
+    let TrihedralCorner {
+        source,
+        shell,
+        vertex,
+        requested,
+        runout_mm,
+        span_mm,
+    } = corner;
     build_strips(
         TrihedralCorner {
             source,
@@ -239,10 +253,17 @@ pub fn build_trihedral_strips_with_profile(
 /// injectivity and G2 gates apply. This alone does not qualify a closed solid.
 pub fn build_trihedral_strips_with_bounded_profile(
     corner: TrihedralCorner<'_>,
-    limits:StripLimits,
-    maximum:f64,
+    limits: StripLimits,
+    maximum: f64,
 ) -> Result<TrihedralStrips> {
-    let TrihedralCorner { source, shell, vertex, requested, runout_mm, span_mm } = corner;
+    let TrihedralCorner {
+        source,
+        shell,
+        vertex,
+        requested,
+        runout_mm,
+        span_mm,
+    } = corner;
     build_strips(
         TrihedralCorner {
             source,
@@ -259,10 +280,17 @@ pub fn build_trihedral_strips_with_bounded_profile(
 /// Matched-jet profile proposal; no whole-body authority is inherited.
 pub fn build_trihedral_strips_with_matched_profile(
     corner: TrihedralCorner<'_>,
-    limits:StripLimits,
-    maximum:f64,
+    limits: StripLimits,
+    maximum: f64,
 ) -> Result<TrihedralStrips> {
-    let TrihedralCorner { source, shell, vertex, requested, runout_mm, span_mm } = corner;
+    let TrihedralCorner {
+        source,
+        shell,
+        vertex,
+        requested,
+        runout_mm,
+        span_mm,
+    } = corner;
     build_strips(
         TrihedralCorner {
             source,
@@ -279,10 +307,17 @@ pub fn build_trihedral_strips_with_matched_profile(
 /// Single-span quartic proposal; no body certificate is inherited.
 pub fn build_trihedral_strips_with_quartic_profile(
     corner: TrihedralCorner<'_>,
-    limits:StripLimits,
-    maximum:f64,
+    limits: StripLimits,
+    maximum: f64,
 ) -> Result<TrihedralStrips> {
-    let TrihedralCorner { source, shell, vertex, requested, runout_mm, span_mm } = corner;
+    let TrihedralCorner {
+        source,
+        shell,
+        vertex,
+        requested,
+        runout_mm,
+        span_mm,
+    } = corner;
     build_strips(
         TrihedralCorner {
             source,
@@ -301,7 +336,14 @@ fn build_strips(
     limits: StripLimits,
     handle: Option<fillet_contact::PlanarProfile>,
 ) -> Result<TrihedralStrips> {
-    let TrihedralCorner { source, shell, vertex, requested, runout_mm, span_mm } = corner;
+    let TrihedralCorner {
+        source,
+        shell,
+        vertex,
+        requested,
+        runout_mm,
+        span_mm,
+    } = corner;
     if !span_mm.is_finite()
         || span_mm <= 0.
         || limits.tolerances.iter().any(|v| !v.is_finite() || *v <= 0.)
@@ -393,18 +435,26 @@ fn build_strips(
             sides[k] = side.signum();
         }
         let build = |surfaces, radius, options, tolerance, cells, exact| match handle {
-            Some(fillet_contact::PlanarProfile::Handles(fraction)) => fillet_contact::build_planar_g2_profile(
-                surfaces, radius, fraction, options, tolerance, cells, exact,
-            ),
-            Some(fillet_contact::PlanarProfile::Bounded(maximum)) => fillet_contact::build_bounded_planar_g2_profile(
-                surfaces,radius,maximum,options,tolerance,cells,exact,
-            ),
-            Some(fillet_contact::PlanarProfile::Matched(maximum)) => fillet_contact::build_matched_planar_g2_profile(
-                surfaces,radius,maximum,options,tolerance,cells,exact,
-            ),
-            Some(fillet_contact::PlanarProfile::Quartic(maximum)) => fillet_contact::build_quartic_planar_g2_profile(
-                surfaces,radius,maximum,options,tolerance,cells,exact,
-            ),
+            Some(fillet_contact::PlanarProfile::Handles(fraction)) => {
+                fillet_contact::build_planar_g2_profile(
+                    surfaces, radius, fraction, options, tolerance, cells, exact,
+                )
+            }
+            Some(fillet_contact::PlanarProfile::Bounded(maximum)) => {
+                fillet_contact::build_bounded_planar_g2_profile(
+                    surfaces, radius, maximum, options, tolerance, cells, exact,
+                )
+            }
+            Some(fillet_contact::PlanarProfile::Matched(maximum)) => {
+                fillet_contact::build_matched_planar_g2_profile(
+                    surfaces, radius, maximum, options, tolerance, cells, exact,
+                )
+            }
+            Some(fillet_contact::PlanarProfile::Quartic(maximum)) => {
+                fillet_contact::build_quartic_planar_g2_profile(
+                    surfaces, radius, maximum, options, tolerance, cells, exact,
+                )
+            }
             None => fillet_contact::build_g2(surfaces, radius, options, tolerance, cells, exact),
         };
         let built = build(
@@ -511,8 +561,17 @@ fn build_strips(
                 .find(|c| c.edge == e)
                 .ok_or_else(|| refused("Missing saved contact use"))?;
             let proof = surface_g2_pcurves::inspect_owned(
-                surface_g2_pcurves::PcurveSeam { curve, pcurves: [&restricted[k].contact.support_pcurve, &coedge.pcurve], surfaces: [surfaces[k], saved], reversed: [false, coedge.reversed] },
-                surface_g2_pcurves::G2PcurveTolerance { position: limits.tolerances[0], normal: limits.tolerances[1], curvature: limits.tolerances[2] },
+                surface_g2_pcurves::PcurveSeam {
+                    curve,
+                    pcurves: [&restricted[k].contact.support_pcurve, &coedge.pcurve],
+                    surfaces: [surfaces[k], saved],
+                    reversed: [false, coedge.reversed],
+                },
+                surface_g2_pcurves::G2PcurveTolerance {
+                    position: limits.tolerances[0],
+                    normal: limits.tolerances[1],
+                    curvature: limits.tolerances[2],
+                },
                 work.cells()?,
                 work.exact()?,
             )?;
@@ -525,7 +584,13 @@ fn build_strips(
                 || proof.report.geometric.decision != Decision::WithinTolerance
                 || !proof.report.geometric.regularity_proven
             {
-                return Err(refused(&format!("Actual saved contact G2 remains unproven: positions={}, decision={:?}, regular={}, cells={}",proof.report.positions.proven,proof.report.geometric.decision,proof.report.geometric.regularity_proven,proof.report.geometric.cells)));
+                return Err(refused(&format!(
+                    "Actual saved contact G2 remains unproven: positions={}, decision={:?}, regular={}, cells={}",
+                    proof.report.positions.proven,
+                    proof.report.geometric.decision,
+                    proof.report.geometric.regularity_proven,
+                    proof.report.geometric.cells
+                )));
             }
             let pcurve = if coedge.reversed {
                 coedge.pcurve.reverse()?
@@ -614,11 +679,25 @@ fn build_strips(
             if remaining < 2 {
                 return Err(refused("Mutual separation work exhausted"));
             }
-            let pair_budget=(remaining/2).min(1024).max(1);
-            let hull=if matches!(handle,Some(fillet_contact::PlanarProfile::Bounded(_) | fillet_contact::PlanarProfile::Matched(_) | fillet_contact::PlanarProfile::Quartic(_))) {
-                trim_hull_separation::inspect(&strips[a].patch.model,&strips[b].patch.model,pair_budget.saturating_sub(1),limits.tolerance_uv)?
-            } else {None};
-            let hull_cells=hull.map_or(0,|x|x.1);
+            let pair_budget = (remaining / 2).min(1024).max(1);
+            let hull = if matches!(
+                handle,
+                Some(
+                    fillet_contact::PlanarProfile::Bounded(_)
+                        | fillet_contact::PlanarProfile::Matched(_)
+                        | fillet_contact::PlanarProfile::Quartic(_)
+                )
+            ) {
+                trim_hull_separation::inspect(
+                    &strips[a].patch.model,
+                    &strips[b].patch.model,
+                    pair_budget.saturating_sub(1),
+                    limits.tolerance_uv,
+                )?
+            } else {
+                None
+            };
+            let hull_cells = hull.map_or(0, |x| x.1);
             let mut distance = crate::face_domain::distance_between_faces(
                 &strips[a].patch.model,
                 0,
@@ -627,18 +706,22 @@ fn build_strips(
                 crate::face_domain::DistanceLimits {
                     tolerance_mm: limits.tolerances[0],
                     tolerance_uv: limits.tolerance_uv,
-                    max_cells: pair_budget-hull_cells,
+                    max_cells: pair_budget - hull_cells,
                     // Initial broad trim queries must leave work for the actual
                     // subdivision cover; this remains inside the shared caller limit.
                     max_domain_cells: (remaining - remaining / 2).min(65536),
                 },
             )?;
-            if let Some((lower,cells))=hull {
-                distance.lower_bound_mm=distance.lower_bound_mm.max(lower);
-                distance.cells+=cells;
-                distance.max_cells=pair_budget;
-                if let Some(upper)=distance.upper_bound_mm {
-                    if lower>upper {return Err(refused("Trim-hull lower distance contradicts the inside witness"));}
+            if let Some((lower, cells)) = hull {
+                distance.lower_bound_mm = distance.lower_bound_mm.max(lower);
+                distance.cells += cells;
+                distance.max_cells = pair_budget;
+                if let Some(upper) = distance.upper_bound_mm {
+                    if lower > upper {
+                        return Err(refused(
+                            "Trim-hull lower distance contradicts the inside witness",
+                        ));
+                    }
                 }
             }
             work.charge(distance.cells + distance.domain_cells, 0)?;

@@ -1,10 +1,10 @@
 //! source profile body operations: face.
 use super::*;
 impl<'i, 'f, 'a, 's, 'p, 'b> TransitionPatchIncidence<'i, 'f, 'a, 's, 'p, 'b> {
-pub fn face(&self) -> &TransitionFace<'_, '_, '_, '_> {
+    pub fn face(&self) -> &TransitionFace<'_, '_, '_, '_> {
         self.rails.face()
     }
-/// Fresh admission of the four outer rail portions against their neighbor
+    /// Fresh admission of the four outer rail portions against their neighbor
     /// contour fragments. Selected geometry retains exact preserved rails.
     pub fn qualify_outer_edges<'o>(
         &'o self,
@@ -91,10 +91,10 @@ pub fn face(&self) -> &TransitionFace<'_, '_, '_, '_> {
         out.reason = "profile-four-outer-edges-qualified";
         Ok(out)
     }
-pub fn rails(&self) -> &TransitionRailIncidence<'_, '_, '_, '_, '_> {
+    pub fn rails(&self) -> &TransitionRailIncidence<'_, '_, '_, '_, '_> {
         self.rails
     }
-pub fn retained(&self) -> &[Vec<crate::source_boundary_fragment::Fragment>; 2] {
+    pub fn retained(&self) -> &[Vec<crate::source_boundary_fragment::Fragment>; 2] {
         &self.retained
     }
 }

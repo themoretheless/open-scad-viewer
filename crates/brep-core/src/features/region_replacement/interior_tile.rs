@@ -105,14 +105,7 @@ pub fn propose_interior_tile(
     tolerances: [f64; 3],
     limits: InteriorTileLimits,
 ) -> Result<InteriorTileProposal> {
-    build_tile(
-        source,
-        tile,
-        tolerance_uv,
-        tolerances,
-        limits,
-        false,
-    )
+    build_tile(source, tile, tolerance_uv, tolerances, limits, false)
 }
 /// Distribute a lift over all interior poles while retaining three boundary
 /// layers. Return a closed G2 tile only when its ENTIRE trimmed curvature
@@ -135,14 +128,7 @@ pub fn propose_curvature_limited_tile(
             && (1..=1000000).contains(&curvature_limits.shape_cells),
         "Invalid curvature maximum",
     )?;
-    let out = build_tile(
-        source,
-        tile,
-        tolerance_uv,
-        tolerances,
-        limits,
-        true,
-    )?;
+    let out = build_tile(source, tile, tolerance_uv, tolerances, limits, true)?;
     let curvature = crate::face_curvature::inspect(
         &out.model,
         out.tile_face,
@@ -291,8 +277,17 @@ fn build_tile(
             proof.owned.report
         } else {
             nurbs_core::surface_g2_pcurves::inspect(
-                nurbs_core::surface_g2_pcurves::PcurveSeam { curve: &curves[i], pcurves: [&pcs[i], &pcs[i]], surfaces: [s, &tile], reversed: [false, false] },
-                nurbs_core::surface_g2_pcurves::G2PcurveTolerance { position: tolerances[0], normal: tolerances[1], curvature: tolerances[2] },
+                nurbs_core::surface_g2_pcurves::PcurveSeam {
+                    curve: &curves[i],
+                    pcurves: [&pcs[i], &pcs[i]],
+                    surfaces: [s, &tile],
+                    reversed: [false, false],
+                },
+                nurbs_core::surface_g2_pcurves::G2PcurveTolerance {
+                    position: tolerances[0],
+                    normal: tolerances[1],
+                    curvature: tolerances[2],
+                },
                 limits.seam_cells.saturating_sub(cells),
                 limits.exact_work.saturating_sub(exact),
             )?

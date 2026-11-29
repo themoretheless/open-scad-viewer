@@ -215,28 +215,42 @@ fn partial_overlap_endpoints_keep_original_natural_parameters_and_reverse_clock(
     assert_eq!(ends.len(), 1);
     for (i, n) in ends[0].1.iter().enumerate() {
         let decode = |q: &p::ExactRatio| Q::new(q[0].parse().unwrap(), q[1].parse().unwrap());
-        let mid = (decode(&n.exact.isolating_interval[0]) + decode(&n.exact.isolating_interval[1])) / Q::from_integer(2.into());
+        let mid = (decode(&n.exact.isolating_interval[0]) + decode(&n.exact.isolating_interval[1]))
+            / Q::from_integer(2.into());
         let x = eval(&n.exact.position[0][0], &mid) / eval(&n.exact.position[0][1], &mid);
         assert_eq!(x, Q::from_integer((i + 1).into()));
-        assert_eq!(eval(&n.exact.parameters[0], &mid), Q::new((i + 1).into(), 2.into()));
-        assert_eq!(eval(&n.exact.parameters[1], &mid), Q::new((2 - i).into(), 2.into()));
+        assert_eq!(
+            eval(&n.exact.parameters[0], &mid),
+            Q::new((i + 1).into(), 2.into())
+        );
+        assert_eq!(
+            eval(&n.exact.parameters[1], &mid),
+            Q::new((2 - i).into(), 2.into())
+        );
     }
     assert!(owner.nodes().is_empty());
 }
 
 #[test]
 fn partial_overlap_boundary_keeps_irrational_original_cut() {
-    let a = Curve { degree: 2, knots: vec![2.,2.,2.,6.,6.,6.],
-        control_points: vec![vec![0.,0.],vec![0.,0.],vec![1.,0.]],
-        weights: vec![1.;3], periodic:false };
-    let b = Curve::from_polyline(vec![vec![0.5,0.],vec![1.5,0.]]).unwrap();
-    let owner = own(&a,&b,false);
+    let a = Curve {
+        degree: 2,
+        knots: vec![2., 2., 2., 6., 6., 6.],
+        control_points: vec![vec![0., 0.], vec![0., 0.], vec![1., 0.]],
+        weights: vec![1.; 3],
+        periodic: false,
+    };
+    let b = Curve::from_polyline(vec![vec![0.5, 0.], vec![1.5, 0.]]).unwrap();
+    let owner = own(&a, &b, false);
     let endpoints = owner.overlap_endpoints().unwrap();
-    assert_eq!(endpoints.len(),1);
+    assert_eq!(endpoints.len(), 1);
     let lower = &endpoints[0].1[0];
-    assert_ne!(lower.exact.isolating_interval[0],lower.exact.isolating_interval[1]);
-    assert!(lower.exact.parameters[0].len()>1);
-    assert_eq!(owner.sources()[0].control_points,a.control_points);
-    assert_eq!(lower.source_cells,[0,0]);
-    assert_eq!(lower.pair,endpoints[0].0);
+    assert_ne!(
+        lower.exact.isolating_interval[0],
+        lower.exact.isolating_interval[1]
+    );
+    assert!(lower.exact.parameters[0].len() > 1);
+    assert_eq!(owner.sources()[0].control_points, a.control_points);
+    assert_eq!(lower.source_cells, [0, 0]);
+    assert_eq!(lower.pair, endpoints[0].0);
 }

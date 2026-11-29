@@ -2,7 +2,7 @@
 //! cavity without inventing caps along an unproved intersection.
 use super::*;
 mod supports;
-use crate::profile_certificate::{atlas_roots as roots, ExactRatio};
+use crate::profile_certificate::{ExactRatio, atlas_roots as roots};
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnclosedDifferenceCertificate {
     pub version: u32,
@@ -123,4 +123,9 @@ pub fn verify_enclosed_difference(
 #[cfg(test)]
 mod tests;
 
-pub(in crate::minkowski::minkowski3d::curved) fn connected_outer_volume(m:&Model,c:&Certificate)->Result<Q>{supports::shell(m,c)}
+pub(in crate::minkowski::minkowski3d::curved) fn connected_outer_volume(
+    m: &Model,
+    c: &Certificate,
+) -> Result<Q> {
+    supports::shell(m, c)
+}

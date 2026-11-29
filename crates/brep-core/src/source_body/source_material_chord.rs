@@ -27,7 +27,7 @@ pub struct Certificate<'a, E = crate::source_shared_edge::SharedEdge> {
     line: [[f64; 3]; 2],
     endpoints: [Endpoint; 2],
 }
-impl<'a,E> Certificate<'a,E> {
+impl<'a, E> Certificate<'a, E> {
     pub fn body(&self) -> &'a Body<E> {
         self.body
     }
@@ -46,7 +46,7 @@ impl<'a,E> Certificate<'a,E> {
     }
 }
 pub struct Report<'a, E = crate::source_shared_edge::SharedEdge> {
-    pub certificate: Option<Certificate<'a,E>>,
+    pub certificate: Option<Certificate<'a, E>>,
     pub boundary: SegmentReport,
     pub normals: [Option<normal_alignment::Report>; 2],
     pub reason: &'static str,
@@ -54,26 +54,26 @@ pub struct Report<'a, E = crate::source_shared_edge::SharedEdge> {
 /// Recompute all evidence. A strict exterior source-chart hull seed and exactly
 /// two isolated transverse roots on an embedded closed Body prove material
 /// between the roots. Both original endpoint rectangles must align with line.
-pub fn qualify<'a,E: crate::source_seam_tangency::Carrier>(
+pub fn qualify<'a, E: crate::source_seam_tangency::Carrier>(
     body: &'a Body<E>,
     origin: [f64; 3],
     direction: [f64; 3],
     tolerance_uv: f64,
     limits: Limits,
-) -> Result<Report<'a,E>> {
+) -> Result<Report<'a, E>> {
     qualify_impl(body, origin, direction, tolerance_uv, limits, None)
 }
 /// Complete outside-seeded crossing parity permits multiple material intervals
 /// separated by cavities. Only an entering/exiting pair in the requested groups
 /// can supply a certificate; every crossing remains in the fresh boundary audit.
-pub fn qualify_between<'a,E: crate::source_seam_tangency::Carrier>(
+pub fn qualify_between<'a, E: crate::source_seam_tangency::Carrier>(
     body: &'a Body<E>,
     groups: [&[usize]; 2],
     origin: [f64; 3],
     direction: [f64; 3],
     tolerance_uv: f64,
     limits: Limits,
-) -> Result<Report<'a,E>> {
+) -> Result<Report<'a, E>> {
     let count = body.geometry().shell().faces().len();
     if groups.iter().any(|g| {
         g.is_empty()
@@ -89,14 +89,14 @@ pub fn qualify_between<'a,E: crate::source_seam_tangency::Carrier>(
     }
     qualify_impl(body, origin, direction, tolerance_uv, limits, Some(groups))
 }
-fn qualify_impl<'a,E: crate::source_seam_tangency::Carrier>(
+fn qualify_impl<'a, E: crate::source_seam_tangency::Carrier>(
     body: &'a Body<E>,
     origin: [f64; 3],
     direction: [f64; 3],
     tolerance_uv: f64,
     limits: Limits,
     groups: Option<[&[usize]; 2]>,
-) -> Result<Report<'a,E>> {
+) -> Result<Report<'a, E>> {
     if !(1..=100000).contains(&limits.normal_spans)
         || !limits.max_sine_squared.is_finite()
         || !(0. ..1.).contains(&limits.max_sine_squared)

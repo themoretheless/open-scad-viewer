@@ -476,6 +476,8 @@ impl<'a> Evaluator<'a> {
         &self,
         nodes: &'a [Statement],
         ctx: &Ctx<'a>,
+        part_spans: &mut Vec<std::ops::Range<usize>>,
+        part_counts: &mut Vec<usize>,
     ) -> EvalResult<Vec<ShapeDescriptor>> {
         self.poll()?;
         let mut output = Vec::new();
@@ -495,7 +497,15 @@ impl<'a> Evaluator<'a> {
                 }
                 Statement::Module(_) | Statement::Function(_) => continue,
                 Statement::Directive(_) => continue,
-                Statement::Call(call) => output.extend(self.eval_prepared_call(call, ctx)?),
+                Statement::Call(call) => {
+                    let shapes = self.eval_prepared_call(call, ctx)?;
+                    let count = shapes.iter().filter(|s| s.dimension == 3 && s.geometry.is_some()).count();
+                    if self.record_geometry && count > 0 {
+                        part_counts.push(count);
+                        part_spans.push(call.viewport_modifiers.first().map_or(call.p, |m| m.start)..call.end);
+                    }
+                    output.extend(shapes);
+                }
             }
             if output.len() > MAX_SHAPES {
                 return Err(self.error(

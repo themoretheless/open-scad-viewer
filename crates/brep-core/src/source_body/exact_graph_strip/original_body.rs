@@ -241,7 +241,9 @@ impl<'a> ShellCloser<'a> {
             return Ok(i);
         }
         let i = self.topology.vertices.len();
-        self.topology.vertices.push(brep_topology::Vertex { point: p });
+        self.topology
+            .vertices
+            .push(brep_topology::Vertex { point: p });
         self.source_vertices.insert(id, i);
         Ok(i)
     }

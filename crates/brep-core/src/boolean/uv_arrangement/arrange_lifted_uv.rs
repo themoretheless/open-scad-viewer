@@ -573,7 +573,9 @@ impl MultiSpanUvArrangement {
     }
 }
 
-pub(super) fn exact_line_trace(curve: &nurbs_core::curve::Curve) -> Result<(TensorAxis, f64, [f64; 2])> {
+pub(super) fn exact_line_trace(
+    curve: &nurbs_core::curve::Curve,
+) -> Result<(TensorAxis, f64, [f64; 2])> {
     curve.validate()?;
     if curve.degree != 1 || curve.control_points.len() != 2 {
         return Err(refuse(

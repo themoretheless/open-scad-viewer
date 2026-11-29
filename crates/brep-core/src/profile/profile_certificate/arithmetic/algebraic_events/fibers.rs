@@ -154,7 +154,11 @@ pub(in crate::profile::profile_certificate) fn isolate_at(
     }
     Err(refused("Algebraic fiber factor budget exhausted"))
 }
-pub(in crate::profile::profile_certificate) fn zero(p: &Poly, f: &Poly, i: &[Q; 2]) -> Result<bool> {
+pub(in crate::profile::profile_certificate) fn zero(
+    p: &Poly,
+    f: &Poly,
+    i: &[Q; 2],
+) -> Result<bool> {
     zero_at(p, f, i)
 }
 pub(in crate::profile::profile_certificate) fn refine_root(f: &Poly, i: &[Q; 2]) -> Result<[Q; 2]> {

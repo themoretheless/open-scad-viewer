@@ -350,11 +350,9 @@ pub fn compile(mut document: J) -> Result<J> {
             "brep_progressive_miter_sweep",
         ]
         .contains(&s(node, "op"))
-        {
-            if let Some(id) = node["orientation_guide"].as_str() {
+            && let Some(id) = node["orientation_guide"].as_str() {
                 refs.push(id);
             }
-        }
         if let Some(target) = node["target_geometry"].as_str() {
             refs.push(target);
         }

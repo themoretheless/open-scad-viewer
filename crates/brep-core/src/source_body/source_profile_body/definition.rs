@@ -1,14 +1,14 @@
 //! source profile body operations: definition.
 use super::*;
 impl<'s, 'p, 'b> TransitionBoundary<'s, 'p, 'b> {
-#[cfg(feature = "codec")]
+    #[cfg(feature = "codec")]
     pub fn definition(&self) -> Result<value_codec::Value> {
         Ok(
             value_codec::json!({"version":1,"kind":"owned-profile-transition-boundary",
             "sides":[self.rooted[0].definition()?,self.rooted[1].definition()?]}),
         )
     }
-/// Recompute both cut roots for one section and bind complementary contours
+    /// Recompute both cut roots for one section and bind complementary contours
     /// to this exact reconstructed transition boundary.
     pub fn replay_section_contours<'a>(
         &'a self,
@@ -70,7 +70,7 @@ impl<'s, 'p, 'b> TransitionBoundary<'s, 'p, 'b> {
         };
         self.propose_section_contours(high, [&pa, &pb], max_fragments)
     }
-/// Bind a terminal/entry section cut to this exact transition's carrier roots.
+    /// Bind a terminal/entry section cut to this exact transition's carrier roots.
     pub fn propose_section_contours<'a>(
         &'a self,
         high: bool,
@@ -114,7 +114,7 @@ impl<'s, 'p, 'b> TransitionBoundary<'s, 'p, 'b> {
         out.reason = "profile-transition-section-contours-bound";
         Ok(out)
     }
-/// Fresh whole-domain injectivity also proves immersion. Authority remains
+    /// Fresh whole-domain injectivity also proves immersion. Authority remains
     /// attached to this boundary and its exact full-Hermite recipe.
     pub fn qualify_face<'a>(
         &'a self,
@@ -125,7 +125,7 @@ impl<'s, 'p, 'b> TransitionBoundary<'s, 'p, 'b> {
     ) -> Result<TransitionFaceReport<'a, 's, 'p, 'b>> {
         self.qualify_face_policy(projection, controls, cells, spans, false)
     }
-/// Fresh full-domain admission with source-rail bounds. A caller's
+    /// Fresh full-domain admission with source-rail bounds. A caller's
     /// diagnostic report cannot create an owned transition face.
     pub fn qualify_face_from_rails<'a>(
         &'a self,
@@ -136,7 +136,7 @@ impl<'s, 'p, 'b> TransitionBoundary<'s, 'p, 'b> {
     ) -> Result<TransitionFaceReport<'a, 's, 'p, 'b>> {
         self.qualify_face_policy(projection, controls, cells, spans, true)
     }
-pub(super) fn qualify_face_policy<'a>(
+    pub(super) fn qualify_face_policy<'a>(
         &'a self,
         projection: [[f64; 3]; 2],
         controls: usize,
@@ -195,7 +195,7 @@ pub(super) fn qualify_face_policy<'a>(
             reason,
         })
     }
-pub fn corners(&self) -> [&crate::source_carrier_point::Point; 4] {
+    pub fn corners(&self) -> [&crate::source_carrier_point::Point; 4] {
         [
             &self.rooted[0].points[0],
             &self.rooted[0].points[1],
@@ -203,10 +203,10 @@ pub fn corners(&self) -> [&crate::source_carrier_point::Point; 4] {
             &self.rooted[1].points[0],
         ]
     }
-pub fn sides(&self) -> [&RootEndedSeam<'_, '_>; 2] {
+    pub fn sides(&self) -> [&RootEndedSeam<'_, '_>; 2] {
         self.rooted
     }
-/// Low rail, terminal section, reversed high rail, reversed entry section.
+    /// Low rail, terminal section, reversed high rail, reversed entry section.
     /// Each segment uses the exact owned profile boundary specialization.
     pub fn enclose_edge(
         &self,

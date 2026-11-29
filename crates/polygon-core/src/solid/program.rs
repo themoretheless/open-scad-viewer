@@ -24,6 +24,8 @@ pub struct ExecutionReport {
     pub resize_diagnostics: Vec<geometry_ops::resize::Diagnostic>,
     pub sweep_warnings: Vec<SweepWarning>,
     pub meshes: Vec<Mesh>,
+    /// Position in the requested root list for each non-empty output mesh.
+    pub output_indices: Vec<usize>,
     pub slice_reductions: Vec<SliceReduction>,
     pub profile_diagnostics: Vec<super::profile_program::Diagnostic>,
 }
@@ -291,7 +293,8 @@ pub fn execute_report(program: &Program, max_retained_triangles: usize) -> Resul
         }
     }
     let mut roots = Vec::with_capacity(program.roots.len());
-    for &id in &program.roots {
+    let mut output_indices = Vec::new();
+    for (index, &id) in program.roots.iter().enumerate() {
         uses[id] -= 1;
         let mesh = if uses[id] == 0 {
             results[id].take().unwrap()
@@ -299,6 +302,7 @@ pub fn execute_report(program: &Program, max_retained_triangles: usize) -> Resul
             results[id].as_ref().unwrap().clone()
         };
         if !mesh.indices.is_empty() {
+            output_indices.push(index);
             roots.push(mesh);
         }
     }
@@ -307,6 +311,7 @@ pub fn execute_report(program: &Program, max_retained_triangles: usize) -> Resul
         resize_diagnostics,
         sweep_warnings,
         meshes: roots,
+        output_indices,
         slice_reductions,
         profile_diagnostics,
     })

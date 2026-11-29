@@ -195,10 +195,22 @@ fn automatic_cap_is_atomic_and_seeds_cannot_authorize_ambiguous_removal() {
     let before = source.clone();
     let cutter = brep_core::cuboid([-1., -1., 0.5], [2., 2., 0.75]).unwrap();
     let requests = [
-        CapSelection { face: 1, remove_uv: [0.5, 0.8] },
-        CapSelection { face: 3, remove_uv: [0.75, 0.95] },
-        CapSelection { face: 4, remove_uv: [0.5, 0.9] },
-        CapSelection { face: 5, remove_uv: [0.25, 0.95] },
+        CapSelection {
+            face: 1,
+            remove_uv: [0.5, 0.8],
+        },
+        CapSelection {
+            face: 3,
+            remove_uv: [0.75, 0.95],
+        },
+        CapSelection {
+            face: 4,
+            remove_uv: [0.5, 0.9],
+        },
+        CapSelection {
+            face: 5,
+            remove_uv: [0.25, 0.95],
+        },
     ];
     let run = |seeds: &[CapSelection], uncut: &[usize], budget| {
         trim_ruled_and_cap(
@@ -217,7 +229,10 @@ fn automatic_cap_is_atomic_and_seeds_cannot_authorize_ambiguous_removal() {
     let out = run(&requests, &[], 100000).unwrap();
     assert_eq!(out.cap.replacement.model.faces.len(), 7);
     assert!(out.cap.replacement.trims.all_valid);
-    assert_eq!(out.cap.replacement.closure.closure.status, watertight::Closure::WithinTolerance);
+    assert_eq!(
+        out.cap.replacement.closure.closure.status,
+        watertight::Closure::WithinTolerance
+    );
     assert!(out.cells <= 100000 && out.exact_work <= 1000000);
     assert!(run(&requests, &[], out.cells - 1).is_err());
     assert!(run(&requests, &[1], 100000).is_err());
@@ -230,11 +245,14 @@ fn automatic_cap_is_atomic_and_seeds_cannot_authorize_ambiguous_removal() {
     assert_eq!(source, before);
     #[cfg(feature = "codec")]
     {
-        let restored: brep_core::Model = value_codec::from_str(
-            &value_codec::to_string(&out.cap.replacement.model).unwrap()).unwrap();
+        let restored: brep_core::Model =
+            value_codec::from_str(&value_codec::to_string(&out.cap.replacement.model).unwrap())
+                .unwrap();
         assert_eq!(restored, out.cap.replacement.model);
-        assert_eq!(watertight::inspect(&restored, 100000).unwrap().status,
-            watertight::Closure::WithinTolerance);
+        assert_eq!(
+            watertight::inspect(&restored, 100000).unwrap().status,
+            watertight::Closure::WithinTolerance
+        );
     }
 }
 
@@ -246,10 +264,22 @@ fn transposed_original_charts_share_roots_and_close_the_same_material_cut() {
     let before = source.clone();
     let cutter = brep_core::cuboid([-1., -1., 0.5], [2., 2., 0.75]).unwrap();
     let requests = [
-        CapSelection { face: 1, remove_uv: [0.8, 0.5] },
-        CapSelection { face: 3, remove_uv: [0.95, 0.75] },
-        CapSelection { face: 4, remove_uv: [0.9, 0.5] },
-        CapSelection { face: 5, remove_uv: [0.95, 0.25] },
+        CapSelection {
+            face: 1,
+            remove_uv: [0.8, 0.5],
+        },
+        CapSelection {
+            face: 3,
+            remove_uv: [0.95, 0.75],
+        },
+        CapSelection {
+            face: 4,
+            remove_uv: [0.9, 0.5],
+        },
+        CapSelection {
+            face: 5,
+            remove_uv: [0.95, 0.25],
+        },
     ];
     let out = trim_ruled_and_cap(
         &source,
@@ -262,10 +292,14 @@ fn transposed_original_charts_share_roots_and_close_the_same_material_cut() {
             max_cells: 100000,
             max_exact: 1000000,
         },
-    ).unwrap();
+    )
+    .unwrap();
     assert_eq!(out.cap.replacement.model.faces.len(), 7);
     assert!(out.cap.replacement.trims.all_valid);
-    assert_eq!(out.cap.replacement.closure.closure.status, watertight::Closure::WithinTolerance);
+    assert_eq!(
+        out.cap.replacement.closure.closure.status,
+        watertight::Closure::WithinTolerance
+    );
     assert!(out.cells <= 100000 && out.exact_work <= 1000000);
     assert_eq!(source, before);
 }

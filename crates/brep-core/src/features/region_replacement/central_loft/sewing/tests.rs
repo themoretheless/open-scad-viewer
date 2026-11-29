@@ -95,15 +95,14 @@ fn exterior_g2_does_not_admit_a_discontinuous_multispan_center() {
     with_corner_mode(true, |c| {
         let exterior = c.inspect_exterior_jets(100000, 1000000).unwrap();
         assert_eq!(exterior.len(), 6);
-        assert!(exterior.iter().all(|r|
-            r.decision == nurbs_core::surface_join::Decision::WithinTolerance
-                && r.regularity_proven && r.pending == 0
-        ));
+        assert!(exterior.iter().all(|r| r.decision
+            == nurbs_core::surface_join::Decision::WithinTolerance
+            && r.regularity_proven
+            && r.pending == 0));
         let joins = c.inspect_internal_span_joins(6000).unwrap();
         assert_eq!(joins.len(), 8);
-        assert!(joins.iter().all(|(_, r)|
-            r.decision == nurbs_core::surface_join::Decision::CorrespondenceExceedsTolerance
-        ));
+        assert!(joins.iter().all(|(_, r)| r.decision
+            == nurbs_core::surface_join::Decision::CorrespondenceExceedsTolerance));
         let error = match c.sew_corner(limits()) {
             Err(e) => e,
             Ok(_) => panic!("Exterior evidence cannot admit defective internal joins"),

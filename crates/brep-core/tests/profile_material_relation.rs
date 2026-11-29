@@ -99,10 +99,10 @@ fn disconnected_added_island_cannot_hide_behind_retained_source_component() {
 
 #[test]
 fn thin_removed_band_uses_geometry_scale_without_more_radius_halvings() {
-    let gap=2f64.powi(-45);
-    let source=vec![rect([0.,0.],[1.,1.])];
-    let result=vec![rect([gap,gap],[1.-gap,1.-gap])];
-    let relation=m::inspect(&source,&result,1e-12,Limits::default()).unwrap();
+    let gap = 2f64.powi(-45);
+    let source = vec![rect([0., 0.], [1., 1.])];
+    let result = vec![rect([gap, gap], [1. - gap, 1. - gap])];
+    let relation = m::inspect(&source, &result, 1e-12, Limits::default()).unwrap();
     assert!(relation.result_is_subset());
     assert!(!relation.removed().is_empty());
     assert!(!relation.source_is_subset());

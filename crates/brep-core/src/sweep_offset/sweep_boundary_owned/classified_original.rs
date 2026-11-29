@@ -60,8 +60,16 @@ pub fn construct_with_original_classified_material<'s, 'a>(
     projection: [[f64; 3]; 3],
     original_limits: OriginalClassifiedCappedMaterialLimits,
 ) -> Result<OriginalClassifiedBodyAttempt<'s, 'a>> {
-    let SweepSource { sweep, loop_sizes, sections, source_caps } = source;
-    let SweepAccuracy { tolerance_uv, error_budget } = accuracy;
+    let SweepSource {
+        sweep,
+        loop_sizes,
+        sections,
+        source_caps,
+    } = source;
+    let SweepAccuracy {
+        tolerance_uv,
+        error_budget,
+    } = accuracy;
     finish(
         sweep,
         loop_sizes,
@@ -101,8 +109,16 @@ pub fn construct_affine_with_original_classified_material<'s, 'a>(
     original_limits: OriginalClassifiedCappedMaterialLimits,
     affine: crate::AffineStationLimits,
 ) -> Result<OriginalClassifiedBodyAttempt<'s, 'a>> {
-    let SweepSource { sweep, loop_sizes, sections, source_caps } = source;
-    let SweepAccuracy { tolerance_uv, error_budget } = accuracy;
+    let SweepSource {
+        sweep,
+        loop_sizes,
+        sections,
+        source_caps,
+    } = source;
+    let SweepAccuracy {
+        tolerance_uv,
+        error_budget,
+    } = accuracy;
     if affine.work > 1000000
         || affine.matrix_cells > 100000
         || !affine.quantum.is_normal()

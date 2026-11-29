@@ -21,8 +21,12 @@ fn certify_panels(
     }
     let mut joins = Vec::new();
     for pair in panels.windows(2) {
-        let join =
-            pair[0].inspect_join_g2(&pair[1], G2_POSITION_TOLERANCE, G2_NORMAL_TOLERANCE, budget)?;
+        let join = pair[0].inspect_join_g2(
+            &pair[1],
+            G2_POSITION_TOLERANCE,
+            G2_NORMAL_TOLERANCE,
+            budget,
+        )?;
         require(
             join.within && join.position_exact,
             "Exact transition internal G2 join is unproven",

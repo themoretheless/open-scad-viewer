@@ -457,20 +457,9 @@ pub fn project_faces(
     if !yaw.is_finite() || !pitch.is_finite() || ![-1., 0., 1.].contains(&orientation) {
         return Err(error("Invalid projection."));
     }
-    let (cy, sy, cp, sp) = (yaw.cos(), yaw.sin(), pitch.cos(), pitch.sin());
-    let points: Vec<Point> = mesh
-        .positions
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .map(|p| {
-            let h = p[0] * sy + p[1] * cy;
-            [
-                p[0] * cy - p[1] * sy,
-                h * sp - p[2] * cp,
-                h * cp + p[2] * sp,
-            ]
-        })
+    let projection = crate::orbit_projection::OrbitProjection::new(yaw, pitch);
+    let points: Vec<Point> = mesh.positions.as_chunks::<3>().0.iter()
+        .map(|p| projection.point(*p))
         .collect();
     let mut faces = Vec::new();
     for (i, t) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {

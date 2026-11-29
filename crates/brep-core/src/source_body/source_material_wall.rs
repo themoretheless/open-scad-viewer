@@ -6,31 +6,31 @@ pub struct Limits {
     pub gap: source_face_gap::Limits,
     pub chord: source_material_chord::Limits,
 }
-pub struct Certificate<'a,E = crate::source_shared_edge::SharedEdge> {
-    gap: source_face_gap::Certificate<'a,E>,
-    chord: source_material_chord::Certificate<'a,E>,
+pub struct Certificate<'a, E = crate::source_shared_edge::SharedEdge> {
+    gap: source_face_gap::Certificate<'a, E>,
+    chord: source_material_chord::Certificate<'a, E>,
     interval_mm: [f64; 2],
 }
-impl<'a,E:crate::source_seam_tangency::Carrier> Certificate<'a,E> {
+impl<'a, E: crate::source_seam_tangency::Carrier> Certificate<'a, E> {
     pub fn body(&self) -> &'a Body<E> {
         self.gap.body()
     }
     pub fn faces(&self) -> [&[usize]; 2] {
         self.gap.faces()
     }
-    pub fn chord(&self) -> &source_material_chord::Certificate<'a,E> {
+    pub fn chord(&self) -> &source_material_chord::Certificate<'a, E> {
         &self.chord
     }
     pub fn interval_mm(&self) -> [f64; 2] {
         self.interval_mm
     }
 }
-pub struct Report<'a,E = crate::source_shared_edge::SharedEdge> {
-    pub certificate: Option<Certificate<'a,E>>,
+pub struct Report<'a, E = crate::source_shared_edge::SharedEdge> {
+    pub certificate: Option<Certificate<'a, E>>,
     pub converged: bool,
     pub reason: &'static str,
-    pub clearance: source_face_gap::Report<'a,E>,
-    pub candidate: source_material_chord::Report<'a,E>,
+    pub clearance: source_face_gap::Report<'a, E>,
+    pub candidate: source_material_chord::Report<'a, E>,
 }
 /// The required minimum wall thickness and the distance tolerance it is
 /// proved to.
@@ -42,7 +42,7 @@ pub struct WallRequirement {
 /// Fresh full pair coverage supplies a lower bound. A normal material chord
 /// connecting the selected unions supplies an upper witness. Positive evidence
 /// for both gates is mandatory, including matching immutable Body identities.
-pub fn qualify<'a,E:crate::source_seam_tangency::Carrier>(
+pub fn qualify<'a, E: crate::source_seam_tangency::Carrier>(
     body: &'a Body<E>,
     groups: [&[usize]; 2],
     requirement: WallRequirement,
@@ -50,8 +50,11 @@ pub fn qualify<'a,E:crate::source_seam_tangency::Carrier>(
     direction: [f64; 3],
     tolerance_uv: f64,
     limits: Limits,
-) -> Result<Report<'a,E>> {
-    let WallRequirement { minimum_mm, tolerance_mm } = requirement;
+) -> Result<Report<'a, E>> {
+    let WallRequirement {
+        minimum_mm,
+        tolerance_mm,
+    } = requirement;
     if !tolerance_mm.is_finite() || tolerance_mm <= 0. {
         return Err(Error::new(
             "BREP_SOURCE_WALL_TOLERANCE",
@@ -100,17 +103,17 @@ pub fn qualify<'a,E:crate::source_seam_tangency::Carrier>(
     })
 }
 
-pub struct SearchReport<'a,E = crate::source_shared_edge::SharedEdge> {
-    pub certificate: Option<Certificate<'a,E>>,
+pub struct SearchReport<'a, E = crate::source_shared_edge::SharedEdge> {
+    pub certificate: Option<Certificate<'a, E>>,
     pub converged: bool,
     pub reason: &'static str,
-    pub clearance: source_face_gap::Report<'a,E>,
-    pub search: crate::source_wall_search::Report<'a,E>,
+    pub clearance: source_face_gap::Report<'a, E>,
+    pub search: crate::source_wall_search::Report<'a, E>,
 }
 /// Automatic upper witness search plus complete lower coverage of the supplied
 /// unions. Exhausting a finite search does not itself prove a global minimum;
 /// only the full source pair bound supplies the lower certificate.
-pub fn search_and_qualify<'a,E:crate::source_seam_tangency::Carrier>(
+pub fn search_and_qualify<'a, E: crate::source_seam_tangency::Carrier>(
     body: &'a Body<E>,
     groups: [&[usize]; 2],
     requirement: WallRequirement,
@@ -118,8 +121,11 @@ pub fn search_and_qualify<'a,E:crate::source_seam_tangency::Carrier>(
     grid: usize,
     max_attempts: usize,
     limits: Limits,
-) -> Result<SearchReport<'a,E>> {
-    let WallRequirement { minimum_mm, tolerance_mm } = requirement;
+) -> Result<SearchReport<'a, E>> {
+    let WallRequirement {
+        minimum_mm,
+        tolerance_mm,
+    } = requirement;
     if !tolerance_mm.is_finite() || tolerance_mm <= 0. {
         return Err(Error::new(
             "BREP_SOURCE_WALL_TOLERANCE",
@@ -177,16 +183,16 @@ pub fn search_and_qualify<'a,E:crate::source_seam_tangency::Carrier>(
     })
 }
 
-pub struct RefinedReport<'a,E = crate::source_shared_edge::SharedEdge> {
-    pub result: SearchReport<'a,E>,
-    pub refinement: Option<source_face_gap::Report<'a,E>>,
+pub struct RefinedReport<'a, E = crate::source_shared_edge::SharedEdge> {
+    pub result: SearchReport<'a, E>,
+    pub refinement: Option<source_face_gap::Report<'a, E>>,
     pub cells: usize,
     pub spans: usize,
 }
 /// Tighten the lower certificate toward a searched material upper witness.
 /// Initial and refinement full-pair visits share one gap budget. Refusal keeps
 /// the original valid interval and exposes the failed refinement separately.
-pub fn search_and_refine<'a,E:crate::source_seam_tangency::Carrier>(
+pub fn search_and_refine<'a, E: crate::source_seam_tangency::Carrier>(
     body: &'a Body<E>,
     groups: [&[usize]; 2],
     requirement: WallRequirement,
@@ -194,8 +200,11 @@ pub fn search_and_refine<'a,E:crate::source_seam_tangency::Carrier>(
     grid: usize,
     max_attempts: usize,
     limits: Limits,
-) -> Result<RefinedReport<'a,E>> {
-    let WallRequirement { minimum_mm, tolerance_mm } = requirement;
+) -> Result<RefinedReport<'a, E>> {
+    let WallRequirement {
+        minimum_mm,
+        tolerance_mm,
+    } = requirement;
     let budget = [limits.gap.cells, limits.gap.spans];
     let result = search_and_qualify(
         body,

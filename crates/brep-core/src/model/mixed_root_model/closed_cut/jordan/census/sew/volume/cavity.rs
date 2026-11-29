@@ -227,10 +227,15 @@ impl crate::root_model::QualifiedRootShellPositiveFlux {
             return Err(unproved("Invalid root cavity volume accuracy"));
         }
         if self.classify_shell_relation_with_rays(
-            inner, directions, max_separation_cells, point_limits,
+            inner,
+            directions,
+            max_separation_cells,
+            point_limits,
         )? != RootRelationKind::SecondInsideFirst
         {
-            return Err(unproved("Root cavity must be strictly inside its host shell"));
+            return Err(unproved(
+                "Root cavity must be strictly inside its host shell",
+            ));
         }
         self.assemble_nested_subtraction(inner, absolute_error)
     }
@@ -243,9 +248,7 @@ impl crate::root_model::QualifiedRootShellPositiveFlux {
         let [outer_lo, outer_hi] = self.report().signed_bounds;
         let [inner_lo, inner_hi] = inner.report().signed_bounds;
         let volume = I::new(outer_lo, outer_hi)?.sub(I::new(inner_lo, inner_hi)?)?;
-        if volume.lo <= 0.
-            || I::point(volume.hi).sub(I::point(volume.lo))?.hi > absolute_error
-        {
+        if volume.lo <= 0. || I::point(volume.hi).sub(I::point(volume.lo))?.hi > absolute_error {
             return Err(unproved("Root cavity material volume unproved"));
         }
         let outer = MixedBrep::from_root(&self.to_body()?)?;
@@ -266,7 +269,9 @@ impl crate::root_model::QualifiedRootShellPositiveFlux {
         Ok((result.model, result.volume))
     }
 
-    pub fn assemble_disjoint_bodies_with_lineage(shells: &[Self]) -> Result<RootDisjointBodyAssembly> {
+    pub fn assemble_disjoint_bodies_with_lineage(
+        shells: &[Self],
+    ) -> Result<RootDisjointBodyAssembly> {
         if !(1..=64).contains(&shells.len()) {
             return Err(unproved("Disjoint body assembly requires one to 64 shells"));
         }
@@ -274,25 +279,37 @@ impl crate::root_model::QualifiedRootShellPositiveFlux {
         let mut volume = I::point(0.);
         for shell in shells {
             let next = root_boundary_bounds(shell);
-            if bounds.iter().any(|previous| !bounds_separated(previous, &next)) {
+            if bounds
+                .iter()
+                .any(|previous| !bounds_separated(previous, &next))
+            {
                 return Err(unproved("Separation of root bodies is unproved"));
             }
             bounds.push(next);
             let [lo, hi] = shell.report().signed_bounds;
             volume = volume.add(I::new(lo, hi)?)?;
         }
-        let sources = shells.iter()
+        let sources = shells
+            .iter()
             .map(|shell| MixedBrep::from_root(&shell.to_body()?))
             .collect::<Result<Vec<_>>>()?;
         let mut model = sources[0].clone();
         let mut lineage = vec![model.identity_map()?];
         for next in &sources[1..] {
             let (joined, [left, right]) = model.concatenate(next)?.into_parts();
-            lineage = lineage.iter().map(|map| map.then(&left)).collect::<Result<_>>()?;
+            lineage = lineage
+                .iter()
+                .map(|map| map.then(&left))
+                .collect::<Result<_>>()?;
             lineage.push(right);
             model = joined;
         }
-        Ok(RootDisjointBodyAssembly { model, volume: [volume.lo, volume.hi], sources, lineage })
+        Ok(RootDisjointBodyAssembly {
+            model,
+            volume: [volume.lo, volume.hi],
+            sources,
+            lineage,
+        })
     }
 
     pub fn subtract_from_closed_solid(
@@ -331,10 +348,15 @@ impl crate::root_model::QualifiedRootShellPositiveFlux {
             let new_bounds = root_boundary_bounds(self);
             for &shell in existing {
                 let old_bounds = carrier_bounds(
-                    host.shells[shell].faces.iter().map(|f| &host.faces[f.face].surface),
+                    host.shells[shell]
+                        .faces
+                        .iter()
+                        .map(|f| &host.faces[f.face].surface),
                 );
                 if !bounds_separated(&new_bounds, &old_bounds) {
-                    return Err(unproved("Root cavity separation from existing void is unproved"));
+                    return Err(unproved(
+                        "Root cavity separation from existing void is unproved",
+                    ));
                 }
             }
         }
@@ -346,17 +368,24 @@ impl crate::root_model::QualifiedRootShellPositiveFlux {
             let mut pending =
                 std::collections::VecDeque::from([material_domain(self, index, surface)]);
             while let Some(domain) = pending.pop_front() {
-                remaining = remaining.checked_sub(1)
+                remaining = remaining
+                    .checked_sub(1)
                     .ok_or_else(|| unproved("Root cavity material cover budget exhausted"))?;
                 let material = closed::qualify_surface_material_box(
-                    outer, surface, domain, directions, limits.original_material,
+                    outer,
+                    surface,
+                    domain,
+                    directions,
+                    limits.original_material,
                 );
                 if material.as_ref().is_ok_and(|proof| proof.inside()) {
                     continue;
                 }
                 use crate::root_model::RootFaceRegion;
                 match self.classify_face_box(index, domain) {
-                    Ok(RootFaceRegion::OutsideOuter | RootFaceRegion::ExcludedByHoles(_)) => continue,
+                    Ok(RootFaceRegion::OutsideOuter | RootFaceRegion::ExcludedByHoles(_)) => {
+                        continue;
+                    }
                     Ok(RootFaceRegion::InsideSupport) if material.is_ok() => {
                         return Err(unproved("Root cavity face is outside host material"));
                     }
@@ -375,7 +404,8 @@ impl crate::root_model::QualifiedRootShellPositiveFlux {
                 pending.extend([right, left]);
             }
         }
-        let outer_volume = outer.volume_bounds(limits.original_volume)?
+        let outer_volume = outer
+            .volume_bounds(limits.original_volume)?
             .positive_volume
             .ok_or_else(|| unproved("Root cavity host volume unproved"))?;
         let [lo, hi] = self.report().signed_bounds;
@@ -403,8 +433,14 @@ fn material_domain(
     surface: &crate::Surface,
 ) -> [[f64; 2]; 2] {
     let natural = [
-        [surface.knots_u[surface.degree_u], surface.knots_u[surface.control_points.len()]],
-        [surface.knots_v[surface.degree_v], surface.knots_v[surface.control_points[0].len()]],
+        [
+            surface.knots_u[surface.degree_u],
+            surface.knots_u[surface.control_points.len()],
+        ],
+        [
+            surface.knots_v[surface.degree_v],
+            surface.knots_v[surface.control_points[0].len()],
+        ],
     ];
     let trimmed = shell.face_bounds(index);
     let periodic = [surface.periodic_u, surface.periodic_v];
@@ -412,7 +448,10 @@ fn material_domain(
         if periodic[axis] {
             natural[axis]
         } else {
-            [trimmed[axis][0].max(natural[axis][0]), trimmed[axis][1].min(natural[axis][1])]
+            [
+                trimmed[axis][0].max(natural[axis][0]),
+                trimmed[axis][1].min(natural[axis][1]),
+            ]
         }
     })
 }
@@ -424,11 +463,12 @@ fn root_boundary_bounds(
     let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
     for (index, face) in shell.source().topology().faces.iter().enumerate() {
         let [[u0, u1], [v0, v1]] = material_domain(shell, index, &face.surface);
-        let enclosure = I::new(u0, u1).and_then(|u| {
-            evaluate_surface_interval(&face.surface, u, I::new(v0, v1)?)
-        });
+        let enclosure = I::new(u0, u1)
+            .and_then(|u| evaluate_surface_interval(&face.surface, u, I::new(v0, v1)?));
         let face_bounds = match enclosure {
-            Ok(values) if values.len() == 3 => std::array::from_fn(|axis| [values[axis].lo, values[axis].hi]),
+            Ok(values) if values.len() == 3 => {
+                std::array::from_fn(|axis| [values[axis].lo, values[axis].hi])
+            }
             _ => carrier_bounds(std::iter::once(&face.surface)),
         };
         for (bound, [lo, hi]) in bounds.iter_mut().zip(face_bounds) {

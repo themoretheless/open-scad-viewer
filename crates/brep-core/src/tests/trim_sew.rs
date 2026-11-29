@@ -231,9 +231,8 @@ fn curved_graph_and_plane() -> (Surface, Surface) {
 fn exact_curve_pcurve_correspondence_covers_curved_and_planar_supports() {
     let context = ToleranceContext::default_valid();
     let (graph, plane) = curved_graph_and_plane();
-    let seam =
-        crate::nurbs_ss_g6::certify_exact_planar_iso_intersection(&graph, &plane, &context)
-            .unwrap();
+    let seam = crate::nurbs_ss_g6::certify_exact_planar_iso_intersection(&graph, &plane, &context)
+        .unwrap();
     let owner = BoundaryUse {
         face: 3,
         wire: 5,
@@ -268,9 +267,8 @@ fn exact_curve_pcurve_correspondence_covers_curved_and_planar_supports() {
 fn curve_pcurve_orientation_context_definition_and_mutations_refuse() {
     let context = ToleranceContext::default_valid();
     let (graph, plane) = curved_graph_and_plane();
-    let seam =
-        crate::nurbs_ss_g6::certify_exact_planar_iso_intersection(&graph, &plane, &context)
-            .unwrap();
+    let seam = crate::nurbs_ss_g6::certify_exact_planar_iso_intersection(&graph, &plane, &context)
+        .unwrap();
     let owner = BoundaryUse {
         face: 3,
         wire: 5,
@@ -335,12 +333,26 @@ fn curve_pcurve_orientation_context_definition_and_mutations_refuse() {
 fn planar_geometry_with_nonlinear_rational_chart_cannot_gain_affine_authority() {
     let context = ToleranceContext::default_valid();
     let (graph, mut plane) = curved_graph_and_plane();
-    let seam = crate::nurbs_ss_g6::certify_exact_planar_iso_intersection(
-        &graph, &plane, &context).unwrap();
+    let seam = crate::nurbs_ss_g6::certify_exact_planar_iso_intersection(&graph, &plane, &context)
+        .unwrap();
     plane.weights[1][1] = 3.;
-    let owner = BoundaryUse { face: 3, wire: 5, cyclic_index: 1, reversed: false };
-    assert!(prove_curve_pcurve_correspondence(&context, &seam.curve, &plane,
-        &seam.uv_traces[1], ParameterOrientation::Same, owner).is_err());
+    let owner = BoundaryUse {
+        face: 3,
+        wire: 5,
+        cyclic_index: 1,
+        reversed: false,
+    };
+    assert!(
+        prove_curve_pcurve_correspondence(
+            &context,
+            &seam.curve,
+            &plane,
+            &seam.uv_traces[1],
+            ParameterOrientation::Same,
+            owner
+        )
+        .is_err()
+    );
 }
 
 #[test]

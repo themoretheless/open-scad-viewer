@@ -197,7 +197,11 @@ pub fn between_faces(
     edge_parameters: [(usize, f64); 2],
     work: ContactWork,
 ) -> Result<Binding> {
-    let ContactWork { tolerance_uv, max_cells, max_exact } = work;
+    let ContactWork {
+        tolerance_uv,
+        max_cells,
+        max_exact,
+    } = work;
     source.validate()?;
     if !source.persistent_naming_complete()
         || !(1..=100000).contains(&max_cells)

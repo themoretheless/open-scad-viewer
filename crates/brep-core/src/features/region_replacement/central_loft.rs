@@ -5,20 +5,20 @@ use crate::source_box::QualifiedStockBox;
 use nurbs_core::{
     Error, Result, curve::Curve, curve_surface_agreement as agreement, surface::Surface,
 };
-#[path = "central_loft/layers.rs"]
-mod layers;
+#[path = "central_loft/bivariate_fairing.rs"]
+mod bivariate_fairing;
 #[path = "central_loft/common_denominator.rs"]
 mod common_denominator;
+#[path = "central_loft/curvature_search.rs"]
+mod curvature_search;
 #[path = "central_loft/endpoint_jets.rs"]
 mod endpoint_jets;
 #[path = "central_loft/interior_fairing.rs"]
 mod interior_fairing;
-#[path = "central_loft/bivariate_fairing.rs"]
-mod bivariate_fairing;
-#[path = "central_loft/curvature_search.rs"]
-mod curvature_search;
 #[path = "central_loft/joint_seam_search.rs"]
 mod joint_seam_search;
+#[path = "central_loft/layers.rs"]
+mod layers;
 #[derive(Clone, Copy)]
 pub struct CentralLoftOptions {
     /// Control-handle distance in world units; never an admission tolerance.
@@ -76,7 +76,8 @@ impl CentralLoftCandidate<'_, '_, '_> {
         self.cells
     }
     pub fn reverify(&self) -> Result<()> {
-        let fresh = propose_trihedral_center_at_rim(self.body, self.strips, self.options, self.rim_origin)?;
+        let fresh =
+            propose_trihedral_center_at_rim(self.body, self.strips, self.options, self.rim_origin)?;
         require(
             self.surface == fresh.surface
                 && self.rim_origin == fresh.rim_origin
@@ -107,8 +108,17 @@ impl CentralLoftCandidate<'_, '_, '_> {
         let mut reports = Vec::new();
         for i in 0..6 {
             let proof = nurbs_core::surface_g2_pcurves::inspect_owned(
-                nurbs_core::surface_g2_pcurves::PcurveSeam { curve: &self.curves[i], pcurves: [&self.originals[i].1, &self.pcurves[i]], surfaces: [&self.originals[i].0, &self.surface], reversed: [false, false] },
-                nurbs_core::surface_g2_pcurves::G2PcurveTolerance { position: self.options.tolerances[0], normal: self.options.tolerances[1], curvature: self.options.tolerances[2] },
+                nurbs_core::surface_g2_pcurves::PcurveSeam {
+                    curve: &self.curves[i],
+                    pcurves: [&self.originals[i].1, &self.pcurves[i]],
+                    surfaces: [&self.originals[i].0, &self.surface],
+                    reversed: [false, false],
+                },
+                nurbs_core::surface_g2_pcurves::G2PcurveTolerance {
+                    position: self.options.tolerances[0],
+                    normal: self.options.tolerances[1],
+                    curvature: self.options.tolerances[2],
+                },
                 (max_cells - used) / (6 - i),
                 (max_exact - exact) / (6 - i) as u64,
             )?;
@@ -148,17 +158,22 @@ pub fn propose_trihedral_center<'b, 's, 'p>(
     strips: &'p TrihedralStrips,
     o: CentralLoftOptions,
 ) -> Result<CentralLoftCandidate<'b, 's, 'p>> {
-    propose_trihedral_center_at_rim(body,strips,o,0)
+    propose_trihedral_center_at_rim(body, strips, o, 0)
 }
 /// A different chart of the SAME six owned boundary curves. `rim_origin` selects
 /// one of three profile origins (cyclic offsets 0/2/4), never a source refit.
 /// Position/support checks are fresh here; G2, curvature and body admission
 /// remain separate mandatory gates. No certificate is inherited by reordering.
 pub fn propose_trihedral_center_at_rim<'b, 's, 'p>(
-    body: &'b QualifiedStockBox<'s>, strips: &'p TrihedralStrips,
-    o: CentralLoftOptions, rim_origin: usize,
+    body: &'b QualifiedStockBox<'s>,
+    strips: &'p TrihedralStrips,
+    o: CentralLoftOptions,
+    rim_origin: usize,
 ) -> Result<CentralLoftCandidate<'b, 's, 'p>> {
-    require(rim_origin<3,"Central rim origin must select one of three owned profiles")?;
+    require(
+        rim_origin < 3,
+        "Central rim origin must select one of three owned profiles",
+    )?;
     require(
         o.handle_mm.is_finite()
             && o.handle_mm > 0.
@@ -218,9 +233,9 @@ pub fn propose_trihedral_center_at_rim<'b, 's, 'p>(
         axes.push(d);
     }
     let mut rim = build_trihedral_rim(strips, o.tolerances)?;
-    if rim_origin>0 {
+    if rim_origin > 0 {
         work.charge(6)?;
-        rim.ordered.rotate_left(2*rim_origin);
+        rim.ordered.rotate_left(2 * rim_origin);
     }
     let support = inspect_rim_supports(source, &rim, o.tolerance_uv, o.cells / 3)?;
     let mut directions = [[0.; 3]; 6];
@@ -301,7 +316,10 @@ pub fn propose_trihedral_center_at_rim<'b, 's, 'p>(
     let mut cells = support.cells;
     let mut positions = Vec::new();
     for i in 0..6 {
-        for (side,(s, p)) in [(&originals[i].0, &originals[i].1), (&surface, &pcurves[i])].into_iter().enumerate() {
+        for (side, (s, p)) in [(&originals[i].0, &originals[i].1), (&surface, &pcurves[i])]
+            .into_iter()
+            .enumerate()
+        {
             require(cells < o.cells, "Central positional work exhausted")?;
             let proof = agreement::verify(
                 &rim.ordered[i],
@@ -314,7 +332,13 @@ pub fn propose_trihedral_center_at_rim<'b, 's, 'p>(
             cells += proof.cells;
             if proof.status != agreement::Status::WithinTolerance {
                 return Err(refuse(&format!(
-                    "Central boundary {i} position unproven: {proof:?}; side={side}, world_degree={}, world_poles={}, pcurve_degree={}, pcurve_poles={}, support_degrees=[{},{}]", rim.ordered[i].degree,rim.ordered[i].control_points.len(),p.degree,p.control_points.len(),s.degree_u,s.degree_v
+                    "Central boundary {i} position unproven: {proof:?}; side={side}, world_degree={}, world_poles={}, pcurve_degree={}, pcurve_poles={}, support_degrees=[{},{}]",
+                    rim.ordered[i].degree,
+                    rim.ordered[i].control_points.len(),
+                    p.degree,
+                    p.control_points.len(),
+                    s.degree_u,
+                    s.degree_v
                 )));
             }
             positions.push(proof);
@@ -357,10 +381,10 @@ mod exterior;
 
 #[path = "central_loft/sewing.rs"]
 mod sewing;
-pub use sewing::{SewnCornerNetworkCandidate,OpenCornerNetwork,NetworkSupportBinding,
-    CornerInternalG2Audit, CornerInternalJoin, QualifiedCornerInternalG2,
+pub use sewing::{
     ContactReport, CornerAuditLimits, CornerBodyAudit, CornerCurvatureAudit, CornerCurvatureFace,
-    CornerSewLimits, FluxLimits, FluxReport, MaterialReport, ProjectionDiskReport,
-    QualifiedG2SewnCorner, QualifiedSewnCorner, SEWN_CORNER_CURVATURE_LIMIT, SewnCornerCandidate,
-    StripFitReport,
+    CornerInternalG2Audit, CornerInternalJoin, CornerSewLimits, FluxLimits, FluxReport,
+    MaterialReport, NetworkSupportBinding, OpenCornerNetwork, ProjectionDiskReport,
+    QualifiedCornerInternalG2, QualifiedG2SewnCorner, QualifiedSewnCorner,
+    SEWN_CORNER_CURVATURE_LIMIT, SewnCornerCandidate, SewnCornerNetworkCandidate, StripFitReport,
 };

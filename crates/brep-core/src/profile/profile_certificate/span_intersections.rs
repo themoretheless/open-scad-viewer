@@ -264,7 +264,6 @@ fn width(a: &Cell, b: &Cell, w: f64) -> Q {
             .max(Q::one())
 }
 
-
 pub fn verify_span_intersections(
     a: &Curve,
     b: &Curve,
@@ -583,12 +582,12 @@ pub use translated::{
     own_periodic_sewn_faces, sew_periodic_source_face,
 };
 
-#[path="span_intersections/algorithm_witness.rs"]
+#[path = "span_intersections/algorithm_witness.rs"]
 mod algorithm_witness;
 use algorithm_witness::witness;
-#[path="span_intersections/algorithm_certify_span_intersections.rs"]
+#[path = "span_intersections/algorithm_certify_span_intersections.rs"]
 mod algorithm_certify_span_intersections;
 pub use algorithm_certify_span_intersections::certify_span_intersections;
-#[path="span_intersections/algorithm_verify_cells.rs"]
+#[path = "span_intersections/algorithm_verify_cells.rs"]
 mod algorithm_verify_cells;
 use algorithm_verify_cells::verify_cells;

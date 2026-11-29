@@ -15,8 +15,8 @@ pub(in crate::minkowski::minkowski3d::curved) mod linear;
 mod nonlinear;
 mod nonlinear_cancel;
 mod planar_pole;
-mod projection;
 pub(crate) mod point_material;
+mod projection;
 pub(super) mod pullback;
 mod transport;
 mod trim;
@@ -779,12 +779,13 @@ pub(super) fn nominal_report(m: &Model, depth: u8, input: &Input) -> Result<Repo
 #[cfg(feature = "codec")]
 #[path = "atlas/codec.rs"]
 mod codec;
+#[path = "atlas/curve_projection.rs"]
+mod curve_projection;
+pub(super) mod region_brep;
 #[cfg(test)]
 #[path = "atlas/tests/tests_integration.rs"]
 mod tests;
-pub(super) mod region_brep;
-#[path = "atlas/curve_projection.rs"]
-mod curve_projection;
-#[cfg(test)] use curve_projection::curve_points;
-use curve_projection::{monotone, monotone_parameter, curve_pair, segment_seam};
+#[cfg(test)]
+use curve_projection::curve_points;
+use curve_projection::{curve_pair, monotone, monotone_parameter, segment_seam};
 pub(super) mod boolean;

@@ -222,8 +222,7 @@ pub(super) fn compute_monotone_nesting(curves: &[UvImprintCurve]) -> Result<Vec<
     let n = intervals.len();
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|&a, &b| {
-        intervals[a]
-            .1[0]
+        intervals[a].1[0]
             .total_cmp(&intervals[b].1[0])
             .then_with(|| intervals[b].1[1].total_cmp(&intervals[a].1[1]))
             .then_with(|| a.cmp(&b))
@@ -282,7 +281,10 @@ pub(super) fn compute_monotone_nesting(curves: &[UvImprintCurve]) -> Result<Vec<
 }
 
 /// Split a periodic wrap interval [a,b] with a>b into [a, period] U [0, b].
-pub(super) fn expand_periodic_intervals(intervals: &[[f64; 2]], period: f64) -> Result<Vec<[f64; 2]>> {
+pub(super) fn expand_periodic_intervals(
+    intervals: &[[f64; 2]],
+    period: f64,
+) -> Result<Vec<[f64; 2]>> {
     let mut out = Vec::new();
     for interval in intervals {
         if !interval[0].is_finite() || !interval[1].is_finite() {

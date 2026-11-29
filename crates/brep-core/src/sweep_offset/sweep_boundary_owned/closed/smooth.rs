@@ -92,12 +92,19 @@ impl BindingReport {
     }
     /// Decode an actual normalized natural side through the freshly proved
     /// signed tensor permutation. Only closed native constructors use this.
-    pub(super) fn source_side(&self, face: usize, axis: usize, upper: bool) -> Option<(usize,bool)> {
-        if !self.certified || axis>1 { return None; }
-        let gauge=*self.gauges.get(face)?;
-        let source_axis=if gauge&4!=0 {1-axis}else{axis};
-        let flip=gauge & (1<<axis)!=0;
-        Some((source_axis,upper^flip))
+    pub(super) fn source_side(
+        &self,
+        face: usize,
+        axis: usize,
+        upper: bool,
+    ) -> Option<(usize, bool)> {
+        if !self.certified || axis > 1 {
+            return None;
+        }
+        let gauge = *self.gauges.get(face)?;
+        let source_axis = if gauge & 4 != 0 { 1 - axis } else { axis };
+        let flip = gauge & (1 << axis) != 0;
+        Some((source_axis, upper ^ flip))
     }
     pub fn reparameterized_faces(&self) -> usize {
         self.gauges.iter().filter(|&&g| g != 0).count()
@@ -169,7 +176,7 @@ fn report(original: ClosedReport) -> SmoothClosedReport {
         reason: None,
     }
 }
-pub(super) use crate::exact_affine_source::{exact_mul,image};
+pub(super) use crate::exact_affine_source::{exact_mul, image};
 /// One source profile curve swept through exact affine poses with per-pose
 /// time weights, measured from `origin`.
 #[derive(Clone, Copy)]
@@ -277,14 +284,7 @@ fn matches_face(
     max: u64,
 ) -> Result<Option<u8>> {
     for gauge in 0..8 {
-        if matches_gauge(
-            model,
-            index,
-            swept,
-            out,
-            max,
-            gauge,
-        )? {
+        if matches_gauge(model, index, swept, out, max, gauge)? {
             return Ok(Some(gauge));
         }
         if out.exact_work == max {
@@ -439,8 +439,16 @@ fn construct_impl(
     limits: SmoothClosedLimits,
     supplied: Option<&Model>,
 ) -> Result<SmoothClosedAttempt> {
-    let ClosedSweepSource { sweep, loop_sizes, sections, material } = source;
-    let SweepAccuracy { tolerance_uv, error_budget } = accuracy;
+    let ClosedSweepSource {
+        sweep,
+        loop_sizes,
+        sections,
+        material,
+    } = source;
+    let SweepAccuracy {
+        tolerance_uv,
+        error_budget,
+    } = accuracy;
     if limits.binding_work > 1000000
         || limits.orientation_cells > 100000
         || limits.atlas.cells > 1000000

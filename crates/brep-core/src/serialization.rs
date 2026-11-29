@@ -99,9 +99,7 @@ impl value_codec::Serialize for TopologyIds {
         );
         object.insert(
             "sewedEdges".into(),
-            value_codec::Serialize::to_value(
-                &self.sewed_edges.iter().copied().collect::<Vec<_>>(),
-            ),
+            value_codec::Serialize::to_value(&self.sewed_edges.iter().copied().collect::<Vec<_>>()),
         );
         value_codec::Value::Object(object)
     }

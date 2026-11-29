@@ -220,9 +220,16 @@ pub fn to_capped_source_shell(
         return Err(invalid("Choose 1..64 authored canal spans"));
     }
     let model = to_capped_region(spans, tolerance_mm)?;
-    crate::source_support_shell::prepare(&model, crate::source_support_shell::Limits {
-        tolerance_uv, faces:4096,uses:100000,regions:region_limits,exact_work:max_exact_work,
-    })
+    crate::source_support_shell::prepare(
+        &model,
+        crate::source_support_shell::Limits {
+            tolerance_uv,
+            faces: 4096,
+            uses: 100000,
+            regions: region_limits,
+            exact_work: max_exact_work,
+        },
+    )
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {

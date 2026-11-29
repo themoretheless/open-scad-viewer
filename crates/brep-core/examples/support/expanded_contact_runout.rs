@@ -241,16 +241,31 @@ pub fn build() -> Proposal {
     );
     // Generate polynomial storage, then certify its ACTUAL coefficients against
     // the raw construction. The rational refit's receipt is not reused here.
-    let mut polynomial=compact.surface;
-    for row in &mut polynomial.weights { for weight in row {*weight=1.;} }
-    let storage_error=nurbs_core::continuity::deviation::positional_upper(&raw,&polynomial).unwrap();
-    assert!(storage_error<=2.5e-8,"Polynomial C2 storage error {storage_error}");
-    let width_segments = pieces.iter().map(|(d,w)| Curve {
-        degree:w.len()-1,
-        knots:[vec![d[0];w.len()],vec![d[1];w.len()]].concat(),
-        control_points:w.iter().map(|x|vec![x.to_f64().unwrap(),0.,0.]).collect(),
-        weights:vec![1.;w.len()],periodic:false,
-    }).collect();
+    let mut polynomial = compact.surface;
+    for row in &mut polynomial.weights {
+        for weight in row {
+            *weight = 1.;
+        }
+    }
+    let storage_error =
+        nurbs_core::continuity::deviation::positional_upper(&raw, &polynomial).unwrap();
+    assert!(
+        storage_error <= 2.5e-8,
+        "Polynomial C2 storage error {storage_error}"
+    );
+    let width_segments = pieces
+        .iter()
+        .map(|(d, w)| Curve {
+            degree: w.len() - 1,
+            knots: [vec![d[0]; w.len()], vec![d[1]; w.len()]].concat(),
+            control_points: w
+                .iter()
+                .map(|x| vec![x.to_f64().unwrap(), 0., 0.])
+                .collect(),
+            weights: vec![1.; w.len()],
+            periodic: false,
+        })
+        .collect();
     Proposal {
         width_segments,
         skin: polynomial,

@@ -1,4 +1,7 @@
-use brep_core::{Model, region_replacement::{self as r, InteriorTileLimits}};
+use brep_core::{
+    Model,
+    region_replacement::{self as r, InteriorTileLimits},
+};
 use nurbs_core::surface::Axis;
 fn limits() -> InteriorTileLimits {
     InteriorTileLimits {
@@ -96,7 +99,7 @@ fn outside_rectangle_and_exhausted_ownership_do_not_change_the_source() {
                 [1e-7, 1e-5, 1e-4],
                 work,
             )
-                .is_err()
+            .is_err()
         );
         assert_eq!(source, before);
     }

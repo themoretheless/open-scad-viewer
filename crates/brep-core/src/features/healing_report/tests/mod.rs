@@ -141,7 +141,10 @@ fn versioned_json_round_trips_and_rejects_unknown_fields() {
 
     let mut legacy: Value = value_codec::from_str_strict(&json).unwrap();
     legacy["version"] = json!(1);
-    legacy.as_object_mut().unwrap().remove("toleranceUnification");
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("toleranceUnification");
     legacy.as_object_mut().unwrap().remove("stages");
     let migrated = HealingReport::from_json(&value_codec::to_string(&legacy).unwrap()).unwrap();
     assert_eq!(migrated.tolerance_unification, None);

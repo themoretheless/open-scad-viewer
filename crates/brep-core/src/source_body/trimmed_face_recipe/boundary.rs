@@ -402,7 +402,13 @@ pub fn partition_and_replace_path(
     limits: Limits,
 ) -> Result<PartitionedReplacement> {
     let FaceBoundary { surface, wires } = face;
-    let PathCuts { loop_index, start_edge, start_fraction, end_edge, end_fraction } = cuts;
+    let PathCuts {
+        loop_index,
+        start_edge,
+        start_fraction,
+        end_edge,
+        end_fraction,
+    } = cuts;
     if loop_index >= wires.len()
         || start_edge == end_edge
         || start_edge >= wires[loop_index].len()

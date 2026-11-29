@@ -41,7 +41,10 @@ pub(super) fn prove(
     tolerance: PortTolerance,
     ledger: WorkLedger<'_>,
 ) -> Result<()> {
-    let PortTolerance { world: world_tol, uv: uv_tol } = tolerance;
+    let PortTolerance {
+        world: world_tol,
+        uv: uv_tol,
+    } = tolerance;
     let WorkLedger { used: cells, max } = ledger;
     let clock = if p.step.reversed {
         [p.clock[1], p.clock[0]]

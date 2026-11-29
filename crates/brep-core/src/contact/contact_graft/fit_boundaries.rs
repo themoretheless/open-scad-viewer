@@ -35,7 +35,11 @@ pub fn fit_boundaries_with_charts(
     charts: &[Option<Curve>],
     work: super::ContactWork,
 ) -> Result<FittedPatch> {
-    let super::ContactWork { tolerance_uv, max_cells, max_exact } = work;
+    let super::ContactWork {
+        tolerance_uv,
+        max_cells,
+        max_exact,
+    } = work;
     if !(1..=100000).contains(&max_cells)
         || max_exact > 1000000
         || !tolerance_uv.is_finite()

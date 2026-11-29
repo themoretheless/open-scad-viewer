@@ -1,11 +1,11 @@
 //! Healing edge split on trimmed, periodic and seam uses, and the requested
 //! split stage of `fix_edges`.
+use brep_core::Model;
 use brep_core::healing::edge_fix::{
     EDGE_SPLIT_REFUSED, EdgeFixBudget, EdgeSplitRequest, fix_edges, fix_edges_with_splits,
     split_edge,
 };
 use brep_core::healing_report::HealingStageReport;
-use brep_core::Model;
 use brep_topology::{Coedge, CoedgeTrim};
 use nurbs_core::curve::Curve;
 #[path = "common/closed_periodic_source.rs"]
@@ -21,7 +21,11 @@ fn volume(model: &Model) -> f64 {
         .signed_volume_mm3
 }
 fn distance(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(a, b)| (a - b) * (a - b)).sum::<f64>().sqrt()
+    a.iter()
+        .zip(b)
+        .map(|(a, b)| (a - b) * (a - b))
+        .sum::<f64>()
+        .sqrt()
 }
 fn uses(model: &Model, edge: usize) -> Vec<&Coedge<Curve>> {
     model
@@ -223,10 +227,21 @@ fn seam_edge_used_twice_by_one_periodic_face_splits_both_uses_in_place() {
     let before = s.clone();
     let (split, _) = split_edge(&s, seam, 0.375).unwrap();
     let child = s.edges.len();
-    let order: Vec<_> = split.loops[0].coedges.iter().map(|c| (c.edge, c.reversed)).collect();
+    let order: Vec<_> = split.loops[0]
+        .coedges
+        .iter()
+        .map(|c| (c.edge, c.reversed))
+        .collect();
     assert_eq!(
         order,
-        vec![(0, false), (seam, false), (child, false), (1, true), (child, true), (seam, true)]
+        vec![
+            (0, false),
+            (seam, false),
+            (child, false),
+            (1, true),
+            (child, true),
+            (seam, true)
+        ]
     );
     let vertex = split.vertices[s.vertices.len()].point;
     assert!(distance(&vertex, &[1., 0., 0.75]) <= 1e-12);
@@ -311,8 +326,16 @@ fn window_crossing_a_periodic_seam_keeps_its_lifts_and_a_wrong_lift_is_refused()
         for coedge in uses(&split, child) {
             let Some(trim) = coedge.trim() else { continue };
             for end in 0..2 {
-                let u = coedge.pcurve.evaluate(trim.pcurve_parameter[end]).unwrap().point[0];
-                assert_eq!(trim.periodic_lift[end], [(u / 5.).floor() as i32, 0], "{trim:?}");
+                let u = coedge
+                    .pcurve
+                    .evaluate(trim.pcurve_parameter[end])
+                    .unwrap()
+                    .point[0];
+                assert_eq!(
+                    trim.periodic_lift[end],
+                    [(u / 5.).floor() as i32, 0],
+                    "{trim:?}"
+                );
                 periods.insert(trim.periodic_lift[end][0]);
             }
         }

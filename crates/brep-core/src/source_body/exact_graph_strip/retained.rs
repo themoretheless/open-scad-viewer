@@ -156,7 +156,9 @@ impl Strip {
         uses: &mut Vec<(RetainedUse, bool)>,
     ) -> Result<()> {
         require(!boundary.is_empty(), "Missing source end chart uses")?;
-        boundary.sort_by(|a, b| a.contact().root_parameters()[0].cmp(&b.contact().root_parameters()[0]));
+        boundary.sort_by(|a, b| {
+            a.contact().root_parameters()[0].cmp(&b.contact().root_parameters()[0])
+        });
         let reverse = (side == 0 && end == 0) || (side == 1 && end == 1);
         if reverse {
             boundary.reverse();
@@ -255,18 +257,41 @@ impl Strip {
 }
 
 impl RetainedRegion {
-    pub(super) fn split_natural_use(&self, index: usize, parameter: &Q, b: &mut Budget) -> Result<Self> {
-        let (u, reverse) = self.uses.get(index).ok_or_else(|| Error::new("BREP_EXACT_GRAPH_ROOF", "Unknown retained use"))?;
+    pub(super) fn split_natural_use(
+        &self,
+        index: usize,
+        parameter: &Q,
+        b: &mut Budget,
+    ) -> Result<Self> {
+        let (u, reverse) = self
+            .uses
+            .get(index)
+            .ok_or_else(|| Error::new("BREP_EXACT_GRAPH_ROOF", "Unknown retained use"))?;
         let RetainedUse::Natural(line) = u else {
-            return Err(Error::new("BREP_EXACT_GRAPH_ROOF", "Only natural source edges can be split here"));
+            return Err(Error::new(
+                "BREP_EXACT_GRAPH_ROOF",
+                "Only natural source edges can be split here",
+            ));
         };
         let uv = line.uv_points();
         let middle = std::array::from_fn(|k| &uv[0][k] + (&uv[1][k] - &uv[0][k]) * parameter);
-        let left = RetainedUse::Natural(self.panel.source_line(self.side, [uv[0].clone(), middle.clone()], b)?);
-        let right = RetainedUse::Natural(self.panel.source_line(self.side, [middle, uv[1].clone()], b)?);
+        let left = RetainedUse::Natural(self.panel.source_line(
+            self.side,
+            [uv[0].clone(), middle.clone()],
+            b,
+        )?);
+        let right = RetainedUse::Natural(self.panel.source_line(
+            self.side,
+            [middle, uv[1].clone()],
+            b,
+        )?);
         let mut result = self.clone();
-        let replacement = if *reverse { vec![(right,true),(left,true)] } else { vec![(left,false),(right,false)] };
-        result.uses.splice(index..=index,replacement);
+        let replacement = if *reverse {
+            vec![(right, true), (left, true)]
+        } else {
+            vec![(left, false), (right, false)]
+        };
+        result.uses.splice(index..=index, replacement);
         Ok(result)
     }
 }

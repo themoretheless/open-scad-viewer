@@ -52,8 +52,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     println!(
         "{}",
-        value_codec::to_string(&value_codec::json!({"tracePieces":out.trace_pieces,"cells":out.cells,
-        "segments":out.partition.edges.len(),"rootErrorUpperMm":out.root_error_upper_mm}))?
+        value_codec::to_string(
+            &value_codec::json!({"tracePieces":out.trace_pieces,"cells":out.cells,
+        "segments":out.partition.edges.len(),"rootErrorUpperMm":out.root_error_upper_mm})
+        )?
     );
     Ok(())
 }

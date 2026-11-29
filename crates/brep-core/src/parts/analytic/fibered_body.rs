@@ -431,13 +431,7 @@ pub fn construct_fibered_body(
     tolerance_uv: f64,
     l: FiberedBodyLimits,
 ) -> Result<FiberedBodyAttempt> {
-    inspect(
-        source,
-        proposal,
-        tolerance_uv,
-        l,
-        None,
-    )
+    inspect(source, proposal, tolerance_uv, l, None)
 }
 /// Supplied geometry is never repaired or replaced. Verification reproduces
 /// expected original coefficient/incidence rows under its explicit row budget.
@@ -448,13 +442,7 @@ pub fn verify_fibered_body(
     l: FiberedBodyLimits,
     model: &Model,
 ) -> Result<FiberedBodyAttempt> {
-    inspect(
-        source,
-        proposal,
-        tolerance_uv,
-        l,
-        Some(model),
-    )
+    inspect(source, proposal, tolerance_uv, l, Some(model))
 }
 fn inspect(
     source: FiberedSource<'_>,
@@ -570,8 +558,10 @@ fn inspect(
             if r.work.profile_cells == l.profile_cells {
                 return Ok(refused(r, "original-profile-regularity-work-limit"));
             }
-            let regular =
-                nurbs_core::curve_regularity::inspect(curve, l.profile_cells - r.work.profile_cells)?;
+            let regular = nurbs_core::curve_regularity::inspect(
+                curve,
+                l.profile_cells - r.work.profile_cells,
+            )?;
             r.work.profile_cells += regular.cells;
             if !regular.spanwise_regular {
                 return Ok(refused(r, "original-profile-regularity-unproved"));
@@ -694,7 +684,8 @@ fn inspect(
                 return Ok(refused(r, "original-multipiece-motion-jets-unproved"));
             }
         }
-        if r.audits.volume
+        if r.audits
+            .volume
             .as_ref()
             .unwrap()
             .endpoint_height_flat_orders

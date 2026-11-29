@@ -878,7 +878,9 @@ pub fn decode_binary(bytes: &[u8]) -> Result<Value> {
                         return Err(error("Binary item limit"));
                     }
                     if tag == 5 {
-                        let mut a = Vec::with_capacity(n);
+                        // `n` is bounded by remaining bytes, but one-byte items would
+                        // still reserve ~n * size_of::<Value>() up front; grow instead.
+                        let mut a = Vec::with_capacity(n.min(4096));
                         for _ in 0..n {
                             a.push(self.value(d + 1)?)
                         }

@@ -50,9 +50,7 @@ fn trim_nodes(
             ));
         }
     }
-    let nodes = std::array::from_fn(|end| {
-        std::array::from_fn(|axis| parameters[axis][end])
-    });
+    let nodes = std::array::from_fn(|end| std::array::from_fn(|axis| parameters[axis][end]));
     if periodic_lifts(&face.surface, &coedge.pcurve, trim.pcurve_parameter)? != trim.periodic_lift {
         return Err(Error::new(
             "BREP_TRIM_PERIODIC_LIFT",
@@ -200,8 +198,12 @@ impl ExactReport {
     /// Its absence does not prove equality on any unvisited interval.
     pub fn has_exact_counterexample(&self) -> bool {
         self.uses.iter().any(|u| {
-            u.decision.as_ref().is_some_and(|d| d.outcome == cad_predicates::BezierIdentity::Different)
-                || u.point_witness.as_ref().is_some_and(|w| w.result.point_equality == cad_predicates::BezierIdentity::Different)
+            u.decision
+                .as_ref()
+                .is_some_and(|d| d.outcome == cad_predicates::BezierIdentity::Different)
+                || u.point_witness.as_ref().is_some_and(|w| {
+                    w.result.point_equality == cad_predicates::BezierIdentity::Different
+                })
         })
     }
 }
@@ -211,7 +213,10 @@ impl ExactReport {
 pub fn verify_exact(model: &Model, max_work: u64) -> Result<ExactReport> {
     model.validate_boundary_diagnostic_inputs()?;
     if max_work == 0 || max_work > cad_predicates::MAX_WORK {
-        return Err(Error::new("BREP_AGREEMENT_BUDGET","Exact boundary work must be in 1..1000000"));
+        return Err(Error::new(
+            "BREP_AGREEMENT_BUDGET",
+            "Exact boundary work must be in 1..1000000",
+        ));
     }
     let total_wires: usize = model.faces.iter().map(|f| 1 + f.holes.len()).sum();
     let total_coedges: usize = model
@@ -220,17 +225,26 @@ pub fn verify_exact(model: &Model, max_work: u64) -> Result<ExactReport> {
         .flat_map(|f| std::iter::once(&f.outer).chain(&f.holes))
         .map(|&w| model.loops[w].coedges.len())
         .sum();
-    let mut report=ExactReport{all_equal:true,joins:Vec::with_capacity(total_wires),all_joins_exact:true,work:0,uses:Vec::with_capacity(total_coedges)};
+    let mut report = ExactReport {
+        all_equal: true,
+        joins: Vec::with_capacity(total_wires),
+        all_joins_exact: true,
+        work: 0,
+        uses: Vec::with_capacity(total_coedges),
+    };
     let mut curves = Vec::new();
-    let mut jobs=Vec::new();
-    for (face_id,face) in model.faces.iter().enumerate() {
+    let mut jobs = Vec::new();
+    for (face_id, face) in model.faces.iter().enumerate() {
         for &wire in std::iter::once(&face.outer).chain(&face.holes) {
             curves.clear();
-            curves.extend(model.loops[wire].coedges.iter().map(|c|c.pcurve.clone()));
-            let coedges=&model.loops[wire].coedges;
+            curves.extend(model.loops[wire].coedges.iter().map(|c| c.pcurve.clone()));
+            let coedges = &model.loops[wire].coedges;
             let ranges = coedges
                 .iter()
-                .map(|c| c.trim().map_or_else(|| c.pcurve.domain(), |t| t.pcurve_parameter))
+                .map(|c| {
+                    c.trim()
+                        .map_or_else(|| c.pcurve.domain(), |t| t.pcurve_parameter)
+                })
                 .collect::<Vec<_>>();
             // The authored lift describes the endpoint's sheet. Literal joins
             // in the same chart need no periodic equivalence proof.
@@ -240,29 +254,41 @@ pub fn verify_exact(model: &Model, max_work: u64) -> Result<ExactReport> {
             }
             if closed.is_none() {
                 let joins = nurbs_core::trim_domain::exact_trimmed_loop_joins(
-                    &curves, &ranges, max_work - report.work,
+                    &curves,
+                    &ranges,
+                    max_work - report.work,
                 )?;
                 report.work += joins.work_used;
                 closed = joins.closed;
             }
-            report.all_joins_exact &= closed==Some(true);
-            report.joins.push((face_id,wire,closed));
-            for (coedge_id,coedge) in model.loops[wire].coedges.iter().enumerate() {
-                jobs.push((report.uses.len(),face_id,coedge));
-                report.uses.push(ExactUse{face:face_id,wire,coedge:coedge_id,edge:coedge.edge,decision:None,point_witness:None});
+            report.all_joins_exact &= closed == Some(true);
+            report.joins.push((face_id, wire, closed));
+            for (coedge_id, coedge) in model.loops[wire].coedges.iter().enumerate() {
+                jobs.push((report.uses.len(), face_id, coedge));
+                report.uses.push(ExactUse {
+                    face: face_id,
+                    wire,
+                    coedge: coedge_id,
+                    edge: coedge.edge,
+                    decision: None,
+                    point_witness: None,
+                });
             }
         }
     }
     // Run simpler traversals first without dividing their proof budgets.
     // This preserves exact total-work admission and original output ordering.
-    jobs.sort_by_key(|(_,face,c)| {
-        let s=&model.faces[*face].surface;
-        (c.pcurve.degree!=1,s.degree_u+s.degree_v+c.pcurve.degree+model.edges[c.edge].curve.degree)
+    jobs.sort_by_key(|(_, face, c)| {
+        let s = &model.faces[*face].surface;
+        (
+            c.pcurve.degree != 1,
+            s.degree_u + s.degree_v + c.pcurve.degree + model.edges[c.edge].curve.degree,
+        )
     });
-    for (index,face,coedge) in jobs {
-        let decision=if report.work<max_work {
-            if let Some(trim)=coedge.trim() {
-                trim_nodes(model,&model.faces[face],coedge)?;
+    for (index, face, coedge) in jobs {
+        let decision = if report.work < max_work {
+            if let Some(trim) = coedge.trim() {
+                trim_nodes(model, &model.faces[face], coedge)?;
                 let curve = &model.edges[coedge.edge].curve;
                 let surface = &model.faces[face].surface;
                 if trim.periodic_lift != [[0; 2]; 2]
@@ -270,35 +296,71 @@ pub fn verify_exact(model: &Model, max_work: u64) -> Result<ExactReport> {
                     && trim.pcurve_parameter == coedge.pcurve.domain()
                 {
                     curve_surface_agreement::verify_exact(
-                        curve, &coedge.pcurve, surface, coedge.reversed, max_work - report.work,
+                        curve,
+                        &coedge.pcurve,
+                        surface,
+                        coedge.reversed,
+                        max_work - report.work,
                     )?
                 } else {
                     let proof = curve_surface_agreement::verify_exact_trimmed(
-                        curve, &coedge.pcurve, surface, coedge.reversed,
-                        trim.curve_parameter, trim.pcurve_parameter, max_work - report.work,
+                        curve,
+                        &coedge.pcurve,
+                        surface,
+                        coedge.reversed,
+                        trim.curve_parameter,
+                        trim.pcurve_parameter,
+                        max_work - report.work,
                     )?;
                     if proof.is_none() && trim.curve_parameter == curve.domain() {
                         restricted_periodic_lift(
-                            curve, coedge, surface, trim.pcurve_parameter, &mut report.work, max_work,
+                            curve,
+                            coedge,
+                            surface,
+                            trim.pcurve_parameter,
+                            &mut report.work,
+                            max_work,
                         )?
                     } else {
                         proof
                     }
                 }
-            }else{
-                curve_surface_agreement::verify_exact(&model.edges[coedge.edge].curve,&coedge.pcurve,&model.faces[face].surface,coedge.reversed,max_work-report.work)?
+            } else {
+                curve_surface_agreement::verify_exact(
+                    &model.edges[coedge.edge].curve,
+                    &coedge.pcurve,
+                    &model.faces[face].surface,
+                    coedge.reversed,
+                    max_work - report.work,
+                )?
             }
-        }else{None};
-        if let Some(d)=&decision{report.work+=d.work_used;}
-        if decision.is_none() && coedge.trim().is_none() && report.work<max_work {
-            let witness=curve_surface_agreement::verify_exact_point(
-                &model.edges[coedge.edge].curve,&coedge.pcurve,&model.faces[face].surface,
-                coedge.reversed,0.5,max_work-report.work)?;
-            if let Some(w)=&witness {report.work+=w.work_used;}
-            report.uses[index].point_witness=witness.map(|result|ExactPointWitness{normalized_parameter:0.5,result});
+        } else {
+            None
+        };
+        if let Some(d) = &decision {
+            report.work += d.work_used;
         }
-        report.all_equal &=decision.as_ref().is_some_and(|d|d.outcome==cad_predicates::BezierIdentity::Equal);
-        report.uses[index].decision=decision;
+        if decision.is_none() && coedge.trim().is_none() && report.work < max_work {
+            let witness = curve_surface_agreement::verify_exact_point(
+                &model.edges[coedge.edge].curve,
+                &coedge.pcurve,
+                &model.faces[face].surface,
+                coedge.reversed,
+                0.5,
+                max_work - report.work,
+            )?;
+            if let Some(w) = &witness {
+                report.work += w.work_used;
+            }
+            report.uses[index].point_witness = witness.map(|result| ExactPointWitness {
+                normalized_parameter: 0.5,
+                result,
+            });
+        }
+        report.all_equal &= decision
+            .as_ref()
+            .is_some_and(|d| d.outcome == cad_predicates::BezierIdentity::Equal);
+        report.uses[index].decision = decision;
     }
     Ok(report)
 }
@@ -321,14 +383,20 @@ pub(crate) fn restricted_periodic_lift(
         return Ok(None);
     }
     let restriction = nurbs_core::editing::exact_curve_merge::clamp_exact_curve_on(
-        &coedge.pcurve, range, limit - *work,
+        &coedge.pcurve,
+        range,
+        limit - *work,
     )?;
     *work += restriction.work_used;
     let Some(pcurve) = restriction.curve.filter(|_| *work < limit) else {
         return Ok(None);
     };
     curve_surface_agreement::verify_exact(
-        curve, &pcurve, surface, coedge.reversed ^ (a > b), limit - *work,
+        curve,
+        &pcurve,
+        surface,
+        coedge.reversed ^ (a > b),
+        limit - *work,
     )
 }
 
@@ -460,9 +528,9 @@ mod tests {
         let pcurve = &mut model.0.loops[outer].coedges[0].pcurve;
         let a = &pcurve.control_points[0];
         let b = &pcurve.control_points[1];
-        pcurve.control_points = [-0.25, 0.25, 0.75, 1.25].map(|t| {
-            a.iter().zip(b).map(|(a, b)| a + t * (b - a)).collect()
-        }).to_vec();
+        pcurve.control_points = [-0.25, 0.25, 0.75, 1.25]
+            .map(|t| a.iter().zip(b).map(|(a, b)| a + t * (b - a)).collect())
+            .to_vec();
         pcurve.degree = 2;
         pcurve.knots = vec![-2., -1., 0., 1., 2., 3., 4.];
         pcurve.weights = vec![1.; 4];
@@ -556,7 +624,9 @@ mod tests {
         // the represented boundary and must still fail both validators.
         let mut displaced = model.clone();
         for coedge in &mut displaced.loops[wire].coedges {
-            for uv in &mut coedge.pcurve.control_points { uv[0] += 0.25; }
+            for uv in &mut coedge.pcurve.control_points {
+                uv[0] += 0.25;
+            }
         }
         assert!(displaced.validate().is_err());
         assert!(!verify(&displaced, 10_000).unwrap().complete);

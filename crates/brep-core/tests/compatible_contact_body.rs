@@ -55,7 +55,10 @@ fn curved_nurbs_contact_body_is_g2_curvature_bounded_and_globally_embedded() {
     let saved_contacts = body.contact_edges();
     assert_ne!(saved_contacts[0], saved_contacts[1]);
     for side in 0..2 {
-        assert_eq!(body.model().edges[saved_contacts[side]].curve, contacts[side].curve);
+        assert_eq!(
+            body.model().edges[saved_contacts[side]].curve,
+            contacts[side].curve
+        );
     }
     // A valid closed G2 smoothing is not automatically a prescribed R1 fillet.
     let radius = brep_core::fillet_radius::inspect_model_skins(
@@ -72,9 +75,14 @@ fn curved_nurbs_contact_body_is_g2_curvature_bounded_and_globally_embedded() {
         },
     )
     .unwrap();
-    eprintln!("saved_contact_radius decision={:?} reason={} witness={:?}",
-        radius.decision, radius.reason, radius.violation_witness);
-    assert_eq!(radius.decision, brep_core::fillet_radius::Decision::ExceedsTolerance);
+    eprintln!(
+        "saved_contact_radius decision={:?} reason={} witness={:?}",
+        radius.decision, radius.reason, radius.violation_witness
+    );
+    assert_eq!(
+        radius.decision,
+        brep_core::fillet_radius::Decision::ExceedsTolerance
+    );
     assert!(radius.violation_witness.is_some_and(|w| w[1] > 1e-7));
     assert_eq!(source, before);
     assert_eq!(body.model().faces.len(), 8);

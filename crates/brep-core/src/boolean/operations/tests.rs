@@ -287,8 +287,7 @@ fn planar_direct_edits_preserve_native_boundaries() {
     };
     assert!((volume(&push_planar_face(&stock, top, 2.).unwrap()) - 1200.).abs() < 1e-6);
     assert!(
-        (volume(&shell_planar(&stock, &[top], 1.).unwrap()) - (1000. - 8. * 8. * 9.)).abs()
-            < 1e-6
+        (volume(&shell_planar(&stock, &[top], 1.).unwrap()) - (1000. - 8. * 8. * 9.)).abs() < 1e-6
     );
     assert!((volume(&shell_planar(&stock, &[], 1.).unwrap()) - 488.).abs() < 1e-6);
     let pair = split_planar(&stock, [1., 0., 0.], 4.).unwrap();
@@ -401,8 +400,7 @@ fn topology_ids_survive_preserved_boolean_entities_and_round_trip() {
     assert!(shared_vertices >= 4);
     assert!(shared_edges >= 4);
     assert!(shared_faces >= 1);
-    let restored: Model =
-        value_codec::from_str(&value_codec::to_string(&result).unwrap()).unwrap();
+    let restored: Model = value_codec::from_str(&value_codec::to_string(&result).unwrap()).unwrap();
     assert_eq!(restored.1.vertices, result.1.vertices);
     assert_eq!(restored.1.edges, result.1.edges);
     assert_eq!(restored.1.faces, result.1.faces);

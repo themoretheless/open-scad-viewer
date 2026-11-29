@@ -66,9 +66,8 @@ pub fn compile_text(nodes: Vec<J>, parameters: &[J], mut root: String) -> Result
             if s(node,"op")=="variable_pipe_surface" {
                 n["radius_law"]=json!(select(s(node,"radius_law"),depth+1,by_id,params,found,selected)?);
             }
-            if ["progressive_sweep","brep_progressive_sweep","brep_progressive_miter_sweep"].contains(&s(node,"op")) {
-                if let Some(id)=node["orientation_guide"].as_str(){n["orientation_guide"]=json!(select(id,depth+1,by_id,params,found,selected)?);}
-            }
+            if ["progressive_sweep","brep_progressive_sweep","brep_progressive_miter_sweep"].contains(&s(node,"op"))
+                && let Some(id)=node["orientation_guide"].as_str(){n["orientation_guide"]=json!(select(id,depth+1,by_id,params,found,selected)?);}
             for reference_key in ["inputs","u_curves","v_curves"] {
             if let Some(inputs) = node[reference_key].as_array() {
                 n[reference_key] = J::Array(
@@ -347,11 +346,10 @@ pub fn compile_text(nodes: Vec<J>, parameters: &[J], mut root: String) -> Result
                 fn maps(value:&J,params:&BTreeMap<String,Numeric>,path:&str)->Result<J> {
                     if value.is_null() {return Ok(J::Null);}
                     if let Some(items)=value.as_array() {return Ok(J::Array(items.iter().enumerate().map(|(i,v)|maps(v,params,&format!("{path}/{i}"))).collect::<Result<_>>()?));}
-                    if let Some(object)=value.as_object() {
-                        if object.contains_key("pieces") || object.contains_key("composition") || object.contains_key("controlValues") {
+                    if let Some(object)=value.as_object()
+                        && (object.contains_key("pieces") || object.contains_key("composition") || object.contains_key("controlValues")) {
                             return Ok(J::Object(object.iter().map(|(k,v)|Ok((k.clone(),maps(v,params,&format!("{path}/{k}"))?))).collect::<Result<_>>()?));
                         }
-                    }
                     field(value,SCALAR,params,path)
                 }
                 *value=maps(value,&params,key)?;

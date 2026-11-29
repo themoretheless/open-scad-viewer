@@ -257,43 +257,74 @@ pub(crate) fn inspect_with_boundary(
 mod tests {
     use super::*;
     fn cavity() -> Model {
-        crate::operations::boolean(&crate::cuboid([0.;3],[10.;3]).unwrap(),&crate::cuboid([2.;3],[8.;3]).unwrap(),"difference").unwrap()
+        crate::operations::boolean(
+            &crate::cuboid([0.; 3], [10.; 3]).unwrap(),
+            &crate::cuboid([2.; 3], [8.; 3]).unwrap(),
+            "difference",
+        )
+        .unwrap()
     }
     #[test]
     fn cavity_parent_matches_ownership_and_two_nested_material_bodies_do_not() {
         let mut m = cavity();
-        let outer=m.bodies[0].outer_shell;let inner=m.bodies[0].inner_shells[0];
-        let r=inspect(&m,1e-5,1e-7,10,20000,200000).unwrap();
-        assert_eq!(r.roles_consistent,Some(true));
-        assert_eq!(r.parents.unwrap()[inner],Some(outer));
-        assert!(r.cells<=20000 && r.domain_cells<=200000);
-        m.bodies=vec![crate::Body{outer_shell:outer,inner_shells:vec![]},crate::Body{outer_shell:inner,inner_shells:vec![]}];
+        let outer = m.bodies[0].outer_shell;
+        let inner = m.bodies[0].inner_shells[0];
+        let r = inspect(&m, 1e-5, 1e-7, 10, 20000, 200000).unwrap();
+        assert_eq!(r.roles_consistent, Some(true));
+        assert_eq!(r.parents.unwrap()[inner], Some(outer));
+        assert!(r.cells <= 20000 && r.domain_cells <= 200000);
+        m.bodies = vec![
+            crate::Body {
+                outer_shell: outer,
+                inner_shells: vec![],
+            },
+            crate::Body {
+                outer_shell: inner,
+                inner_shells: vec![],
+            },
+        ];
         m.rebuild_topology_ids();
-        let r=inspect(&m,1e-5,1e-7,10,20000,200000).unwrap();
-        assert_eq!(r.roles_consistent,Some(false));
+        let r = inspect(&m, 1e-5, 1e-7, 10, 20000, 200000).unwrap();
+        assert_eq!(r.roles_consistent, Some(false));
     }
     #[test]
     fn material_island_inside_a_cavity_and_unvisited_pair_suffix() {
-        let m=crate::operations::boolean(&cavity(),&crate::cuboid([3.;3],[4.;3]).unwrap(),"union").unwrap();
-        assert_eq!(m.shells.len(),3);
-        assert_eq!(m.bodies.len(),2);
-        let r=inspect(&m,1e-5,1e-7,10,100000,1000000).unwrap();
-        assert_eq!(r.roles_consistent,Some(true));
-        let parents=r.parents.unwrap();
-        let cavity_shell=m.bodies.iter().find_map(|b|b.inner_shells.first()).copied().unwrap();
-        let island=m.bodies.iter().find(|b|b.inner_shells.is_empty()).unwrap().outer_shell;
-        assert_eq!(parents[island],Some(cavity_shell));
-        let partial=inspect(&m,1e-5,1e-7,1,100000,1000000).unwrap();
-        assert_eq!(partial.total_pairs,3);
-        assert_eq!(partial.pairs.len(),1);
+        let m = crate::operations::boolean(
+            &cavity(),
+            &crate::cuboid([3.; 3], [4.; 3]).unwrap(),
+            "union",
+        )
+        .unwrap();
+        assert_eq!(m.shells.len(), 3);
+        assert_eq!(m.bodies.len(), 2);
+        let r = inspect(&m, 1e-5, 1e-7, 10, 100000, 1000000).unwrap();
+        assert_eq!(r.roles_consistent, Some(true));
+        let parents = r.parents.unwrap();
+        let cavity_shell = m
+            .bodies
+            .iter()
+            .find_map(|b| b.inner_shells.first())
+            .copied()
+            .unwrap();
+        let island = m
+            .bodies
+            .iter()
+            .find(|b| b.inner_shells.is_empty())
+            .unwrap()
+            .outer_shell;
+        assert_eq!(parents[island], Some(cavity_shell));
+        let partial = inspect(&m, 1e-5, 1e-7, 1, 100000, 1000000).unwrap();
+        assert_eq!(partial.total_pairs, 3);
+        assert_eq!(partial.pairs.len(), 1);
         assert!(partial.parents.is_none() && partial.roles_consistent.is_none());
     }
     #[test]
     fn exhausted_work_does_not_assign_parents() {
-        let m=cavity();let before=format!("{m:?}");
-        let r=inspect(&m,1e-5,1e-7,10,2,2).unwrap();
+        let m = cavity();
+        let before = format!("{m:?}");
+        let r = inspect(&m, 1e-5, 1e-7, 10, 2, 2).unwrap();
         assert!(r.parents.is_none() && r.roles_consistent.is_none());
-        assert!(r.cells<=2 && r.domain_cells<=2);
-        assert_eq!(format!("{m:?}"),before);
+        assert!(r.cells <= 2 && r.domain_cells <= 2);
+        assert_eq!(format!("{m:?}"), before);
     }
 }

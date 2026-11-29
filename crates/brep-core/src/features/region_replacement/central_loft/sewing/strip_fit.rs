@@ -141,13 +141,7 @@ pub(super) fn inspect(
         )?;
         let x = parameter(clocks.old_breaks[span]);
         let y = parameter(clocks.old_breaks[span + 1]);
-        work.verify(
-            &curve,
-            pc,
-            original,
-            x > y,
-            [x.min(y), x.max(y)],
-        )?;
+        work.verify(&curve, pc, original, x > y, [x.min(y), x.max(y)])?;
     }
     let far_index = usize::from(strip.end_order[1] != 0);
     let far = &strip.patch.ends[far_index];

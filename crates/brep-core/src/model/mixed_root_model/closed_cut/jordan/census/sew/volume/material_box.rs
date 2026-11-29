@@ -1,7 +1,7 @@
 //! Uniform material on a connected Cartesian enclosure, after complete
 //! original root-trimmed boundary separation and a certified parity witness.
 use super::*;
-use nurbs_core::interval_eval::{evaluate_surface_interval, Interval};
+use nurbs_core::interval_eval::{Interval, evaluate_surface_interval};
 use std::collections::VecDeque;
 #[derive(Clone, Copy)]
 pub struct RootMaterialBoxLimits {
@@ -76,9 +76,15 @@ impl QualifiedPairedRootSolid {
     ) -> Result<QualifiedRootMaterialBox> {
         let topology = self.model().topology();
         let (parity, witness, work) = shell_material_box(
-            topology, &topology.shells[0], bounds, directions, limits, false,
+            topology,
+            &topology.shells[0],
+            bounds,
+            directions,
+            limits,
+            false,
         )?;
-        let inside = parity.parity
+        let inside = parity
+            .parity
             .ok_or_else(|| unproved("Root material enclosure witness parity unresolved"))?;
         Ok(QualifiedRootMaterialBox {
             solid: self.clone(),
@@ -142,8 +148,14 @@ pub(in super::super) fn shell_material_box(
         propagations: 0,
         reason: "material-box-domain-work",
     };
-    let mut domains = domain::Domains::from_shell(topology, &shell.faces, mixed.then_some(p.tolerance_uv), dl, &mut domain_work)?
-        .ok_or_else(|| unproved("Root material enclosure boundary bands incomplete"))?;
+    let mut domains = domain::Domains::from_shell(
+        topology,
+        &shell.faces,
+        mixed.then_some(p.tolerance_uv),
+        dl,
+        &mut domain_work,
+    )?
+    .ok_or_else(|| unproved("Root material enclosure boundary bands incomplete"))?;
     let mut work = RootMaterialBoxWork {
         separation_cells: 0,
         domain_queries: 0,
@@ -241,7 +253,12 @@ pub(in super::super) fn shell_material_box(
     work.winding_queries = domain_work.winding_queries;
     let witness = bounds.map(|d| (d[0] * 0.5 + d[1] * 0.5).max(d[0]).min(d[1]));
     // Separation and witness parity have separate explicit allowances.
-    let parity = if mixed && separating_halfspaces.into_iter().flatten().any(|separated| separated) {
+    let parity = if mixed
+        && separating_halfspaces
+            .into_iter()
+            .flatten()
+            .any(|separated| separated)
+    {
         // The full retained shell is in one open halfspace of the query box.
         // A ray pointing into the other halfspace has no crossings.
         RootSolidPointReport {

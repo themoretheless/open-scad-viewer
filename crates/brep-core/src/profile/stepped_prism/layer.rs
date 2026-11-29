@@ -250,7 +250,9 @@ pub(crate) fn recognize(model: &Model) -> Result<Option<Vec<Layer>>> {
             // source edge subdivision may represent the bottom by a chain.
             for coedge in bottom {
                 let mut curve = prism::directed_edge(model, coedge)?;
-                if usage.reversed { curve = curve.reverse()?; }
+                if usage.reversed {
+                    curve = curve.reverse()?;
+                }
                 sides.push((owner, low, high, xy(curve)));
             }
             levels.extend([low, high]);

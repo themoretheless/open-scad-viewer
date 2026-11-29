@@ -153,7 +153,11 @@ fn push_harmonic_roots(
         return;
     }
     let t0 = (-a).atan2(b);
-    let other = if t0 > 0. { t0 - std::f64::consts::PI } else { t0 + std::f64::consts::PI };
+    let other = if t0 > 0. {
+        t0 - std::f64::consts::PI
+    } else {
+        t0 + std::f64::consts::PI
+    };
     for t in [t0, other] {
         if t.abs() > 1e-9 && t.is_finite() {
             events.push(DraftLimit {
@@ -374,7 +378,12 @@ pub fn draft_angle(model: &Model, face: usize, axis: Axis, budget: &Budget) -> R
     if face >= model.faces.len() {
         return Err(invalid(format!("Face {face} is out of range")));
     }
-    if axis.point.iter().chain(&axis.direction).any(|v| !v.is_finite()) {
+    if axis
+        .point
+        .iter()
+        .chain(&axis.direction)
+        .any(|v| !v.is_finite())
+    {
         return Err(invalid("Axis point/direction must be finite"));
     }
     let length = norm(axis.direction);

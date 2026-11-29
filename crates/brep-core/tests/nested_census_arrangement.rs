@@ -219,12 +219,28 @@ fn automatic_census_limits() -> mixed::ClosedSsCensusLimits {
             max_repairs: 128,
             seed_steps: 32,
             proposal_rectangles: 250000,
-            coverage: ss::CoverageLimits { max_cells: 65536, max_rectangles: 100000, max_depth: 32 },
-            components: ss::MixedComponentDiscoveryLimits { max_bridges: 191, ..Default::default() },
+            coverage: ss::CoverageLimits {
+                max_cells: 65536,
+                max_rectangles: 100000,
+                max_depth: 32,
+            },
+            components: ss::MixedComponentDiscoveryLimits {
+                max_bridges: 191,
+                ..Default::default()
+            },
             ..Default::default()
         },
-        cycle: ss::ClosedFiberCycleLimits { max_steps: 256, max_candidates: 8192, max_start_attempts: 64, ..Default::default() },
-        coverage: ss::CoverageLimits { max_cells: 65536, max_rectangles: 1000000, max_depth: 48 },
+        cycle: ss::ClosedFiberCycleLimits {
+            max_steps: 256,
+            max_candidates: 8192,
+            max_start_attempts: 64,
+            ..Default::default()
+        },
+        coverage: ss::CoverageLimits {
+            max_cells: 65536,
+            max_rectangles: 1000000,
+            max_depth: 48,
+        },
         ..Default::default()
     }
 }
@@ -240,36 +256,55 @@ fn automatic_closed_branches_build_annular_intersection() {
     surface.knots_v = surface.knots_u.clone();
     for (i, u) in [-0.125, 1.125].into_iter().enumerate() {
         for (j, v) in [-0.125, 1.125].into_iter().enumerate() {
-            surface.control_points[i][j] = (0..3).map(|k| {
-                points[0][0][k] + u * (points[1][0][k] - points[0][0][k])
-                    + v * (points[0][1][k] - points[0][0][k])
-            }).collect();
+            surface.control_points[i][j] = (0..3)
+                .map(|k| {
+                    points[0][0][k]
+                        + u * (points[1][0][k] - points[0][0][k])
+                        + v * (points[0][1][k] - points[0][0][k])
+                })
+                .collect();
         }
     }
     // The larger affine carrier represents the same finite face in the
     // original authored UV loop. Its extra UV domain is outside the cut.
     widened.rebuild_topology_ids();
-    let a = solid::qualify(widened, policy::policy()).unwrap().into_solid().unwrap();
+    let a = solid::qualify(widened, policy::policy())
+        .unwrap()
+        .into_solid()
+        .unwrap();
     let mut limits = policy::policy();
     limits.geometry.boundary.contacts.cells_per_pair = 1024;
     limits.geometry.boundary.contacts.domain_cells_per_pair = 10000;
-    let b = solid::qualify(graph::above_body(), limits).unwrap().into_solid().unwrap();
-    assert!(mixed::QualifiedInteriorSsCensus::discover_closed_branches(
-        [(&a, usize::MAX), (&b, 1)], Default::default(),
-    ).is_err());
+    let b = solid::qualify(graph::above_body(), limits)
+        .unwrap()
+        .into_solid()
+        .unwrap();
+    assert!(
+        mixed::QualifiedInteriorSsCensus::discover_closed_branches(
+            [(&a, usize::MAX), (&b, 1)],
+            Default::default(),
+        )
+        .is_err()
+    );
     let directions = [[0., 0., 1.], [1., 0.317, 0.173], [0.239, 1., 0.419]];
     let (census, result, [lo, hi]) =
         mixed::QualifiedInteriorSsCensus::assemble_closed_ss_boolean_between(
-            [&a, &b], solid::BooleanMaterialOp::Intersection, &directions, 1e-9,
+            [&a, &b],
+            solid::BooleanMaterialOp::Intersection,
+            &directions,
+            1e-9,
             mixed::ClosedSsBooleanLimits {
                 census: automatic_census_limits(),
                 max_pair_attempts: 4,
                 volume: mixed::RootBoundaryVolumeLimits {
-                    absolute_error: 5e-4, cells: 16384, ..Default::default()
+                    absolute_error: 5e-4,
+                    cells: 16384,
+                    ..Default::default()
                 },
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
     let source = census.coverage().fibers()[0].source();
     assert_eq!(source.first(), &a.model().faces[aface].surface);
     assert_eq!(source.second(), &b.model().faces[1].surface);
@@ -292,11 +327,14 @@ fn automatic_closed_branches_build_annular_intersection() {
         1e-9,
         mixed::ClosedSsBooleanLimits {
             volume: mixed::RootBoundaryVolumeLimits {
-                absolute_error: 2e-3, cells: 16384, ..Default::default()
+                absolute_error: 2e-3,
+                cells: 16384,
+                ..Default::default()
             },
             ..Default::default()
         },
-    ).unwrap();
+    )
+    .unwrap();
     let topology = difference.topology();
     assert_eq!(topology.bodies.len(), 1);
     assert!(topology.bodies[0].inner_shells.is_empty());
@@ -348,8 +386,14 @@ fn check_rational_face_census(rotated_multispan: bool) {
     let mut policy = policy::policy();
     policy.geometry.boundary.contacts.cells_per_pair = 1024;
     policy.geometry.boundary.contacts.domain_cells_per_pair = 10000;
-    let a = solid::qualify(model, policy).unwrap().into_solid().expect("rational box admission");
-    let b = solid::qualify(cutter, policy).unwrap().into_solid().unwrap();
+    let a = solid::qualify(model, policy)
+        .unwrap()
+        .into_solid()
+        .expect("rational box admission");
+    let b = solid::qualify(cutter, policy)
+        .unwrap()
+        .into_solid()
+        .unwrap();
     let (census, result, [lo, hi]) =
         mixed::QualifiedInteriorSsCensus::assemble_closed_ss_boolean_between(
             [&a, &b],
@@ -360,11 +404,14 @@ fn check_rational_face_census(rotated_multispan: bool) {
                 census: automatic_census_limits(),
                 volume: mixed::RootBoundaryVolumeLimits {
                     axis: if rotated_multispan { 0 } else { 2 },
-                    absolute_error: 5e-4, cells: 16384, ..Default::default()
+                    absolute_error: 5e-4,
+                    cells: 16384,
+                    ..Default::default()
                 },
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
     assert_eq!(census.face_indices(), [face, 1]);
     assert_eq!(census.components().len(), 2);
     let source = census.coverage().fibers()[0].source();
@@ -375,7 +422,10 @@ fn check_rational_face_census(rotated_multispan: bool) {
     assert!(topology.faces.iter().all(|face| face.holes.len() == 1));
     assert!(topology.boundary_edges().is_empty());
     let expected = 6. * std::f64::consts::PI * (0.3125_f64.powi(2) - 0.15625_f64.powi(2)).powi(3);
-    assert!(lo <= expected && expected <= hi, "{lo}..{hi}, expected {expected}");
+    assert!(
+        lo <= expected && expected <= hi,
+        "{lo}..{hi}, expected {expected}"
+    );
 }
 
 #[test]
@@ -400,19 +450,33 @@ fn two_ss_face_pairs_build_two_intersection_bodies() {
         solid
     };
     let [a_faces, b_faces] = [
-        [&a.model().faces[aface].surface, &shifted_a.faces[aface].surface],
+        [
+            &a.model().faces[aface].surface,
+            &shifted_a.faces[aface].surface,
+        ],
         [&graph.faces[1].surface, &shifted_b.faces[1].surface],
     ];
     let first = combine(a.model(), &shifted_a);
     let second = combine(&graph, &shifted_b);
     let find_face = |solid: &solid::QualifiedClosedSolid, surface| {
-        solid.model().faces.iter().position(|face| &face.surface == surface).unwrap()
+        solid
+            .model()
+            .faces
+            .iter()
+            .position(|face| &face.surface == surface)
+            .unwrap()
     };
-    let censuses = std::array::from_fn::<_, 2, _>(|pair| census_for_faces(
-        &first, find_face(&first, a_faces[pair]),
-        &second, find_face(&second, b_faces[pair]),
-        false, COUNT, false,
-    ));
+    let censuses = std::array::from_fn::<_, 2, _>(|pair| {
+        census_for_faces(
+            &first,
+            find_face(&first, a_faces[pair]),
+            &second,
+            find_face(&second, b_faces[pair]),
+            false,
+            COUNT,
+            false,
+        )
+    });
     let (result, [lo, hi]) = mixed::QualifiedInteriorSsCensus::assemble_multi_face_boolean(
         [&first, &second],
         &censuses,
@@ -421,37 +485,55 @@ fn two_ss_face_pairs_build_two_intersection_bodies() {
         1e-9,
         mixed::ClosedSsBooleanLimits {
             volume: mixed::RootBoundaryVolumeLimits {
-                absolute_error: 2e-3, cells: 16384, ..Default::default()
+                absolute_error: 2e-3,
+                cells: 16384,
+                ..Default::default()
             },
             ..Default::default()
         },
-    ).unwrap();
+    )
+    .unwrap();
     let topology = result.topology();
     assert_eq!(topology.bodies.len(), 2);
     assert_eq!(topology.shells.len(), 2);
-    assert!(topology.shells.iter().all(|shell| shell.closed && shell.faces.len() == 2));
+    assert!(
+        topology
+            .shells
+            .iter()
+            .all(|shell| shell.closed && shell.faces.len() == 2)
+    );
     assert!(topology.faces.iter().all(|face| face.holes.len() == 1));
     assert!(topology.boundary_edges().is_empty());
     let expected = 12. * std::f64::consts::PI * (0.3125_f64.powi(2) - 0.15625_f64.powi(2)).powi(3);
-    assert!(lo <= expected && expected <= hi, "{lo}..{hi}, expected {expected}");
+    assert!(
+        lo <= expected && expected <= hi,
+        "{lo}..{hi}, expected {expected}"
+    );
 }
 
 #[test]
 fn automatic_ss_network_shares_one_original_face() {
     let stock = brep_core::cuboid([0., 0., -10.], [8., 1., 0.]).unwrap();
     let graph = graph::above_body();
-    let shifted = brep_core::transform::affine(&graph, [
-        [1., 0., 0., 4.],
-        [0., 1., 0., 0.],
-        [0., 0., 1., 0.],
-        [0., 0., 0., 1.],
-    ]).unwrap();
+    let shifted = brep_core::transform::affine(
+        &graph,
+        [
+            [1., 0., 0., 4.],
+            [0., 1., 0., 0.],
+            [0., 0., 1., 0.],
+            [0., 0., 0., 1.],
+        ],
+    )
+    .unwrap();
     let opposing = brep_core::operations::boolean(&graph, &shifted, "union").unwrap();
     let mut policy = policy::policy();
     policy.geometry.boundary.contacts.cells_per_pair = 1024;
     policy.geometry.boundary.contacts.domain_cells_per_pair = 10000;
     let a = solid::qualify(stock, policy).unwrap().into_solid().unwrap();
-    let b = solid::qualify(opposing, policy).unwrap().into_solid().unwrap();
+    let b = solid::qualify(opposing, policy)
+        .unwrap()
+        .into_solid()
+        .unwrap();
     let (censuses, result, [lo, hi]) =
         mixed::QualifiedInteriorSsCensus::assemble_closed_ss_network_boolean_between(
             [&a, &b],
@@ -462,11 +544,14 @@ fn automatic_ss_network_shares_one_original_face() {
                 census: automatic_census_limits(),
                 cells_per_support: 1024,
                 volume: mixed::RootBoundaryVolumeLimits {
-                    absolute_error: 2e-3, cells: 16384, ..Default::default()
+                    absolute_error: 2e-3,
+                    cells: 16384,
+                    ..Default::default()
                 },
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
     assert_eq!(censuses.len(), 2);
     let [first, second] = [censuses[0].face_indices(), censuses[1].face_indices()];
     assert_eq!(first[0], second[0]);
@@ -476,11 +561,19 @@ fn automatic_ss_network_shares_one_original_face() {
     let topology = result.topology();
     assert_eq!(topology.bodies.len(), 2);
     assert_eq!(topology.shells.len(), 2);
-    assert!(topology.shells.iter().all(|shell| shell.closed && shell.faces.len() == 2));
+    assert!(
+        topology
+            .shells
+            .iter()
+            .all(|shell| shell.closed && shell.faces.len() == 2)
+    );
     assert!(topology.faces.iter().all(|face| face.holes.len() == 1));
     assert!(topology.boundary_edges().is_empty());
     let expected = 12. * std::f64::consts::PI * (0.3125_f64.powi(2) - 0.15625_f64.powi(2)).powi(3);
-    assert!(lo <= expected && expected <= hi, "{lo}..{hi}, expected {expected}");
+    assert!(
+        lo <= expected && expected <= hi,
+        "{lo}..{hi}, expected {expected}"
+    );
 }
 
 #[test]
@@ -489,24 +582,36 @@ fn intersection_keeps_annulus_between_two_closed_contours() {
     let mut limits = policy::policy();
     limits.geometry.boundary.contacts.cells_per_pair = 1024;
     limits.geometry.boundary.contacts.domain_cells_per_pair = 10000;
-    let b = solid::qualify(graph::above_body(), limits).unwrap().into_solid().unwrap();
+    let b = solid::qualify(graph::above_body(), limits)
+        .unwrap()
+        .into_solid()
+        .unwrap();
     let census = census_for(&a, aface, &b, false);
     let cut = (census.as_ref(), 0, Default::default());
     let (multi, regions) =
         mixed::QualifiedInteriorSsCensus::build_multi_face_arrangement(&a, &[cut]).unwrap();
-    let single = census.build_face_arrangement(0, Default::default()).unwrap();
+    let single = census
+        .build_face_arrangement(0, Default::default())
+        .unwrap();
     assert_eq!(regions[0], single.region_faces());
-    assert_eq!(multi.topology().faces.len(), single.model().topology().faces.len());
-    assert!(mixed::QualifiedInteriorSsCensus::build_multi_face_arrangement(&a, &[cut, cut]).is_err());
+    assert_eq!(
+        multi.topology().faces.len(),
+        single.model().topology().faces.len()
+    );
+    assert!(
+        mixed::QualifiedInteriorSsCensus::build_multi_face_arrangement(&a, &[cut, cut]).is_err()
+    );
     assert!(mixed::QualifiedInteriorSsCensus::build_multi_face_arrangement(&b, &[cut]).is_err());
-    let union = census.select_automatic_paired_boolean_patches(
-        solid::BooleanMaterialOp::Union,
-        &[[1., 0.317, 0.173], [0.239, 1., 0.419], [0.137, 0.283, 1.]],
-        Default::default(),
-        [Default::default(); 2],
-        4096,
-        64,
-    ).unwrap();
+    let union = census
+        .select_automatic_paired_boolean_patches(
+            solid::BooleanMaterialOp::Union,
+            &[[1., 0.317, 0.173], [0.239, 1., 0.419], [0.137, 0.283, 1.]],
+            Default::default(),
+            [Default::default(); 2],
+            4096,
+            64,
+        )
+        .unwrap();
     for (side, input) in [&a, &b].into_iter().enumerate() {
         let arrangement = union.arrangements()[side];
         let faces = union.uncut_faces()[side];
@@ -514,45 +619,101 @@ fn intersection_keeps_annulus_between_two_closed_contours() {
         assert_eq!(union.cut_regions()[side].len(), 2);
         for face in faces {
             assert!(!arrangement.region_faces().contains(&face.face));
-            let source = input.model().shells.iter().flat_map(|shell| &shell.faces)
-                .find(|source| source.face == face.face).unwrap();
+            let source = input
+                .model()
+                .shells
+                .iter()
+                .flat_map(|shell| &shell.faces)
+                .find(|source| source.face == face.face)
+                .unwrap();
             assert_eq!(face.reversed, source.reversed);
         }
     }
-    let (sewn_union, [union_lo, union_hi]) = census.assemble_paired_union(
-        &[[1., 0.317, 0.173], [0.239, 1., 0.419], [0.137, 0.283, 1.]],
-        1e-9,
-        Default::default(),
-        [Default::default(); 2],
-        mixed::RootBoundaryVolumeLimits { absolute_error: 2e-3, cells: 4096, ..Default::default() },
-        solid::VolumeLimits {
-            axis: 2, origin: 0., absolute_error: 2e-3, cells: 4096, spans: 16384,
-            domain_cells: 100000, algebra: Default::default(),
-        },
-        4096,
-        64,
-    ).unwrap();
+    let (sewn_union, [union_lo, union_hi]) = census
+        .assemble_paired_union(
+            &[[1., 0.317, 0.173], [0.239, 1., 0.419], [0.137, 0.283, 1.]],
+            1e-9,
+            Default::default(),
+            [Default::default(); 2],
+            mixed::RootBoundaryVolumeLimits {
+                absolute_error: 2e-3,
+                cells: 4096,
+                ..Default::default()
+            },
+            solid::VolumeLimits {
+                axis: 2,
+                origin: 0.,
+                absolute_error: 2e-3,
+                cells: 4096,
+                spans: 16384,
+                domain_cells: 100000,
+                algebra: Default::default(),
+            },
+            4096,
+            64,
+        )
+        .unwrap();
     // Both original boxes have unit footprint and thickness ten.
     let overlap = 6. * std::f64::consts::PI * (0.3125_f64.powi(2) - 0.15625_f64.powi(2)).powi(3);
-    assert!(union_lo <= 20. - overlap && 20. - overlap <= union_hi, "{union_lo}..{union_hi}");
+    assert!(
+        union_lo <= 20. - overlap && 20. - overlap <= union_hi,
+        "{union_lo}..{union_hi}"
+    );
     assert!(union_hi - union_lo <= 2e-3);
     let topology = sewn_union.topology();
     assert_eq!(topology.shells.len(), 2);
     assert!(topology.shells.iter().all(|shell| shell.closed));
-    let mut shell_sizes: Vec<_> = topology.shells.iter().map(|shell| shell.faces.len()).collect();
+    let mut shell_sizes: Vec<_> = topology
+        .shells
+        .iter()
+        .map(|shell| shell.faces.len())
+        .collect();
     shell_sizes.sort_unstable();
-    assert_eq!(shell_sizes, [2, a.model().faces.len() + b.model().faces.len()]);
+    assert_eq!(
+        shell_sizes,
+        [2, a.model().faces.len() + b.model().faces.len()]
+    );
     assert!(topology.boundary_edges().is_empty());
-    assert!(topology.edges.iter().any(|edge| matches!(edge.curve, mixed::MixedEdge::Rational(_))));
-    assert!(topology.edges.iter().any(|edge| matches!(edge.curve, mixed::MixedEdge::Root(_))));
-    let inner_shell = topology.shells.iter().position(|shell| shell.faces.len() == 2).unwrap();
+    assert!(
+        topology
+            .edges
+            .iter()
+            .any(|edge| matches!(edge.curve, mixed::MixedEdge::Rational(_)))
+    );
+    assert!(
+        topology
+            .edges
+            .iter()
+            .any(|edge| matches!(edge.curve, mixed::MixedEdge::Root(_)))
+    );
+    let inner_shell = topology
+        .shells
+        .iter()
+        .position(|shell| shell.faces.len() == 2)
+        .unwrap();
     let directions = [[0., 0., 1.], [1., 0.317, 0.173], [0.239, 1., 0.419]];
-    assert!(union.shell_is_inside(
-        inner_shell, 1 - inner_shell, 1e-9, &directions, Default::default(),
-    ).unwrap());
-    assert!(!union.shell_is_inside(
-        1 - inner_shell, inner_shell, 1e-9, &directions, Default::default(),
-    ).unwrap());
+    assert!(
+        union
+            .shell_is_inside(
+                inner_shell,
+                1 - inner_shell,
+                1e-9,
+                &directions,
+                Default::default(),
+            )
+            .unwrap()
+    );
+    assert!(
+        !union
+            .shell_is_inside(
+                1 - inner_shell,
+                inner_shell,
+                1e-9,
+                &directions,
+                Default::default(),
+            )
+            .unwrap()
+    );
     for (shell, point, expected) in [
         (1 - inner_shell, [0.5, 0.5, 0.02], true),
         (inner_shell, [0.5, 0.5, 0.02], true),
@@ -560,52 +721,69 @@ fn intersection_keeps_annulus_between_two_closed_contours() {
         (inner_shell, [0.5, 0.5, -1.], false),
         (1 - inner_shell, [1.5, 0.5, 0.02], false),
     ] {
-        let report = union.classify_shell_point(
-            shell, 1e-9, point, &directions, Default::default(),
-        ).unwrap();
-        assert_eq!(report.parity, Some(expected), "{shell} {point:?}: {report:?}");
+        let report = union
+            .classify_shell_point(shell, 1e-9, point, &directions, Default::default())
+            .unwrap();
+        assert_eq!(
+            report.parity,
+            Some(expected),
+            "{shell} {point:?}: {report:?}"
+        );
     }
-    let flux = union.paired_shell_signed_volume(
-        inner_shell,
-        1e-9,
-        mixed::RootBoundaryVolumeLimits { absolute_error: 5e-4, cells: 4096, ..Default::default() },
-    ).unwrap();
+    let flux = union
+        .paired_shell_signed_volume(
+            inner_shell,
+            1e-9,
+            mixed::RootBoundaryVolumeLimits {
+                absolute_error: 5e-4,
+                cells: 4096,
+                ..Default::default()
+            },
+        )
+        .unwrap();
     let [lo, hi] = flux.signed_bounds.unwrap();
     let r2 = 0.15625_f64.powi(2);
     let outer_r2 = 0.3125_f64.powi(2);
     let signed_cavity = -6. * std::f64::consts::PI * r2.powi(2) * (3. * outer_r2 - r2);
     assert!(flux.accuracy_proven && hi < 0.);
     assert!(lo <= signed_cavity && signed_cavity <= hi, "{lo}..{hi}");
-    let exterior = union.shell_signed_volume(
-        1 - inner_shell,
-        1e-9,
-        1e-9,
-        mixed::RootBoundaryVolumeLimits {
-            absolute_error: 2e-3,
-            cells: 32768,
-            arc_subdivisions: 64,
-            ..Default::default()
-        },
-    ).unwrap();
+    let exterior = union
+        .shell_signed_volume(
+            1 - inner_shell,
+            1e-9,
+            1e-9,
+            mixed::RootBoundaryVolumeLimits {
+                absolute_error: 2e-3,
+                cells: 32768,
+                arc_subdivisions: 64,
+                ..Default::default()
+            },
+        )
+        .unwrap();
     let [lo, hi] = exterior.signed_bounds.unwrap();
     let expected_exterior = 20. - overlap - signed_cavity;
     assert!(exterior.accuracy_proven && lo > 0., "{exterior:?}");
-    assert!(lo <= expected_exterior && expected_exterior <= hi, "{lo}..{hi}");
-    let assemble_material = |operation| census.assemble_automatic_paired_boolean(
-        operation,
-        &directions,
-        1e-9,
-        Default::default(),
-        [Default::default(); 2],
-        mixed::RootBoundaryVolumeLimits {
-            absolute_error: 8e-3,
-            cells: 32768,
-            arc_subdivisions: 64,
-            ..Default::default()
-        },
-        4096,
-        64,
+    assert!(
+        lo <= expected_exterior && expected_exterior <= hi,
+        "{lo}..{hi}"
     );
+    let assemble_material = |operation| {
+        census.assemble_automatic_paired_boolean(
+            operation,
+            &directions,
+            1e-9,
+            Default::default(),
+            [Default::default(); 2],
+            mixed::RootBoundaryVolumeLimits {
+                absolute_error: 8e-3,
+                cells: 32768,
+                arc_subdivisions: 64,
+                ..Default::default()
+            },
+            4096,
+            64,
+        )
+    };
     let (body, [body_lo, body_hi]) = assemble_material(solid::BooleanMaterialOp::Union).unwrap();
     let bodies = &body.topology().bodies;
     assert_eq!(bodies.len(), 1);
@@ -637,8 +815,13 @@ fn intersection_keeps_annulus_between_two_closed_contours() {
             cells_per_support,
         )
     };
-    let err = assemble(1).err().expect("One probe cannot cover three regions");
-    assert!(err.to_string().contains("Boolean region witness search found"));
+    let err = assemble(1)
+        .err()
+        .expect("One probe cannot cover three regions");
+    assert!(
+        err.to_string()
+            .contains("Boolean region witness search found")
+    );
     let (result, [lo, hi]) = assemble(64).unwrap();
     let topology = result.topology();
     assert_eq!(topology.bodies.len(), 1);
@@ -656,7 +839,10 @@ fn multi_face_xor_retains_two_closed_bodies_at_common_ss_rims() {
     let mut limits = policy::policy();
     limits.geometry.boundary.contacts.cells_per_pair = 1024;
     limits.geometry.boundary.contacts.domain_cells_per_pair = 10000;
-    let b = solid::qualify(graph::above_body(), limits).unwrap().into_solid().unwrap();
+    let b = solid::qualify(graph::above_body(), limits)
+        .unwrap()
+        .into_solid()
+        .unwrap();
     let census = census_with_anchors(&a, aface, &b, false, COUNT, true);
     let (xor, [xor_lo, xor_hi]) = mixed::QualifiedInteriorSsCensus::assemble_multi_face_boolean(
         [&a, &b],
@@ -673,14 +859,17 @@ fn multi_face_xor_retains_two_closed_bodies_at_common_ss_rims() {
             },
             ..Default::default()
         },
-    ).unwrap();
+    )
+    .unwrap();
     let overlap = 6. * std::f64::consts::PI * (0.3125_f64.powi(2) - 0.15625_f64.powi(2)).powi(3);
     let xor = xor.topology();
     assert_eq!(xor.bodies.len(), 2);
     assert_eq!(xor.shells.len(), 2);
     assert!(xor.boundary_edges().is_empty());
     let root_edges = |shell: usize| {
-        xor.shells[shell].faces.iter()
+        xor.shells[shell]
+            .faces
+            .iter()
             .flat_map(|use_| {
                 let face = &xor.faces[use_.face];
                 std::iter::once(face.outer).chain(face.holes.iter().copied())
@@ -708,26 +897,51 @@ fn multi_face_xor_retains_two_closed_bodies_at_common_ss_rims() {
 #[test]
 fn union_flux_preserves_a_rational_hole_inside_a_closed_ss_rim() {
     let hole = vec![
-        [0.46875, 0.46875], [0.46875, 0.53125],
-        [0.53125, 0.53125], [0.53125, 0.46875],
+        [0.46875, 0.46875],
+        [0.46875, 0.53125],
+        [0.53125, 0.53125],
+        [0.53125, 0.46875],
     ];
     let model = brep_core::extrude_polygon_with_holes(
-        &[[0., 0.], [1., 0.], [1., 1.], [0., 1.]], &[hole], -10., 0.,
-    ).unwrap();
-    let aface = model.faces.iter().position(|face| {
-        face.surface.control_points.iter().flatten().all(|point| point[2] == 0.)
-    }).unwrap();
-    let a = solid::qualify(model, policy::policy()).unwrap().into_solid().unwrap();
+        &[[0., 0.], [1., 0.], [1., 1.], [0., 1.]],
+        &[hole],
+        -10.,
+        0.,
+    )
+    .unwrap();
+    let aface = model
+        .faces
+        .iter()
+        .position(|face| {
+            face.surface
+                .control_points
+                .iter()
+                .flatten()
+                .all(|point| point[2] == 0.)
+        })
+        .unwrap();
+    let a = solid::qualify(model, policy::policy())
+        .unwrap()
+        .into_solid()
+        .unwrap();
     let mut limits = policy::policy();
     limits.geometry.boundary.contacts.cells_per_pair = 1024;
     limits.geometry.boundary.contacts.domain_cells_per_pair = 10000;
-    let b = solid::qualify(graph::above_body(), limits).unwrap().into_solid().unwrap();
+    let b = solid::qualify(graph::above_body(), limits)
+        .unwrap()
+        .into_solid()
+        .unwrap();
     let census = census_for(&a, aface, &b, false);
-    let union = census.select_automatic_paired_boolean_patches(
-        solid::BooleanMaterialOp::Union,
-        &[[1., 0.317, 0.173], [0.239, 1., 0.419], [0.137, 0.283, 1.]],
-        Default::default(), [Default::default(); 2], 4096, 64,
-    ).unwrap();
+    let union = census
+        .select_automatic_paired_boolean_patches(
+            solid::BooleanMaterialOp::Union,
+            &[[1., 0.317, 0.173], [0.239, 1., 0.419], [0.137, 0.283, 1.]],
+            Default::default(),
+            [Default::default(); 2],
+            4096,
+            64,
+        )
+        .unwrap();
     let model = union.sew_closed_shells(1e-9).unwrap();
     let topology = model.topology();
     assert_eq!(topology.shells.len(), 1);
@@ -735,21 +949,35 @@ fn union_flux_preserves_a_rational_hole_inside_a_closed_ss_rim() {
         let edge = topology.loops[loop_id].coedges[0].edge;
         matches!(topology.edges[edge].curve, mixed::MixedEdge::Root(_))
     };
-    assert!(topology.faces.iter().any(|face| {
-        is_root(face.outer) && face.holes.iter().any(|&hole| !is_root(hole))
-    }));
-    let flux = union.shell_signed_volume(
-        0, 1e-9, 1e-9,
-        mixed::RootBoundaryVolumeLimits {
-            origin: 0.015625, absolute_error: 5e-3, cells: 65536, spans: 65536,
-            arc_subdivisions: 64, ..Default::default()
-        },
-    ).unwrap();
+    assert!(
+        topology
+            .faces
+            .iter()
+            .any(|face| { is_root(face.outer) && face.holes.iter().any(|&hole| !is_root(hole)) })
+    );
+    let flux = union
+        .shell_signed_volume(
+            0,
+            1e-9,
+            1e-9,
+            mixed::RootBoundaryVolumeLimits {
+                origin: 0.015625,
+                absolute_error: 5e-3,
+                cells: 65536,
+                spans: 65536,
+                arc_subdivisions: 64,
+                ..Default::default()
+            },
+        )
+        .unwrap();
     let [lo, hi] = flux.signed_bounds.unwrap();
     let overlap = 6. * std::f64::consts::PI * (0.3125_f64.powi(2) - 0.15625_f64.powi(2)).powi(3);
     let expected = 20. - overlap - 10. * 0.0625_f64.powi(2);
     assert!(flux.accuracy_proven && lo > 0., "{flux:?}");
-    assert!(lo <= expected && expected <= hi, "{lo}..{hi}, expected {expected}");
+    assert!(
+        lo <= expected && expected <= hi,
+        "{lo}..{hi}, expected {expected}"
+    );
 }
 
 fn run(with_holes: bool, mirrored: bool) {
@@ -891,12 +1119,16 @@ fn run(with_holes: bool, mirrored: bool) {
             assert_eq!(source_material.rectangle(), rectangle);
             assert_eq!(source_material.surface(), &source_patch);
             assert!(Arc::ptr_eq(source_material.material(), &inside_box));
-            assert!(inside_box
-                .qualify_source(&source_patch, rectangle, 1)
-                .is_err());
-            assert!(inside_box
-                .qualify_source(&source_patch, [[1., 5.], [-3., 1.]], 2)
-                .is_err());
+            assert!(
+                inside_box
+                    .qualify_source(&source_patch, rectangle, 1)
+                    .is_err()
+            );
+            assert!(
+                inside_box
+                    .qualify_source(&source_patch, [[1., 5.], [-3., 1.]], 2)
+                    .is_err()
+            );
             let mut escaped = source_patch.clone();
             escaped.control_points[0][0][2] = 10.;
             assert!(inside_box.qualify_source(&escaped, rectangle, 2).is_err());
@@ -941,16 +1173,18 @@ fn run(with_holes: bool, mirrored: bool) {
                     "The entire box through the untrimmed plane is in the hole"
                 );
             }
-            assert!(solid
-                .qualify_material_box(
-                    inside_bounds,
-                    &directions,
-                    mixed::RootMaterialBoxLimits {
-                        separation_cells: 1,
-                        ..Default::default()
-                    }
-                )
-                .is_err());
+            assert!(
+                solid
+                    .qualify_material_box(
+                        inside_bounds,
+                        &directions,
+                        mixed::RootMaterialBoxLimits {
+                            separation_cells: 1,
+                            ..Default::default()
+                        }
+                    )
+                    .is_err()
+            );
             let contact_bounds = if genus == 0 {
                 [[0.49, 0.51], [0.49, 0.51], [-0.001, 0.001]]
             } else {
@@ -1063,16 +1297,18 @@ fn run(with_holes: bool, mirrored: bool) {
                     .unwrap(),
                 None
             );
-            assert!(solid
-                .qualify_cavity_in(
-                    host.clone(),
-                    &directions,
-                    mixed::RootCavityLimits {
-                        coverage_cells: 1,
-                        ..Default::default()
-                    }
-                )
-                .is_err());
+            assert!(
+                solid
+                    .qualify_cavity_in(
+                        host.clone(),
+                        &directions,
+                        mixed::RootCavityLimits {
+                            coverage_cells: 1,
+                            ..Default::default()
+                        }
+                    )
+                    .is_err()
+            );
             let inner_boundary_point = if genus == 0 {
                 [0.5, 0.5, 0.]
             } else {
@@ -1103,16 +1339,18 @@ fn run(with_holes: bool, mirrored: bool) {
                 assert!(a.start().point().same_selector(b.start().point()));
             }
             if genus == 0 && !mirrored {
-                assert!(solid
-                    .qualify_cavity_in(
-                        cavity.outer().clone(),
-                        &directions,
-                        mixed::RootCavityLimits {
-                            absolute_error: 1e-6,
-                            ..Default::default()
-                        }
-                    )
-                    .is_err());
+                assert!(
+                    solid
+                        .qualify_cavity_in(
+                            cavity.outer().clone(),
+                            &directions,
+                            mixed::RootCavityLimits {
+                                absolute_error: 1e-6,
+                                ..Default::default()
+                            }
+                        )
+                        .is_err()
+                );
                 let far = Arc::new(
                     solid::qualify(
                         brep_core::cuboid([2.; 3], [4.; 3]).unwrap(),
@@ -1162,9 +1400,11 @@ fn run(with_holes: bool, mirrored: bool) {
                 .unwrap();
             assert!(limited.parity.is_none());
             assert!(limited.cells <= 1 && limited.domain_queries <= 1);
-            assert!(solid
-                .classify_point([0.; 3], &[], Default::default())
-                .is_err());
+            assert!(
+                solid
+                    .classify_point([0.; 3], &[], Default::default())
+                    .is_err()
+            );
 
             assert_eq!(
                 solid.model().topology().shells[0].faces[0].reversed,
@@ -1214,23 +1454,29 @@ fn run(with_holes: bool, mirrored: bool) {
             }
         }
     }
-    assert!(census
-        .sew_paired_regions(
-            [&[false, false], &[false, false]],
-            1e-9,
-            [Default::default(); 2]
-        )
-        .is_err());
-    assert!(census
-        .sew_paired_regions(
-            [&[true, true], &[true, false]],
-            1e-9,
-            [Default::default(); 2]
-        )
-        .is_err());
-    assert!(census
-        .sew_paired_regions([&[true, true], &[true, true]], 0., [Default::default(); 2])
-        .is_err());
+    assert!(
+        census
+            .sew_paired_regions(
+                [&[false, false], &[false, false]],
+                1e-9,
+                [Default::default(); 2]
+            )
+            .is_err()
+    );
+    assert!(
+        census
+            .sew_paired_regions(
+                [&[true, true], &[true, false]],
+                1e-9,
+                [Default::default(); 2]
+            )
+            .is_err()
+    );
+    assert!(
+        census
+            .sew_paired_regions([&[true, true], &[true, true]], 0., [Default::default(); 2])
+            .is_err()
+    );
     for support in 0..2 {
         let arrangement = Arc::new(
             census
@@ -1264,9 +1510,11 @@ fn run(with_holes: bool, mirrored: bool) {
                 } else {
                     0
                 };
-                assert!(topology.faces[arrangement.region_faces()[expected]]
-                    .holes
-                    .contains(&hole));
+                assert!(
+                    topology.faces[arrangement.region_faces()[expected]]
+                        .holes
+                        .contains(&hole)
+                );
                 assert_eq!(
                     arrangement
                         .region_faces()
@@ -1283,14 +1531,16 @@ fn run(with_holes: bool, mirrored: bool) {
                     .unwrap();
                 assert_eq!(region.location(), Location::Outside);
                 assert!(region.signature().is_none());
-                assert!(arrangement
-                    .qualify_boolean_rectangle(
-                        solid::BooleanMaterialOp::Union,
-                        rectangle,
-                        &[[1., 0.317, 0.173]],
-                        Default::default()
-                    )
-                    .is_err());
+                assert!(
+                    arrangement
+                        .qualify_boolean_rectangle(
+                            solid::BooleanMaterialOp::Union,
+                            rectangle,
+                            &[[1., 0.317, 0.173]],
+                            Default::default()
+                        )
+                        .is_err()
+                );
             }
         }
         for (rectangle, signature) in [
@@ -1526,9 +1776,11 @@ fn census_for_faces(
     count: usize,
     automatic: bool,
 ) -> Arc<mixed::QualifiedInteriorSsCensus> {
-    let source =
-        ss::FiberSources::new(&a.model().faces[aface].surface, &b.model().faces[bface].surface)
-            .unwrap();
+    let source = ss::FiberSources::new(
+        &a.model().faces[aface].surface,
+        &b.model().faces[bface].surface,
+    )
+    .unwrap();
     let mut charts = family_count(&source, 0.3125, mirrored, count);
     charts.extend(family_count(&source, 0.15625, mirrored, count));
     let wires = [
@@ -1590,9 +1842,15 @@ fn census_for_faces(
         coverage.report().rectangles
     );
     if automatic {
-        return Arc::new(mixed::QualifiedInteriorSsCensus::qualify_with_automatic_anchors(
-            loops, coverage, Default::default(), 4096,
-        ).unwrap());
+        return Arc::new(
+            mixed::QualifiedInteriorSsCensus::qualify_with_automatic_anchors(
+                loops,
+                coverage,
+                Default::default(),
+                4096,
+            )
+            .unwrap(),
+        );
     }
     let anchors: Vec<_> = quotient
         .iter()
@@ -1645,7 +1903,9 @@ fn placed_inner(scale: f64, shift: [f64; 3]) -> Arc<mixed::QualifiedPairedRootSo
         assert!(
             admission.solid().is_some(),
             "Placed original body scale={scale} shift={shift:?}: boundary={} orientations={} nesting={}",
-            admission.geometry().boundary.proven, admission.geometry().orientations.len(), admission.geometry().nesting.is_some()
+            admission.geometry().boundary.proven,
+            admission.geometry().orientations.len(),
+            admission.geometry().nesting.is_some()
         );
         admission.into_solid().unwrap()
     };
@@ -1722,28 +1982,34 @@ fn complete_root_relations_build_a_material_shell_forest() {
     assert_eq!(reordered.parents(), &[Some(2), None, None]);
     assert_eq!(reordered.depths(), &[1, 0, 0]);
     assert_eq!(reordered.lineage()[0].body(0), Some(1));
-    assert!(mixed::QualifiedRootShellForest::qualify(
-        vec![large.clone(), small.clone()],
-        vec![distant.clone()],
-        0.002
-    )
-    .is_err());
-    assert!(mixed::QualifiedRootShellForest::qualify(
-        vec![large.clone(), large.clone()],
-        vec![distant.clone()],
-        0.002
-    )
-    .is_err());
-    assert!(large
-        .qualify_relation(
-            far.clone(),
-            &directions,
-            mixed::RootRelationLimits {
-                coverage_cells: 1,
-                ..Default::default()
-            }
+    assert!(
+        mixed::QualifiedRootShellForest::qualify(
+            vec![large.clone(), small.clone()],
+            vec![distant.clone()],
+            0.002
         )
-        .is_err());
+        .is_err()
+    );
+    assert!(
+        mixed::QualifiedRootShellForest::qualify(
+            vec![large.clone(), large.clone()],
+            vec![distant.clone()],
+            0.002
+        )
+        .is_err()
+    );
+    assert!(
+        large
+            .qualify_relation(
+                far.clone(),
+                &directions,
+                mixed::RootRelationLimits {
+                    coverage_cells: 1,
+                    ..Default::default()
+                }
+            )
+            .is_err()
+    );
     let twin = Arc::new(
         large
             .boundary()
@@ -1760,9 +2026,11 @@ fn complete_root_relations_build_a_material_shell_forest() {
     let mut contact_limits = mixed::RootRelationLimits::default();
     contact_limits.material.material.separation_cells = 64;
     contact_limits.material.material.domain_queries = 64;
-    assert!(large
-        .qualify_relation(twin, &directions, contact_limits)
-        .is_err());
+    assert!(
+        large
+            .qualify_relation(twin, &directions, contact_limits)
+            .is_err()
+    );
 
     assert_eq!(forest.parents(), &[None, Some(0), None]);
     assert_eq!(forest.depths(), &[0, 1, 0]);
@@ -1805,22 +2073,28 @@ fn complete_root_relations_build_a_material_shell_forest() {
             .unwrap(),
         Some(false)
     );
-    assert!(mixed::QualifiedRootShellForest::qualify(
-        roots.clone(),
-        vec![nested.clone(), distant],
-        0.002
-    )
-    .is_err());
-    assert!(mixed::QualifiedRootShellForest::qualify(
-        roots.clone(),
-        vec![nested.clone(), nested, small_far],
-        0.002
-    )
-    .is_err());
+    assert!(
+        mixed::QualifiedRootShellForest::qualify(
+            roots.clone(),
+            vec![nested.clone(), distant],
+            0.002
+        )
+        .is_err()
+    );
+    assert!(
+        mixed::QualifiedRootShellForest::qualify(
+            roots.clone(),
+            vec![nested.clone(), nested, small_far],
+            0.002
+        )
+        .is_err()
+    );
     assert!(mixed::QualifiedRootShellForest::qualify(roots, relations, 1e-8).is_err());
-    assert!(large
-        .qualify_relation(large.clone(), &directions, Default::default())
-        .is_err());
+    assert!(
+        large
+            .qualify_relation(large.clone(), &directions, Default::default())
+            .is_err()
+    );
     eprintln!(
         "root forest volume={v:?} parents={:?} depths={:?}",
         forest.parents(),
@@ -1920,9 +2194,11 @@ fn check_strict_root_booleans(
             .unwrap(),
         Some(false)
     );
-    assert!(empty
-        .classify_point([f64::NAN, 0., 0.], &[], Default::default())
-        .is_err());
+    assert!(
+        empty
+            .classify_point([f64::NAN, 0., 0.], &[], Default::default())
+            .is_err()
+    );
     let reverse_empty =
         mixed::QualifiedRootBoolean::qualify_swapped(nested.clone(), Difference, 0.002).unwrap();
     assert!(reverse_empty.is_empty());

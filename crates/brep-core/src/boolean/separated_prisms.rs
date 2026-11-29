@@ -51,7 +51,10 @@ struct Prism {
 }
 
 fn refuse(message: &str) -> Error {
-    Error::new("BREP_NURBS_BOOLEAN_UNPROVED", format!("Separated prism Boolean: {message}"))
+    Error::new(
+        "BREP_NURBS_BOOLEAN_UNPROVED",
+        format!("Separated prism Boolean: {message}"),
+    )
 }
 
 fn scale(model: &Model) -> f64 {
@@ -117,14 +120,19 @@ fn p3(p: &[f64]) -> [f64; 3] {
 }
 
 fn recognize(model: &Model, tol: f64, prefer: Option<[f64; 3]>) -> Option<Prism> {
-    if model.bodies.len() != 1 || model.shells.len() != 1 || !model.bodies[0].inner_shells.is_empty() {
+    if model.bodies.len() != 1
+        || model.shells.len() != 1
+        || !model.bodies[0].inner_shells.is_empty()
+    {
         return None;
     }
-    if model
-        .faces
-        .iter()
-        .any(|f| f.surface.weights.iter().flatten().any(|w| !(w.is_finite() && *w > 0.)))
-    {
+    if model.faces.iter().any(|f| {
+        f.surface
+            .weights
+            .iter()
+            .flatten()
+            .any(|w| !(w.is_finite() && *w > 0.))
+    }) {
         return None;
     }
     let readings: Vec<_> = model.faces.iter().map(|f| walls(&f.surface, tol)).collect();
@@ -139,7 +147,10 @@ fn recognize(model: &Model, tol: f64, prefer: Option<[f64; 3]>) -> Option<Prism>
                 let len = dot(r.1, r.1).sqrt();
                 if len > 1e3 * tol {
                     let d = r.1.map(|x| x / len);
-                    if !candidates.iter().any(|c| (dot(*c, d).abs() - 1.).abs() <= 1e-12) {
+                    if !candidates
+                        .iter()
+                        .any(|c| (dot(*c, d).abs() - 1.).abs() <= 1e-12)
+                    {
                         candidates.push(d);
                     }
                 }
@@ -157,14 +168,24 @@ fn recognize(model: &Model, tol: f64, prefer: Option<[f64; 3]>) -> Option<Prism>
             });
             if let Some((curve, t)) = along {
                 let h0 = level(&curve.control_points[0]);
-                if curve.control_points.iter().any(|p| (level(p) - h0).abs() > tol) {
+                if curve
+                    .control_points
+                    .iter()
+                    .any(|p| (level(p) - h0).abs() > tol)
+                {
                     continue 'axis;
                 }
                 let h1 = h0 + dot(axis, *t);
                 wall_rows.push((curve.clone(), [h0.min(h1), h0.max(h1)]));
                 continue;
             }
-            let pts: Vec<f64> = face.surface.control_points.iter().flatten().map(|p| level(p)).collect();
+            let pts: Vec<f64> = face
+                .surface
+                .control_points
+                .iter()
+                .flatten()
+                .map(|p| level(p))
+                .collect();
             if pts.iter().any(|x| (x - pts[0]).abs() > tol) {
                 continue 'axis;
             }
@@ -175,13 +196,22 @@ fn recognize(model: &Model, tol: f64, prefer: Option<[f64; 3]>) -> Option<Prism>
         }
         let levels = wall_rows[0].1;
         if !(levels[1] - levels[0] > 1e3 * tol)
-            || wall_rows.iter().any(|(_, l)| (0..2).any(|k| (l[k] - levels[k]).abs() > tol))
-            || caps.iter().any(|h| (h - levels[0]).abs() > tol && (h - levels[1]).abs() > tol)
+            || wall_rows
+                .iter()
+                .any(|(_, l)| (0..2).any(|k| (l[k] - levels[k]).abs() > tol))
+            || caps
+                .iter()
+                .any(|h| (h - levels[0]).abs() > tol && (h - levels[1]).abs() > tol)
         {
             continue;
         }
         let vertices = model.vertices.iter().map(|v| v.point).collect();
-        return Some(Prism { axis, levels, walls: wall_rows.into_iter().map(|w| w.0).collect(), vertices });
+        return Some(Prism {
+            axis,
+            levels,
+            walls: wall_rows.into_iter().map(|w| w.0).collect(),
+            vertices,
+        });
     }
     None
 }
@@ -204,9 +234,15 @@ fn convex_hull(mut pts: Vec<P2>) -> Vec<P2> {
     let mut hull: Vec<P2> = Vec::new();
     for pass in 0..2 {
         let start = hull.len();
-        let order: Vec<P2> = if pass == 0 { pts.clone() } else { pts.iter().rev().copied().collect() };
+        let order: Vec<P2> = if pass == 0 {
+            pts.clone()
+        } else {
+            pts.iter().rev().copied().collect()
+        };
         for p in order {
-            while hull.len() >= start + 2 && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0. {
+            while hull.len() >= start + 2
+                && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0.
+            {
                 hull.pop();
             }
             hull.push(p);
@@ -233,7 +269,12 @@ fn piece(curve: Curve, frame: &[[f64; 3]; 2]) -> Piece {
             hi[k] = hi[k].max(p[k]);
         }
     }
-    Piece { curve, hull: convex_hull(pts), lo, hi }
+    Piece {
+        curve,
+        hull: convex_hull(pts),
+        lo,
+        hi,
+    }
 }
 
 /// Largest gap between two convex point sets along the edge normals of
@@ -242,7 +283,13 @@ fn gap(a: &[P2], b: &[P2]) -> f64 {
     let mut best = f64::NEG_INFINITY;
     for (x, y) in [(a, b), (b, a)] {
         let n = x.len();
-        let edges = if n < 2 { 0 } else if n == 2 { 2 } else { n };
+        let edges = if n < 2 {
+            0
+        } else if n == 2 {
+            2
+        } else {
+            n
+        };
         for i in 0..edges {
             let (p, q) = (x[i % n], x[(i + 1) % n]);
             let e = [q[0] - p[0], q[1] - p[1]];
@@ -291,12 +338,34 @@ fn separated(a: Piece, b: Piece, frame: &[[f64; 3]; 2], margin: f64, work: &mut 
         }
         let size = |p: &Piece| (p.hi[0] - p.lo[0]).max(p.hi[1] - p.lo[1]);
         if size(&a) >= size(&b) {
-            let Some([l, r]) = halves(&a, frame) else { return false };
-            stack.push((l, Piece { curve: b.curve.clone(), hull: b.hull.clone(), lo: b.lo, hi: b.hi }, depth + 1));
+            let Some([l, r]) = halves(&a, frame) else {
+                return false;
+            };
+            stack.push((
+                l,
+                Piece {
+                    curve: b.curve.clone(),
+                    hull: b.hull.clone(),
+                    lo: b.lo,
+                    hi: b.hi,
+                },
+                depth + 1,
+            ));
             stack.push((r, b, depth + 1));
         } else {
-            let Some([l, r]) = halves(&b, frame) else { return false };
-            stack.push((Piece { curve: a.curve.clone(), hull: a.hull.clone(), lo: a.lo, hi: a.hi }, l, depth + 1));
+            let Some([l, r]) = halves(&b, frame) else {
+                return false;
+            };
+            stack.push((
+                Piece {
+                    curve: a.curve.clone(),
+                    hull: a.hull.clone(),
+                    lo: a.lo,
+                    hi: a.hi,
+                },
+                l,
+                depth + 1,
+            ));
             stack.push((a, r, depth + 1));
         }
     }
@@ -305,7 +374,11 @@ fn separated(a: Piece, b: Piece, frame: &[[f64; 3]; 2], margin: f64, work: &mut 
 
 /// Separated straight prisms with a common extrusion direction. Returns
 /// None when the operands are not such prisms or the separation is unproved.
-pub(crate) fn try_separated_prism_boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Model>> {
+pub(crate) fn try_separated_prism_boolean(
+    a: &Model,
+    b: &Model,
+    operation: &str,
+) -> Result<Option<Model>> {
     let s = scale(a).max(scale(b));
     let tol = MARGIN * s;
     let Some(pb) = recognize(b, tol, None) else {
@@ -324,14 +397,28 @@ pub(crate) fn try_separated_prism_boolean(a: &Model, b: &Model, operation: &str)
         return Ok(None);
     }
     let axis = pa.axis;
-    let lb = if c > 0. { pb.levels } else { [-pb.levels[1], -pb.levels[0]] };
+    let lb = if c > 0. {
+        pb.levels
+    } else {
+        [-pb.levels[1], -pb.levels[0]]
+    };
     // Axially apart prisms are left to the box test; touching ones refuse.
     if !(lb[0] < pa.levels[1] - tol && pa.levels[0] < lb[1] - tol) {
         return Ok(None);
     }
     // Plane frame perpendicular to the axis.
-    let helper = if axis[0].abs() < 0.9 { [1., 0., 0.] } else { [0., 1., 0.] };
-    let cross = |u: [f64; 3], v: [f64; 3]| [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    let helper = if axis[0].abs() < 0.9 {
+        [1., 0., 0.]
+    } else {
+        [0., 1., 0.]
+    };
+    let cross = |u: [f64; 3], v: [f64; 3]| {
+        [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ]
+    };
     let e1 = cross(axis, helper);
     let n1 = dot(e1, e1).sqrt();
     let e1 = e1.map(|x| x / n1);
@@ -343,7 +430,12 @@ pub(crate) fn try_separated_prism_boolean(a: &Model, b: &Model, operation: &str)
     let mut work = 0usize;
     for p in &wa {
         for q in &wb {
-            let copy = |x: &Piece| Piece { curve: x.curve.clone(), hull: x.hull.clone(), lo: x.lo, hi: x.hi };
+            let copy = |x: &Piece| Piece {
+                curve: x.curve.clone(),
+                hull: x.hull.clone(),
+                lo: x.lo,
+                hi: x.hi,
+            };
             if !separated(copy(p), copy(q), &frame, margin, &mut work) {
                 return Err(refuse("wall profiles are not certified apart"));
             }
@@ -352,9 +444,13 @@ pub(crate) fn try_separated_prism_boolean(a: &Model, b: &Model, operation: &str)
     // Nesting: each region needs a vertex outside the other's box (the box
     // of all wall control points contains that region).
     let bbox = |w: &[Piece]| {
-        w.iter().fold([[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]], |m, p| {
-            [[m[0][0].min(p.lo[0]), m[0][1].min(p.lo[1])], [m[1][0].max(p.hi[0]), m[1][1].max(p.hi[1])]]
-        })
+        w.iter()
+            .fold([[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]], |m, p| {
+                [
+                    [m[0][0].min(p.lo[0]), m[0][1].min(p.lo[1])],
+                    [m[1][0].max(p.hi[0]), m[1][1].max(p.hi[1])],
+                ]
+            })
     };
     let outside = |vertices: &[[f64; 3]], b: [P2; 2]| {
         vertices.iter().any(|v| {
@@ -380,12 +476,28 @@ mod tests {
     use crate::{GearSpec, cuboid, gear, operations, transform};
 
     fn spur(backlash: f64) -> Model {
-        gear(&GearSpec { module: 2., teeth: 20, height: 6., backlash, ..GearSpec::default() }).unwrap()
+        gear(&GearSpec {
+            module: 2.,
+            teeth: 20,
+            height: 6.,
+            backlash,
+            ..GearSpec::default()
+        })
+        .unwrap()
     }
 
     fn placed(model: &Model, degrees: f64, x: f64) -> Model {
         let (c, s) = (degrees.to_radians().cos(), degrees.to_radians().sin());
-        transform::affine(model, [[c, -s, 0., x], [s, c, 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]]).unwrap()
+        transform::affine(
+            model,
+            [
+                [c, -s, 0., x],
+                [s, c, 0., 0.],
+                [0., 0., 1., 0.],
+                [0., 0., 0., 1.],
+            ],
+        )
+        .unwrap()
     }
 
     #[test]
@@ -395,26 +507,56 @@ mod tests {
         union.validate().unwrap();
         assert_eq!(union.shells.len(), 2);
         assert_eq!(union.faces.len(), a.faces.len() + b.faces.len());
-        assert_eq!(operations::boolean(&a, &b, "difference").unwrap().faces, a.faces);
-        assert!(operations::boolean(&a, &b, "intersection").unwrap().is_empty());
+        assert_eq!(
+            operations::boolean(&a, &b, "difference").unwrap().faces,
+            a.faces
+        );
+        assert!(
+            operations::boolean(&a, &b, "intersection")
+                .unwrap()
+                .is_empty()
+        );
         // The mirrored axis (one gear flipped over) is the same prism pair.
-        let flipped = transform::affine(&b, [[1., 0., 0., 0.], [0., -1., 0., 0.], [0., 0., -1., 6.], [0., 0., 0., 1.]]).unwrap();
-        assert!(try_separated_prism_boolean(&a, &flipped, "union").unwrap().is_some());
+        let flipped = transform::affine(
+            &b,
+            [
+                [1., 0., 0., 0.],
+                [0., -1., 0., 0.],
+                [0., 0., -1., 6.],
+                [0., 0., 0., 1.],
+            ],
+        )
+        .unwrap();
+        assert!(
+            try_separated_prism_boolean(&a, &flipped, "union")
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[test]
     fn colliding_teeth_are_refused() {
         // No phase shift: tooth meets tooth on the line of centres.
         let (a, b) = (spur(0.), placed(&spur(0.2), 0., 40.));
-        let e = try_separated_prism_boolean(&a, &b, "union").err().expect("collision certified");
+        let e = try_separated_prism_boolean(&a, &b, "union")
+            .err()
+            .expect("collision certified");
         assert_eq!(e.code, "BREP_NURBS_BOOLEAN_UNPROVED");
     }
 
     #[test]
     fn a_gear_inside_a_block_is_not_mistaken_for_separated() {
-        let small = gear(&GearSpec { module: 0.5, teeth: 10, height: 6., ..GearSpec::default() }).unwrap();
+        let small = gear(&GearSpec {
+            module: 0.5,
+            teeth: 10,
+            height: 6.,
+            ..GearSpec::default()
+        })
+        .unwrap();
         let block = cuboid([-20., -20., -1.], [20., 20., 10.]).unwrap();
-        let e = try_separated_prism_boolean(&block, &small, "difference").err().expect("nesting certified");
+        let e = try_separated_prism_boolean(&block, &small, "difference")
+            .err()
+            .expect("nesting certified");
         assert!(e.message.contains("nest"), "{}", e.message);
     }
 }

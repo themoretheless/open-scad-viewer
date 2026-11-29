@@ -152,7 +152,10 @@ fn analytic_cylinder_and_cone_faces_are_certified_and_annotated() {
         (crate::frustum(2., 1., 3.).unwrap(), "Cone"),
     ] {
         let run = cast_canonical_surfaces(&model, options(1e-6, 1e-6)).unwrap();
-        assert_eq!(run.report.input_hash, run.report.output_hash, "geometry unchanged");
+        assert_eq!(
+            run.report.input_hash, run.report.output_hash,
+            "geometry unchanged"
+        );
         let stage = run
             .report
             .stages
@@ -184,7 +187,11 @@ fn near_cylinder_off_tolerance_is_not_annotated() {
         }
     }
     let class = classify_surface(&model.faces[side].surface, 1e-3, &Budget::default()).unwrap();
-    assert!(certify_rotational(&model.faces[side].surface, &class, 1e-6).unwrap().is_none());
+    assert!(
+        certify_rotational(&model.faces[side].surface, &class, 1e-6)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]

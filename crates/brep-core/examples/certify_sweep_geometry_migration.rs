@@ -1,6 +1,8 @@
 //! Qualification-only full-domain correspondence bounds for reviewed rounding
 //! migrations. This does not admit Solid or establish source-bound provenance.
-use nurbs_core::{curve::Curve, interval_eval::Interval as I, numerics::error_upper, surface::Surface};
+use nurbs_core::{
+    curve::Curve, interval_eval::Interval as I, numerics::error_upper, surface::Surface,
+};
 use sha2::{Digest, Sha256};
 use value_codec::{Value, json};
 
@@ -247,20 +249,26 @@ mod tests {
     use super::*;
     #[test]
     fn translation_weights_and_exhausted_work_do_not_weaken_the_bound() {
-        let a=[([0.,0.,0.],1.),([1.,0.,0.],1.)];
-        let b=[([1.,2.,2.],1.),([2.,2.,2.],1.)];
-        let bound=bound_coefficients(&a,&b,&mut 0,2).unwrap();assert!(bound>=3.&&bound<3.+1e-12);
-        assert_eq!(bound_coefficients(&a,&a,&mut 0,2).unwrap(),0.);
-        assert!(bound_coefficients(&a,&a,&mut 0,0).is_err());
-        let c=[([0.,0.,0.],1.),([1.,0.,0.],2.)];
-        assert!(bound_coefficients(&a,&c,&mut 0,2).unwrap()>=1./6.);
+        let a = [([0., 0., 0.], 1.), ([1., 0., 0.], 1.)];
+        let b = [([1., 2., 2.], 1.), ([2., 2., 2.], 1.)];
+        let bound = bound_coefficients(&a, &b, &mut 0, 2).unwrap();
+        assert!(bound >= 3. && bound < 3. + 1e-12);
+        assert_eq!(bound_coefficients(&a, &a, &mut 0, 2).unwrap(), 0.);
+        assert!(bound_coefficients(&a, &a, &mut 0, 0).is_err());
+        let c = [([0., 0., 0.], 1.), ([1., 0., 0.], 2.)];
+        assert!(bound_coefficients(&a, &c, &mut 0, 2).unwrap() >= 1. / 6.);
     }
     #[test]
     fn budget_composition_refuses_missing_or_insufficient_premises() {
-        let empty=json!({"file":"test","subjects":[],"currentBoundaryUpperMm":0.5,"originalBudgetMm":0.25});
-        assert_eq!(audit_case(&empty,10)["withinOriginalBudget"],json!(false));
-        let missing=json!({"file":"test","subjects":[]});assert_eq!(audit_case(&missing,10)["withinOriginalBudget"],json!(false));
-        let vacuous=json!({"file":"test","subjects":[],"currentBoundaryUpperMm":0.5,"originalBudgetMm":1.});
-        assert_eq!(audit_case(&vacuous,10)["certified"],json!(false));
+        let empty = json!({"file":"test","subjects":[],"currentBoundaryUpperMm":0.5,"originalBudgetMm":0.25});
+        assert_eq!(audit_case(&empty, 10)["withinOriginalBudget"], json!(false));
+        let missing = json!({"file":"test","subjects":[]});
+        assert_eq!(
+            audit_case(&missing, 10)["withinOriginalBudget"],
+            json!(false)
+        );
+        let vacuous =
+            json!({"file":"test","subjects":[],"currentBoundaryUpperMm":0.5,"originalBudgetMm":1.});
+        assert_eq!(audit_case(&vacuous, 10)["certified"], json!(false));
     }
 }

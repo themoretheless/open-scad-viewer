@@ -66,15 +66,15 @@ impl QualifiedInteriorSsCensus {
     ) -> Result<Self> {
         let mut last = None;
         for [first, second] in overlapping_face_pairs(solids, max_pair_attempts)? {
-            match Self::discover_closed_branches(
-                [(solids[0], first), (solids[1], second)],
-                limits,
-            ) {
+            match Self::discover_closed_branches([(solids[0], first), (solids[1], second)], limits)
+            {
                 Ok(census) => return Ok(census),
                 Err(error) => last = Some(error),
             }
         }
-        Err(last.unwrap_or_else(|| unproved("No overlapping face pair qualified for closed SS discovery")))
+        Err(last.unwrap_or_else(|| {
+            unproved("No overlapping face pair qualified for closed SS discovery")
+        }))
     }
 
     pub fn components(&self) -> &[Arc<QualifiedInteriorSsLoop>] {
@@ -101,13 +101,20 @@ impl QualifiedInteriorSsCensus {
         limits: ClosedSsCensusLimits,
     ) -> Result<Self> {
         let [(a, fa), (b, fb)] = sources;
-        let first = a.model().faces.get(fa)
+        let first = a
+            .model()
+            .faces
+            .get(fa)
             .ok_or_else(|| unproved("First closed SS discovery face index is out of range"))?;
-        let second = b.model().faces.get(fb)
+        let second = b
+            .model()
+            .faces
+            .get(fb)
             .ok_or_else(|| unproved("Second closed SS discovery face index is out of range"))?;
         let pair = ss::FiberSources::new(&first.surface, &second.surface)?;
         let domain = face_product(sources)?;
-        let natural = [first, second].map(|face| crate::boolean_robustness::surface_uv_domains(&face.surface));
+        let natural = [first, second]
+            .map(|face| crate::boolean_robustness::surface_uv_domains(&face.surface));
         let [a, b] = natural;
         let branches = if domain == [a[0], a[1], b[0], b[1]] {
             ss::construct_qualified_closed_ss_branches(&pair, limits.discovery)?
@@ -143,13 +150,18 @@ impl QualifiedInteriorSsCensus {
             || !native.covers_entire_surfaces()
                 && !product_contains(native.domain(), face_product(sources)?)
         {
-            return Err(unproved("Solid Boolean needs a complete closed SS branch proof"));
+            return Err(unproved(
+                "Solid Boolean needs a complete closed SS branch proof",
+            ));
         }
         let mut loops = Vec::with_capacity(owner.branches().len());
         for branch in 0..owner.branches().len() {
             let cycle = ss::order_closed_fiber_cycle(owner, branch, cycle_limits)?;
             loops.push(Arc::new(QualifiedInteriorSsLoop::qualify_from_cycle(
-                sources, &cycle, cut_limits, seed_cells_per_support,
+                sources,
+                &cycle,
+                cut_limits,
+                seed_cells_per_support,
             )?));
         }
         let mut quotient = Vec::with_capacity(native.fibers().len());
@@ -158,7 +170,11 @@ impl QualifiedInteriorSsCensus {
                 chart.domain(),
                 chart.free_axis(),
                 ss::FiberLimits {
-                    preconditioner: chart.report().operator.as_ref().map(|operator| operator.preconditioner()),
+                    preconditioner: chart
+                        .report()
+                        .operator
+                        .as_ref()
+                        .map(|operator| operator.preconditioner()),
                     ..Default::default()
                 },
             )?;
@@ -180,7 +196,9 @@ impl QualifiedInteriorSsCensus {
         } else {
             ss::cover_quotient_fiber_box(&quotient, native.domain(), coverage_limits)?
                 .into_coverage()
-                .ok_or_else(|| unproved("Closed branches lack complete original quotient coverage"))?
+                .ok_or_else(|| {
+                    unproved("Closed branches lack complete original quotient coverage")
+                })?
         };
         Self::qualify_with_automatic_anchors(loops, coverage, census_limits, max_bind_attempts)
     }
@@ -193,9 +211,7 @@ impl QualifiedInteriorSsCensus {
         limits: InteriorCensusLimits,
         max_bind_attempts: usize,
     ) -> Result<Self> {
-        if !(1..=64).contains(&loops.len())
-            || !(1..=1_000_000).contains(&max_bind_attempts)
-        {
+        if !(1..=64).contains(&loops.len()) || !(1..=1_000_000).contains(&max_bind_attempts) {
             return Err(unproved("Invalid automatic interior SS anchor inputs"));
         }
         verify_face_coverage(&loops, &coverage)?;
@@ -210,8 +226,10 @@ impl QualifiedInteriorSsCensus {
         }
         let source = coverage.fibers()[0].source();
         let periodic = [
-            source.first().periodic_u, source.first().periodic_v,
-            source.second().periodic_u, source.second().periodic_v,
+            source.first().periodic_u,
+            source.first().periodic_v,
+            source.second().periodic_u,
+            source.second().periodic_v,
         ];
         let infer_phase = periodic.iter().any(|&value| value);
         let mut remaining = max_bind_attempts;
@@ -228,22 +246,35 @@ impl QualifiedInteriorSsCensus {
                 let point = Arc::new(ss::OriginalSsRootPoint::new(curve.clone(), parameter)?);
                 let uv = point.enclose(limits.geometry)?.uv;
                 for &(component, edge, root, bounds) in &candidates {
-                    if (0..4).any(|k| !periodic[k] && (uv[k][1] < bounds[k][0] || bounds[k][1] < uv[k][0])) {
+                    if (0..4).any(|k| {
+                        !periodic[k] && (uv[k][1] < bounds[k][0] || bounds[k][1] < uv[k][0])
+                    }) {
                         continue;
                     }
-                    remaining = remaining.checked_sub(1)
+                    remaining = remaining
+                        .checked_sub(1)
                         .ok_or_else(|| unproved("Automatic SS anchor bind allowance exhausted"))?;
                     let port = if infer_phase {
                         ss::QualifiedOriginalSsPort::bind_with_inferred_phase(
-                            point.clone(), root.curve().clone(), limits.geometry,
+                            point.clone(),
+                            root.curve().clone(),
+                            limits.geometry,
                         )
                     } else {
-                        ss::bind_original_ss_port(point.clone(), root.curve().clone(), [0; 4], limits.geometry)
+                        ss::bind_original_ss_port(
+                            point.clone(),
+                            root.curve().clone(),
+                            [0; 4],
+                            limits.geometry,
+                        )
                     };
                     if let Ok(port) = port {
                         if require_interior_anchor(&port, root).is_ok() {
                             anchor = Some(InteriorCensusAnchor {
-                                component, edge, parameter, phase: port.phase(),
+                                component,
+                                edge,
+                                parameter,
+                                phase: port.phase(),
                             });
                             break 'witness;
                         }
@@ -251,7 +282,9 @@ impl QualifiedInteriorSsCensus {
                 }
             }
             anchors.push(anchor.ok_or_else(|| {
-                unproved(&format!("No proved contour anchor for SS coverage chart {chart}"))
+                unproved(&format!(
+                    "No proved contour anchor for SS coverage chart {chart}"
+                ))
             })?);
         }
         qualify_interior_ss_census(loops, coverage, &anchors, limits)
@@ -334,12 +367,20 @@ fn require_interior_anchor(
 ) -> Result<()> {
     let p = port.parameter_bounds();
     let (lo, hi) = if edge.forward() {
-        (edge.start().parameter_bounds(), edge.end().parameter_bounds())
+        (
+            edge.start().parameter_bounds(),
+            edge.end().parameter_bounds(),
+        )
     } else {
-        (edge.end().parameter_bounds(), edge.start().parameter_bounds())
+        (
+            edge.end().parameter_bounds(),
+            edge.start().parameter_bounds(),
+        )
     };
     if !(lo[1] < p[0] && p[1] < hi[0]) {
-        return Err(unproved("SS census anchor is not strictly on the retained root edge"));
+        return Err(unproved(
+            "SS census anchor is not strictly on the retained root edge",
+        ));
     }
     Ok(())
 }
@@ -417,14 +458,19 @@ fn verify_face_coverage(
         let [a, b] = &component.cuts;
         let domain = face_product([(&a.source, a.face), (&b.source, b.face)])?;
         if !product_contains(coverage.domain(), domain) {
-            return Err(unproved("SS census does not cover the complete finite face product"));
+            return Err(unproved(
+                "SS census does not cover the complete finite face product",
+            ));
         }
     }
     Ok(())
 }
 
 fn product_contains(outer: [[f64; 2]; 4], inner: [[f64; 2]; 4]) -> bool {
-    outer.into_iter().zip(inner).all(|([a, b], [c, d])| a <= c && d <= b)
+    outer
+        .into_iter()
+        .zip(inner)
+        .all(|([a, b], [c, d])| a <= c && d <= b)
 }
 
 fn face_product(
@@ -437,11 +483,10 @@ fn face_product(
     Ok([au, av, bu, bv])
 }
 
-fn finite_face_cover(
-    model: &crate::Model,
-    index: usize,
-) -> Result<[[f64; 2]; 2]> {
-    let face = model.faces.get(index)
+fn finite_face_cover(model: &crate::Model, index: usize) -> Result<[[f64; 2]; 2]> {
+    let face = model
+        .faces
+        .get(index)
         .ok_or_else(|| unproved("Finite SS discovery face index is out of range"))?;
     let natural = crate::boolean_robustness::surface_uv_domains(&face.surface);
     let periodic = [face.surface.periodic_u, face.surface.periodic_v];
@@ -450,7 +495,10 @@ fn finite_face_cover(
         // A winding belt can have two open rim paths. The first path's hull
         // need not enclose any of the material between those rims.
         if !(1..=256).contains(&outer.len())
-            || outer.iter().any(|c| c.trim().is_some_and(|t| t.pcurve_parameter != c.pcurve.domain()))
+            || outer.iter().any(|c| {
+                c.trim()
+                    .is_some_and(|t| t.pcurve_parameter != c.pcurve.domain())
+            })
         {
             return Ok(natural);
         }
@@ -479,7 +527,11 @@ fn finite_face_cover(
             [hull[k][0].max(lo), hull[k][1].min(hi)]
         }
     });
-    Ok(if cover.iter().all(|[lo, hi]| lo < hi) { cover } else { natural })
+    Ok(if cover.iter().all(|[lo, hi]| lo < hi) {
+        cover
+    } else {
+        natural
+    })
 }
 
 #[cfg(test)]
@@ -493,8 +545,15 @@ mod finite_cover_tests {
         let profile = nurbs_core::curve::Curve {
             degree: 1,
             knots: vec![-0.25, 0., 0.25, 0.5, 0.75, 1., 1.25],
-            control_points: [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.], [0., 0., 0.]]
-                .map(Vec::from).to_vec(),
+            control_points: [
+                [0., 0., 0.],
+                [1., 0., 0.],
+                [1., 1., 0.],
+                [0., 1., 0.],
+                [0., 0., 0.],
+            ]
+            .map(Vec::from)
+            .to_vec(),
             weights: vec![1.; 5],
             periodic: true,
         };
@@ -513,7 +572,10 @@ mod finite_cover_tests {
                     p[1] = 0.25 + 0.5 * p[1];
                 }
             }
-            assert_eq!(finite_face_cover(&model, 0).unwrap(), [expected_u, [0.25, 0.75]]);
+            assert_eq!(
+                finite_face_cover(&model, 0).unwrap(),
+                [expected_u, [0.25, 0.75]]
+            );
         }
         model.loops[wire].coedges.pop();
         assert_eq!(finite_face_cover(&model, 0).unwrap(), [[0., 1.]; 2]);
@@ -550,9 +612,8 @@ fn finite_face_world_bounds(model: &crate::Model, face: usize) -> [[f64; 2]; 3] 
     if [u, v] == natural {
         return hull;
     }
-    let enclosure = Interval::new(u[0], u[1]).and_then(|u| {
-        evaluate_surface_interval(surface, u, Interval::new(v[0], v[1])?)
-    });
+    let enclosure = Interval::new(u[0], u[1])
+        .and_then(|u| evaluate_surface_interval(surface, u, Interval::new(v[0], v[1])?));
     let Ok(values) = enclosure else {
         return hull;
     };
@@ -563,7 +624,11 @@ fn finite_face_world_bounds(model: &crate::Model, face: usize) -> [[f64; 2]; 3] 
         let range = [x, y, z][axis];
         [range.lo.max(hull[axis][0]), range.hi.min(hull[axis][1])]
     });
-    if tightened.iter().all(|[lo, hi]| lo <= hi) { tightened } else { hull }
+    if tightened.iter().all(|[lo, hi]| lo <= hi) {
+        tightened
+    } else {
+        hull
+    }
 }
 
 fn overlapping_face_pairs(
@@ -571,7 +636,9 @@ fn overlapping_face_pairs(
     max_pair_attempts: usize,
 ) -> Result<Vec<[usize; 2]>> {
     if max_pair_attempts == 0 {
-        return Err(unproved("Automatic closed SS discovery needs a face-pair budget"));
+        return Err(unproved(
+            "Automatic closed SS discovery needs a face-pair budget",
+        ));
     }
     let bounds = solids.map(|solid| {
         (0..solid.model().faces.len())
@@ -582,9 +649,8 @@ fn overlapping_face_pairs(
     let mut pairs = BinaryHeap::new();
     for (first, a) in bounds[0].iter().enumerate() {
         for (second, b) in bounds[1].iter().enumerate() {
-            let overlap: [f64; 3] = std::array::from_fn(|axis| {
-                a[axis][1].min(b[axis][1]) - a[axis][0].max(b[axis][0])
-            });
+            let overlap: [f64; 3] =
+                std::array::from_fn(|axis| a[axis][1].min(b[axis][1]) - a[axis][0].max(b[axis][0]));
             if overlap.iter().all(|width| *width >= 0.) {
                 // Rank by relative overlap. A long side wall with only a
                 // narrow common strip should not outrank two matching caps.
@@ -605,14 +671,29 @@ fn overlapping_face_pairs(
             }
         }
     }
-    Ok(pairs.into_sorted_vec().into_iter().map(|Reverse((_, Reverse(pair)))| pair).collect())
+    Ok(pairs
+        .into_sorted_vec()
+        .into_iter()
+        .map(|Reverse((_, Reverse(pair)))| pair)
+        .collect())
 }
 
 mod regions;
 pub use regions::{CensusRectangleReport, QualifiedCensusMaterialRectangle};
 
 mod arrangement;
-pub use arrangement::{QualifiedArrangementMaterialRectangle, CensusArrangementLimits, CensusFaceArrangement};
+pub use arrangement::{
+    CensusArrangementLimits, CensusFaceArrangement, QualifiedArrangementMaterialRectangle,
+};
 
 mod sew;
-pub use sew::{PairedRootSolidAdmission, QualifiedPairedRootSolid, QualifiedRootBoolean, SeparatedRootBoolean,QualifiedRootShellForest,RootRelationKind,RootRelationLimits,RootRelationWork,QualifiedRootRelation,RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits,RootCavityCoverageWork,QualifiedRootCavitySolid,RootSurfaceMaterialLimits,QualifiedRootSurfaceMaterialBox,RootMaterialBoxLimits,RootMaterialBoxWork,QualifiedRootMaterialBox,RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport, RootBoundaryVolumeLimits, RootBoundaryVolumeReport, ClosedSsBooleanLimits, PairedBooleanPatches, QualifiedPairedRootBoundary};
+pub use sew::{
+    ClosedSsBooleanLimits, PairedBooleanPatches, PairedRootSolidAdmission,
+    QualifiedPairedRootBoundary, QualifiedPairedRootSolid, QualifiedRootBoolean,
+    QualifiedRootCavitySolid, QualifiedRootMaterialBox, QualifiedRootRelation,
+    QualifiedRootShellForest, QualifiedRootSurfaceMaterialBox, RootBoundaryVolumeLimits,
+    RootBoundaryVolumeReport, RootCavityCoverageWork, RootCavityLimits, RootDisjointBodyAssembly,
+    RootMaterialBoxLimits, RootMaterialBoxWork, RootRelationKind, RootRelationLimits,
+    RootRelationWork, RootShellSubtraction, RootSolidPointLimits, RootSolidPointReport,
+    RootSolidRayReport, RootSurfaceMaterialLimits, SeparatedRootBoolean,
+};

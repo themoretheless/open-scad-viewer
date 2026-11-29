@@ -543,19 +543,24 @@ mod partition_tests {
         for scale in [1e-160, 1e-150, 1., 1e150] {
             let triangle = uv.map(|p| p.map(|v| v * scale));
             for i in 0..=8 {
-                for j in 0..=8-i {
+                for j in 0..=8 - i {
                     let point = [i as f64 * scale / 8., j as f64 * scale / 8.];
                     let cell = point.map(|v| [v, v]);
                     assert!(!rectangle_outside_triangle(triangle, cell).unwrap());
-                    assert!(!rectangle_outside_triangle(
-                        [triangle[0], triangle[2], triangle[1]], cell).unwrap());
+                    assert!(
+                        !rectangle_outside_triangle([triangle[0], triangle[2], triangle[1]], cell)
+                            .unwrap()
+                    );
                 }
             }
         }
-        assert!(rectangle_outside_triangle(
-            [[-f64::MAX, 0.], [f64::MAX, 0.], [0., 1.]],
-            [[1., 2.], [2., 3.]],
-        ).is_err());
+        assert!(
+            rectangle_outside_triangle(
+                [[-f64::MAX, 0.], [f64::MAX, 0.], [0., 1.]],
+                [[1., 2.], [2., 3.]],
+            )
+            .is_err()
+        );
     }
     #[test]
     fn recursive_partition_keeps_shared_seams_and_parent_extents() {

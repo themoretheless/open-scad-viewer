@@ -9,6 +9,7 @@ use nurbs_core::{
     trim_region_audit,
 };
 mod closed;
+pub(crate) use closed::two_loop_difference;
 pub use closed::{
     ClosedBranchFaces, ClosedBranchLimits, ClosedGraphAnnulus, ClosedGraphBoolean,
     ClosedGraphEnvelope, ClosedGraphLens, ClosedGraphSideLimits, ClosedSourceEdge,
@@ -24,14 +25,16 @@ mod coedge_roots;
 mod tests;
 pub use coedge_roots::{
     CoedgeBoundaryRole, CoedgeRootAddress, CoedgeRootEvent, CoedgeRootLimits, CutNode,
-    CutPartitionLimits, CutRepresentative, CutRepresentativeLimits, OpenPathStep, OpenSSFaceLimits,
-    OpenSSBooleanEdgeUse, OpenSSNetworkCut, OpenSSNetworkPort, OpenSSPairSide, OpenSSPathLimits, OpenSSPathRequest,
-    OpenSSRootGuard, OpenSSSegment, PartitionedCutVertex, QualifiedCoedgeRoots,
-    QualifiedCutPartitions, QualifiedCutRepresentatives, QualifiedFacePairRoots,
-    QualifiedOpenSSFace, QualifiedOpenSSNetwork, QualifiedOpenSSPair, QualifiedOpenSSPath,
+    CutPartitionLimits, CutRepresentative, CutRepresentativeLimits, OpenPathStep,
+    OpenSSBooleanEdgeUse, OpenSSFaceLimits, OpenSSIntersectionCompletionLimits, OpenSSNetworkCut,
+    OpenSSNetworkPort, OpenSSPairSide, OpenSSPathLimits, OpenSSPathRequest, OpenSSRootGuard,
+    OpenSSSegment, PartitionedCutVertex, QualifiedCoedgeRoots, QualifiedCutPartitions,
+    QualifiedCutRepresentatives, QualifiedFacePairRoots, QualifiedOpenSSFace,
+    QualifiedOpenSSNetwork, QualifiedOpenSSPair, QualifiedOpenSSPath, assemble_exact_patch_solid,
+    discover_open_ss_network, discover_open_ss_path, discover_open_ss_paths,
     partition_cut_representatives, partition_open_ss_network, partition_open_ss_pair,
     partition_open_ss_path, qualify_coedge_roots, qualify_cut_representatives,
-    assemble_exact_patch_solid, OpenSSIntersectionCompletionLimits, discover_open_ss_network, discover_open_ss_path, discover_open_ss_paths, qualify_open_ss_path,
+    qualify_open_ss_path,
 };
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {

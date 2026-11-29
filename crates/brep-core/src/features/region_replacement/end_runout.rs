@@ -10,7 +10,11 @@ use nurbs_core::{
 /// Necessary path length for a regular cap to rotate between two support normals.
 /// Either orientation is allowed. Zero alone does not certify tangency.
 pub fn cap_normal_path_lower_mm(
-    samples: [(&Surface, [f64; 2], [nurbs_core::curve_differential::Side; 2]); 2],
+    samples: [(
+        &Surface,
+        [f64; 2],
+        [nurbs_core::curve_differential::Side; 2],
+    ); 2],
     curvature_limit_per_mm: f64,
 ) -> Result<Option<f64>> {
     use nurbs_core::interval_eval::{Interval, box_distance};
@@ -19,18 +23,28 @@ pub fn cap_normal_path_lower_mm(
     }
     let mut normals = [[Interval::point(0.); 3]; 2];
     for (target, (surface, uv, sides)) in normals.iter_mut().zip(samples) {
-        let Some(normal) = nurbs_core::surface_shape_operator::at(surface, uv, sides)?.normal else {
+        let Some(normal) = nurbs_core::surface_shape_operator::at(surface, uv, sides)?.normal
+        else {
             return Ok(None);
         };
         for (axis, [lo, hi]) in target.iter_mut().zip(normal) {
             *axis = Interval::new(lo, hi)?;
         }
     }
-    let opposite = normals[1].map(|n| Interval { lo: -n.hi, hi: -n.lo });
+    let opposite = normals[1].map(|n| Interval {
+        lo: -n.hi,
+        hi: -n.lo,
+    });
     // Along a unit-speed surface path, |dN/ds| is bounded by max |k_i|.
-    let chord = box_distance(&normals[0], &normals[1])?.0
+    let chord = box_distance(&normals[0], &normals[1])?
+        .0
         .min(box_distance(&normals[0], &opposite)?.0);
-    Ok(Some(Interval::point(chord).div(Interval::point(curvature_limit_per_mm))?.lo.max(0.)))
+    Ok(Some(
+        Interval::point(chord)
+            .div(Interval::point(curvature_limit_per_mm))?
+            .lo
+            .max(0.),
+    ))
 }
 
 pub struct QualifiedEndRunout {
@@ -151,7 +165,9 @@ impl QualifiedEndRunout {
         // Adjacent isocurves can round a common rational vertex differently
         // during trimming. Assign one original surface evaluation per vertex;
         // qualify_original_region still checks each entire curve against its lift.
-        let vertices = corners.iter().map(|&[u, v]| s.evaluate(u, v).map(|p| p.point.to_vec()))
+        let vertices = corners
+            .iter()
+            .map(|&[u, v]| s.evaluate(u, v).map(|p| p.point.to_vec()))
             .collect::<Result<Vec<_>>>()?;
         let mut wire = Vec::new();
         for (i, (axis, at, span)) in [
@@ -184,7 +200,13 @@ impl QualifiedEndRunout {
             tolerance_uv,
             limits,
         )?;
-        proof.region.ok_or_else(|| refused(if proof.audit.face.is_some() { proof.reason } else { proof.audit.reason }))
+        proof.region.ok_or_else(|| {
+            refused(if proof.audit.face.is_some() {
+                proof.reason
+            } else {
+                proof.audit.reason
+            })
+        })
     }
     fn panel_boundary(
         &self,
@@ -239,7 +261,10 @@ impl QualifiedEndRunout {
         let range = |along: f64| [along - lo, hi - lo];
         let along = 1 - fixed;
         let start = curve.control_points[0][along];
-        let end = curve.control_points.last().unwrap()[along];
+        let end = curve
+            .control_points
+            .last()
+            .ok_or_else(|| refused("Empty retained seam"))?[along];
         let panel = self.panel_boundary(0, 2 * side)?;
         let mut panel_range = trace.along.map(range);
         if self.reverse_u[side] ^ (side == 1) {
@@ -263,7 +288,10 @@ impl QualifiedEndRunout {
             };
             let cut = point.contact();
             let a = &cut.control_points[0];
-            let b = cut.control_points.last().unwrap();
+            let b = cut
+                .control_points
+                .last()
+                .ok_or_else(|| refused("Empty runout endpoint contact"))?;
             if start == end || b[fixed] == a[fixed] {
                 return Err(refused("Degenerate runout endpoint map"));
             }
@@ -296,7 +324,7 @@ impl QualifiedEndRunout {
         let patch = &self.transition.construction.patches[index];
         let edge = self.panel_boundary(index, boundary)?;
         let u = edge.curve().control_points[0][0];
-        Ok(bezier_u_section(patch, u))
+        bezier_u_section(patch, u)
     }
     /// Verify a directed rational Bezier edge in the cap chart. The plane is
     /// ax+by+cz+d=0; UV uses the two remaining Cartesian axes in order.
@@ -310,17 +338,26 @@ impl QualifiedEndRunout {
     ) -> Result<bool> {
         use num_rational::BigRational as Q;
         use num_traits::Zero;
-        if omitted_axis >= 3 || plane[omitted_axis].is_zero() || !(2..=33).contains(&cap.len())
+        if omitted_axis >= 3
+            || plane[omitted_axis].is_zero()
+            || !(2..=33).contains(&cap.len())
             || cap.iter().any(|p| p[2] <= Q::zero())
         {
-            return Err(refused("Require an invertible planar chart and positive Bezier weights"));
+            return Err(refused(
+                "Require an invertible planar chart and positive Bezier weights",
+            ));
         }
         let mut source = self.exact_end_controls(end)?;
         if end == 1 {
             source.reverse();
         }
         if source.iter().any(|point| {
-            !plane.iter().zip(point).map(|(a, b)| a * b).sum::<Q>().is_zero()
+            !plane
+                .iter()
+                .zip(point)
+                .map(|(a, b)| a * b)
+                .sum::<Q>()
+                .is_zero()
         }) {
             return Ok(false);
         }
@@ -368,7 +405,9 @@ impl QualifiedEndRunout {
         }
         for curve in wire {
             if !(2..=33).contains(&curve.len()) || curve.iter().any(|p| p[2] <= Zero::zero()) {
-                return Err(refused("Cap edges require positive rational Bezier weights"));
+                return Err(refused(
+                    "Cap edges require positive rational Bezier weights",
+                ));
             }
         }
         for (i, curve) in wire.iter().enumerate() {
@@ -426,29 +465,41 @@ impl QualifiedEndRunout {
         self.work
     }
 }
-fn bezier_u_section(patch: &Surface, u: f64) -> Vec<[num_rational::BigRational; 4]> {
+fn bezier_u_section(patch: &Surface, u: f64) -> Result<Vec<[num_rational::BigRational; 4]>> {
     use num_rational::BigRational as Q;
-    let exact = |value| Q::from_float(value).expect("validated finite surface data");
+    let exact = |value| Q::from_float(value).ok_or_else(|| refused("Unrepresentable surface data"));
 
-    let domain = [patch.knots_u[patch.degree_u], patch.knots_u[patch.control_points.len()]];
-    let t = (exact(u) - exact(domain[0])) / (exact(domain[1]) - exact(domain[0]));
+    let domain = [
+        patch.knots_u[patch.degree_u],
+        patch.knots_u[patch.control_points.len()],
+    ];
+    let t = (exact(u)? - exact(domain[0])?) / (exact(domain[1])? - exact(domain[0])?);
     let mut result = Vec::with_capacity(patch.degree_v + 1);
     for j in 0..=patch.degree_v {
-        let mut column: Vec<[Q; 4]> = patch.control_points.iter().zip(&patch.weights)
-            .map(|(points, weights)| {
-                let w = exact(weights[j]);
-                std::array::from_fn(|k| if k == 3 { w.clone() } else { exact(points[j][k]) * &w })
-            }).collect();
+        let mut column: Vec<[Q; 4]> = patch
+            .control_points
+            .iter()
+            .zip(&patch.weights)
+            .map(|(points, weights)| -> Result<[Q; 4]> {
+                let w = exact(weights[j])?;
+                let [x, y, z] = [
+                    exact(points[j][0])?,
+                    exact(points[j][1])?,
+                    exact(points[j][2])?,
+                ];
+                Ok([x * &w, y * &w, z * &w, w])
+            })
+            .collect::<Result<_>>()?;
         for remaining in (1..column.len()).rev() {
             for i in 0..remaining {
                 column[i] = std::array::from_fn(|k| {
-                    &column[i][k] + &t * (&column[i+1][k] - &column[i][k])
+                    &column[i][k] + &t * (&column[i + 1][k] - &column[i][k])
                 });
             }
         }
         result.push(column.swap_remove(0));
     }
-    result
+    Ok(result)
 }
 
 fn panel(s: &Surface, tolerance: f64) -> Result<Model> {
@@ -459,7 +510,11 @@ fn trimmed_panel(s: &Surface, u: [f64; 2], tolerance: f64) -> Result<Model> {
     let v = [s.knots_v[s.degree_v], s.knots_v[s.control_points[0].len()]];
     let along = |v| -> Result<_> {
         let curve = s.iso(Axis::V, v)?;
-        if curve.domain() == u { Ok(curve) } else { curve.trim(u[0], u[1]) }
+        if curve.domain() == u {
+            Ok(curve)
+        } else {
+            curve.trim(u[0], u[1])
+        }
     };
     let uv = [[u[0], v[0]], [u[1], v[0]], [u[1], v[1]], [u[0], v[1]]];
     let curves = [
@@ -469,9 +524,16 @@ fn trimmed_panel(s: &Surface, u: [f64; 2], tolerance: f64) -> Result<Model> {
         s.iso(Axis::U, u[0])?.reverse()?,
     ];
     let mut b = Build::empty(tolerance);
-    let nodes = curves
-        .each_ref()
-        .map(|c| b.node(c.control_points[0].clone().try_into().unwrap()));
+    let corners = curves
+        .iter()
+        .map(|c| {
+            c.control_points[0]
+                .clone()
+                .try_into()
+                .map_err(|_| refused("Panel corner is not spatial"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let nodes: [_; 4] = std::array::from_fn(|i| b.node(corners[i]));
     let mut segments = Vec::new();
     for (i, c) in curves.into_iter().enumerate() {
         segments.push((
@@ -535,21 +597,36 @@ pub fn build_g2_end_runout(
     // Extracting a clamped subpatch can round its endpoint control points.
     let along = traces[0].along;
     let parent_trim = options.reverse_u == [false; 2]
-        && along == traces[1].along && along != [0., 1.]
-        && 0. <= along[0] && along[0] < along[1] && along[1] <= 1.
-        && supports.iter().any(|s| s.weights.iter().flatten().any(|w| *w != s.weights[0][0]))
-        && supports.iter().zip(options.boundaries).all(|(s,b)| {
+        && along == traces[1].along
+        && along != [0., 1.]
+        && 0. <= along[0]
+        && along[0] < along[1]
+        && along[1] <= 1.
+        && supports
+            .iter()
+            .any(|s| s.weights.iter().flatten().any(|w| *w != s.weights[0][0]))
+        && supports.iter().zip(options.boundaries).all(|(s, b)| {
             use surface_blend::Boundary;
             let (knots, degree, count) = match b {
-                Boundary::VStart | Boundary::VEnd => (&s.knots_u, s.degree_u, s.control_points.len()),
-                Boundary::UStart | Boundary::UEnd => (&s.knots_v, s.degree_v, s.control_points[0].len()),
+                Boundary::VStart | Boundary::VEnd => {
+                    (&s.knots_u, s.degree_u, s.control_points.len())
+                }
+                Boundary::UStart | Boundary::UEnd => {
+                    (&s.knots_v, s.degree_v, s.control_points[0].len())
+                }
             };
-            count == degree + 1 && knots[..count].iter().all(|x| *x == 0.)
+            count == degree + 1
+                && knots[..count].iter().all(|x| *x == 0.)
                 && knots[count..].iter().all(|x| *x == 1.)
         });
     let construction_traces = if parent_trim {
-        traces.map(|trace| Trace { along: [0., 1.], ..trace })
-    } else { traces };
+        traces.map(|trace| Trace {
+            along: [0., 1.],
+            ..trace
+        })
+    } else {
+        traces
+    };
     let transition = surface_blend::g2_traces(
         supports,
         construction_traces,
@@ -586,7 +663,11 @@ pub fn build_g2_end_runout(
         if cells >= limits.cells || domain >= limits.domain_cells || shape >= limits.shape_cells {
             return Err(refused("Runout field work exhausted"));
         }
-        let model = if parent_trim { trimmed_panel(s, along, tolerance_mm)? } else { panel(s, tolerance_mm)? };
+        let model = if parent_trim {
+            trimmed_panel(s, along, tolerance_mm)?
+        } else {
+            panel(s, tolerance_mm)?
+        };
         let field = face_curvature::inspect(
             &model,
             0,
@@ -635,6 +716,6 @@ pub use cap_wire::RunoutCapFace;
 mod capped_shell;
 pub use capped_shell::CappedRunoutShell;
 
-mod slice_contacts;
 mod adjacent_wall;
 mod body_model;
+mod slice_contacts;

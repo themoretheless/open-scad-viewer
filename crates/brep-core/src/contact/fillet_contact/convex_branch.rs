@@ -80,8 +80,11 @@ fn segment(c: &Curve) -> Option<[Point; 2]> {
     let width = Q::from_f64(c.knots[n])? - &origin;
     let degree = Q::from_integer(p.into());
     for (i, control) in c.control_points.iter().enumerate() {
-        let greville: Q = c.knots[i + 1..=i + p].iter()
-            .map(|k| Q::from_f64(*k).unwrap()).sum::<Q>() / &degree;
+        let greville: Q = c.knots[i + 1..=i + p]
+            .iter()
+            .map(|k| Q::from_f64(*k).unwrap())
+            .sum::<Q>()
+            / &degree;
         let t = (greville - &origin) / &width;
         let actual = point(control);
         if (0..2).any(|k| actual[k] != &a[k] + (&b[k] - &a[k]) * &t) {
@@ -194,8 +197,11 @@ pub fn inspect(
         let mut source_clocks = Vec::new();
         let mut selected = None;
         for (i, c) in wire.iter().enumerate() {
-            let cost = c.pcurve.control_points.len().saturating_mul(
-                c.pcurve.degree.saturating_add(8));
+            let cost = c
+                .pcurve
+                .control_points
+                .len()
+                .saturating_mul(c.pcurve.degree.saturating_add(8));
             if cost > max_uv_work.saturating_sub(out.uv_work) {
                 out.reason = "Original straight trim work exhausted";
                 return Ok(out);
@@ -203,8 +209,11 @@ pub fn inspect(
             out.uv_work += cost;
             // This path uses complete authored clocks; partial restrictions
             // require their own endpoint/clock transaction.
-            if c.trim().is_some_and(|t| t.curve_parameter != source.edges[c.edge].curve.domain()
-                || t.pcurve_parameter != c.pcurve.domain() || t.periodic_lift != [[0; 2]; 2]) {
+            if c.trim().is_some_and(|t| {
+                t.curve_parameter != source.edges[c.edge].curve.domain()
+                    || t.pcurve_parameter != c.pcurve.domain()
+                    || t.periodic_lift != [[0; 2]; 2]
+            }) {
                 out.reason = "Restricted original trim clock unresolved";
                 return Ok(out);
             }
@@ -216,12 +225,18 @@ pub fn inspect(
                 out.reason = "Original nonlinear trim clock unresolved";
                 let axis = usize::from(s[0][0] == s[1][0]);
                 let r = nurbs_core::curve_coordinate_clock::inspect(
-                    &c.pcurve, axis, max_cells.saturating_sub(out.cells),
+                    &c.pcurve,
+                    axis,
+                    max_cells.saturating_sub(out.cells),
                 )?;
                 out.cells += r.cells;
-                if !r.proven { return Ok(out); }
+                if !r.proven {
+                    return Ok(out);
+                }
                 Some(r)
-            } else { None };
+            } else {
+                None
+            };
             source_clocks.push(clock);
             if c.edge == request.edge {
                 selected = Some((i, c));
@@ -285,7 +300,9 @@ pub fn inspect(
         let mut t0 = (&points[0][free] - &first[free]) / (&last[free] - &first[free]);
         let mut t1 = (&points.last().unwrap()[free] - &first[free]) / (&last[free] - &first[free]);
         let contact_reversed = t0 > t1;
-        if contact_reversed { std::mem::swap(&mut t0, &mut t1); }
+        if contact_reversed {
+            std::mem::swap(&mut t0, &mut t1);
+        }
         if t0 < Q::zero() || t1 > Q::from_integer(1.into()) || t0 >= t1 {
             out.reason = "Contact endpoint clock leaves selected edge";
             return Ok(out);
@@ -368,12 +385,31 @@ pub fn inspect(
         let parameters = if source_clocks[selected].is_none() {
             [[t0.clone(), t0], [t1.clone(), t1]]
         } else {
-            let ends = if contact_reversed { [points.last().unwrap(), &points[0]] }
-                else { [&points[0], points.last().unwrap()] };
-            let Some(start) = source_clock::inverse(&co.pcurve, free, &ends[0][free],
-                co.reversed, &mut out.uv_work, max_uv_work) else { return Ok(out); };
-            let Some(end) = source_clock::inverse(&co.pcurve, free, &ends[1][free],
-                co.reversed, &mut out.uv_work, max_uv_work) else { return Ok(out); };
+            let ends = if contact_reversed {
+                [points.last().unwrap(), &points[0]]
+            } else {
+                [&points[0], points.last().unwrap()]
+            };
+            let Some(start) = source_clock::inverse(
+                &co.pcurve,
+                free,
+                &ends[0][free],
+                co.reversed,
+                &mut out.uv_work,
+                max_uv_work,
+            ) else {
+                return Ok(out);
+            };
+            let Some(end) = source_clock::inverse(
+                &co.pcurve,
+                free,
+                &ends[1][free],
+                co.reversed,
+                &mut out.uv_work,
+                max_uv_work,
+            ) else {
+                return Ok(out);
+            };
             [start, end]
         };
         if parameters[0][1] >= parameters[1][0] {
@@ -387,10 +423,14 @@ pub fn inspect(
             face: source.1.faces[fi],
             contact_reversed,
             source_clock_interval: [
-                [enclosure(&(&origin + &width * &parameters[0][0]))?[0],
-                 enclosure(&(&origin + &width * &parameters[0][1]))?[1]],
-                [enclosure(&(&origin + &width * &parameters[1][0]))?[0],
-                 enclosure(&(&origin + &width * &parameters[1][1]))?[1]],
+                [
+                    enclosure(&(&origin + &width * &parameters[0][0]))?[0],
+                    enclosure(&(&origin + &width * &parameters[0][1]))?[1],
+                ],
+                [
+                    enclosure(&(&origin + &width * &parameters[1][0]))?[0],
+                    enclosure(&(&origin + &width * &parameters[1][1]))?[1],
+                ],
             ],
             clock,
             source_clock: source_clocks[selected].take(),
@@ -398,10 +438,12 @@ pub fn inspect(
         });
         intervals.push(parameters);
     }
-    let start: [Q; 2] = std::array::from_fn(|k|
-        std::cmp::max(intervals[0][0][k].clone(), intervals[1][0][k].clone()));
-    let end: [Q; 2] = std::array::from_fn(|k|
-        std::cmp::min(intervals[0][1][k].clone(), intervals[1][1][k].clone()));
+    let start: [Q; 2] = std::array::from_fn(|k| {
+        std::cmp::max(intervals[0][0][k].clone(), intervals[1][0][k].clone())
+    });
+    let end: [Q; 2] = std::array::from_fn(|k| {
+        std::cmp::min(intervals[0][1][k].clone(), intervals[1][1][k].clone())
+    });
     if start[1] >= end[0] {
         out.reason = "Contacts have no common original-edge interval";
         return Ok(out);
@@ -410,21 +452,23 @@ pub fn inspect(
     let origin = Q::from_f64(domain[0]).unwrap();
     let width = Q::from_f64(domain[1]).unwrap() - &origin;
     let common = [
-        [enclosure(&(&origin + &width * &start[0]))?[0],
-         enclosure(&(&origin + &width * &start[1]))?[1]],
-        [enclosure(&(&origin + &width * &end[0]))?[0],
-         enclosure(&(&origin + &width * &end[1]))?[1]],
+        [
+            enclosure(&(&origin + &width * &start[0]))?[0],
+            enclosure(&(&origin + &width * &start[1]))?[1],
+        ],
+        [
+            enclosure(&(&origin + &width * &end[0]))?[0],
+            enclosure(&(&origin + &width * &end[1]))?[1],
+        ],
     ];
     if common[0][1] >= common[1][0] {
         out.reason = "Source parameter resolution leaves no guaranteed common interval";
         return Ok(out);
     }
     out.common_source_clock = Some(common);
-    out.decision = if intervals
-        .iter()
-        .all(|t| t[0].iter().all(Zero::is_zero)
-            && t[1].iter().all(|v| *v == Q::from_integer(1.into())))
-    {
+    out.decision = if intervals.iter().all(|t| {
+        t[0].iter().all(Zero::is_zero) && t[1].iter().all(|v| *v == Q::from_integer(1.into()))
+    }) {
         Decision::BoundFull
     } else {
         Decision::BoundPartial
@@ -432,4 +476,3 @@ pub fn inspect(
     out.reason = "Both contact ribbons owned inside original convex trims";
     Ok(out)
 }
-

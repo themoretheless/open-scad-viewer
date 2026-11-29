@@ -197,20 +197,49 @@ fn sign_open(p: &Poly) -> Result<i8> {
         0
     })
 }
-pub(in super::super) fn verify_partial_relation(a:&[[Q;3]],b:&[[Q;3]],axis:usize,h:&Bi)->Result<bool>{
+pub(in super::super) fn verify_partial_relation(
+    a: &[[Q; 3]],
+    b: &[[Q; 3]],
+    axis: usize,
+    h: &Bi,
+) -> Result<bool> {
     budget(h)?;
-    if axis>1||h.len()<2||clean(h.clone())!=*h||!monotone(a,axis)?||!monotone(b,axis)?||sign_open(h.last().unwrap())?==0{return Ok(false);}
-    let e=intersection_polynomials(a,b,false)?;
-    if e.iter().any(|g|!remainder(g,h).is_ok_and(|r|r.is_empty())){return Ok(false);}
-    let h0=&h[0];let h1=h.iter().fold(Vec::new(),|s,r|add_poly(&s,r));
-    if h0.is_empty()||h1.is_empty(){return Ok(false);}
-    let g0=e[axis].first().cloned().unwrap_or_default();let g1=e[axis].iter().fold(Vec::new(),|s,r|add_poly(&s,r));
-    let q0=quotient(&g0,h0)?;let q1=quotient(&g1,&h1)?;
-    let sign=sign_open(&q0)?;Ok(sign!=0&&sign_open(&q1)?==sign)
+    if axis > 1
+        || h.len() < 2
+        || clean(h.clone()) != *h
+        || !monotone(a, axis)?
+        || !monotone(b, axis)?
+        || sign_open(h.last().unwrap())? == 0
+    {
+        return Ok(false);
+    }
+    let e = intersection_polynomials(a, b, false)?;
+    if e.iter()
+        .any(|g| !remainder(g, h).is_ok_and(|r| r.is_empty()))
+    {
+        return Ok(false);
+    }
+    let h0 = &h[0];
+    let h1 = h.iter().fold(Vec::new(), |s, r| add_poly(&s, r));
+    if h0.is_empty() || h1.is_empty() {
+        return Ok(false);
+    }
+    let g0 = e[axis].first().cloned().unwrap_or_default();
+    let g1 = e[axis].iter().fold(Vec::new(), |s, r| add_poly(&s, r));
+    let q0 = quotient(&g0, h0)?;
+    let q1 = quotient(&g1, &h1)?;
+    let sign = sign_open(&q0)?;
+    Ok(sign != 0 && sign_open(&q1)? == sign)
 }
-pub(in super::super) fn partial_relation(a:&[[Q;3]],b:&[[Q;3]],axis:usize)->Result<Bi>{
-    let [x,y]=intersection_polynomials(a,b,false)?;let h=common(x,y)?;
-    if !verify_partial_relation(a,b,axis,&h)?{return Err(refused("Partial nonlinear image correspondence is unproved"));}Ok(h)
+pub(in super::super) fn partial_relation(a: &[[Q; 3]], b: &[[Q; 3]], axis: usize) -> Result<Bi> {
+    let [x, y] = intersection_polynomials(a, b, false)?;
+    let h = common(x, y)?;
+    if !verify_partial_relation(a, b, axis, &h)? {
+        return Err(refused(
+            "Partial nonlinear image correspondence is unproved",
+        ));
+    }
+    Ok(h)
 }
 pub(in super::super) fn verify_relation(
     a: &[[Q; 3]],

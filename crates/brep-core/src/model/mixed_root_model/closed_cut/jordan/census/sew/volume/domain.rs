@@ -30,7 +30,10 @@ impl Domains {
         out: &mut RootBoundaryVolumeReport,
     ) -> Result<Option<Self>> {
         let t = boundary.model.topology();
-        let faces = t.shells[0].faces.as_slice().try_into()
+        let faces = t.shells[0]
+            .faces
+            .as_slice()
+            .try_into()
             .map_err(|_| unproved("Expected two paired root faces"))?;
         Self::from_faces(t, faces, limits, out)
     }
@@ -62,7 +65,9 @@ impl Domains {
                 }
             }
         }
-        if used_edges.len().checked_mul(limits.arc_subdivisions)
+        if used_edges
+            .len()
+            .checked_mul(limits.arc_subdivisions)
             .is_none_or(|n| n > limits.band_queries)
         {
             return Ok(None);
@@ -108,20 +113,28 @@ impl Domains {
             for l in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
                 let wire = &t.loops[l].coedges;
                 if matches!(wire[0].pcurve, MixedPcurve::Rational(_)) {
-                    let curves = wire.iter().map(|c| match &c.pcurve {
-                        MixedPcurve::Rational(curve) => Ok(curve.clone()),
-                        _ => Err(unproved("Flux loop mixes rational and SS edges")),
-                    }).collect::<Result<Vec<_>>>()?;
+                    let curves = wire
+                        .iter()
+                        .map(|c| match &c.pcurve {
+                            MixedPcurve::Rational(curve) => Ok(curve.clone()),
+                            _ => Err(unproved("Flux loop mixes rational and SS edges")),
+                        })
+                        .collect::<Result<Vec<_>>>()?;
                     rational.push(curves);
                     continue;
                 }
                 root_outer |= l == face.outer;
                 let mut edges = Vec::new();
                 for c in wire {
-                    let (MixedEdge::Root(e), MixedPcurve::Root(p)) = (&t.edges[c.edge].curve, &c.pcurve) else {
+                    let (MixedEdge::Root(e), MixedPcurve::Root(p)) =
+                        (&t.edges[c.edge].curve, &c.pcurve)
+                    else {
                         return Err(unproved("Flux loop mixes SS and rational edges"));
                     };
-                    if support.replace(p.support).is_some_and(|old| old != p.support) {
+                    if support
+                        .replace(p.support)
+                        .is_some_and(|old| old != p.support)
+                    {
                         return Err(unproved("Flux face has inconsistent SS supports"));
                     }
                     edges.push(if c.reversed {
@@ -151,18 +164,29 @@ impl Domains {
                 let mut loops = rational.into_iter();
                 let outer = if root_outer { None } else { loops.next() };
                 for hole in loops {
-                    rational_holes.push(nurbs_core::trim_domain::TrimDomain::new(&[hole], tolerance)?);
+                    rational_holes.push(nurbs_core::trim_domain::TrimDomain::new(
+                        &[hole],
+                        tolerance,
+                    )?);
                 }
-                outer.map(|outer| {
-                    crate::face_domain::FaceDomain::from_pcurves(surface, &[outer], tolerance)
-                }).transpose()?
+                outer
+                    .map(|outer| {
+                        crate::face_domain::FaceDomain::from_pcurves(surface, &[outer], tolerance)
+                    })
+                    .transpose()?
             };
             roots.push(if root_outer {
                 root_bounds
             } else {
                 [
-                    [surface.knots_u[surface.degree_u], surface.knots_u[surface.control_points.len()]],
-                    [surface.knots_v[surface.degree_v], surface.knots_v[surface.control_points[0].len()]],
+                    [
+                        surface.knots_u[surface.degree_u],
+                        surface.knots_u[surface.control_points.len()],
+                    ],
+                    [
+                        surface.knots_v[surface.degree_v],
+                        surface.knots_v[surface.control_points[0].len()],
+                    ],
                 ]
             });
             domains.push(FluxDomain {
@@ -174,7 +198,11 @@ impl Domains {
                 rational_holes,
             });
         }
-        Ok(Some(Self { roots, bands, faces: domains }))
+        Ok(Some(Self {
+            roots,
+            bands,
+            faces: domains,
+        }))
     }
 
     pub fn classify(
@@ -200,7 +228,8 @@ impl Domains {
         {
             return Ok(None);
         }
-        let via = domain.known
+        let via = domain
+            .known
             .iter()
             .position(|k| !rectangle_disjoint(rectangle, k.rectangle));
         let inside = if let Some(parent) = via {
@@ -320,7 +349,6 @@ impl Domains {
             .count()
     }
 }
-
 
 impl FluxDomain {
     fn classify_rational(&self, rectangle: [[f64; 2]; 2]) -> Result<Option<bool>> {

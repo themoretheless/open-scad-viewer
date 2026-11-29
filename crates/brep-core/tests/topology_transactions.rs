@@ -135,7 +135,10 @@ fn cancelled_publication_preserves_redo_and_skips_checks_for_stale_edits() {
 
 #[test]
 fn full_model_boolean_transaction_preserves_geometry_and_identity_through_history() {
-    use brep_core::{boolean, transactions::{ModelSnapshot, ModelStore}};
+    use brep_core::{
+        boolean,
+        transactions::{ModelSnapshot, ModelStore},
+    };
     let original = cuboid([0., 0., 0.], [6., 6., 6.]).unwrap();
     let original_ids = original.1.faces.clone();
     let mut store = ModelStore::new(ModelSnapshot::new(original).unwrap());
@@ -178,7 +181,6 @@ fn full_model_boolean_transaction_preserves_geometry_and_identity_through_histor
 }
 
 #[test]
-
 #[cfg(feature = "codec")]
 fn versioned_snapshot_roundtrip_preserves_identity_and_rejects_corruption() {
     use brep_core::transactions::{MAX_MODEL_SNAPSHOT_BYTES, ModelSnapshot, ModelStore};
@@ -239,7 +241,6 @@ fn versioned_snapshot_roundtrip_preserves_identity_and_rejects_corruption() {
 }
 
 #[test]
-
 #[cfg(feature = "codec")]
 fn model_history_roundtrip_restores_both_stacks_with_fresh_transaction_identity() {
     use brep_core::transactions::*;
@@ -283,7 +284,6 @@ fn model_history_roundtrip_restores_both_stacks_with_fresh_transaction_identity(
 }
 
 #[test]
-
 #[cfg(feature = "codec")]
 fn analytic_history_preserves_rational_weights_poles_and_identity_bits() {
     use brep_core::transactions::*;
@@ -355,7 +355,6 @@ fn analytic_history_preserves_rational_weights_poles_and_identity_bits() {
 }
 
 #[test]
-
 #[cfg(feature = "codec")]
 fn canonical_empty_survives_transaction_persistence_and_history_without_stale_ids() {
     use brep_core::{boolean, transactions::*};
@@ -404,7 +403,6 @@ fn canonical_empty_survives_transaction_persistence_and_history_without_stale_id
 }
 
 #[test]
-
 #[cfg(feature = "codec")]
 fn native_model_equality_matches_codec_comparison_for_geometry_and_identity() {
     let source = cuboid([0.; 3], [2., 3., 4.]).unwrap();

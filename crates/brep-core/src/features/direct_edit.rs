@@ -299,12 +299,12 @@ pub fn suppress_feature(
     guard.check()?;
 
     let (staged, kind, suppressed_faces, removed_edges, new_sharp_edges, estimate) = match feature {
-            FeatureRef::FilletChain(chain) => {
-                let (staged_model, removed, length) = suppress_fillet_chain(source, chain, &mut guard)?;
-                let radius = 0.5 * (chain.radius_min + chain.radius_max);
-                // Sharp-corner volume restored by cutting a rolling-ball blend:
-                // (1 − π/4) r² per unit length of sharp edge.
-                let estimate = (1. - std::f64::consts::FRAC_PI_4) * radius * radius * length;
+        FeatureRef::FilletChain(chain) => {
+            let (staged_model, removed, length) = suppress_fillet_chain(source, chain, &mut guard)?;
+            let radius = 0.5 * (chain.radius_min + chain.radius_max);
+            // Sharp-corner volume restored by cutting a rolling-ball blend:
+            // (1 − π/4) r² per unit length of sharp edge.
+            let estimate = (1. - std::f64::consts::FRAC_PI_4) * radius * radius * length;
             (
                 staged_model,
                 "fillet-chain",
@@ -313,43 +313,43 @@ pub fn suppress_feature(
                 1,
                 estimate,
             )
+        }
+        FeatureRef::Hole(hole) => {
+            let cluster: BTreeSet<usize> = hole
+                .faces
+                .iter()
+                .chain(&hole.step_faces)
+                .chain(&hole.bottom_faces)
+                .copied()
+                .collect();
+            let (staged, removed) = suppress_by_deletion(source, &cluster, &mut guard)?;
+            // Bore volume: angular fraction of the full cylinder. The
+            // matcher reports angle_span with ±0.3 rad tolerance, which
+            // would skew the estimate by ~5% for near-full bores; snap
+            // to the full circle inside that documented tolerance band.
+            let radius = 0.5 * hole.diameter;
+            let full = 2. * std::f64::consts::PI;
+            let span = if full - hole.angle_span <= 0.35 {
+                full
+            } else {
+                hole.angle_span
+            };
+            let estimate = 0.5 * span * radius * radius * hole.depth;
+            let faces: Vec<usize> = cluster.iter().copied().collect();
+            (staged, "hole", faces, removed, 0, estimate)
+        }
+        FeatureRef::Pocket(pocket) => {
+            if pocket.kind != PocketKind::Closed {
+                return Err(unsupported(
+                    "Only closed pockets are suppressible; an open pocket rim shares the body boundary",
+                ));
             }
-            FeatureRef::Hole(hole) => {
-                let cluster: BTreeSet<usize> = hole
-                    .faces
-                    .iter()
-                    .chain(&hole.step_faces)
-                    .chain(&hole.bottom_faces)
-                    .copied()
-                    .collect();
-                let (staged, removed) = suppress_by_deletion(source, &cluster, &mut guard)?;
-                // Bore volume: angular fraction of the full cylinder. The
-                // matcher reports angle_span with ±0.3 rad tolerance, which
-                // would skew the estimate by ~5% for near-full bores; snap
-                // to the full circle inside that documented tolerance band.
-                let radius = 0.5 * hole.diameter;
-                let full = 2. * std::f64::consts::PI;
-                let span = if full - hole.angle_span <= 0.35 {
-                    full
-                } else {
-                    hole.angle_span
-                };
-                let estimate = 0.5 * span * radius * radius * hole.depth;
-                let faces: Vec<usize> = cluster.iter().copied().collect();
-                (staged, "hole", faces, removed, 0, estimate)
-            }
-            FeatureRef::Pocket(pocket) => {
-                if pocket.kind != PocketKind::Closed {
-                    return Err(unsupported(
-                        "Only closed pockets are suppressible; an open pocket rim shares the body boundary",
-                    ));
-                }
-                let cluster: BTreeSet<usize> = pocket.faces.iter().copied().collect();
-                let (staged, removed) = suppress_by_deletion(source, &cluster, &mut guard)?;
-                let estimate = pocket.floor_area * pocket.depth;
-                (staged, "pocket", pocket.faces.clone(), removed, 0, estimate)
-            }
-        };
+            let cluster: BTreeSet<usize> = pocket.faces.iter().copied().collect();
+            let (staged, removed) = suppress_by_deletion(source, &cluster, &mut guard)?;
+            let estimate = pocket.floor_area * pocket.depth;
+            (staged, "pocket", pocket.faces.clone(), removed, 0, estimate)
+        }
+    };
 
     // Validate → audit → measure. Any failure here discards `staged`; the
     // snapshot (and the caller's model) is the rollback state.

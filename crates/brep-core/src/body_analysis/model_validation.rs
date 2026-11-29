@@ -32,7 +32,9 @@ fn resolve_coedge_uv_window(
         trim.validate()?;
         let d = pcurve.domain();
         require(
-            trim.pcurve_parameter.iter().all(|t| *t >= d[0] && *t <= d[1]),
+            trim.pcurve_parameter
+                .iter()
+                .all(|t| *t >= d[0] && *t <= d[1]),
             "Coedge UV trim lies outside its pcurve domain",
         )?;
         Ok(Some(trim.pcurve_parameter))
@@ -124,7 +126,11 @@ impl Model {
             let world_domain = self.edges[c.edge].curve.domain();
             let window = resolve_coedge_uv_window(c, &pcurve, world_domain)?;
             for i in 0..segments {
-                uv.push(sample_pcurve_uv(&pcurve, window, i as f64 / segments as f64)?);
+                uv.push(sample_pcurve_uv(
+                    &pcurve,
+                    window,
+                    i as f64 / segments as f64,
+                )?);
             }
         }
         Ok(uv)

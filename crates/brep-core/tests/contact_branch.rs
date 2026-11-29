@@ -1,4 +1,7 @@
-use brep_core::{fillet_contact::{self, branch}, region_replacement::{EdgeRadius, plan_radius_network}};
+use brep_core::{
+    fillet_contact::{self, branch},
+    region_replacement::{EdgeRadius, plan_radius_network},
+};
 use nurbs_core::{curve::Curve, surface::Surface};
 fn fixture() -> (
     brep_core::Model,
@@ -97,7 +100,8 @@ fn actual_contact_collars_bind_to_original_selected_edge() {
             max_cells: 10000,
             max_exact: 1000000,
         },
-    ).unwrap();
+    )
+    .unwrap();
     assert_eq!(
         report.decision,
         branch::Decision::Bound,
@@ -120,7 +124,8 @@ fn actual_contact_collars_bind_to_original_selected_edge() {
             max_cells: 0,
             max_exact: 0,
         },
-    ).unwrap();
+    )
+    .unwrap();
     assert_eq!(exhausted.decision, branch::Decision::Unresolved);
 }
 #[test]
@@ -141,8 +146,8 @@ fn another_edge_opposite_side_and_forged_contact_proof_cannot_inherit_binding() 
                 max_exact: 1000000,
             },
         )
-            .unwrap()
-            .decision,
+        .unwrap()
+        .decision,
         branch::Decision::Unresolved
     );
     // Preserve the caller-supplied positive receipt while changing actual skin.
@@ -166,8 +171,8 @@ fn another_edge_opposite_side_and_forged_contact_proof_cannot_inherit_binding() 
                 max_exact: 1000000,
             },
         )
-            .unwrap()
-            .decision,
+        .unwrap()
+        .decision,
         branch::Decision::Unresolved
     );
     let plan = plan_radius_network(&m, 0, &[r], 10000).unwrap();
@@ -201,8 +206,8 @@ fn another_edge_opposite_side_and_forged_contact_proof_cannot_inherit_binding() 
                 max_exact: 1000000,
             },
         )
-            .unwrap()
-            .decision,
+        .unwrap()
+        .decision,
         branch::Decision::Unresolved
     );
 }
@@ -240,7 +245,8 @@ fn nonlinear_rational_contact_clock_keeps_original_edge_ownership() {
             max_cells: 10000,
             max_exact: 1000000,
         },
-    ).unwrap();
+    )
+    .unwrap();
     assert_eq!(
         report.decision,
         branch::Decision::Bound,
@@ -263,8 +269,8 @@ fn nonlinear_rational_contact_clock_keeps_original_edge_ownership() {
                 max_exact: 1000000,
             },
         )
-            .unwrap()
-            .decision,
+        .unwrap()
+        .decision,
         branch::Decision::Unresolved
     );
 }

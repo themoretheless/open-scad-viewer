@@ -681,7 +681,10 @@ fn finite_g2_end_transition_has_whole_field_bound_and_immutable_supports() {
             if !pair.qualified {
                 eprintln!(
                     "wall {:?}: {} after {} cells, {} normal spans; first unresolved UV {:?}",
-                    pair.faces, pair.reason, pair.cells, product.normal_spans,
+                    pair.faces,
+                    pair.reason,
+                    pair.cells,
+                    product.normal_spans,
                     pair.unresolved_products.first()
                 );
             }
@@ -692,7 +695,10 @@ fn finite_g2_end_transition_has_whole_field_bound_and_immutable_supports() {
     for first in 0..7 {
         for second in first..7 {
             let faces = [first, second];
-            let pair = wall.pairs.iter().find(|pair| pair.faces == faces)
+            let pair = wall
+                .pairs
+                .iter()
+                .find(|pair| pair.faces == faces)
                 .expect("missing wall face pair");
             assert!(pair.proven, "wall coverage regressed for {faces:?}");
         }
@@ -851,18 +857,37 @@ fn qualify_rational_part(rise_per_eight_mm: i64) {
     for trace in &mut full {
         trace.along = [0., 1.];
     }
-    let extended = surface_blend::g2_traces([&s[0], &s[1]], full, options,
-        [1e-7, 1e-5, 1e-4], 100_000, 1_000_000).unwrap();
+    let extended = surface_blend::g2_traces(
+        [&s[0], &s[1]],
+        full,
+        options,
+        [1e-7, 1e-5, 1e-4],
+        100_000,
+        1_000_000,
+    )
+    .unwrap();
     assert!(extended.complete && extended.within_tolerance);
-    let [parent] = extended.construction.patches.as_slice() else { panic!("expected one parent panel") };
+    let [parent] = extended.construction.patches.as_slice() else {
+        panic!("expected one parent panel")
+    };
     for side in 0..2 {
-        let carrier = s[side].iso(nurbs_core::surface::Axis::V, full[side].at).unwrap();
+        let carrier = s[side]
+            .iso(nurbs_core::surface::Axis::V, full[side].at)
+            .unwrap();
         let line = nurbs_core::curve::Curve::from_polyline(vec![
-            vec![0.25, side as f64], vec![0.75, side as f64],
-        ]).unwrap();
+            vec![0.25, side as f64],
+            vec![0.75, side as f64],
+        ])
+        .unwrap();
         let identity = nurbs_core::curve_surface_affine::verify_algebraic(
-            &carrier, &line, parent, [[0.25, 1.], [0.75, 1.]], 1_000_000,
-        ).unwrap().unwrap();
+            &carrier,
+            &line,
+            parent,
+            [[0.25, 1.], [0.75, 1.]],
+            1_000_000,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(identity.outcome, cad_predicates::BezierIdentity::Equal);
     }
     let before = s.clone();
@@ -893,14 +918,22 @@ fn qualify_rational_part(rise_per_eight_mm: i64) {
     assert_eq!(out.transition().support_seams.len(), 2);
     assert!(out.transition().complete && out.transition().within_tolerance);
     let mut caps = Vec::new();
-        let walls = [[[4., 4.], [0., 4.]], [[0., 4.], [0., 0.]]].map(|yz| Surface {
-            control_points: [(0., 0.), (2., 0.25), (4., 0.)].map(|(x, dy)|
-                yz.map(|[y,z]| {
-                    let rise = if y == 0. && z == 4. { rise_per_eight_mm as f64 * x / 8. } else { 0. };
+    let walls = [[[4., 4.], [0., 4.]], [[0., 4.], [0., 0.]]].map(|yz| Surface {
+        control_points: [(0., 0.), (2., 0.25), (4., 0.)]
+            .map(|(x, dy)| {
+                yz.map(|[y, z]| {
+                    let rise = if y == 0. && z == 4. {
+                        rise_per_eight_mm as f64 * x / 8.
+                    } else {
+                        0.
+                    };
                     vec![x, y + dy, z + rise]
-                }).to_vec()).to_vec(),
-            ..s[0].clone()
-        });
+                })
+                .to_vec()
+            })
+            .to_vec(),
+        ..s[0].clone()
+    });
     for (end, numerator) in [38, 102].into_iter().enumerate() {
         let x = num_rational::BigRational::new(numerator.into(), 35.into());
         let controls = out.exact_end_controls(end).unwrap();
@@ -908,7 +941,9 @@ fn qualify_rational_part(rise_per_eight_mm: i64) {
         let mut plane = [1_i64, 0, 0, 0].map(|i| num_rational::BigRational::from_integer(i.into()));
         plane[3] = -x.clone();
         if end == 1 {
-            for coefficient in &mut plane { *coefficient *= num_bigint::BigInt::from(-3); }
+            for coefficient in &mut plane {
+                *coefficient *= num_bigint::BigInt::from(-3);
+            }
         }
         // Independent authored cap sections. The outer U rows have equal
         // sections; the middle row is displaced 0.25 mm in Y. At either
@@ -916,34 +951,52 @@ fn qualify_rational_part(rise_per_eight_mm: i64) {
         use num_rational::BigRational as Q;
         let middle_weight = Q::new(15.into(), 35.into());
         let sections = [
-            (2., 2.25, 0.), (2.4, 2.65, 0.), (2.8, 3.05, 0.),
-            (4., 4.25, 1.2), (4., 4.25, 1.6), (4., 4.25, 2.),
+            (2., 2.25, 0.),
+            (2.4, 2.65, 0.),
+            (2.8, 3.05, 0.),
+            (4., 4.25, 1.2),
+            (4., 4.25, 1.6),
+            (4., 4.25, 2.),
         ];
-        let mut cap: Vec<_> = sections.into_iter().map(|(outer, middle, z)| {
-            let outer = Q::from_float(outer).unwrap();
-            let middle = Q::from_float(middle).unwrap();
-            let y = &outer + &middle_weight * (middle - &outer);
-            [y, Q::from_float(z).unwrap(), Q::from_integer(1.into())]
-        }).collect();
-        if end == 1 { cap.reverse(); }
+        let mut cap: Vec<_> = sections
+            .into_iter()
+            .map(|(outer, middle, z)| {
+                let outer = Q::from_float(outer).unwrap();
+                let middle = Q::from_float(middle).unwrap();
+                let y = &outer + &middle_weight * (middle - &outer);
+                [y, Q::from_float(z).unwrap(), Q::from_integer(1.into())]
+            })
+            .collect();
+        if end == 1 {
+            cap.reverse();
+        }
         assert!(out.verify_planar_end_trace(end, &plane, 0, &cap).unwrap());
         let offset = Q::new(3.into(), 28.into());
-        let corner = |y: i64, z: i64| [
-            Q::from_integer(y.into()) + &offset,
-            Q::from_integer(z.into()),
-            Q::from_integer(1.into()),
-        ];
+        let corner = |y: i64, z: i64| {
+            [
+                Q::from_integer(y.into()) + &offset,
+                Q::from_integer(z.into()),
+                Q::from_integer(1.into()),
+            ]
+        };
         let mut back = [corner(4, 4), corner(0, 4), corner(0, 0)];
         back[1][1] += &x * Q::new(rise_per_eight_mm.into(), 8.into());
-        if end == 1 { back.reverse(); }
+        if end == 1 {
+            back.reverse();
+        }
         let mut wire = vec![cap.clone()];
         let mut previous = cap.last().unwrap().clone();
         for next in back.into_iter().chain([cap[0].clone()]) {
             wire.push(vec![previous, next.clone()]);
             previous = next;
         }
-        assert!(out.verify_planar_end_wire(end, &plane, 0, &wire, 0).unwrap());
-        let face = out.build_planar_end_face(end, plane.clone(), 0, wire.clone(), 0).unwrap();
+        assert!(
+            out.verify_planar_end_wire(end, &plane, 0, &wire, 0)
+                .unwrap()
+        );
+        let face = out
+            .build_planar_end_face(end, plane.clone(), 0, wire.clone(), 0)
+            .unwrap();
         assert!(std::ptr::eq(face.runout(), &out));
         assert_eq!((face.end(), face.seam(), face.wire().len()), (end, 0, 5));
         for (index, curve) in wire.iter().enumerate() {
@@ -954,7 +1007,10 @@ fn qualify_rational_part(rise_per_eight_mm: i64) {
                 assert_eq!(&p[1..], uv);
             }
         }
-        assert_eq!(face.support_edges().unwrap(), Some(if end == 0 { [4, 1] } else { [1, 4] }));
+        assert_eq!(
+            face.support_edges().unwrap(),
+            Some(if end == 0 { [4, 1] } else { [1, 4] })
+        );
         for side in 0..2 {
             let edge = if end == side { 4 } else { 1 };
             assert!(face.matches_support_edge(side, edge).unwrap());
@@ -963,19 +1019,37 @@ fn qualify_rational_part(rise_per_eight_mm: i64) {
         // Independently authored walls share the rational longitudinal bend
         // of the supports. Their V direction follows the low-end cap wire.
         if end == 0 {
-            assert!(out.verify_back_wall_joins(walls.each_ref(), 1_000_000).unwrap());
+            assert!(
+                out.verify_back_wall_joins(walls.each_ref(), 1_000_000)
+                    .unwrap()
+            );
             let mut bowed = walls[1].clone();
             bowed.control_points[1][0][2] += 0.001;
-            assert!(!out.verify_back_wall_joins([&walls[0], &bowed], 1_000_000).unwrap());
+            assert!(
+                !out.verify_back_wall_joins([&walls[0], &bowed], 1_000_000)
+                    .unwrap()
+            );
             assert!(!out.verify_back_wall_joins(walls.each_ref(), 0).unwrap());
         }
         for (wall_index, wall) in walls.iter().enumerate() {
-            let edge = if end == 0 { 2 + wall_index } else { 3 - wall_index };
+            let edge = if end == 0 {
+                2 + wall_index
+            } else {
+                3 - wall_index
+            };
             let u = [0.25, 0.75][end];
             let direction = if end == 0 { [0., 1.] } else { [1., 0.] };
             assert!(face.matches_wall_section(edge, wall, u, direction).unwrap());
-            assert!(!face.matches_wall_section(5-edge, wall, u, direction).unwrap());
-            assert!(!face.matches_wall_section(edge, wall, u, [direction[1], direction[0]]).unwrap());
+            assert!(
+                !face
+                    .matches_wall_section(5 - edge, wall, u, direction)
+                    .unwrap()
+            );
+            assert!(
+                !face
+                    .matches_wall_section(edge, wall, u, [direction[1], direction[0]])
+                    .unwrap()
+            );
         }
         assert!(face.spatial_edge(5).is_none());
         caps.push(face);
@@ -986,23 +1060,41 @@ fn qualify_rational_part(rise_per_eight_mm: i64) {
         crossed[1][1] = b.clone();
         crossed[2] = vec![b, a.clone()];
         crossed[3][0] = a;
-        assert!(!out.verify_planar_end_wire(end, &plane, 0, &crossed, 0).unwrap());
+        assert!(
+            !out.verify_planar_end_wire(end, &plane, 0, &crossed, 0)
+                .unwrap()
+        );
         wire.rotate_left(1);
-        assert!(out.verify_planar_end_wire(end, &plane, 0, &wire, 4).unwrap());
-        assert!(!out.verify_planar_end_wire(end, &plane, 0, &wire, 0).unwrap());
+        assert!(
+            out.verify_planar_end_wire(end, &plane, 0, &wire, 4)
+                .unwrap()
+        );
+        assert!(
+            !out.verify_planar_end_wire(end, &plane, 0, &wire, 0)
+                .unwrap()
+        );
         wire[1][1][0] += Q::new(1.into(), 1_000_000_000.into());
-        assert!(!out.verify_planar_end_wire(end, &plane, 0, &wire, 4).unwrap());
+        assert!(
+            !out.verify_planar_end_wire(end, &plane, 0, &wire, 4)
+                .unwrap()
+        );
         // A degree-elevated cap stores different controls for the same trace.
         let mut elevated = vec![cap[0].clone()];
         for i in 1..cap.len() {
             let alpha = num_rational::BigRational::new(i.into(), cap.len().into());
             elevated.push(std::array::from_fn(|axis| {
-                &cap[i][axis] + &alpha * (&cap[i-1][axis] - &cap[i][axis])
+                &cap[i][axis] + &alpha * (&cap[i - 1][axis] - &cap[i][axis])
             }));
         }
         elevated.push(cap.last().unwrap().clone());
-        assert!(out.verify_planar_end_trace(end, &plane, 0, &elevated).unwrap());
-        assert!(!out.verify_planar_end_trace(1-end, &plane, 0, &cap).unwrap());
+        assert!(
+            out.verify_planar_end_trace(end, &plane, 0, &elevated)
+                .unwrap()
+        );
+        assert!(
+            !out.verify_planar_end_trace(1 - end, &plane, 0, &cap)
+                .unwrap()
+        );
         cap.reverse();
         assert!(!out.verify_planar_end_trace(end, &plane, 0, &cap).unwrap());
         cap.reverse();
@@ -1012,10 +1104,17 @@ fn qualify_rational_part(rise_per_eight_mm: i64) {
     let shell = r::CappedRunoutShell::assemble(&out, caps.try_into().ok().unwrap(), walls).unwrap();
     assert_eq!(shell.faces().iter().map(Vec::len).sum::<usize>(), 30);
     assert_eq!(shell.caps()[1].end(), 1);
-    assert_eq!(shell.face_injectivity(0).unwrap(), [true, false, false, false, false, true, true]);
+    assert_eq!(
+        shell.face_injectivity(0).unwrap(),
+        [true, false, false, false, false, true, true]
+    );
     assert_eq!(shell.face_injectivity(100_000).unwrap(), [true; 7]);
     assert!(shell.cap_contacts_only_at_registered_edges());
-    assert!(shell.side_contacts_only_at_registered_edges(100_000).unwrap());
+    assert!(
+        shell
+            .side_contacts_only_at_registered_edges(100_000)
+            .unwrap()
+    );
     let [volume_lo, volume_hi] = shell.section_volume_bounds(100_000).unwrap().unwrap();
     use num_traits::ToPrimitive;
     // Added triangular area is 4*(rise*x/8)/2. Its mean on this
@@ -1024,35 +1123,90 @@ fn qualify_rational_part(rise_per_eight_mm: i64) {
     let lower = volume_lo.to_f64().unwrap();
     let upper = volume_hi.to_f64().unwrap();
     assert!(volume_lo <= volume_hi && lower <= reference + 1e-12 && upper >= reference - 1e-12);
-    assert!((upper-lower).abs() < 1e-12, "[{lower}, {upper}]");
+    assert!((upper - lower).abs() < 1e-12, "[{lower}, {upper}]");
     eprintln!("section volume interval [{lower}, {upper}], independent {reference}");
     assert!(shell.section_volume_bounds(0).unwrap().is_none());
-    assert_eq!(shell.exclude_cap_side_wall_chords(1e-8, 0).unwrap(), [false;5]);
-    assert_eq!(shell.exclude_cap_side_wall_chords(1e-8, 10_000).unwrap(), [true;5]);
-    assert_eq!(shell.exclude_cap_side_wall_chords(0.5, 10_000).unwrap(), [false;5]);
-    assert_eq!(shell.exclude_adjacent_wall_chords(1e-8, 0).unwrap(), [false; 5]);
-    assert_eq!(shell.exclude_adjacent_wall_chords(1e-8, 10000).unwrap(), [true; 5]);
+    assert_eq!(
+        shell.exclude_cap_side_wall_chords(1e-8, 0).unwrap(),
+        [false; 5]
+    );
+    assert_eq!(
+        shell.exclude_cap_side_wall_chords(1e-8, 10_000).unwrap(),
+        [true; 5]
+    );
+    assert_eq!(
+        shell.exclude_cap_side_wall_chords(0.5, 10_000).unwrap(),
+        [false; 5]
+    );
+    assert_eq!(
+        shell.exclude_adjacent_wall_chords(1e-8, 0).unwrap(),
+        [false; 5]
+    );
+    assert_eq!(
+        shell.exclude_adjacent_wall_chords(1e-8, 10000).unwrap(),
+        [true; 5]
+    );
     let axial_gap = num_rational::BigRational::new(64.into(), 35.into());
     let min_mm = axial_gap.to_f64().unwrap().next_up();
     use nurbs_core::surface_self_chord_coverage::Limits as SelfChordLimits;
-    assert_eq!(shell.exclude_same_face_wall_chords(min_mm, 1e-8, SelfChordLimits { cells: 0, spans: 0 }).unwrap(),
-        [false, false, false, false, false, true, true]);
-    let same_face = shell.exclude_same_face_wall_chords(min_mm, 1e-8, SelfChordLimits { cells: 10_000, spans: 100_000 }).unwrap();
+    assert_eq!(
+        shell
+            .exclude_same_face_wall_chords(min_mm, 1e-8, SelfChordLimits { cells: 0, spans: 0 })
+            .unwrap(),
+        [false, false, false, false, false, true, true]
+    );
+    let same_face = shell
+        .exclude_same_face_wall_chords(
+            min_mm,
+            1e-8,
+            SelfChordLimits {
+                cells: 10_000,
+                spans: 100_000,
+            },
+        )
+        .unwrap();
     assert_eq!(same_face, [true; 7]);
     let side_gaps = shell.nonadjacent_side_gap_bounds_squared().unwrap();
-    assert!(side_gaps.iter().all(|gap| gap > &(&axial_gap * &axial_gap)), "{side_gaps:?}");
-    eprintln!("nonadjacent side distance lower bounds (mm): {:?}", side_gaps.map(|q| q.to_f64().unwrap().sqrt()));
-    let yz = |y: i64, z: i64| [y,z].map(|v| num_rational::BigRational::from_integer(v.into()));
-    assert_eq!(shell.minimum_wall_at_axial_chord(yz(1,3), 1e-8, 100_000).unwrap(), Some(axial_gap.clone()));
-    assert!(shell.minimum_wall_at_axial_chord(yz(1,3), 1e-8, 0).unwrap().is_none());
-    let chord = shell.axial_material_chord(yz(1,3),100_000).unwrap().unwrap();
+    assert!(
+        side_gaps.iter().all(|gap| gap > &(&axial_gap * &axial_gap)),
+        "{side_gaps:?}"
+    );
+    eprintln!(
+        "nonadjacent side distance lower bounds (mm): {:?}",
+        side_gaps.map(|q| q.to_f64().unwrap().sqrt())
+    );
+    let yz = |y: i64, z: i64| [y, z].map(|v| num_rational::BigRational::from_integer(v.into()));
+    assert_eq!(
+        shell
+            .minimum_wall_at_axial_chord(yz(1, 3), 1e-8, 100_000)
+            .unwrap(),
+        Some(axial_gap.clone())
+    );
+    assert!(
+        shell
+            .minimum_wall_at_axial_chord(yz(1, 3), 1e-8, 0)
+            .unwrap()
+            .is_none()
+    );
+    let chord = shell
+        .axial_material_chord(yz(1, 3), 100_000)
+        .unwrap()
+        .unwrap();
     assert_eq!(&chord[1][0] - &chord[0][0], axial_gap);
-    assert_eq!(chord[0][1..], yz(1,3));
-    assert_eq!(chord[1][1..], yz(1,3));
-    for outside_or_boundary in [yz(-1,3), yz(9,3), yz(1,0)] {
-        assert!(shell.axial_material_chord(outside_or_boundary,100_000).unwrap().is_none());
+    assert_eq!(chord[0][1..], yz(1, 3));
+    assert_eq!(chord[1][1..], yz(1, 3));
+    for outside_or_boundary in [yz(-1, 3), yz(9, 3), yz(1, 0)] {
+        assert!(
+            shell
+                .axial_material_chord(outside_or_boundary, 100_000)
+                .unwrap()
+                .is_none()
+        );
     }
-    assert_eq!(shell.parallel_cap_gap_squared(), Some(&axial_gap * &axial_gap));
+    assert_eq!(
+        shell.parallel_cap_gap_squared(),
+        Some(&axial_gap * &axial_gap)
+    );
     let (distance_squared, witnesses) = shell.cap_distance_at_vertices([0, 1]).unwrap();
     assert_eq!(distance_squared, &axial_gap * &axial_gap);
     assert_eq!(&witnesses[1][0] - &witnesses[0][0], axial_gap);
@@ -1061,10 +1215,16 @@ fn qualify_rational_part(rise_per_eight_mm: i64) {
     assert!(shell.cap_distance_at_vertices([5, 1]).is_none());
     for role in 0..5 {
         let longitudinal = shell.spatial_edge_controls(10 + role).unwrap();
-        for (end, station) in [longitudinal.first().unwrap(), longitudinal.last().unwrap()].into_iter().enumerate() {
+        for (end, station) in [longitudinal.first().unwrap(), longitudinal.last().unwrap()]
+            .into_iter()
+            .enumerate()
+        {
             let transverse = shell.spatial_edge_controls(5 * end + role).unwrap();
             for k in 0..3 {
-                assert_eq!(&station[k] * &transverse[0][3], &transverse[0][k] * &station[3]);
+                assert_eq!(
+                    &station[k] * &transverse[0][3],
+                    &transverse[0][k] * &station[3]
+                );
             }
         }
     }
@@ -1075,13 +1235,22 @@ fn qualify_rational_part(rise_per_eight_mm: i64) {
         for &(edge, reversed) in wire {
             let j = edge % 5;
             let base = edge - j;
-            let mut pair = if base == 10 { [j, 5 + j] } else { [base + j, base + (j+1)%5] };
-            if reversed { pair.reverse(); }
+            let mut pair = if base == 10 {
+                [j, 5 + j]
+            } else {
+                [base + j, base + (j + 1) % 5]
+            };
+            if reversed {
+                pair.reverse();
+            }
             endpoints.push(pair);
-            incidence.entry(edge).or_insert_with(Vec::new).push((face_index, reversed));
+            incidence
+                .entry(edge)
+                .or_insert_with(Vec::new)
+                .push((face_index, reversed));
         }
         for i in 0..wire.len() {
-            assert_eq!(endpoints[i][1], endpoints[(i+1)%wire.len()][0]);
+            assert_eq!(endpoints[i][1], endpoints[(i + 1) % wire.len()][0]);
         }
     }
     assert_eq!(incidence.len(), 15);
@@ -1094,12 +1263,17 @@ fn qualify_rational_part(rise_per_eight_mm: i64) {
     let context = cad_predicates::ToleranceContext::default_valid();
     for (side, seam) in [2, 0].into_iter().enumerate() {
         let strip = out
-            .retained_support_strip(side, &context, 1e-8, brep_core::trimmed_face_recipe::Limits {
-                pairs: 1000,
-                region_cells: 10000,
-                domain_cells: 10000,
-                agreement_cells: 10000,
-            })
+            .retained_support_strip(
+                side,
+                &context,
+                1e-8,
+                brep_core::trimmed_face_recipe::Limits {
+                    pairs: 1000,
+                    region_cells: 10000,
+                    domain_cells: 10000,
+                    agreement_cells: 10000,
+                },
+            )
             .unwrap();
         let wire = &strip.loops()[0];
         assert_eq!(wire.len(), 4);
@@ -1107,34 +1281,65 @@ fn qualify_rational_part(rise_per_eight_mm: i64) {
             assert_eq!(fragment.surface(), &s[side]);
             assert!(fragment.joins(&wire[(i + 1) % wire.len()]));
         }
-        let carrier = s[side].iso(nurbs_core::surface::Axis::V, t[side].at).unwrap();
+        let carrier = s[side]
+            .iso(nurbs_core::surface::Axis::V, t[side].at)
+            .unwrap();
         let trace = wire[seam].curve();
-        let limits = [trace.control_points.first().unwrap(), trace.control_points.last().unwrap()]
-            .map(|point| [point[0], 1.]);
+        let limits = [
+            trace.control_points.first().unwrap(),
+            trace.control_points.last().unwrap(),
+        ]
+        .map(|point| [point[0], 1.]);
         let support_identity = nurbs_core::curve_surface_affine::verify_algebraic(
             &carrier, trace, &s[side], limits, 1_000_000,
-        ).unwrap().unwrap();
-        assert_eq!(support_identity.outcome, cad_predicates::BezierIdentity::Equal);
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            support_identity.outcome,
+            cad_predicates::BezierIdentity::Equal
+        );
         // Bind the retained support directly to a trim on the original panel.
         let panel_trim = nurbs_core::curve::Curve::from_polyline(vec![
-            vec![limits[1][0], side as f64], vec![limits[0][0], side as f64],
-        ]).unwrap();
+            vec![limits[1][0], side as f64],
+            vec![limits[0][0], side as f64],
+        ])
+        .unwrap();
         use brep_core::source_boundary_fragment::{Endpoint, Fragment};
         let domain = panel_trim.domain();
-        let parent_fragment = Fragment::new(parent, &panel_trim,
-            Endpoint::Parameter(domain[0]), Endpoint::Parameter(domain[1])).unwrap();
+        let parent_fragment = Fragment::new(
+            parent,
+            &panel_trim,
+            Endpoint::Parameter(domain[0]),
+            Endpoint::Parameter(domain[1]),
+        )
+        .unwrap();
         let binding = brep_core::source_mapped_edge::qualify(
-            &carrier, [&wire[seam], &parent_fragment], [limits, [limits[1], limits[0]]],
-            [None; 2], 1_000_000, 0,
-        ).unwrap();
+            &carrier,
+            [&wire[seam], &parent_fragment],
+            [limits, [limits[1], limits[0]]],
+            [None; 2],
+            1_000_000,
+            0,
+        )
+        .unwrap();
         assert!(binding.edge.is_some(), "{}", binding.reason);
         let panel = &out.panels()[0];
         let face = &panel.faces[0];
         let panel_trace = &panel.loops[face.outer].coedges[2 * side].pcurve;
         let panel_identity = nurbs_core::curve_surface_affine::verify_algebraic(
-            &carrier, panel_trace, &face.surface, [limits[1], limits[0]], 1_000_000,
-        ).unwrap().unwrap();
-        assert_eq!(panel_identity.outcome, cad_predicates::BezierIdentity::Equal);
+            &carrier,
+            panel_trace,
+            &face.surface,
+            [limits[1], limits[0]],
+            1_000_000,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            panel_identity.outcome,
+            cad_predicates::BezierIdentity::Equal
+        );
         use brep_core::source_seam_tangency::Carrier;
         let edge = out.bind_support_seam(side, &wire[seam], 1_000_000).unwrap();
         assert_eq!(edge.fragment(0).surface(), &s[side]);
@@ -1160,18 +1365,28 @@ fn increasing_setback_changes_both_contact_distances_along_the_g2_strip() {
     }
     let (traces, options) = request(2.);
     let strip = r::build_g2_end_runout(
-        [&faces[0], &faces[1]], traces, options, [[1, 0, 0], [0, 1, 1]],
-        1e-7, 1e-8, r::ContactQualificationLimits::default(),
-    ).unwrap();
+        [&faces[0], &faces[1]],
+        traces,
+        options,
+        [[1, 0, 0], [0, 1, 1]],
+        1e-7,
+        1e-8,
+        r::ContactQualificationLimits::default(),
+    )
+    .unwrap();
     assert!(strip.transition().complete && strip.transition().within_tolerance);
     assert_eq!(strip.transition().support_seams.len(), 2);
     assert_eq!(strip.fields().len(), 1);
     assert!(strip.fields()[0].absolute_curvature_upper.unwrap() <= 10.);
     let walls = [[[4., 4.], [0., 4.]], [[0., 4.], [0., 0.]]].map(|section| Surface {
-        control_points: [0., 4.].map(|x| {
-            let scale = 1. + x / 16.;
-            section.map(|[y, z]| vec![x, 4. + (y - 4.) * scale, z * scale]).to_vec()
-        }).to_vec(),
+        control_points: [0., 4.]
+            .map(|x| {
+                let scale = 1. + x / 16.;
+                section
+                    .map(|[y, z]| vec![x, 4. + (y - 4.) * scale, z * scale])
+                    .to_vec()
+            })
+            .to_vec(),
         ..faces[0].clone()
     });
     let mut caps = Vec::new();
@@ -1181,14 +1396,21 @@ fn increasing_setback_changes_both_contact_distances_along_the_g2_strip() {
         let x = 1. + 2. * end as f64;
         let endpoints = [[x, 4. - setback, 0.], [x, 4., setback]];
         for (control, expected) in [controls.first().unwrap(), controls.last().unwrap()]
-            .into_iter().zip(endpoints)
+            .into_iter()
+            .zip(endpoints)
         {
             for (weighted, value) in control.iter().zip(expected) {
-                assert_eq!(weighted / &control[3], num_rational::BigRational::from_float(value).unwrap());
+                assert_eq!(
+                    weighted / &control[3],
+                    num_rational::BigRational::from_float(value).unwrap()
+                );
             }
         }
         use num_rational::BigRational as Q;
-        let mut curve: Vec<_> = controls.iter().map(|p| [p[1].clone(), p[2].clone(), p[3].clone()]).collect();
+        let mut curve: Vec<_> = controls
+            .iter()
+            .map(|p| [p[1].clone(), p[2].clone(), p[3].clone()])
+            .collect();
         let span = 2. * setback;
         let mut corners = [[4., span], [4. - span, span], [4. - span, 0.]];
         if end == 1 {
@@ -1197,8 +1419,10 @@ fn increasing_setback_changes_both_contact_distances_along_the_g2_strip() {
         }
         let mut wire = vec![curve.clone()];
         let mut prev = curve.last().unwrap().clone();
-        for next in corners.map(|[y,z]| [y,z,1.].map(|n| Q::from_float(n).unwrap()))
-            .into_iter().chain([curve[0].clone()])
+        for next in corners
+            .map(|[y, z]| [y, z, 1.].map(|n| Q::from_float(n).unwrap()))
+            .into_iter()
+            .chain([curve[0].clone()])
         {
             wire.push(vec![prev, next.clone()]);
             prev = next;
@@ -1208,7 +1432,15 @@ fn increasing_setback_changes_both_contact_distances_along_the_g2_strip() {
     }
     let shell = r::CappedRunoutShell::from_axial_walls(&strip, walls).unwrap();
     let body = shell.axial_body_model(1e-7).unwrap();
-    assert_eq!((body.vertices.len(),body.edges.len(),body.faces.len(),body.bodies.len()), (10,15,7,1));
+    assert_eq!(
+        (
+            body.vertices.len(),
+            body.edges.len(),
+            body.faces.len(),
+            body.bodies.len()
+        ),
+        (10, 15, 7, 1)
+    );
     assert!(body.shells[body.bodies[0].outer_shell].closed);
     for (built, reference) in shell.caps().iter().zip(caps) {
         assert_eq!(built.wire(), reference.wire());
@@ -1216,22 +1448,42 @@ fn increasing_setback_changes_both_contact_distances_along_the_g2_strip() {
     assert_eq!(shell.faces().iter().map(Vec::len).sum::<usize>(), 30);
     assert_eq!(shell.face_injectivity(100_000).unwrap(), [true; 7]);
     assert!(shell.cap_contacts_only_at_registered_edges());
-    assert!(shell.side_contacts_only_at_registered_edges(100_000).unwrap());
+    assert!(
+        shell
+            .side_contacts_only_at_registered_edges(100_000)
+            .unwrap()
+    );
     use num_rational::BigRational as Q;
     use num_traits::ToPrimitive;
     // Independent frustum formula: the two end sections are similar, with
     // scales 17/16 and 19/16 relative to the nominal rounded section.
     let area = 8. + 727. / 105.;
-    let reference = 2. * area * (17.*17. + 17.*19. + 19.*19.) / (3.*256.);
+    let reference = 2. * area * (17. * 17. + 17. * 19. + 19. * 19.) / (3. * 256.);
     let [lo, hi] = shell.section_volume_bounds(100_000).unwrap().unwrap();
     assert_eq!(lo, hi);
-    assert!((lo.to_f64().unwrap() - reference).abs() < 1e-12, "{lo} vs {reference}");
+    assert!(
+        (lo.to_f64().unwrap() - reference).abs() < 1e-12,
+        "{lo} vs {reference}"
+    );
     let witness = [1, 3].map(|n| Q::from_integer(n.into()));
-    let chord = shell.axial_material_chord(witness.clone(), 100_000).unwrap().unwrap();
+    let chord = shell
+        .axial_material_chord(witness.clone(), 100_000)
+        .unwrap()
+        .unwrap();
     assert_eq!(&chord[1][0] - &chord[0][0], Q::from_integer(2.into()));
     let gaps = shell.nonadjacent_side_gap_bounds_squared().unwrap();
-    assert!(gaps.iter().all(|g| g >= &Q::from_integer(4.into())), "{gaps:?}");
-    assert_eq!(shell.exclude_adjacent_wall_chords(1e-8,100_000).unwrap(), [true; 5]);
-    assert_eq!(shell.minimum_wall_at_axial_chord(witness, 1e-8,100_000).unwrap(),
-        Some(Q::from_integer(2.into())));
+    assert!(
+        gaps.iter().all(|g| g >= &Q::from_integer(4.into())),
+        "{gaps:?}"
+    );
+    assert_eq!(
+        shell.exclude_adjacent_wall_chords(1e-8, 100_000).unwrap(),
+        [true; 5]
+    );
+    assert_eq!(
+        shell
+            .minimum_wall_at_axial_chord(witness, 1e-8, 100_000)
+            .unwrap(),
+        Some(Q::from_integer(2.into()))
+    );
 }

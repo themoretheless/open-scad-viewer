@@ -166,8 +166,7 @@ fn affine_planar_lift(surface: &Surface, edge: &Curve) -> Result<Curve> {
     let p11 = point3(&surface.control_points[1][1])?;
     let u = std::array::from_fn(|axis| p10[axis] - p00[axis]);
     let v = std::array::from_fn(|axis| p01[axis] - p00[axis]);
-    let fourth: [f64; 3] =
-        std::array::from_fn(|axis| p11[axis] - p00[axis] - u[axis] - v[axis]);
+    let fourth: [f64; 3] = std::array::from_fn(|axis| p11[axis] - p00[axis] - u[axis] - v[axis]);
     let scale = u
         .iter()
         .chain(&v)
@@ -179,9 +178,7 @@ fn affine_planar_lift(surface: &Surface, edge: &Curve) -> Result<Curve> {
             "Bilinear plane is not affine within the exact repair band",
         ));
     }
-    let dot = |a: [f64; 3], b: [f64; 3]| {
-        a.into_iter().zip(b).map(|(x, y)| x * y).sum::<f64>()
-    };
+    let dot = |a: [f64; 3], b: [f64; 3]| a.into_iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
     let uu = dot(u, u);
     let uv = dot(u, v);
     let vv = dot(v, v);
@@ -307,7 +304,8 @@ fn degenerate_candidates(model: &Model, report: &DefectReport) -> Vec<usize> {
 fn compact_removed_edges(model: &Model, removed: &BTreeSet<usize>) -> Result<Model> {
     let mut prepared = model.clone();
     for wire in &mut prepared.loops {
-        wire.coedges.retain(|coedge| !removed.contains(&coedge.edge));
+        wire.coedges
+            .retain(|coedge| !removed.contains(&coedge.edge));
     }
     let mut remap = BTreeMap::new();
     let mut next = 0;
@@ -527,10 +525,12 @@ mod tests {
         let mut middle: Vec<f64> = (0..2).map(|k| (a[k] + b[k]) * 0.5).collect();
         middle[axis] += 0.1;
         coedge.pcurve = Curve::from_polyline(vec![a, middle, b]).unwrap();
-        assert!(defect_count(
-            &classify_defects(&model, DefectBudget::default()).unwrap(),
-            DefectKind::BadPCurve
-        ) > 0);
+        assert!(
+            defect_count(
+                &classify_defects(&model, DefectBudget::default()).unwrap(),
+                DefectKind::BadPCurve
+            ) > 0
+        );
         model
     }
 
@@ -559,10 +559,9 @@ mod tests {
             vertices: [vertex, vertex],
             curve: constant_curve(point),
         });
-        model.loops[wire].coedges.insert(
-            0,
-            crate::Coedge::new(edge_count, false, constant_curve(uv)),
-        );
+        model.loops[wire]
+            .coedges
+            .insert(0, crate::Coedge::new(edge_count, false, constant_curve(uv)));
         model.rebuild_topology_ids();
         model
     }
@@ -576,7 +575,10 @@ mod tests {
         run.report.validate().unwrap();
         assert_eq!(HEALING_REPORT_VERSION, 3);
         let json = run.report.to_json().unwrap();
-        assert_eq!(crate::healing_report::HealingReport::from_json(&json).unwrap(), run.report);
+        assert_eq!(
+            crate::healing_report::HealingReport::from_json(&json).unwrap(),
+            run.report
+        );
         let replay = fix_edges(&run.model, EdgeFixBudget::default()).unwrap();
         assert!(replay.report.stages.iter().all(|stage| stage.fixed == 0));
         assert_eq!(replay.model, run.model);
@@ -617,7 +619,11 @@ mod tests {
         let [lo, hi] = model.edges[0].curve.domain();
         let parameter = lo + 0.25 * (hi - lo);
         let uses = |m: &Model, e: usize| {
-            m.loops.iter().flat_map(|w| &w.coedges).filter(|c| c.edge == e).count()
+            m.loops
+                .iter()
+                .flat_map(|w| &w.coedges)
+                .filter(|c| c.edge == e)
+                .count()
         };
         assert_eq!(uses(&model, 0), 2);
         let (split, stage) = split_edge(&model, 0, parameter).unwrap();
@@ -634,7 +640,10 @@ mod tests {
         let new_edge = model.edges.len();
         assert_eq!(uses(&split, new_edge), 2);
         assert!(split.edges.iter().all(|e| !e.degenerate));
-        assert_eq!(model.edges.len(), crate::cuboid([0.; 3], [1.; 3]).unwrap().edges.len());
+        assert_eq!(
+            model.edges.len(),
+            crate::cuboid([0.; 3], [1.; 3]).unwrap().edges.len()
+        );
     }
 
     #[test]
@@ -642,7 +651,10 @@ mod tests {
         let model = crate::cuboid([0.; 3], [1.; 3]).unwrap();
         let [lo, hi] = model.edges[0].curve.domain();
         for parameter in [lo, hi, f64::NAN, hi + 1.] {
-            assert_eq!(split_edge(&model, 0, parameter).unwrap_err().code, EDGE_SPLIT_REFUSED);
+            assert_eq!(
+                split_edge(&model, 0, parameter).unwrap_err().code,
+                EDGE_SPLIT_REFUSED
+            );
         }
         assert_eq!(
             split_edge(&model, model.edges.len(), 0.5).unwrap_err().code,
@@ -651,7 +663,9 @@ mod tests {
         let mut degenerate = model.clone();
         degenerate.edges[0].degenerate = true;
         assert_eq!(
-            split_edge(&degenerate, 0, (lo + hi) * 0.5).unwrap_err().code,
+            split_edge(&degenerate, 0, (lo + hi) * 0.5)
+                .unwrap_err()
+                .code,
             EDGE_SPLIT_REFUSED
         );
     }

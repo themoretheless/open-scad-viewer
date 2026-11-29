@@ -3,12 +3,12 @@ use num_rational::BigRational as Q;
 use num_traits::Zero;
 use nurbs_core::surface::Surface;
 
-fn jet(surface: &Surface, end: usize, column: usize, axis: usize) -> [Q; 3] {
-    let weights: [Q; 3] =
-        std::array::from_fn(|i| Q::from_float(surface.weights[i][column]).unwrap());
-    let h: [Q; 3] = std::array::from_fn(|i| {
-        &weights[i] * Q::from_float(surface.control_points[i][column][axis]).unwrap()
-    });
+fn jet(surface: &Surface, end: usize, column: usize, axis: usize) -> Option<[Q; 3]> {
+    let [w0, w1, w2] = [0, 1, 2].map(|i| Q::from_float(surface.weights[i][column]));
+    let weights: [Q; 3] = [w0?, w1?, w2?];
+    let [h0, h1, h2] = [0, 1, 2]
+        .map(|i| Some(&weights[i] * Q::from_float(surface.control_points[i][column][axis])?));
+    let h: [Q; 3] = [h0?, h1?, h2?];
     let derivatives = |x: &[Q; 3]| {
         let d = &x[end + 1] - &x[end];
         let d2 = &x[0] + &x[2] - &x[1] - &x[1];
@@ -21,7 +21,7 @@ fn jet(surface: &Surface, end: usize, column: usize, axis: usize) -> [Q; 3] {
     let d1 = (dh - &value * dw.clone()) / w;
     let cross = &d1 * dw;
     let d2 = (ddh - &value * ddw - &cross - cross) / w;
-    [value, d1, d2]
+    Some([value, d1, d2])
 }
 
 /// Both patches have the same polynomial meridian basis and row-constant weights.
@@ -33,8 +33,11 @@ pub(super) fn matches(a: &Surface, a_end: usize, b: &Surface, b_end: usize) -> b
     let mut correction = None;
     for column in 0..5 {
         for axis in 0..3 {
-            let [p, d, dd] = jet(a, a_end, column, axis);
-            let [q, e, ee] = jet(b, b_end, column, axis);
+            let (Some([p, d, dd]), Some([q, e, ee])) =
+                (jet(a, a_end, column, axis), jet(b, b_end, column, axis))
+            else {
+                return false;
+            };
             if p != q || d != e {
                 return false;
             }

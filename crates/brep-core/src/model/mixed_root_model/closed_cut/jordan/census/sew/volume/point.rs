@@ -59,7 +59,14 @@ impl QualifiedPairedRootSolid {
         limits: RootSolidPointLimits,
     ) -> Result<RootSolidPointReport> {
         let topology = self.model().topology();
-        shell_point(topology, &topology.shells[0], point, directions, limits, false)
+        shell_point(
+            topology,
+            &topology.shells[0],
+            point,
+            directions,
+            limits,
+            false,
+        )
     }
 }
 
@@ -120,11 +127,18 @@ pub(in super::super) fn shell_point(
     };
     let rational_tolerance = mixed.then_some(limits.tolerance_uv);
     let Some(mut domains) = domain::Domains::from_shell(
-        topology, &shell.faces, rational_tolerance, domain_limits, &mut work,
-    )? else {
+        topology,
+        &shell.faces,
+        rational_tolerance,
+        domain_limits,
+        &mut work,
+    )?
+    else {
         return Ok(out);
     };
-    let surfaces: Vec<_> = shell.faces.iter()
+    let surfaces: Vec<_> = shell
+        .faces
+        .iter()
         .map(|use_| &topology.faces[use_.face].surface)
         .collect();
     for (i, &direction) in directions.iter().enumerate() {
@@ -142,11 +156,9 @@ pub(in super::super) fn shell_point(
             (cells / remaining).max(1),
             (queries / remaining).max(1),
             |face, uv, _| {
-                let mut classification =
-                    domains.classify(face, uv, domain_limits, &mut work)?;
+                let mut classification = domains.classify(face, uv, domain_limits, &mut work)?;
                 if classification.is_none() {
-                    classification =
-                        domains.classify_box(face, uv, domain_limits, &mut work)?;
+                    classification = domains.classify_box(face, uv, domain_limits, &mut work)?;
                 }
                 let location = match classification {
                     Some(true) => Location::Inside,

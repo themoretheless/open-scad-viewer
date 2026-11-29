@@ -173,7 +173,10 @@ fn body(a: RationalClosedAttempt) -> Box<RationalClosedBody> {
             r.reason,
             r.work.source_exact_work,
             r.caps.len(),
-            r.audits.binding.as_ref().map(|p| (p.certified, p.faces, p.reason)),
+            r.audits
+                .binding
+                .as_ref()
+                .map(|p| (p.certified, p.faces, p.reason)),
             r.audits.volume,
             r.audits.smoothness.as_ref().map(|p| (
                 &p.unresolved_edges,
@@ -352,7 +355,14 @@ fn sharp_cap_join_is_explicit_c0_and_cannot_be_hidden_by_an_empty_cap_selection(
     assert!(b.joint_certificate(0).is_ok());
     assert!(b.joint_certificate(1).is_err());
     assert_eq!(b.report().source.seam_continuity, "C0");
-    assert!(b.report().audits.c0_regularity.as_ref().unwrap().all_faces_regular);
+    assert!(
+        b.report()
+            .audits
+            .c0_regularity
+            .as_ref()
+            .unwrap()
+            .all_faces_regular
+    );
     assert!(b.report().audits.c0_agreement.as_ref().unwrap().all_equal);
 }
 
@@ -428,7 +438,8 @@ fn all_original_caps_volume_construction_and_boundary_owner_budgets_refuse_parti
     }
     for budget in [
         0,
-        r.audits.smoothness
+        r.audits
+            .smoothness
             .as_ref()
             .unwrap()
             .edge_correspondence
@@ -441,7 +452,10 @@ fn all_original_caps_volume_construction_and_boundary_owner_budgets_refuse_parti
         l.smoothness.agreement_work = budget;
         cases.push(l);
     }
-    for budget in [0, r.audits.smoothness.as_ref().unwrap().regularity.cells - 1] {
+    for budget in [
+        0,
+        r.audits.smoothness.as_ref().unwrap().regularity.cells - 1,
+    ] {
         let mut l = limits();
         l.smoothness.regularity_cells = budget;
         cases.push(l);
@@ -758,12 +772,6 @@ fn clock_conjugacy_transfers_original_global_volume_without_borrowing_retained_p
     }
     assert_eq!(map, saved.2);
 }
-
-
-
-
-
-
 
 #[path = "tests/geometry.rs"]
 mod geometry;

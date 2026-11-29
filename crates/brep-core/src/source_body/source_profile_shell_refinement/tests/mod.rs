@@ -107,8 +107,7 @@ fn resumed_support_queries_keep_a_real_plane_intersection() {
         assert!(!report.complete_excluded());
         assert!(report.pending.iter().any(|p| (0..2).all(|side| {
             (0..2).all(|axis| {
-                p[side][axis][0] <= witness[side][axis]
-                    && witness[side][axis] <= p[side][axis][1]
+                p[side][axis][0] <= witness[side][axis] && witness[side][axis] <= p[side][axis][1]
             })
         })));
         assert_eq!(

@@ -29,6 +29,36 @@ pub fn bounds(groups: &[Vec<f64>]) -> Result<([f64; 3], [f64; 3])> {
     check(min.iter().all(|v| v.is_finite()), "Select bodies.")?;
     Ok((min, max))
 }
+/// Rotate and uniformly scale around the selection bounds center, then translate.
+pub fn selection_matrix(
+    positions: &[Vec<f64>],
+    delta: [f64; 3],
+    axis: [f64; 3],
+    angle: f64,
+    scale: f64,
+) -> Result<[[f64; 4]; 4]> {
+    let (min, max) = bounds(positions)?;
+    let center: [f64; 3] = std::array::from_fn(|i| min[i] * 0.5 + max[i] * 0.5);
+    let magnitude = axis.iter().map(|x| x.abs()).fold(0., f64::max);
+    if magnitude == 0. {
+        return Err(math_core::Error::new("GEOMETRY_INVALID_INPUT", "Zero direction"));
+    }
+    let n = axis.map(|x| x / magnitude);
+    let length = n[0].hypot(n[1]).hypot(n[2]);
+    let n = n.map(|x| x / length);
+    let (s, c) = angle.to_radians().sin_cos();
+    let cross = [[0., -n[2], n[1]], [n[2], 0., -n[0]], [-n[1], n[0], 0.]];
+    let mut matrix = [[0.; 4]; 4];
+    matrix[3][3] = 1.;
+    for i in 0..3 {
+        for j in 0..3 {
+            matrix[i][j] =
+                scale * ((if i == j { c } else { 0. }) + s * cross[i][j] + (1. - c) * n[i] * n[j]);
+        }
+        matrix[i][3] = center[i] + delta[i] - (0..3).map(|j| matrix[i][j] * center[j]).sum::<f64>();
+    }
+    Ok(matrix)
+}
 pub fn flatten(meshes: &[Input]) -> Result<Mesh> {
     let mut count = 0usize;
     for mesh in meshes {

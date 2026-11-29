@@ -15,7 +15,11 @@ fn cuboid() -> Model {
     brep_core::cuboid([0.; 3], SIZE).unwrap()
 }
 fn distance(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(a, b)| (a - b) * (a - b)).sum::<f64>().sqrt()
+    a.iter()
+        .zip(b)
+        .map(|(a, b)| (a - b) * (a - b))
+        .sum::<f64>()
+        .sqrt()
 }
 /// Volume of a sewn result whose single closed shell is promoted to a body.
 /// Sewing certifies closure only; it does not author bodies.
@@ -177,9 +181,11 @@ fn t_box() -> Model {
     model.edges.push(source.edges[0].clone());
     let (wire, slot) = nth_use(&source, 0, 0);
     let original = source.loops[wire].coedges[slot].clone();
-    assert!(model.loops[wire].coedges[slot..slot + 2]
-        .iter()
-        .all(|coedge| coedge.edge == 0 || coedge.edge == child));
+    assert!(
+        model.loops[wire].coedges[slot..slot + 2]
+            .iter()
+            .all(|coedge| coedge.edge == 0 || coedge.edge == child)
+    );
     model.loops[wire].coedges.splice(
         slot..slot + 2,
         [Coedge::new(whole, original.reversed, original.pcurve)],
@@ -194,9 +200,16 @@ fn bowed_slit_box() -> Model {
     let mut model = slit_box();
     let copy = model.edges.len() - 1;
     let (wire, slot) = nth_use(&model, copy, 0);
-    let face = model.faces.iter().position(|face| face.outer == wire).unwrap();
+    let face = model
+        .faces
+        .iter()
+        .position(|face| face.outer == wire)
+        .unwrap();
     let coedge = model.loops[wire].coedges[slot].clone();
-    let [a, b] = [&coedge.pcurve.control_points[0], &coedge.pcurve.control_points[1]];
+    let [a, b] = [
+        &coedge.pcurve.control_points[0],
+        &coedge.pcurve.control_points[1],
+    ];
     let count = model.loops[wire].coedges.len() as f64;
     let centre: Vec<f64> = (0..2)
         .map(|k| {
@@ -256,8 +269,21 @@ fn slit_pair_is_sewn_into_one_shared_edge_and_the_box_closes() {
     // The existing pipelines are untouched by the new stage.
     let plain = fix_edges(&slit, EdgeFixBudget::default()).unwrap();
     assert_eq!(plain.model, slit);
-    let names: Vec<&str> = plain.report.stages.iter().map(|s| s.stage.as_str()).collect();
-    assert_eq!(names, ["snap", "sameParameter", "degenerateAndWireRebuild", "edgeSplit"]);
+    let names: Vec<&str> = plain
+        .report
+        .stages
+        .iter()
+        .map(|s| s.stage.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "snap",
+            "sameParameter",
+            "degenerateAndWireRebuild",
+            "edgeSplit"
+        ]
+    );
 
     let run = fix_edges_with_sewing(&slit, EdgeFixBudget::default(), &[]).unwrap();
     assert_eq!(run.report.status, HealingStatus::Complete);
@@ -300,7 +326,10 @@ fn slit_pair_is_sewn_into_one_shared_edge_and_the_box_closes() {
 #[test]
 fn detached_face_with_its_own_vertices_is_sewn_shell_to_shell() {
     let lid = lid_box(0.);
-    assert_eq!((lid.shells.len(), lid.vertices.len(), lid.edges.len()), (2, 12, 16));
+    assert_eq!(
+        (lid.shells.len(), lid.vertices.len(), lid.edges.len()),
+        (2, 12, 16)
+    );
     assert_eq!(free_edges(&lid).unwrap().len(), 8);
     let run = fix_edges_with_sewing(&lid, EdgeFixBudget::default(), &[]).unwrap();
     let sew = stage(&run, "freeEdgeSew");
@@ -321,7 +350,11 @@ fn gap_inside_the_authorized_tolerance_is_sewn_without_moving_a_vertex() {
     let lid = lid_box(0.5 * tolerance);
     let run = fix_edges_with_sewing(&lid, EdgeFixBudget::default(), &[]).unwrap();
     let sew = stage(&run, "freeEdgeSew");
-    assert_eq!((sew.fixed, sew.skipped, sew.remaining), (4, 0, 0), "{sew:#?}");
+    assert_eq!(
+        (sew.fixed, sew.skipped, sew.remaining),
+        (4, 0, 0),
+        "{sew:#?}"
+    );
     assert_eq!(run.model.vertices.len(), 8);
     for (vertex, expected) in run.model.vertices.iter().zip(&lid.vertices) {
         assert_eq!(vertex.point, expected.point);
@@ -340,7 +373,11 @@ fn gap_beyond_the_authorized_tolerance_is_a_typed_skipped_residual() {
     assert_eq!((sew.fixed, sew.skipped, sew.remaining), (0, 4, 8));
     for skip in &sew.skipped_details {
         assert_eq!(skip.code, EDGE_SEW_REFUSED);
-        assert!(skip.message.contains("exceeds the authorized sewing tolerance"), "{skip:?}");
+        assert!(
+            skip.message
+                .contains("exceeds the authorized sewing tolerance"),
+            "{skip:?}"
+        );
         assert!((skip.measured_mm.unwrap() - 2. * tolerance).abs() <= 1e-12);
         assert!(lid.1.edges[12..].contains(&skip.entity));
     }
@@ -371,7 +408,11 @@ fn t_junction_is_split_and_sewn_in_one_step() {
 
     let run = fix_edges_with_sewing(&model, EdgeFixBudget::default(), &[]).unwrap();
     let sew = stage(&run, "freeEdgeSew");
-    assert_eq!((sew.fixed, sew.skipped, sew.remaining), (1, 0, 0), "{sew:#?}");
+    assert_eq!(
+        (sew.fixed, sew.skipped, sew.remaining),
+        (1, 0, 0),
+        "{sew:#?}"
+    );
     let sewn = &run.model;
     sewn.validate().unwrap();
     assert!(free_edges(sewn).unwrap().is_empty());
@@ -387,7 +428,10 @@ fn t_junction_is_split_and_sewn_in_one_step() {
     let (wire, slot) = nth_use(&model, 13, 0);
     let old = &model.loops[wire].coedges[slot];
     let pieces = &sewn.loops[wire].coedges[slot..slot + 2];
-    assert_eq!(sewn.loops[wire].coedges.len(), model.loops[wire].coedges.len() + 1);
+    assert_eq!(
+        sewn.loops[wire].coedges.len(),
+        model.loops[wire].coedges.len() + 1
+    );
     let [p0, p1] = old.pcurve.domain();
     assert_eq!(pieces[0].pcurve.domain()[0], p0);
     assert_eq!(pieces[1].pcurve.domain()[1], p1);
@@ -397,11 +441,23 @@ fn t_junction_is_split_and_sewn_in_one_step() {
     assert!((cut - (p0 + fraction * (p1 - p0))).abs() <= 1e-9);
     let uv = old.pcurve.evaluate(cut).unwrap().point;
     for (piece, end) in [(&pieces[0], 1), (&pieces[1], 0)] {
-        let at = piece.pcurve.evaluate(piece.pcurve.domain()[end]).unwrap().point;
+        let at = piece
+            .pcurve
+            .evaluate(piece.pcurve.domain()[end])
+            .unwrap()
+            .point;
         assert!(distance(&at, &uv) <= 1e-12);
     }
-    let face = sewn.faces.iter().position(|face| face.outer == wire).unwrap();
-    let lifted = sewn.faces[face].surface.evaluate(uv[0], uv[1]).unwrap().point;
+    let face = sewn
+        .faces
+        .iter()
+        .position(|face| face.outer == wire)
+        .unwrap();
+    let lifted = sewn.faces[face]
+        .surface
+        .evaluate(uv[0], uv[1])
+        .unwrap()
+        .point;
     assert!(distance(&lifted, &middle) <= 1e-9);
     assert_eq!(model, before);
 
@@ -411,9 +467,15 @@ fn t_junction_is_split_and_sewn_in_one_step() {
     assert_eq!(chain.cuts.len(), 1);
     assert!((chain.cuts[0] - 0.25).abs() <= 1e-9);
     for links in [&[12, 0][..], &[0][..], &[12][..]] {
-        assert_eq!(sew_edge_chain(&model, 13, links).unwrap_err().code, EDGE_SEW_REFUSED);
+        assert_eq!(
+            sew_edge_chain(&model, 13, links).unwrap_err().code,
+            EDGE_SEW_REFUSED
+        );
     }
-    assert_eq!(sew_edge_chain(&model, 0, &[13]).unwrap_err().code, EDGE_SEW_REFUSED);
+    assert_eq!(
+        sew_edge_chain(&model, 0, &[13]).unwrap_err().code,
+        EDGE_SEW_REFUSED
+    );
 }
 
 #[test]
@@ -448,7 +510,10 @@ fn faces_oriented_against_each_other_are_not_sewn() {
     assert_eq!((sew.fixed, sew.skipped, sew.remaining), (0, 4, 8));
     for skip in &sew.skipped_details {
         assert_eq!(skip.code, EDGE_SEW_REFUSED);
-        assert!(skip.message.contains("oriented against each other"), "{skip:?}");
+        assert!(
+            skip.message.contains("oriented against each other"),
+            "{skip:?}"
+        );
     }
 }
 
@@ -462,7 +527,10 @@ fn stage_budget_overflow_is_a_typed_error_and_changes_nothing() {
     };
     let error = fix_edges_with_sewing(&lid, budget, &[]).unwrap_err();
     assert_eq!(error.code, EDGE_FIX_BUDGET);
-    assert_eq!(sew_free_edges(&lid, budget).unwrap_err().code, EDGE_FIX_BUDGET);
+    assert_eq!(
+        sew_free_edges(&lid, budget).unwrap_err().code,
+        EDGE_FIX_BUDGET
+    );
     assert_eq!(lid, before);
     let enough = EdgeFixBudget {
         max_candidates_per_stage: 4,
@@ -475,9 +543,17 @@ fn stage_budget_overflow_is_a_typed_error_and_changes_nothing() {
 fn unsupported_and_malformed_requests_are_refused_without_a_model() {
     let closed = cuboid();
     // Two-use edges, repeated edges and unknown indices.
-    for (dropped, links) in [(0, &[1][..]), (0, &[0][..]), (0, &[][..]), (99, &[0][..]), (0, &[99][..])]
-    {
-        assert_eq!(sew_edge_chain(&closed, dropped, links).unwrap_err().code, EDGE_SEW_REFUSED);
+    for (dropped, links) in [
+        (0, &[1][..]),
+        (0, &[0][..]),
+        (0, &[][..]),
+        (99, &[0][..]),
+        (0, &[99][..]),
+    ] {
+        assert_eq!(
+            sew_edge_chain(&closed, dropped, links).unwrap_err().code,
+            EDGE_SEW_REFUSED
+        );
     }
     let (staged, report) = sew_free_edges(&closed, EdgeFixBudget::default()).unwrap();
     assert_eq!(staged, closed);
@@ -504,7 +580,10 @@ fn unsupported_and_malformed_requests_are_refused_without_a_model() {
     trimmed.validate().unwrap();
     let error = sew_edge_chain(&trimmed, 12, &[0]).unwrap_err();
     assert_eq!(error.code, EDGE_SEW_REFUSED);
-    assert!(error.message.contains("trimmed or periodic use"), "{error:?}");
+    assert!(
+        error.message.contains("trimmed or periodic use"),
+        "{error:?}"
+    );
     let run = fix_edges_with_sewing(&trimmed, EdgeFixBudget::default(), &[]).unwrap();
     assert_eq!(run.model, trimmed);
     let sew = stage(&run, "freeEdgeSew");
@@ -618,7 +697,8 @@ fn reproof_refuses_tampered_t_junction_candidates() {
     let mut swapped = candidate.clone();
     swapped.loops[wire].coedges.swap(slot, slot + 1);
     let mut exchanged = candidate.clone();
-    exchanged.loops[wire].coedges[slot] = Coedge::new(second.edge, first.reversed, first.pcurve.clone());
+    exchanged.loops[wire].coedges[slot] =
+        Coedge::new(second.edge, first.reversed, first.pcurve.clone());
     exchanged.loops[wire].coedges[slot + 1] =
         Coedge::new(first.edge, second.reversed, second.pcurve.clone());
     let mut drifted = candidate.clone();

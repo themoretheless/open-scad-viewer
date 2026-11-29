@@ -1,3 +1,4 @@
+import exportQuality from '../../../forma-studio/project/export-quality.json'
 // geometryEvaluator: segments.
 import type { CadKernelHandle } from '../../kernel/cadKernelOps'
 
@@ -45,7 +46,7 @@ import {
 } from './EvalNodesFn'
 
 export function segments(node: CallNode, ctx: EvalContext, fallback: number, minimum: number, radius: number): number {
-  const boost = ctx.exportQuality === 'ultra' ? 2 : ctx.exportQuality === 'high' ? 1.5 : 1
+  const boost = exportQuality[ctx.exportQuality ?? 'viewport']?.boost ?? 1
   if (isStableProfile(ctx)) {
     const resolution = resolveOpenScadFragments(
       stableFragmentInput(node, ctx, radius),

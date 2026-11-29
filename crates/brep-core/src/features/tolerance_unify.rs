@@ -169,14 +169,8 @@ mod tests {
         let raised_edge = model.1.edges[0];
         let unchanged_edge = model.1.edges[1];
         model.1.local_tolerances_mm.insert(vertex, 1e-7);
-        model
-            .1
-            .local_tolerances_mm
-            .insert(raised_edge, 1e-4);
-        model
-            .1
-            .local_tolerances_mm
-            .insert(unchanged_edge, 1e-6);
+        model.1.local_tolerances_mm.insert(raised_edge, 1e-4);
+        model.1.local_tolerances_mm.insert(unchanged_edge, 1e-6);
         (model, vertex, raised_edge, unchanged_edge)
     }
 
@@ -192,13 +186,23 @@ mod tests {
         let (model, vertex, raised_edge, normalized_edge) = mixed_model();
         let run = unify_tolerances(&model, UnifyPolicy::RaiseToMax, budget(1e-3)).unwrap();
         assert_eq!(run.model.tolerance_mm, 1e-4);
-        assert!(run.model.1.vertices.iter().chain(&run.model.1.edges).all(|id| {
-            run.model.1.local_tolerances_mm.get(id) == Some(&1e-4)
-        }));
+        assert!(
+            run.model
+                .1
+                .vertices
+                .iter()
+                .chain(&run.model.1.edges)
+                .all(|id| { run.model.1.local_tolerances_mm.get(id) == Some(&1e-4) })
+        );
         let journal = run.report.tolerance_unification.as_ref().unwrap();
         assert_eq!(journal.policy, UnifyPolicy::RaiseToMax);
         assert_eq!(journal.target_mm, 1e-4);
-        assert!(!journal.changes.iter().any(|change| change.entity_id == raised_edge));
+        assert!(
+            !journal
+                .changes
+                .iter()
+                .any(|change| change.entity_id == raised_edge)
+        );
         let normalized_change = journal
             .changes
             .iter()
@@ -214,7 +218,12 @@ mod tests {
         assert_eq!(vertex_change.before_mm, 1e-7);
         assert_eq!(vertex_change.after_mm, 1e-4);
         assert!(journal.changes.iter().all(|change| change.after_mm == 1e-4));
-        assert!(journal.changes.windows(2).all(|pair| pair[0].entity_id < pair[1].entity_id));
+        assert!(
+            journal
+                .changes
+                .windows(2)
+                .all(|pair| pair[0].entity_id < pair[1].entity_id)
+        );
 
         let json = run.report.to_json().unwrap();
         assert!(json.contains(&format!(
@@ -224,7 +233,10 @@ mod tests {
         assert_eq!(HealingReport::from_json(&json).unwrap(), run.report);
         let encoded = value_codec::to_string(&run.model).unwrap();
         let decoded: Model = value_codec::from_str_strict(&encoded).unwrap();
-        assert_eq!(decoded.1.local_tolerances_mm, run.model.1.local_tolerances_mm);
+        assert_eq!(
+            decoded.1.local_tolerances_mm,
+            run.model.1.local_tolerances_mm
+        );
     }
 
     #[test]

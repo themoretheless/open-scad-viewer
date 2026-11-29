@@ -1574,54 +1574,100 @@ fn original_periodic_embedding_refuses_collapsed_and_double_covered_supports() {
 fn translated_original_span_census_keeps_curved_and_nonlinear_common_clocks() {
     let a = Curve {
         degree: 2,
-        knots: vec![2.,2.,2.,6.,6.,6.],
-        control_points: vec![vec![0.,0.],vec![0.5,0.],vec![1.,1.]],
-        weights: vec![1.;3], periodic: false,
+        knots: vec![2., 2., 2., 6., 6., 6.],
+        control_points: vec![vec![0., 0.], vec![0.5, 0.], vec![1., 1.]],
+        weights: vec![1.; 3],
+        periodic: false,
     };
-    let mut b = a.clone(); b.control_points.reverse();
-    let third = ["1".to_string(),"3".to_string()];
-    let zero = ["0".to_string(),"1".to_string()];
-    let offsets = [[third.clone(),third.clone()],[third.clone(),third.clone()]];
-    let o = p::own_translated_span_intersections(&a,&b,&offsets,false,1e-12).unwrap();
+    let mut b = a.clone();
+    b.control_points.reverse();
+    let third = ["1".to_string(), "3".to_string()];
+    let zero = ["0".to_string(), "1".to_string()];
+    let offsets = [
+        [third.clone(), third.clone()],
+        [third.clone(), third.clone()],
+    ];
+    let o = p::own_translated_span_intersections(&a, &b, &offsets, false, 1e-12).unwrap();
     let v = o.reverify_source().unwrap();
-    assert_eq!(v.overlaps().len(),1);
-    assert_eq!(v.overlaps()[0].first_domain,[2.,6.]);
-    assert_eq!(o.sources(),&[a.clone(),b]);
-    assert_eq!(v.overlaps()[0].image_range[0],third.clone());
+    assert_eq!(v.overlaps().len(), 1);
+    assert_eq!(v.overlaps()[0].first_domain, [2., 6.]);
+    assert_eq!(o.sources(), &[a.clone(), b]);
+    assert_eq!(v.overlaps()[0].image_range[0], third.clone());
     let mut nonlinear = a;
-    nonlinear.control_points = vec![vec![0.,0.],vec![0.,0.],vec![1.,0.]];
-    let line = Curve::from_polyline(vec![vec![0.,0.],vec![1.,0.]]).unwrap();
-    let o = p::own_translated_span_intersections(&nonlinear,&line,&[[zero.clone(),zero.clone()],[third.clone(),zero]],false,1e-12).unwrap();
+    nonlinear.control_points = vec![vec![0., 0.], vec![0., 0.], vec![1., 0.]];
+    let line = Curve::from_polyline(vec![vec![0., 0.], vec![1., 0.]]).unwrap();
+    let o = p::own_translated_span_intersections(
+        &nonlinear,
+        &line,
+        &[[zero.clone(), zero.clone()], [third.clone(), zero]],
+        false,
+        1e-12,
+    )
+    .unwrap();
     let v = o.reverify_source().unwrap();
-    assert_eq!(v.overlaps().len(),1);
-    assert_eq!(v.overlaps()[0].image_range[0],third);
-    assert!(o.certificate().pairs.iter().any(|p| p.relation.len()>1));
+    assert_eq!(v.overlaps().len(), 1);
+    assert_eq!(v.overlaps()[0].image_range[0], third);
+    assert!(o.certificate().pairs.iter().any(|p| p.relation.len() > 1));
 }
 
 #[test]
 fn translated_exact_nodes_and_common_endpoints_keep_source_provenance() {
-    let a=Curve::from_polyline(vec![vec![0.,0.],vec![1.,0.]]).unwrap();
-    let b=Curve::from_polyline(vec![vec![0.,-1.],vec![0.,1.]]).unwrap();
-    let z=["0".to_string(),"1".to_string()];
-    let t=["1".to_string(),"3".to_string()];
-    let offsets=[[z.clone(),z.clone()],[t,z.clone()]];
-    let o=p::own_translated_span_intersections(&a,&b,&offsets,false,1e-12).unwrap();
-    let nodes=o.exact_nodes().unwrap();
-    assert_eq!(nodes.len(),1);assert_eq!(nodes[0].source_cells,[0,0]);
+    let a = Curve::from_polyline(vec![vec![0., 0.], vec![1., 0.]]).unwrap();
+    let b = Curve::from_polyline(vec![vec![0., -1.], vec![0., 1.]]).unwrap();
+    let z = ["0".to_string(), "1".to_string()];
+    let t = ["1".to_string(), "3".to_string()];
+    let offsets = [[z.clone(), z.clone()], [t, z.clone()]];
+    let o = p::own_translated_span_intersections(&a, &b, &offsets, false, 1e-12).unwrap();
+    let nodes = o.exact_nodes().unwrap();
+    assert_eq!(nodes.len(), 1);
+    assert_eq!(nodes[0].source_cells, [0, 0]);
     assert!(o.exact_overlap_endpoints().unwrap().is_empty());
-    assert_eq!(o.sources(),&[a,b]);
+    assert_eq!(o.sources(), &[a, b]);
     assert!(!nodes[0].exact.parameters[0].is_empty());
 }
 
 #[test]
 fn selected_union_winding_accepts_a_point_on_an_excluded_part_of_original_cell() {
-    let a=Curve::from_polyline(vec![vec![0.,0.],vec![3.,0.],vec![3.,1.],vec![0.,1.],vec![0.,0.]]).unwrap();
-    let b=Curve::from_polyline(vec![vec![1.,-1.],vec![2.,-1.],vec![2.,0.5],vec![1.,0.5],vec![1.,-1.]]).unwrap();
-    let filled=unified_filled(&[vec![a],vec![b]],&[1,1]);
-    assert_eq!(filled.boundaries().len(),1);
-    let point=[["3".to_string(),"2".to_string()],["0".to_string(),"1".to_string()]];
-    let query=p::own_original_unified_boundary_winding(filled.clone(),point,p::ParameterOrderLimits::default()).unwrap();
-    query.reverify_source().unwrap();assert_eq!(query.windings(),&[1]);
-    let boundary=[["0".to_string(),"1".to_string()],["0".to_string(),"1".to_string()]];
-    assert!(p::own_original_unified_boundary_winding(filled,boundary,p::ParameterOrderLimits::default()).is_err());
+    let a = Curve::from_polyline(vec![
+        vec![0., 0.],
+        vec![3., 0.],
+        vec![3., 1.],
+        vec![0., 1.],
+        vec![0., 0.],
+    ])
+    .unwrap();
+    let b = Curve::from_polyline(vec![
+        vec![1., -1.],
+        vec![2., -1.],
+        vec![2., 0.5],
+        vec![1., 0.5],
+        vec![1., -1.],
+    ])
+    .unwrap();
+    let filled = unified_filled(&[vec![a], vec![b]], &[1, 1]);
+    assert_eq!(filled.boundaries().len(), 1);
+    let point = [
+        ["3".to_string(), "2".to_string()],
+        ["0".to_string(), "1".to_string()],
+    ];
+    let query = p::own_original_unified_boundary_winding(
+        filled.clone(),
+        point,
+        p::ParameterOrderLimits::default(),
+    )
+    .unwrap();
+    query.reverify_source().unwrap();
+    assert_eq!(query.windings(), &[1]);
+    let boundary = [
+        ["0".to_string(), "1".to_string()],
+        ["0".to_string(), "1".to_string()],
+    ];
+    assert!(
+        p::own_original_unified_boundary_winding(
+            filled,
+            boundary,
+            p::ParameterOrderLimits::default()
+        )
+        .is_err()
+    );
 }

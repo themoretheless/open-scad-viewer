@@ -107,8 +107,10 @@ fn explicit_full_range_at_the_period_end_keeps_exact_boundary_proof() {
     let report = brep_core::boundary_agreement::verify_exact(&model, 1_000_000).unwrap();
     assert_eq!(report.joins[0], (0, 0, Some(true)));
     assert!(
-        report.uses[1].decision.as_ref().is_some_and(|decision|
-            decision.outcome == cad_predicates::BezierIdentity::Equal),
+        report.uses[1]
+            .decision
+            .as_ref()
+            .is_some_and(|decision| decision.outcome == cad_predicates::BezierIdentity::Equal),
         "period-end seam decision: {:?}",
         report.uses[1].decision
     );

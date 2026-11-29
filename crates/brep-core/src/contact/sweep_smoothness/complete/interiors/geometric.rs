@@ -55,9 +55,18 @@ pub(super) fn inspect(surface: &Surface, order: usize, cells: usize, work: u64) 
 }
 
 pub(super) fn inspect_opened(
-    surface: &Surface, wraps: [bool; 2], order: usize, cells: usize, work: u64,
+    surface: &Surface,
+    wraps: [bool; 2],
+    order: usize,
+    cells: usize,
+    work: u64,
 ) -> Result<Report> {
-    let mut report = Report { certified: false, cells: 0, work: 0, seams: 0 };
+    let mut report = Report {
+        certified: false,
+        cells: 0,
+        work: 0,
+        seams: 0,
+    };
     if work == 0 || cells == 0 {
         return Ok(report);
     }

@@ -275,10 +275,16 @@ pub(super) fn hull(points: Vec<P>, work: &mut Work) -> Result<Poly> {
     Ok(result)
 }
 pub(super) fn boundary(cells: &[Poly], work: &mut Work) -> Result<(Vec<P>, Vec<[u32; 3]>)> {
-    boundary_centered(cells,work,false)
+    boundary_centered(cells, work, false)
 }
-pub(super) fn boundary_dyadic(cells:&[Poly],work:&mut Work)->Result<(Vec<P>,Vec<[u32;3]>)>{boundary_centered(cells,work,true)}
-fn boundary_centered(cells:&[Poly],work:&mut Work,dyadic:bool)->Result<(Vec<P>,Vec<[u32;3]>)>{
+pub(super) fn boundary_dyadic(cells: &[Poly], work: &mut Work) -> Result<(Vec<P>, Vec<[u32; 3]>)> {
+    boundary_centered(cells, work, true)
+}
+fn boundary_centered(
+    cells: &[Poly],
+    work: &mut Work,
+    dyadic: bool,
+) -> Result<(Vec<P>, Vec<[u32; 3]>)> {
     let mut faces = BTreeMap::<Vec<P>, Face>::new();
     for c in cells {
         for f in &c.faces {

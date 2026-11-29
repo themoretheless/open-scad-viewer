@@ -39,7 +39,11 @@ pub fn close(
     tolerance_uv: f64,
     budget: CornerBudget,
 ) -> Result<Closed> {
-    let CornerBudget { tolerances, max_cells, max_exact } = budget;
+    let CornerBudget {
+        tolerances,
+        max_cells,
+        max_exact,
+    } = budget;
     source.validate()?;
     if !source.persistent_naming_complete()
         || shell >= source.shells.len()
@@ -161,7 +165,11 @@ pub(crate) fn prepare(
     budget: CornerBudget,
     expected_uses: usize,
 ) -> Result<Prepared> {
-    let CornerBudget { tolerances, max_cells, max_exact } = budget;
+    let CornerBudget {
+        tolerances,
+        max_cells,
+        max_exact,
+    } = budget;
     prepare_sides(
         source,
         shell,
@@ -183,7 +191,11 @@ pub(crate) fn prepare_sides(
     budget: CornerBudget,
     expected_uses: usize,
 ) -> Result<Prepared> {
-    let CornerBudget { tolerances, max_cells, max_exact } = budget;
+    let CornerBudget {
+        tolerances,
+        max_cells,
+        max_exact,
+    } = budget;
     source.validate()?;
     if !source.persistent_naming_complete()
         || shell >= source.shells.len()
@@ -367,15 +379,7 @@ pub(crate) fn prepare_sides(
                 return Err(refused("Corner rim orientation is inconsistent"));
             }
             orientation = Some(face_reversed);
-            saved.push((
-                side,
-                use_,
-                Coedge::new(
-                    use_.edge,
-                    reversed,
-                    pc,
-                ),
-            ));
+            saved.push((side, use_, Coedge::new(use_.edge, reversed, pc)));
         }
     }
     let supports = std::array::from_fn(|i| &source.faces[sides[i][0].face].surface);

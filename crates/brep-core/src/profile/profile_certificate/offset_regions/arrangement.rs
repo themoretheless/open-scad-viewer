@@ -193,7 +193,11 @@ pub(in crate::profile::profile_certificate) fn nonzero(
 pub(in crate::profile::profile_certificate) fn regularize(rings: &Rings) -> Result<Rings> {
     arrange(std::slice::from_ref(rings), &|w| w[0] > 0, 1022)
 }
-pub(in crate::profile::profile_certificate) fn boolean(a: &Rings, b: &Rings, op: &str) -> Result<Rings> {
+pub(in crate::profile::profile_certificate) fn boolean(
+    a: &Rings,
+    b: &Rings,
+    op: &str,
+) -> Result<Rings> {
     if !matches!(op, "union" | "difference" | "intersection") {
         return Err(refused("Invalid exact region operation"));
     }
@@ -401,7 +405,10 @@ fn arrange_with_limits(
     let count = original.len();
     let pair_tests = count.saturating_mul(count.saturating_sub(1)) / 2;
     let budget_error = || {
-        crate::Error::new("BREP_RESOURCE_LIMIT", "Exact UV arrangement exceeded its work budget")
+        crate::Error::new(
+            "BREP_RESOURCE_LIMIT",
+            "Exact UV arrangement exceeded its work budget",
+        )
     };
     if max_work.is_some_and(|work| pair_tests > work) {
         return Err(budget_error());
@@ -422,7 +429,11 @@ fn arrange_with_limits(
             continue;
         }
         let ring = trace_ring(first, &selected, &around, &mut used)?;
-        let ring = if max_work.is_some() { ring } else { simplify(ring) };
+        let ring = if max_work.is_some() {
+            ring
+        } else {
+            simplify(ring)
+        };
         if ring.len() < 3 || area(&ring).is_zero() {
             return Err(refused("Offset positive region has a degenerate boundary"));
         }
@@ -458,7 +469,10 @@ pub(in crate::profile::profile_certificate) fn groups(rings: &Rings) -> Result<V
     }
     Ok(groups)
 }
-pub(in crate::profile::profile_certificate) fn check_rounding(exact: &Rings, rounded: &Rings) -> Result<()> {
+pub(in crate::profile::profile_certificate) fn check_rounding(
+    exact: &Rings,
+    rounded: &Rings,
+) -> Result<()> {
     let a = edges(exact);
     let b = edges(rounded);
     if a.len() != b.len() {

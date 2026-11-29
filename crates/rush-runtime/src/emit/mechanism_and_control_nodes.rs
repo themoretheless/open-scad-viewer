@@ -14,22 +14,22 @@ impl<'a> Emitter<'a> {
                 let r = self.value(
                     &item["inner_radius"],
                     scope,
-                    &current,
+                    current,
                     "inner_radius",
                     LENGTH,
                 )?;
                 let outer = self.value(
                     &item["outer_radius"],
                     scope,
-                    &current,
+                    current,
                     "outer_radius",
                     LENGTH,
                 )?;
-                let bore = self.value(&item["bore"], scope, &current, "bore", LENGTH)?;
-                let gap = self.value(&item["gap"], scope, &current, "gap", LENGTH)?;
-                let height = self.value(&item["height"], scope, &current, "height", LENGTH)?;
+                let bore = self.value(&item["bore"], scope, current, "bore", LENGTH)?;
+                let gap = self.value(&item["gap"], scope, current, "gap", LENGTH)?;
+                let height = self.value(&item["height"], scope, current, "height", LENGTH)?;
                 let helix =
-                    self.value(&item["helix_angle"], scope, &current, "helix_angle", ANGLE)?;
+                    self.value(&item["helix_angle"], scope, current, "helix_angle", ANGLE)?;
                 let scale = r / 30.845;
                 if r <= 0.
                     || outer <= r
@@ -90,12 +90,12 @@ impl<'a> Emitter<'a> {
                     } else {
                         SCALAR
                     };
-                    options[k] = json!(self.value(v, scope, &current, k, dim)?);
+                    options[k] = json!(self.value(v, scope, current, k, dim)?);
                 }
                 let generated = match op {
-                    "gear" => mechanical_core::gear(&options, &current)?,
-                    "thread" => mechanical_core::thread(&options, &current)?,
-                    _ => mechanical_core::planetary(&options, &current)?,
+                    "gear" => mechanical_core::gear(&options, current)?,
+                    "thread" => mechanical_core::thread(&options, current)?,
+                    _ => mechanical_core::planetary(&options, current)?,
                 };
                 self.mechanical_characters += generated.source.chars().count();
                 if self.mechanical_characters > 220000 {
@@ -125,17 +125,17 @@ impl<'a> Emitter<'a> {
                     let mut anchors = Vec::with_capacity(array(&c["anchors"]).len());
                     for (j, a) in array(&c["anchors"]).iter().enumerate() {
                         let mut v =
-                            self.frame(a, scope, &current, &format!("{prefix}/anchors/{j}"))?;
+                            self.frame(a, scope, current, &format!("{prefix}/anchors/{j}"))?;
                         v["id"] = a["id"].clone();
                         anchors.push(v);
                     }
                     let mut component = json!({"id":c["id"],"input":c["input"],"anchors":anchors});
                     if let Some(p) = c.get("placement") {
                         component["placement"] =
-                            self.frame(p, scope, &current, &format!("{prefix}/placement"))?;
+                            self.frame(p, scope, current, &format!("{prefix}/placement"))?;
                     }
                     if let Some(m) = c.get("mate") {
-                        let mut mate = json!({"component":m["component"],"anchor":m["anchor"],"own_anchor":m["own_anchor"],"gap":self.value(&m["gap"],scope,&current,&format!("{prefix}/mate/gap"),LENGTH)?,"rotation":self.vector(&m["rotation"],scope,&current,&format!("{prefix}/mate/rotation"),ANGLE)?});
+                        let mut mate = json!({"component":m["component"],"anchor":m["anchor"],"own_anchor":m["own_anchor"],"gap":self.value(&m["gap"],scope,current,&format!("{prefix}/mate/gap"),LENGTH)?,"rotation":self.vector(&m["rotation"],scope,current,&format!("{prefix}/mate/rotation"),ANGLE)?});
                         if let Some(j) = m.get("joint") {
                             let dim = if str_at(j, "kind") == "revolute" {
                                 ANGLE
@@ -147,7 +147,7 @@ impl<'a> Emitter<'a> {
                                 joint[k] = json!(self.value(
                                     &j[k],
                                     scope,
-                                    &current,
+                                    current,
                                     &format!("{prefix}/joint/{k}"),
                                     dim
                                 )?);
@@ -158,7 +158,7 @@ impl<'a> Emitter<'a> {
                     }
                     components.push(component);
                 }
-                let placed = assembly::place(&components, &current)?;
+                let placed = assembly::place(&components, current)?;
                 for mut component in placed {
                     if self.assembly_components.len() >= 64 {
                         return Err(fail(
@@ -225,12 +225,12 @@ impl<'a> Emitter<'a> {
                 }
             }
             "assert" => {
-                self.eval.scoped_checks(item, scope, &current)?;
+                self.eval.scoped_checks(item, scope, current)?;
                 self.emit(EmitRequest {
                     key: str_at(item, "input"),
                     nodes,
                     scope,
-                    path: &current,
+                    path: current,
                     depth: depth + 1,
                     expected,
                     parent,
@@ -268,7 +268,7 @@ impl<'a> Emitter<'a> {
             "call" => {
                 let bound =
                     self.eval
-                        .bind(str_at(item, "function"), &item["args"], scope, &current, 0)?;
+                        .bind(str_at(item, "function"), &item["args"], scope, current, 0)?;
                 if str_at(bound.function, "kind") != "geometry" {
                     return Err(fail("type_error", "Expected a geometry function."));
                 }
@@ -290,7 +290,7 @@ impl<'a> Emitter<'a> {
                     &item["value"],
                     array(&item["arms"]),
                     scope,
-                    &current,
+                    current,
                     0,
                 )?;
                 self.emit(EmitRequest {
@@ -306,12 +306,12 @@ impl<'a> Emitter<'a> {
             }
             "if" => {
                 let condition =
-                    self.value(&item["condition"], scope, &current, "condition", SCALAR)?;
+                    self.value(&item["condition"], scope, current, "condition", SCALAR)?;
                 self.emit(EmitRequest {
                     key: str_at(item, if condition != 0. { "then" } else { "else" }),
                     nodes,
                     scope,
-                    path: &current,
+                    path: current,
                     depth: depth + 1,
                     expected,
                     parent: None,
@@ -324,7 +324,7 @@ impl<'a> Emitter<'a> {
                         key: child,
                         nodes,
                         scope,
-                        path: &current,
+                        path: current,
                         depth: depth + 1,
                         expected,
                         parent: None,
@@ -336,7 +336,7 @@ impl<'a> Emitter<'a> {
                 let list =
                     self.eval
                         .resolve(&item["values"], scope, &format!("{current}/values"), 0)?;
-                let items = sequence(&list, &current)?;
+                let items = sequence(&list, current)?;
                 if items.len() > 256 {
                     return Err(fail("invalid_count", "Collection exceeds 256 elements."));
                 }
@@ -356,7 +356,7 @@ impl<'a> Emitter<'a> {
                 }
             }
             "map" => {
-                let count = self.value(&item["count"], scope, &current, "count", SCALAR)?;
+                let count = self.value(&item["count"], scope, current, "count", SCALAR)?;
                 if count.fract() != 0. || !(1.0..=256.0).contains(&count) {
                     return Err(fail(
                         "invalid_count",
@@ -388,7 +388,7 @@ impl<'a> Emitter<'a> {
                         values.push(self.value(
                             v,
                             scope,
-                            &current,
+                            current,
                             &format!("rows/{i}/{j}"),
                             if j == 3 { LENGTH } else { SCALAR },
                         )?);
@@ -415,11 +415,11 @@ impl<'a> Emitter<'a> {
                 m.push(vec![0., 0., 0., 1.]);
                 self.lines
                     .push(format!("multmatrix({}){{", json_string(&json!(m))));
-                self.child(item, nodes, scope, &current, depth, expected)?;
+                self.child(item, nodes, scope, current, depth, expected)?;
                 self.lines.push("}".into());
             }
             "mirror" => {
-                let normal = self.vector(&item["normal"], scope, &current, "normal", SCALAR)?;
+                let normal = self.vector(&item["normal"], scope, current, "normal", SCALAR)?;
                 if normal.iter().all(|v| *v == 0.) {
                     return Err(fail("invalid_normal", "Mirror normal must be nonzero."));
                 }
@@ -431,18 +431,18 @@ impl<'a> Emitter<'a> {
                 }
                 self.lines
                     .push(format!("mirror({}){{", json_string(&json!(normal))));
-                self.child(item, nodes, scope, &current, depth, expected)?;
+                self.child(item, nodes, scope, current, depth, expected)?;
                 self.lines.push("}".into());
             }
             "projection" | "section" => {
                 self.lines
                     .push(format!("projection(cut={}){{", op == "section"));
                 if op == "section" {
-                    let height = self.value(&item["height"], scope, &current, "height", LENGTH)?;
+                    let height = self.value(&item["height"], scope, current, "height", LENGTH)?;
                     self.lines
                         .push(format!("translate([0,0,{}]){{", number(-height)));
                 }
-                self.child(item, nodes, scope, &current, depth, GeometryType::Solid)?;
+                self.child(item, nodes, scope, current, depth, GeometryType::Solid)?;
                 if op == "section" {
                     self.lines.push("}".into());
                 }
@@ -450,7 +450,7 @@ impl<'a> Emitter<'a> {
             }
             "offset" => {
                 let distance =
-                    self.value(&item["distance"], scope, &current, "distance", LENGTH)?;
+                    self.value(&item["distance"], scope, current, "distance", LENGTH)?;
                 self.lines.push(format!(
                     "offset({}={}){{",
                     if item["mode"].as_str() == Some("delta") {
@@ -460,7 +460,7 @@ impl<'a> Emitter<'a> {
                     },
                     number(distance)
                 ));
-                self.child(item, nodes, scope, &current, depth, GeometryType::Profile)?;
+                self.child(item, nodes, scope, current, depth, GeometryType::Profile)?;
                 self.lines.push("}".into());
             }
             _ => unreachable!("selected native emitter family"),

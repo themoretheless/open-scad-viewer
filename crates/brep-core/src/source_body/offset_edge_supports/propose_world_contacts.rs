@@ -31,9 +31,21 @@ pub fn propose_world_contacts(
     pcurve: PcurveStage,
     lift: LiftStage,
 ) -> Result<WorldContactReport> {
-    let EdgeDrive { axis, interval: drive, distances, driver_cells } = drive;
-    let PcurveStage { tolerance_uv, limits: pcurve_limits } = pcurve;
-    let LiftStage { tolerance_mm: lift_tolerance_mm, contact_tolerance_mm, limits: lift_limits } = lift;
+    let EdgeDrive {
+        axis,
+        interval: drive,
+        distances,
+        driver_cells,
+    } = drive;
+    let PcurveStage {
+        tolerance_uv,
+        limits: pcurve_limits,
+    } = pcurve;
+    let LiftStage {
+        tolerance_mm: lift_tolerance_mm,
+        contact_tolerance_mm,
+        limits: lift_limits,
+    } = lift;
     if !lift_tolerance_mm.is_finite()
         || lift_tolerance_mm <= 0.
         || !contact_tolerance_mm.is_finite()

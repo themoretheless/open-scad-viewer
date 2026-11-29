@@ -210,7 +210,10 @@ fn overlapping_partial_uses_share_physical_edge_pieces() {
     let asm = Assembler::new(&model, &other, "union").unwrap();
     let pieces = asm.boundary_pieces(0, 0).unwrap();
     let keys: Vec<_> = pieces.iter().map(|piece| piece.3).collect();
-    let common: Vec<_> = keys.iter().filter(|key| keys.iter().filter(|k| k == key).count() > 1).collect();
+    let common: Vec<_> = keys
+        .iter()
+        .filter(|key| keys.iter().filter(|k| k == key).count() > 1)
+        .collect();
     assert_eq!(common.len(), 2);
     assert!(matches!(common[0], EKey::Piece(0, _, _)));
 }
@@ -221,7 +224,10 @@ fn emit_chart_attaches_full_trims_and_open_output_validates_continuously() {
     let output = emit_open(&model, 0);
     for coedge in &output.loops[output.faces[0].outer].coedges {
         let trim = coedge.trim().unwrap();
-        assert_eq!(trim.curve_parameter, output.edges[coedge.edge].curve.domain());
+        assert_eq!(
+            trim.curve_parameter,
+            output.edges[coedge.edge].curve.domain()
+        );
         assert_eq!(trim.pcurve_parameter, coedge.pcurve.domain());
     }
     output.validate_continuous(10000).unwrap();
@@ -241,10 +247,21 @@ fn same_chart_periodic_emit_and_lifts_do_not_wrap_or_follow_reversal() {
     }
     let forward = Coedge::new(coedge.edge, false, pcurve.clone());
     let reversed = Coedge::new(coedge.edge, true, pcurve);
-    let a = derive_full_trim(&source.edges[coedge.edge], &forward, &source.faces[0].surface)
-        .unwrap();
-    let b = derive_full_trim(&source.edges[coedge.edge], &reversed, &source.faces[0].surface)
-        .unwrap();
+    let a = derive_full_trim(
+        &source.edges[coedge.edge],
+        &forward,
+        &source.faces[0].surface,
+    )
+    .unwrap();
+    let b = derive_full_trim(
+        &source.edges[coedge.edge],
+        &reversed,
+        &source.faces[0].surface,
+    )
+    .unwrap();
     assert_eq!(a.periodic_lift, b.periodic_lift);
-    assert_eq!(forward.pcurve.control_points[0][0], coedge.pcurve.control_points[0][0] + 1.25);
+    assert_eq!(
+        forward.pcurve.control_points[0][0],
+        coedge.pcurve.control_points[0][0] + 1.25
+    );
 }

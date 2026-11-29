@@ -21,14 +21,7 @@ import {
 } from './types'
 
 type SandboxRpcOp =
-  | 'call'
-  | 'readResource'
-  | 'search'
-  | 'stash_put'
-  | 'stash_get'
-  | 'stash_list'
-  | 'stash_delete'
-  | 'stash_clear'
+  'call' | 'readResource' | 'search' | 'stash_put' | 'stash_get' | 'stash_list' | 'stash_delete' | 'stash_clear'
 
 interface WorkerRpcMessage {
   readonly kind: 'rpc'

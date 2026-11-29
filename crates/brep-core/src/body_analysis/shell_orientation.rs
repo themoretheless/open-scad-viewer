@@ -281,7 +281,8 @@ mod tests {
                     max_domain_cells: 1000000,
                     max_spans: 100,
                 },
-            ).unwrap();
+            )
+            .unwrap();
             assert_eq!(r.outward, Some(true));
             for f in &mut m.shells[0].faces {
                 f.reversed = !f.reversed;
@@ -296,7 +297,8 @@ mod tests {
                     max_domain_cells: 1000000,
                     max_spans: 100,
                 },
-            ).unwrap();
+            )
+            .unwrap();
             assert_eq!(r.outward, Some(false));
         }
     }
@@ -318,7 +320,8 @@ mod tests {
                     max_domain_cells: domains,
                     max_spans: 10,
                 },
-            ).unwrap();
+            )
+            .unwrap();
             assert!(r.outward.is_none());
         }
     }

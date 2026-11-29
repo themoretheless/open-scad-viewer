@@ -14,14 +14,20 @@ impl QualifiedRootShellPositiveFlux {
         flux: RootShellFluxLimits,
     ) -> Result<Option<Self>> {
         if contributions.is_empty() {
-            return Err(unproved("Boolean assembly requires classified contributions"));
+            return Err(unproved(
+                "Boolean assembly requires classified contributions",
+            ));
         }
         if !tolerance_mm.is_finite() || tolerance_mm <= 0. {
-            return Err(unproved("Boolean assembly requires positive finite tolerance"));
+            return Err(unproved(
+                "Boolean assembly requires positive finite tolerance",
+            ));
         }
         if contributions.iter().all(|face| face.patch().is_none()) {
             if !censuses.is_empty() {
-                return Err(unproved("Empty Boolean selection has no faces for contact censuses"));
+                return Err(unproved(
+                    "Empty Boolean selection has no faces for contact censuses",
+                ));
             }
             return Ok(None);
         }
@@ -47,11 +53,23 @@ impl QualifiedRootShellPositiveFlux {
         max_separation_cells: usize,
         flux: RootShellFluxLimits,
     ) -> Result<Self> {
-        let patches: Vec<_> = contributions.iter().filter_map(|face| face.patch().cloned()).collect();
+        let patches: Vec<_> = contributions
+            .iter()
+            .filter_map(|face| face.patch().cloned())
+            .collect();
         if patches.is_empty() {
-            return Err(unproved("Boolean contributions contain no retained shell faces"));
+            return Err(unproved(
+                "Boolean contributions contain no retained shell faces",
+            ));
         }
-        Self::from_patches(&patches, tolerance_mm, max_chart_spans, censuses, max_separation_cells, flux)
+        Self::from_patches(
+            &patches,
+            tolerance_mm,
+            max_chart_spans,
+            censuses,
+            max_separation_cells,
+            flux,
+        )
     }
 
     /// Sew oriented patches and prove the resulting shell's contacts and
@@ -68,8 +86,7 @@ impl QualifiedRootShellPositiveFlux {
         let shell = Arc::new(RootBrep::sew_root_shell(patches, tolerance_mm)?);
         let charts =
             QualifiedRootShellCharts::qualify(shell, max_chart_spans, flux.winding.geometry)?;
-        let contacts =
-            QualifiedRootShellContacts::qualify(charts, censuses, max_separation_cells)?;
+        let contacts = QualifiedRootShellContacts::qualify(charts, censuses, max_separation_cells)?;
         Self::qualify(contacts, flux)
     }
 }

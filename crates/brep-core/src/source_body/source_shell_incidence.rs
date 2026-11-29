@@ -215,10 +215,17 @@ pub fn assemble_regions_with_pole_inputs(
     inputs: AffineInputs<'_>,
     work: AssemblyWork,
 ) -> Result<Report> {
-    if regions.len()<2 || regions.len()>4096 {return Err(error("Choose bounded qualified regions"));}
-    let faces=regions.iter().map(|r|r.world_wires()).collect::<Result<Vec<_>>>()?;
+    if regions.len() < 2 || regions.len() > 4096 {
+        return Err(error("Choose bounded qualified regions"));
+    }
+    let faces = regions
+        .iter()
+        .map(|r| r.world_wires())
+        .collect::<Result<Vec<_>>>()?;
     let mut report = assemble_with_pole_inputs(&faces, inputs, work)?;
-    if let Some(shell)=report.shell.as_mut() {shell.regions=Some(regions.to_vec());}
+    if let Some(shell) = report.shell.as_mut() {
+        shell.regions = Some(regions.to_vec());
+    }
     Ok(report)
 }
 /// Recheck every canonical pair. Each directed use must appear exactly once.
@@ -256,8 +263,17 @@ pub fn assemble_with_endpoint_inputs(
 ) -> Result<Report> {
     assemble_with_pole_inputs(
         faces,
-        AffineInputs { pairs, planes, maps, candidates, poles: &[] },
-        AssemblyWork { max_work, max_driver_cells },
+        AffineInputs {
+            pairs,
+            planes,
+            maps,
+            candidates,
+            poles: &[],
+        },
+        AssemblyWork {
+            max_work,
+            max_driver_cells,
+        },
     )
 }
 /// Contract only independently qualified original collapsed boundaries.
@@ -270,18 +286,37 @@ pub fn assemble_with_poles(
 ) -> Result<Report> {
     assemble_with_pole_inputs(
         faces,
-        AffineInputs { pairs, planes: &[], maps: &[], candidates: &[], poles },
-        AssemblyWork { max_work, max_driver_cells: 0 },
+        AffineInputs {
+            pairs,
+            planes: &[],
+            maps: &[],
+            candidates: &[],
+            poles,
+        },
+        AssemblyWork {
+            max_work,
+            max_driver_cells: 0,
+        },
     )
 }
-type Ranges=[[[f64;2];2];2];
-type Planes=[Option<[[f64;3];3]>;2];
-type Candidates=[[Option<[f64;2]>;2];2];
+type Ranges = [[[f64; 2]; 2]; 2];
+type Planes = [Option<[[f64; 3]; 3]>; 2];
+type Candidates = [[Option<[f64; 2]>; 2]; 2];
 struct PairInput<'a> {
-    index:usize,pair:&'a Pair,sources:[&'a crate::source_boundary_fragment::Fragment;2],
-    ranges:Option<Ranges>,planes:Planes,candidates:Option<Candidates>,
+    index: usize,
+    pair: &'a Pair,
+    sources: [&'a crate::source_boundary_fragment::Fragment; 2],
+    ranges: Option<Ranges>,
+    planes: Planes,
+    candidates: Option<Candidates>,
 }
-struct EdgeReport<E> {edge:Option<E>,work_used:u64,root_checks:usize,driver_cells:usize,reason:&'static str}
+struct EdgeReport<E> {
+    edge: Option<E>,
+    work_used: u64,
+    root_checks: usize,
+    driver_cells: usize,
+    reason: &'static str,
+}
 
 /// Original rational-linear map proposals, rechecked for every paired use.
 pub struct ProjectiveMaps {
@@ -308,8 +343,17 @@ pub fn assemble_projective(
 ) -> Result<Report<crate::source_projective_edge::Edge>> {
     assemble_projective_with_poles(
         faces,
-        ProjectiveInputs { pairs, planes, maps, candidates, poles: &[] },
-        AssemblyWork { max_work, max_driver_cells },
+        ProjectiveInputs {
+            pairs,
+            planes,
+            maps,
+            candidates,
+            poles: &[],
+        },
+        AssemblyWork {
+            max_work,
+            max_driver_cells,
+        },
     )
 }
 pub fn assemble_projective_with_poles(
@@ -362,7 +406,10 @@ pub fn assemble_projective_with_discovered_fraction_candidates(
     discovery: FractionDiscovery,
     work: AssemblyWork,
 ) -> Result<Report<crate::source_projective_edge::Edge>> {
-    let FractionDiscovery { max_denominator, max_candidates_per_axis } = discovery;
+    let FractionDiscovery {
+        max_denominator,
+        max_candidates_per_axis,
+    } = discovery;
     if !(1..=4096).contains(&max_denominator) || !(1..=64).contains(&max_candidates_per_axis) {
         return Err(error("Bounded rational discovery required"));
     }
@@ -387,8 +434,17 @@ pub fn assemble_regions_projective(
 ) -> Result<Report<crate::source_projective_edge::Edge>> {
     assemble_regions_projective_with_poles(
         regions,
-        ProjectiveInputs { pairs, planes, maps, candidates, poles: &[] },
-        AssemblyWork { max_work, max_driver_cells },
+        ProjectiveInputs {
+            pairs,
+            planes,
+            maps,
+            candidates,
+            poles: &[],
+        },
+        AssemblyWork {
+            max_work,
+            max_driver_cells,
+        },
     )
 }
 pub fn assemble_regions_projective_with_poles(
@@ -426,8 +482,17 @@ fn assemble_core<E>(
     work: AssemblyWork,
     mut qualify: impl FnMut(PairInput<'_>, u64, usize) -> Result<EdgeReport<E>>,
 ) -> Result<Report<E>> {
-    let AffineInputs { pairs, planes, maps, candidates, poles } = inputs;
-    let AssemblyWork { max_work, max_driver_cells } = work;
+    let AffineInputs {
+        pairs,
+        planes,
+        maps,
+        candidates,
+        poles,
+    } = inputs;
+    let AssemblyWork {
+        max_work,
+        max_driver_cells,
+    } = work;
     if faces.len() < 2
         || faces.len() > 4096
         || max_work == 0
@@ -590,9 +655,18 @@ fn assemble_core<E>(
             return Ok(out);
         }
         let sources = p.uses.map(|a| &faces[a.face][a.wire].edges()[a.edge]);
-        let report=qualify(PairInput{index:i,pair:p,sources,ranges:mapped.get(&i).copied(),
-            planes:supplied.get(&i).copied().unwrap_or([None;2]),candidates:witnessed.get(&i).copied()},
-            max_work-out.work_used,max_driver_cells-out.driver_cells)?;
+        let report = qualify(
+            PairInput {
+                index: i,
+                pair: p,
+                sources,
+                ranges: mapped.get(&i).copied(),
+                planes: supplied.get(&i).copied().unwrap_or([None; 2]),
+                candidates: witnessed.get(&i).copied(),
+            },
+            max_work - out.work_used,
+            max_driver_cells - out.driver_cells,
+        )?;
         out.work_used += report.work_used;
         out.root_checks += report.root_checks;
         out.driver_cells += report.driver_cells;
@@ -648,21 +722,21 @@ fn assemble_core<E>(
     Ok(out)
 }
 #[cfg(test)]
-#[path="source_shell_incidence/tests/projective_qualification.rs"]
+#[path = "source_shell_incidence/tests/projective_qualification.rs"]
 mod projective_qualification;
 
 #[path = "source_shell_incidence/replay.rs"]
 mod replay;
 pub use replay::assemble_regions_with_bound_edges;
 
-#[path="source_shell_incidence/inspect_face_charts.rs"]
-mod inspect_face_charts;
-#[path="source_shell_incidence/algorithm_assemble_with_pole_inputs.rs"]
+#[path = "source_shell_incidence/algorithm_assemble_with_pole_inputs.rs"]
 mod algorithm_assemble_with_pole_inputs;
+#[path = "source_shell_incidence/inspect_face_charts.rs"]
+mod inspect_face_charts;
 pub use algorithm_assemble_with_pole_inputs::assemble_with_pole_inputs;
-#[path="source_shell_incidence/algorithm_assemble_projective_fraction_impl.rs"]
+#[path = "source_shell_incidence/algorithm_assemble_projective_fraction_impl.rs"]
 mod algorithm_assemble_projective_fraction_impl;
 use algorithm_assemble_projective_fraction_impl::assemble_projective_fraction_impl;
-#[path="source_shell_incidence/algorithm_assemble_regions_projective_with_discovered_fraction_candidates.rs"]
+#[path = "source_shell_incidence/algorithm_assemble_regions_projective_with_discovered_fraction_candidates.rs"]
 mod algorithm_assemble_regions_projective_with_discovered_fraction_candidates;
 pub use algorithm_assemble_regions_projective_with_discovered_fraction_candidates::assemble_regions_projective_with_discovered_fraction_candidates;

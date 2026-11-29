@@ -205,7 +205,12 @@ fn chart_axis(h: &sb::Net, axis: usize, work: &mut Work) -> Result<Option<Net>> 
             .iter()
             .map(|&(i, j)| product(&product(&xp[i], &yp[j], work)?, &wp[degree - i - j], work))
             .collect::<Result<Vec<_>>>()?;
-        let frame = PoleGraphFrame { a: &a, e: &e, f: &f, direction: &direction };
+        let frame = PoleGraphFrame {
+            a: &a,
+            e: &e,
+            f: &f,
+            direction: &direction,
+        };
         if let Some(h) = rational_graph(&terms, &z, &w, &indices, degree, frame, work)? {
             return Ok(Some(h));
         }
@@ -246,12 +251,7 @@ fn rational_graph(
     frame: PoleGraphFrame<'_>,
     work: &mut Work,
 ) -> Result<Option<Net>> {
-    let PoleGraphFrame {
-        a,
-        e,
-        f,
-        direction,
-    } = frame;
+    let PoleGraphFrame { a, e, f, direction } = frame;
     let nw = terms
         .iter()
         .map(|t| product(w, t, work))

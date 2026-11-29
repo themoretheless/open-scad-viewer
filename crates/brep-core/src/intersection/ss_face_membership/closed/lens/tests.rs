@@ -16,30 +16,7 @@ fn limits() -> GraphLensLimits {
         },
     }
 }
-fn volume_limits() -> crate::volume_validity::Limits {
-    crate::volume_validity::Limits {
-        boundary: crate::boundary_embedding::Limits {
-            exact_work: 1000000,
-            trim_pairs: 10000,
-            trim_cells: 100000,
-            trim_domain_cells: 1000000,
-            spans: 1000,
-            contacts: crate::face_contacts::Limits {
-                pairs: 10000,
-                cells: 100000,
-                domain_cells: 1000000,
-                cells_per_pair: 1000,
-                domain_cells_per_pair: 10000,
-            },
-        },
-        nesting_pairs: 100,
-        nesting_cells: 100000,
-        nesting_domain_cells: 1000000,
-        orientation_cells: 100000,
-        orientation_domain_cells: 1000000,
-        orientation_spans: 100,
-    }
-}
+use super::super::two_loops::volume_limits;
 #[test]
 fn actual_inner_difference_sews_original_ss_edges_into_a_closed_lens() {
     let models: [Model; 2] = std::array::from_fn(|side| {

@@ -60,14 +60,9 @@ fn subdivide(m: &mut Model) {
         degenerate: false,
     });
     m.loops[0].coedges[i].pcurve = uv[0].clone();
-    m.loops[0].coedges.insert(
-        i + 1,
-        brep_core::Coedge::new(
-            next,
-            false,
-            uv[1].clone(),
-        ),
-    );
+    m.loops[0]
+        .coedges
+        .insert(i + 1, brep_core::Coedge::new(next, false, uv[1].clone()));
     m.rebuild_topology_ids();
     m.validate().unwrap();
 }

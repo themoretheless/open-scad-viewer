@@ -95,7 +95,12 @@ pub(crate) fn plane_basis(normal: [f64; 3]) -> Result<([f64; 3], [f64; 3])> {
     Ok((u, cross(normal, u)))
 }
 
-pub(crate) fn point_on_segment(point: [f64; 3], a: [f64; 3], b: [f64; 3], tolerance: f64) -> Option<f64> {
+pub(crate) fn point_on_segment(
+    point: [f64; 3],
+    a: [f64; 3],
+    b: [f64; 3],
+    tolerance: f64,
+) -> Option<f64> {
     let ab = sub(b, a);
     let length_squared = dot(ab, ab);
     if length_squared <= tolerance * tolerance {
@@ -125,7 +130,10 @@ fn normalize_ring_edges(polygon: &mut Vec<[f64; 3]>, points: &[[f64; 3]], tolera
             .collect();
         splits.sort_by(|left, right| left.0.total_cmp(&right.0));
         for (_, point) in splits {
-            if normalized.last().is_none_or(|&last| !close(last, point, tolerance * 4.)) {
+            if normalized
+                .last()
+                .is_none_or(|&last| !close(last, point, tolerance * 4.))
+            {
                 normalized.push(point);
             }
         }
@@ -157,7 +165,10 @@ const MAX_RESULT_FACES: usize = 256;
 /// Vertex welding distance, as a multiple of the model tolerance.
 const VERTEX_WELD_FACTOR: f64 = 4.;
 
-pub(crate) fn model_from_trimmed_polygons(mut polygons: Vec<PlanarBoundary>, tolerance: f64) -> Result<Model> {
+pub(crate) fn model_from_trimmed_polygons(
+    mut polygons: Vec<PlanarBoundary>,
+    tolerance: f64,
+) -> Result<Model> {
     normalize_all_rings(&mut polygons, tolerance);
     if polygons.len() > MAX_RESULT_FACES {
         return Err(Error::new(
@@ -241,7 +252,7 @@ impl FaceFrame {
         }
         if let Some(corners) = &self.parallelogram {
             if let Some(i) = corners.iter().position(|corner| *corner == point) {
-                return [[0.,0.],[1.,0.],[1.,1.],[0.,1.]][i];
+                return [[0., 0.], [1., 0.], [1., 1.], [0., 1.]][i];
             }
         }
         let d = sub(point, self.origin);
@@ -287,8 +298,9 @@ impl FaceFrame {
             surface.knots_u = vec![ranges[0][0], ranges[0][0], ranges[0][1], ranges[0][1]];
             surface.knots_v = vec![ranges[1][0], ranges[1][0], ranges[1][1], ranges[1][1]];
         }
-        if let Some([a,b,c,d]) = self.parallelogram {
-            surface.control_points = vec![vec![a.to_vec(),d.to_vec()],vec![b.to_vec(),c.to_vec()]];
+        if let Some([a, b, c, d]) = self.parallelogram {
+            surface.control_points =
+                vec![vec![a.to_vec(), d.to_vec()], vec![b.to_vec(), c.to_vec()]];
         }
         surface
     }
@@ -297,7 +309,10 @@ impl FaceFrame {
 fn coordinate_range(points: &[[f64; 3]], axis: usize) -> [f64; 2] {
     [
         points.iter().map(|p| p[axis]).fold(f64::INFINITY, f64::min),
-        points.iter().map(|p| p[axis]).fold(f64::NEG_INFINITY, f64::max),
+        points
+            .iter()
+            .map(|p| p[axis])
+            .fold(f64::NEG_INFINITY, f64::max),
     ]
 }
 
@@ -360,8 +375,18 @@ impl PolygonModelBuilder {
                 [dot(d, u), dot(d, v)]
             })
             .collect();
-        let min = [0, 1].map(|k| coordinates.iter().map(|c| c[k]).fold(f64::INFINITY, f64::min));
-        let max = [0, 1].map(|k| coordinates.iter().map(|c| c[k]).fold(f64::NEG_INFINITY, f64::max));
+        let min = [0, 1].map(|k| {
+            coordinates
+                .iter()
+                .map(|c| c[k])
+                .fold(f64::INFINITY, f64::min)
+        });
+        let max = [0, 1].map(|k| {
+            coordinates
+                .iter()
+                .map(|c| c[k])
+                .fold(f64::NEG_INFINITY, f64::max)
+        });
         if max[0] - min[0] <= self.tolerance || max[1] - min[1] <= self.tolerance {
             return Err(failed("Operation produced a collapsed face"));
         }
@@ -386,14 +411,18 @@ impl PolygonModelBuilder {
         use num_rational::BigRational as Q;
         let corners: [[f64; 3]; 4] = polygon.try_into().ok()?;
         for (i, &p) in corners.iter().enumerate() {
-            if self.welded_vertex(p).is_some_and(|id| self.model.vertices[id].point != p)
-                || corners[..i].iter().any(|&q| close(p, q, self.tolerance * VERTEX_WELD_FACTOR))
+            if self
+                .welded_vertex(p)
+                .is_some_and(|id| self.model.vertices[id].point != p)
+                || corners[..i]
+                    .iter()
+                    .any(|&q| close(p, q, self.tolerance * VERTEX_WELD_FACTOR))
             {
                 return None;
             }
         }
         for axis in 0..3 {
-            let [a,b,c,d] = corners.map(|p| Q::from_float(p[axis]));
+            let [a, b, c, d] = corners.map(|p| Q::from_float(p[axis]));
             if a? + c? != b? + d? {
                 return None;
             }
@@ -404,7 +433,12 @@ impl PolygonModelBuilder {
     /// Author exact coordinate-plane charts from the original polygon
     /// coordinates. Normalizing decimal UVs and lifting them independently
     /// can introduce a nonzero exact edge/face discrepancy.
-    fn coordinate_chart(&self, all_points: &[[f64; 3]], normal: [f64; 3], fixed: usize) -> Option<CoordinateChart> {
+    fn coordinate_chart(
+        &self,
+        all_points: &[[f64; 3]],
+        normal: [f64; 3],
+        fixed: usize,
+    ) -> Option<CoordinateChart> {
         let height = all_points[0][fixed];
         if !all_points.iter().all(|p| p[fixed] == height) {
             return None;
@@ -421,12 +455,13 @@ impl PolygonModelBuilder {
         // tolerance-merged vertex into this plane or outside its rectangle.
         let leaves_chart = |v: &Vertex| {
             v.point[fixed] != height
-                || (0..2).any(|k| v.point[axes[k]] < ranges[k][0] || v.point[axes[k]] > ranges[k][1])
+                || (0..2)
+                    .any(|k| v.point[axes[k]] < ranges[k][0] || v.point[axes[k]] > ranges[k][1])
         };
-        if all_points
-            .iter()
-            .any(|p| self.welded_vertex(*p).is_some_and(|id| leaves_chart(&self.model.vertices[id])))
-        {
+        if all_points.iter().any(|p| {
+            self.welded_vertex(*p)
+                .is_some_and(|id| leaves_chart(&self.model.vertices[id]))
+        }) {
             return None;
         }
         Some((fixed, height, axes, ranges))
@@ -434,7 +469,10 @@ impl PolygonModelBuilder {
 
     fn welded_vertex(&self, point: [f64; 3]) -> Option<usize> {
         let distance = self.tolerance * VERTEX_WELD_FACTOR;
-        self.model.vertices.iter().position(|v| close(v.point, point, distance))
+        self.model
+            .vertices
+            .iter()
+            .position(|v| close(v.point, point, distance))
     }
 
     fn vertex_id(&mut self, point: [f64; 3]) -> usize {
@@ -508,7 +546,11 @@ fn face_adjacency(model: &Model) -> Vec<Vec<usize>> {
     adjacency
 }
 
-fn connected_component(adjacency: &[Vec<usize>], unseen: &mut BTreeSet<usize>, seed: usize) -> Vec<usize> {
+fn connected_component(
+    adjacency: &[Vec<usize>],
+    unseen: &mut BTreeSet<usize>,
+    seed: usize,
+) -> Vec<usize> {
     let mut stack = vec![seed];
     let mut component = vec![];
     while let Some(face) = stack.pop() {
@@ -577,7 +619,11 @@ fn assemble_bodies(model: &mut Model, tolerance: f64) -> Result<()> {
                 .collect(),
             closed: true,
         });
-        components.push(ShellComponent { shell, faces, volume });
+        components.push(ShellComponent {
+            shell,
+            faces,
+            volume,
+        });
     }
     for component in components.iter().filter(|c| c.volume > 0.) {
         model.bodies.push(Body {
@@ -591,7 +637,11 @@ fn assemble_bodies(model: &mut Model, tolerance: f64) -> Result<()> {
     Ok(())
 }
 
-fn attach_cavity(model: &mut Model, components: &[ShellComponent], cavity: &ShellComponent) -> Result<()> {
+fn attach_cavity(
+    model: &mut Model,
+    components: &[ShellComponent],
+    cavity: &ShellComponent,
+) -> Result<()> {
     let sample = model.vertices[loop_vertices(model, model.faces[cavity.faces[0]].outer)?[0]].point;
     let mut containers: Vec<_> = components
         .iter()

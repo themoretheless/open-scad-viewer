@@ -48,6 +48,8 @@ pub mod curve_surface_plane;
 pub mod retained_wall_coefficients;
 pub mod surface_projection_jacobian;
 pub mod conditioning;
+/// Practical batch, differential-geometry and local diagnostic queries.
+pub mod practical_queries;
 pub mod affine;
 pub mod bounds;
 pub mod coordinate_frame;

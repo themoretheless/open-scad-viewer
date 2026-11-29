@@ -54,11 +54,18 @@ impl<'a> Evaluator<'a> {
         if self.is_stable() {
             ctx = self.enter_stable_statement_scope(ast, &ctx)?;
         }
-        let mut shapes = match self.eval_top_level(ast, &ctx) {
+        let mut scene_part_spans = Vec::new();
+        let mut scene_call_counts = Vec::new();
+        let mut shapes = match self.eval_top_level(ast, &ctx, &mut scene_part_spans, &mut scene_call_counts) {
             Ok(shapes) => shapes,
-            Err(EvalFailure::ViewportRoot(shapes)) => shapes,
+            Err(EvalFailure::ViewportRoot(shapes)) => { scene_part_spans.clear(); scene_call_counts.clear(); shapes },
             Err(failure) => return Err(failure),
         };
+        let scene_part_roots = shapes
+            .iter()
+            .filter(|shape| shape.dimension == 3)
+            .filter_map(|shape| shape.geometry)
+            .collect();
         if self.is_stable() {
             shapes = self.boolean_shapes(shapes, "union", 0, "union")?;
         }
@@ -85,6 +92,9 @@ impl<'a> Evaluator<'a> {
             None
         };
         Ok(Evaluation {
+            scene_call_counts,
+            scene_part_spans,
+            scene_part_roots,
             geometry,
             shapes,
             warnings: self.warnings.borrow().clone(),

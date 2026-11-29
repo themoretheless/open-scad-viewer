@@ -28,7 +28,6 @@ const FLANK_FIT: f64 = 1e-6;
 const SWEEP_FIT: f64 = 1e-4;
 const ARC_WEIGHT_MAX_SWEEP: f64 = PI - 1e-6;
 
-
 mod gear_spec;
 mod gear_with_report;
 mod profile_stages;
@@ -50,7 +49,7 @@ mod profile_embedding;
 pub use profile_embedding::{
     ProfileEmbeddingCertificate, ProfileEmbeddingLimits, ProfileVerifiedGear, VerifiedGearProfile,
     certify_grouped_profile_embedding, certify_profile_embedding, gear_with_verified_profile,
-    verify_profile_embedding, replace_verified_gear_sector,
+    replace_verified_gear_sector, verify_profile_embedding,
 };
 
 #[path = "../bevel_profile.rs"]

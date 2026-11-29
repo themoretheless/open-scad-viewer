@@ -324,4 +324,17 @@ mod material;
 pub use material::{CutMaterialLimits, QualifiedCutMaterialRectangle};
 
 mod jordan;
-pub use jordan::{PairedRootSolidAdmission, QualifiedPairedRootSolid, QualifiedRootBoolean, SeparatedRootBoolean, QualifiedRootShellForest, RootRelationKind, RootRelationLimits, RootRelationWork, QualifiedRootRelation, RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits, RootCavityCoverageWork, QualifiedRootCavitySolid, RootSurfaceMaterialLimits, QualifiedRootSurfaceMaterialBox, RootMaterialBoxLimits, RootMaterialBoxWork, QualifiedRootMaterialBox, RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport, RootBoundaryVolumeLimits, RootBoundaryVolumeReport, PairedBooleanPatches, QualifiedPairedRootBoundary, QualifiedArrangementMaterialRectangle, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, QualifiedCensusMaterialRectangle, InteriorCensusAnchor, InteriorCensusLimits, QualifiedInteriorSsCensus, qualify_interior_ss_census, InteriorLoopLimits, QualifiedInteriorSsLoop, qualify_paired_interior_loop, qualify_loop_neighborhoods, ClosedSsBooleanLimits, ClosedSsCensusLimits};
+pub use jordan::{
+    CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, ClosedSsBooleanLimits,
+    ClosedSsCensusLimits, InteriorCensusAnchor, InteriorCensusLimits, InteriorLoopLimits,
+    PairedBooleanPatches, PairedRootSolidAdmission, QualifiedArrangementMaterialRectangle,
+    QualifiedCensusMaterialRectangle, QualifiedInteriorSsCensus, QualifiedInteriorSsLoop,
+    QualifiedPairedRootBoundary, QualifiedPairedRootSolid, QualifiedRootBoolean,
+    QualifiedRootCavitySolid, QualifiedRootMaterialBox, QualifiedRootRelation,
+    QualifiedRootShellForest, QualifiedRootSurfaceMaterialBox, RootBoundaryVolumeLimits,
+    RootBoundaryVolumeReport, RootCavityCoverageWork, RootCavityLimits, RootDisjointBodyAssembly,
+    RootMaterialBoxLimits, RootMaterialBoxWork, RootRelationKind, RootRelationLimits,
+    RootRelationWork, RootShellSubtraction, RootSolidPointLimits, RootSolidPointReport,
+    RootSolidRayReport, RootSurfaceMaterialLimits, SeparatedRootBoolean,
+    qualify_interior_ss_census, qualify_loop_neighborhoods, qualify_paired_interior_loop,
+};

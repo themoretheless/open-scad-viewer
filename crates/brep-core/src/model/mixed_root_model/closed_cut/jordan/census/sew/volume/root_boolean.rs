@@ -198,7 +198,12 @@ impl crate::root_model::QualifiedRootShellPositiveFlux {
         absolute_error: f64,
     ) -> Result<(Option<MixedBrep>, [f64; 2])> {
         let result = self.boolean_with_separated_shell_and_lineage(
-            other, operation, directions, max_separation_cells, point_limits, absolute_error,
+            other,
+            operation,
+            directions,
+            max_separation_cells,
+            point_limits,
+            absolute_error,
         )?;
         Ok((result.model, result.volume))
     }
@@ -216,7 +221,10 @@ impl crate::root_model::QualifiedRootShellPositiveFlux {
             return Err(unproved("Invalid root Boolean result accuracy"));
         }
         let kind = self.classify_shell_relation_with_rays(
-            other, directions, max_separation_cells, point_limits,
+            other,
+            directions,
+            max_separation_cells,
+            point_limits,
         )?;
         let shells = [self, other];
         let sources = [
@@ -230,7 +238,12 @@ impl crate::root_model::QualifiedRootShellPositiveFlux {
                 let model = sources[index].clone();
                 let mut lineage = [None, None];
                 lineage[index] = Some(model.identity_map()?);
-                (Some(model), shells[index].report().signed_bounds, sources, lineage)
+                (
+                    Some(model),
+                    shells[index].report().signed_bounds,
+                    sources,
+                    lineage,
+                )
             }
             Selection::Both if kind == RootRelationKind::Disjoint => {
                 let [a, b] = self.report().signed_bounds;
@@ -241,16 +254,20 @@ impl crate::root_model::QualifiedRootShellPositiveFlux {
             }
             Selection::Both => {
                 let outer = usize::from(kind == RootRelationKind::FirstInsideSecond);
-                let result = shells[outer].assemble_nested_subtraction(
-                    shells[1 - outer], absolute_error,
-                )?;
+                let result =
+                    shells[outer].assemble_nested_subtraction(shells[1 - outer], absolute_error)?;
                 let mut sources = result.sources().clone();
                 let mut lineage = result.lineage().clone().map(Some);
                 if outer == 1 {
                     sources.swap(0, 1);
                     lineage.swap(0, 1);
                 }
-                (Some(result.model().clone()), result.volume(), sources, lineage)
+                (
+                    Some(result.model().clone()),
+                    result.volume(),
+                    sources,
+                    lineage,
+                )
             }
         };
         if model.is_some()
@@ -259,6 +276,11 @@ impl crate::root_model::QualifiedRootShellPositiveFlux {
         {
             return Err(unproved("Root Boolean material volume accuracy unproved"));
         }
-        Ok(SeparatedRootBoolean { model, volume, sources, lineage })
+        Ok(SeparatedRootBoolean {
+            model,
+            volume,
+            sources,
+            lineage,
+        })
     }
 }

@@ -274,8 +274,24 @@ fn an_inside_anchor_does_not_certify_a_chord_crossing_a_cavity() {
     );
     assert!(!void.material_interval_qualified);
     assert!(void.cells <= 10000 && void.domain_cells <= 100000);
-    assert_eq!(void.decision, material_chord::Decision::OutsideMaterial,
-        "cells={} domains={} volume={:?} trim={:?} parity={:?} boundary={:?}",void.cells,void.domain_cells,void.volume_preconditions,
-        void.trim_regions.as_ref().map(|r|r.all_valid),void.parity.as_ref().map(|r|r.parity),
-        void.boundary.as_ref().map(|b|(b.proven,b.agreement.all_equal,b.agreement.all_joins_exact,b.trim.all_valid,b.intersections.faces.all_faces_injective,b.intersections.pairs.all_pairs_classified,b.intersections.pairs.cells,b.intersections.pairs.next_pair)));
+    assert_eq!(
+        void.decision,
+        material_chord::Decision::OutsideMaterial,
+        "cells={} domains={} volume={:?} trim={:?} parity={:?} boundary={:?}",
+        void.cells,
+        void.domain_cells,
+        void.volume_preconditions,
+        void.trim_regions.as_ref().map(|r| r.all_valid),
+        void.parity.as_ref().map(|r| r.parity),
+        void.boundary.as_ref().map(|b| (
+            b.proven,
+            b.agreement.all_equal,
+            b.agreement.all_joins_exact,
+            b.trim.all_valid,
+            b.intersections.faces.all_faces_injective,
+            b.intersections.pairs.all_pairs_classified,
+            b.intersections.pairs.cells,
+            b.intersections.pairs.next_pair
+        ))
+    );
 }

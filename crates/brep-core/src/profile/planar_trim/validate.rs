@@ -348,7 +348,12 @@ pub(super) fn same_carrier(a: &Span, b: &Span, epsilon: f64) -> bool {
     }
 }
 
-pub(super) fn intersections(a: &Span, b: &Span, epsilon: f64, tolerance: f64) -> Result<Vec<Point>> {
+pub(super) fn intersections(
+    a: &Span,
+    b: &Span,
+    epsilon: f64,
+    tolerance: f64,
+) -> Result<Vec<Point>> {
     // Positive rational weights place each span inside its control hull. These
     // conservative bounds discard irrelevant carrier contacts before solving.
     for axis in 0..2 {

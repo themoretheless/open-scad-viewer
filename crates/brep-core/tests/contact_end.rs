@@ -19,8 +19,14 @@ fn variable_curved_support_contacts_bind_to_original_body_edges_and_close_both_p
         assert_eq!(f.patch.vertices[i].point, f.source.vertices[v].point);
     }
     for e in &f.patch.edges {
-        assert_eq!(e.curve.control_points[0], f.patch.vertices[e.vertices[0]].point);
-        assert_eq!(*e.curve.control_points.last().unwrap(), f.patch.vertices[e.vertices[1]].point);
+        assert_eq!(
+            e.curve.control_points[0],
+            f.patch.vertices[e.vertices[0]].point
+        );
+        assert_eq!(
+            *e.curve.control_points.last().unwrap(),
+            f.patch.vertices[e.vertices[1]].point
+        );
     }
     assert!(f.law_domain[0] < f.law_domain[1]);
     assert!(f.keeps.iter().all(|&v| v < f.source.vertices.len()));
@@ -298,20 +304,20 @@ fn whole_end_curve_crossing_a_hole_refuses_despite_valid_endpoints() {
         1000000,
     )
     .unwrap();
-    let end =
-        contact_end::connect(
-            [&c0, &c1],
-            0,
-            skin,
-            &first,
-            f,
-            contact_end::EndLimits {
-                tolerance_mm: 1e-6,
-                tolerance_uv: 1e-8,
-                max_cells: 100000,
-                max_exact: 1000000,
-            },
-        ).unwrap();
+    let end = contact_end::connect(
+        [&c0, &c1],
+        0,
+        skin,
+        &first,
+        f,
+        contact_end::EndLimits {
+            tolerance_mm: 1e-6,
+            tolerance_uv: 1e-8,
+            max_cells: 100000,
+            max_exact: 1000000,
+        },
+    )
+    .unwrap();
     let d = end.curve.domain();
     let p = end.curve.evaluate((d[0] + d[1]) * 0.5).unwrap().point;
     let hole = cap_with_hole(ys[0], [p[0], p[2]]);
@@ -350,7 +356,8 @@ fn whole_end_curve_crossing_a_hole_refuses_despite_valid_endpoints() {
                 max_cells: 100000,
                 max_exact: 1000000,
             },
-        ).is_err()
+        )
+        .is_err()
     );
     assert_eq!(hole, before);
 }

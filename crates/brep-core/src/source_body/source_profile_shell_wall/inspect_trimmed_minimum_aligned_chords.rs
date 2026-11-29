@@ -1,7 +1,7 @@
 //! source profile shell wall operations: inspect_trimmed_minimum_aligned_chords.
 use super::*;
 impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
-/// Additionally exclude only rectangles proven outside owned trim loops.
+    /// Additionally exclude only rectangles proven outside owned trim loops.
     pub fn inspect_trimmed_minimum_aligned_chords(
         &self,
         minimum_mm: f64,
@@ -49,7 +49,9 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
             }
         }
         let mut out = ExpressionWallReport {
-            minimum_mm,max_sine_squared,tolerance_uv,
+            minimum_mm,
+            max_sine_squared,
+            tolerance_uv,
             complete: false,
             pending: Vec::new(),
             cells: 0,
@@ -57,7 +59,10 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
             span_stages: ExpressionWallSpanStages::default(),
             excluded: ExpressionWallExclusions::default(),
             plane_controls: 0,
-            pairs: ExpressionWallPairs { total: total_pairs, ..Default::default() },
+            pairs: ExpressionWallPairs {
+                total: total_pairs,
+                ..Default::default()
+            },
             domain_cells: 0,
             profile_transition: ExpressionWallTransitions::default(),
             intrinsic: ExpressionWallIntrinsic::default(),
@@ -67,17 +72,26 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
         let source = root.restricted.proposal.body.geometry().shell();
         // One immutable root recipe owns every transition query in this
         // invocation. Preparation refusal stays None for all its products.
-        let transition_bridge=if max_cells>0 && max_spans>0
-            && shell.faces.iter().any(|f|matches!(f.kind,ShellFaceKind::Transition)) {
-            let profile=root.restricted.proposal.profile(root.face).unwrap();
-            let first=profile.section(root.axis,root.parameters[0])?;
-            let last=profile.section(root.axis,root.parameters[1])?;
-            let width=root.parameters[1]-root.parameters[0];
-            Some(nurbs_core::normal_alignment::ProfileSectionBridge::new(first,last,[width;2])?)
-        } else {None};
-        let corrected_transition=match &transition_bridge {
-            Some(bridge)=>bridge.constrain_original_rails(controls)?.0,
-            None=>None,
+        let transition_bridge = if max_cells > 0
+            && max_spans > 0
+            && shell
+                .faces
+                .iter()
+                .any(|f| matches!(f.kind, ShellFaceKind::Transition))
+        {
+            let profile = root.restricted.proposal.profile(root.face).unwrap();
+            let first = profile.section(root.axis, root.parameters[0])?;
+            let last = profile.section(root.axis, root.parameters[1])?;
+            let width = root.parameters[1] - root.parameters[0];
+            Some(nurbs_core::normal_alignment::ProfileSectionBridge::new(
+                first, last, [width; 2],
+            )?)
+        } else {
+            None
+        };
+        let corrected_transition = match &transition_bridge {
+            Some(bridge) => bridge.constrain_original_rails(controls)?.0,
+            None => None,
         };
         let mut planes = vec![None; n];
         if max_cells > 0 {
@@ -95,20 +109,24 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
                 }
             }
         }
-        let mut profile_chord_workspace=corrected_transition.as_ref().map(|bridge|bridge.profile_chord_workspace());
+        let mut profile_chord_workspace = corrected_transition
+            .as_ref()
+            .map(|bridge| bridge.profile_chord_workspace());
         type Cache = std::collections::HashMap<(usize, [[u64; 2]; 2]), [[f64; 2]; 3]>;
-        let mut original_chord_workspaces=std::collections::HashMap::new();
-        let mut corner_chord_workspaces=std::collections::HashMap::new();
-        let retained_profile=root.restricted.proposal.profile(root.face).unwrap();
-        let mut retained_chord_workspace=retained_profile.chord_workspace();
+        let mut original_chord_workspaces = std::collections::HashMap::new();
+        let mut corner_chord_workspaces = std::collections::HashMap::new();
+        let retained_profile = root.restricted.proposal.profile(root.face).unwrap();
+        let mut retained_chord_workspace = retained_profile.chord_workspace();
         let mut intrinsic = std::collections::HashMap::new();
         let mut intrinsic_attempts = std::collections::HashMap::new();
-        let mut intrinsic_exclusions: std::collections::HashMap<usize, Vec<[[f64; 2]; 2]>> = std::collections::HashMap::new();
+        let mut intrinsic_exclusions: std::collections::HashMap<usize, Vec<[[f64; 2]; 2]>> =
+            std::collections::HashMap::new();
         let mut positions = Cache::new();
         let mut normal_cache = Cache::new();
         let mut products = std::collections::HashSet::new();
         let mut trim_rectangles = std::collections::HashMap::new();
-        let mut trim_exclusions: std::collections::HashMap<usize, Vec<[[f64; 2]; 2]>> = std::collections::HashMap::new();
+        let mut trim_exclusions: std::collections::HashMap<usize, Vec<[[f64; 2]; 2]>> =
+            std::collections::HashMap::new();
         let key = |face: usize, uv: [[f64; 2]; 2]| (face, uv.map(|d| d.map(f64::to_bits)));
         while let Some(mut cell) = stack.pop_front() {
             let product = product_key(&cell);
@@ -121,10 +139,11 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
             }
             if out.cells == max_cells || out.spans == max_spans {
                 out.pending_causes.budget += 1 + stack.len();
-                cell.pending_reason=Some(ExpressionWallPendingReason::Budget);
+                cell.pending_reason = Some(ExpressionWallPendingReason::Budget);
                 out.pending.push(cell);
                 out.pending.extend(stack.into_iter().map(|mut c| {
-                    c.pending_reason=Some(ExpressionWallPendingReason::Budget);c
+                    c.pending_reason = Some(ExpressionWallPendingReason::Budget);
+                    c
                 }));
                 return Ok(out);
             }
@@ -171,7 +190,8 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
                         trim_rectangles.insert(rectangle_key, excluded);
                         if excluded {
                             let regions = trim_exclusions.entry(cell.faces[side]).or_default();
-                            regions.retain(|region| !rectangle_contains(cell.domains[side], *region));
+                            regions
+                                .retain(|region| !rectangle_contains(cell.domains[side], *region));
                             regions.push(cell.domains[side]);
                             outside = true;
                             break;
@@ -192,9 +212,13 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
             // Both retained pieces are restrictions of the same immutable
             // selected profile, expressed in its unchanged source coordinates.
             // A self-chord proof therefore also applies across the split pieces.
-            let same_retained_profile=matches!(
-                (shell.faces[cell.faces[0]].kind,shell.faces[cell.faces[1]].kind),
-                (ShellFaceKind::Retained(_),ShellFaceKind::Retained(_)));
+            let same_retained_profile = matches!(
+                (
+                    shell.faces[cell.faces[0]].kind,
+                    shell.faces[cell.faces[1]].kind
+                ),
+                (ShellFaceKind::Retained(_), ShellFaceKind::Retained(_))
+            );
             if cell.faces[0] == cell.faces[1] {
                 let union = std::array::from_fn(|k| {
                     [
@@ -325,12 +349,15 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
                 let budget = (max_spans - out.spans).min(100000);
                 // The immutable corrected recipe is shared with the intrinsic
                 // queries; do not rebuild its constrained rails per cache miss.
-                let (point, used) = if matches!(shell.faces[cell.faces[side]].kind, ShellFaceKind::Transition) {
+                let (point, used) = if matches!(
+                    shell.faces[cell.faces[side]].kind,
+                    ShellFaceKind::Transition
+                ) {
                     match &mut profile_chord_workspace {
                         Some(workspace) => {
-                            let hits=workspace.cache_hits();
-                            let result=workspace.enclose_position(cell.domains[side],budget)?;
-                            out.pairs.cache_hits+=workspace.cache_hits()-hits;
+                            let hits = workspace.cache_hits();
+                            let result = workspace.enclose_position(cell.domains[side], budget)?;
+                            out.pairs.cache_hits += workspace.cache_hits() - hits;
                             result
                         }
                         None => (None, 0),
@@ -339,12 +366,26 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
                     shell.enclose_support(cell.faces[side], cell.domains[side], controls, budget)?
                 };
                 #[cfg(test)]
-                if matches!(shell.faces[cell.faces[side]].kind, ShellFaceKind::Transition) {
-                    let direct=shell.enclose_support(cell.faces[side], cell.domains[side], controls, budget)?;
+                if matches!(
+                    shell.faces[cell.faces[side]].kind,
+                    ShellFaceKind::Transition
+                ) {
+                    let direct = shell.enclose_support(
+                        cell.faces[side],
+                        cell.domains[side],
+                        controls,
+                        budget,
+                    )?;
                     if direct.0.is_some() {
-                        assert_eq!(point,direct.0,"Shared transition position must preserve complete interval bounds");
+                        assert_eq!(
+                            point, direct.0,
+                            "Shared transition position must preserve complete interval bounds"
+                        );
                     }
-                    assert!(used<=direct.1,"Sharing must not increase position span work");
+                    assert!(
+                        used <= direct.1,
+                        "Sharing must not increase position span work"
+                    );
                 }
                 out.spans += used;
                 out.span_stages.position += used;
@@ -354,12 +395,12 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
                 }
             }
             let [Some(a), Some(b)] = points else {
-                if out.spans==max_spans {
-                    out.pending_causes.budget+=1;
-                    cell.pending_reason=Some(ExpressionWallPendingReason::Budget);
+                if out.spans == max_spans {
+                    out.pending_causes.budget += 1;
+                    cell.pending_reason = Some(ExpressionWallPendingReason::Budget);
                 } else {
                     out.pending_causes.enclosure += 1;
-                    cell.pending_reason=Some(ExpressionWallPendingReason::Enclosure);
+                    cell.pending_reason = Some(ExpressionWallPendingReason::Enclosure);
                 }
                 out.pending.push(cell);
                 continue;
@@ -376,31 +417,64 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
                     continue;
                 }
                 let budget = (max_spans - out.spans).min(100000);
-                let (normal, used) = if matches!(shell.faces[cell.faces[side]].kind, ShellFaceKind::Transition) {
+                let (normal, used) = if matches!(
+                    shell.faces[cell.faces[side]].kind,
+                    ShellFaceKind::Transition
+                ) {
                     // Keep the public path's owner/domain validation and exact
                     // interval cross product, including exhausted-budget refusal.
-                    shell.enclose_support_derivatives(cell.faces[side], cell.domains[side], controls, 0)?;
-                    if budget == 0 { (None, 0) } else {
+                    shell.enclose_support_derivatives(
+                        cell.faces[side],
+                        cell.domains[side],
+                        controls,
+                        0,
+                    )?;
+                    if budget == 0 {
+                        (None, 0)
+                    } else {
                         match &mut profile_chord_workspace {
                             Some(workspace) => {
-                                let hits=workspace.cache_hits();
-                                let (jet, spent) = workspace.enclose_derivatives(cell.domains[side],budget)?;
-                                out.pairs.cache_hits+=workspace.cache_hits()-hits;
-                                (jet.map(segment::normal_from_derivatives).transpose()?, spent)
+                                let hits = workspace.cache_hits();
+                                let (jet, spent) =
+                                    workspace.enclose_derivatives(cell.domains[side], budget)?;
+                                out.pairs.cache_hits += workspace.cache_hits() - hits;
+                                (
+                                    jet.map(segment::normal_from_derivatives).transpose()?,
+                                    spent,
+                                )
                             }
                             None => (None, 0),
                         }
                     }
                 } else {
-                    shell.enclose_support_normal_directions(cell.faces[side], cell.domains[side], controls, budget)?
+                    shell.enclose_support_normal_directions(
+                        cell.faces[side],
+                        cell.domains[side],
+                        controls,
+                        budget,
+                    )?
                 };
                 #[cfg(test)]
-                if matches!(shell.faces[cell.faces[side]].kind, ShellFaceKind::Transition) {
-                    let direct=shell.enclose_support_normal_directions(cell.faces[side], cell.domains[side], controls, budget)?;
+                if matches!(
+                    shell.faces[cell.faces[side]].kind,
+                    ShellFaceKind::Transition
+                ) {
+                    let direct = shell.enclose_support_normal_directions(
+                        cell.faces[side],
+                        cell.domains[side],
+                        controls,
+                        budget,
+                    )?;
                     if direct.0.is_some() {
-                        assert_eq!(normal,direct.0,"Shared transition normals must preserve complete interval bounds");
+                        assert_eq!(
+                            normal, direct.0,
+                            "Shared transition normals must preserve complete interval bounds"
+                        );
                     }
-                    assert!(used<=direct.1,"Sharing must not increase normal span work");
+                    assert!(
+                        used <= direct.1,
+                        "Sharing must not increase normal span work"
+                    );
                 }
                 out.spans += used;
                 out.span_stages.normal += used;
@@ -529,7 +603,7 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
                 && out.spans < max_spans
             {
                 if let Some(workspace) = &mut profile_chord_workspace {
-                    let hits=workspace.cache_hits();
+                    let hits = workspace.cache_hits();
                     let (excluded, spent) = workspace.inspect_corrected_pair(
                         cell.domains,
                         max_sine_squared,
@@ -593,7 +667,7 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
             }
             if largest <= tolerance_uv {
                 out.pending_causes.resolution += 1;
-                cell.pending_reason=Some(ExpressionWallPendingReason::Resolution);
+                cell.pending_reason = Some(ExpressionWallPendingReason::Resolution);
                 out.pending.push(cell);
                 continue;
             }
@@ -603,7 +677,7 @@ impl EmbeddedExpressionGeometry<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
             let midpoint = range[0] * 0.5 + range[1] * 0.5;
             if midpoint <= range[0] || midpoint >= range[1] {
                 out.pending_causes.resolution += 1;
-                cell.pending_reason=Some(ExpressionWallPendingReason::Resolution);
+                cell.pending_reason = Some(ExpressionWallPendingReason::Resolution);
                 out.pending.push(cell);
                 continue;
             }

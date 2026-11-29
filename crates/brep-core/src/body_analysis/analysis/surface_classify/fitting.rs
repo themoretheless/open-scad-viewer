@@ -45,7 +45,11 @@ pub(super) fn eigen_symmetric3(m: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
     }
     let mut order = [0usize, 1, 2];
     order.sort_by(|&i, &j| a[i][i].total_cmp(&a[j][j]));
-    let values = [a[order[0]][order[0]], a[order[1]][order[1]], a[order[2]][order[2]]];
+    let values = [
+        a[order[0]][order[0]],
+        a[order[1]][order[1]],
+        a[order[2]][order[2]],
+    ];
     let vectors = std::array::from_fn(|r| std::array::from_fn(|c| v[r][order[c]]));
     (values, vectors)
 }
@@ -100,11 +104,7 @@ pub(super) fn fit_circle_2d(points: &[[f64; 2]]) -> Option<([f64; 2], f64)> {
         syz += y * z;
         sz += z;
     }
-    let m = vec![
-        vec![sxx, sxy, sx],
-        vec![sxy, syy, sy],
-        vec![sx, sy, n],
-    ];
+    let m = vec![vec![sxx, sxy, sx], vec![sxy, syy, sy], vec![sx, sy, n]];
     let x = solve_small(&m, &[-sxz, -syz, -sz])?;
     let (a, b, c) = (x[0], x[1], x[2]);
     let center = [-a / 2., -b / 2.];

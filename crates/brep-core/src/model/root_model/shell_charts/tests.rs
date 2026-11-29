@@ -75,9 +75,7 @@ fn contact_window_accepts_a_different_free_axis_only_for_full_coverage() {
     let retraced_other_chart =
         ss::OriginalSsRootEdge::new(alternate_port(0.5), alternate_port(0.4375)).unwrap();
     assert!(!left.curve().same_definition(&alternate).unwrap());
-    assert!(
-        adjacent_trim_arcs_overlap(&left, &retraced_other_chart, Default::default()).unwrap()
-    );
+    assert!(adjacent_trim_arcs_overlap(&left, &retraced_other_chart, Default::default()).unwrap());
     let different_axis = sources
         .certify(
             [[0.75, 1.25], [0.25, 0.75], [0.25, 0.75], [0.25, 0.75]],
@@ -89,8 +87,7 @@ fn contact_window_accepts_a_different_free_axis_only_for_full_coverage() {
         .unwrap();
     let different_axis = Arc::new(ss::OriginalSsRootCurve::from_native(different_axis));
     let first_u_port = |clock| {
-        let point =
-            Arc::new(ss::OriginalSsRootPoint::new(different_axis.clone(), clock).unwrap());
+        let point = Arc::new(ss::OriginalSsRootPoint::new(different_axis.clone(), clock).unwrap());
         ss::bind_original_ss_port(point, different_axis.clone(), [0; 4], Default::default())
             .unwrap()
     };
@@ -109,9 +106,8 @@ fn contact_window_accepts_a_different_free_axis_only_for_full_coverage() {
     assert!(adjacent_trim_arcs_overlap(&return_edge, &left, Default::default()).unwrap());
     let gapped = ss::OriginalSsRootEdge::new(port(0.53125), port(0.625)).unwrap();
     let window = |lo, hi| {
-        [[0.75, 1.25], [0.5; 2], [lo, hi], [0.5; 2]].map(|bounds| {
-            bounds.map(|value| num_rational::BigRational::from_float(value).unwrap())
-        })
+        [[0.75, 1.25], [0.5; 2], [lo, hi], [0.5; 2]]
+            .map(|bounds| bounds.map(|value| num_rational::BigRational::from_float(value).unwrap()))
     };
     assert!(covers_contact_window(
         &[&edge],
@@ -157,7 +153,17 @@ fn contact_window_accepts_a_different_free_axis_only_for_full_coverage() {
         .unwrap();
     let mut remaining = 8;
     let outside = [[0., 2.], [0.25, 0.75], [0.375, 0.625], [0.25, 0.75]];
-    assert!(!refine_contact_clock(&[&edge], &chart, outside, &mut remaining, &Default::default(), |_| false).unwrap());
+    assert!(
+        !refine_contact_clock(
+            &[&edge],
+            &chart,
+            outside,
+            &mut remaining,
+            &Default::default(),
+            |_| false
+        )
+        .unwrap()
+    );
     assert_eq!(remaining, 8);
 }
 
@@ -202,14 +208,12 @@ fn contact_leaf_clips_nonperiodic_bounds_and_preserves_periodic_aliases() {
     let faces = [[[0.25, 0.75], [-0.125, 0.125]], [[0., 1.]; 2]];
     let mut root = [[0., 1.], [0.875, 1.], [0., 1.], [1., 2.]];
     assert!(
-        clip_contact_to_face_bounds(&mut root, faces, [None, Some(&period), None, None])
-            .unwrap()
+        clip_contact_to_face_bounds(&mut root, faces, [None, Some(&period), None, None]).unwrap()
     );
     assert_eq!(root, [[0.25, 0.75], [0.875, 1.], [0., 1.], [1., 1.]]);
     root[1] = [0.25, 0.5];
     assert!(
-        !clip_contact_to_face_bounds(&mut root, faces, [None, Some(&period), None, None])
-            .unwrap()
+        !clip_contact_to_face_bounds(&mut root, faces, [None, Some(&period), None, None]).unwrap()
     );
 }
 
@@ -224,8 +228,14 @@ fn contact_boxes_cover_a_window_with_different_split_axes() {
     lower_right[1][1] = q(1);
     let mut upper_right = lower_right.clone();
     upper_right[1] = [q(1), q(2)];
-    assert!(!covers_contact_boxes(window.clone(), &[left.clone(), lower_right.clone()]));
-    assert!(covers_contact_boxes(window, &[left, lower_right, upper_right]));
+    assert!(!covers_contact_boxes(
+        window.clone(),
+        &[left.clone(), lower_right.clone()]
+    ));
+    assert!(covers_contact_boxes(
+        window,
+        &[left, lower_right, upper_right]
+    ));
 }
 
 #[test]

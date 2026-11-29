@@ -4,9 +4,11 @@ use crate::{Error, Model, Result, source_body_restore};
 use nurbs_core::ss_intersection::{
     QuadraticGraphSSLimits, QualifiedGraphSupport, qualify_graph_support,
 };
+mod column;
 #[cfg(test)]
 pub(crate) mod tests;
 mod topology;
+pub(crate) use column::column_at_floor;
 pub mod nested;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GraphBooleanOperation {
@@ -19,6 +21,44 @@ pub struct Limits {
     /// Shared structural/coefficient work, with each core graph query <=4096.
     pub operations: usize,
     pub body: source_body_restore::Limits,
+}
+impl Default for Limits {
+    fn default() -> Self {
+        Limits {
+            operations: 1000000,
+            body: source_body_restore::Limits {
+                shell: crate::source_shell_restore::Limits {
+                    regions: crate::source_region_restore::test_limits(),
+                    exact_work: 100000000,
+                    driver_cells: 10000,
+                },
+                embedding: crate::source_shell_geometry::Limits {
+                    tolerance_uv: 1e-8,
+                    corners: 1000,
+                    spans: 100000,
+                    linear_cells: 100000,
+                    pairs: crate::face_contacts::Limits {
+                        pairs: 15,
+                        cells: 100000,
+                        domain_cells: 100000,
+                        cells_per_pair: 10000,
+                        domain_cells_per_pair: 10000,
+                    },
+                    exact_work: 100000000,
+                    driver_cells: 100000,
+                },
+                volume: crate::source_volume::Limits {
+                    axis: 2,
+                    origin: 0.,
+                    absolute_error: 0.01,
+                    tolerance_uv: 1e-8,
+                    cells: 10000,
+                    spans: 100000,
+                    domain_cells: 100000,
+                },
+            },
+        }
+    }
 }
 pub struct QualifiedGraphBody<'a> {
     source: &'a Model,

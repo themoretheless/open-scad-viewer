@@ -6,7 +6,7 @@
 //! opposite regularized material membership on their two sides. Nonlinear
 //! pcurves, non-finite data and exhausted budgets are rejected before a result
 //! is constructed. The certificate replays the complete operation.
-use crate::boolean_robustness::{surface_uv_domains, UvEquivalence};
+use crate::boolean_robustness::{UvEquivalence, surface_uv_domains};
 use crate::{Error, Face, Result, Surface};
 use std::collections::{BTreeMap, BTreeSet};
 

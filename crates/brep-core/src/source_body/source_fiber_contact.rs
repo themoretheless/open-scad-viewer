@@ -41,7 +41,7 @@ pub struct Report<E = SharedEdge> {
 /// chart edge. Every retained boundary fragment on that edge must be paired
 /// with the first face; every possible endpoint contact must join such an edge.
 /// Thus every possible material contact has exact shared source ownership.
-pub fn certify<E:crate::source_seam_tangency::Carrier>(
+pub fn certify<E: crate::source_seam_tangency::Carrier>(
     shell: &Shell<E>,
     faces: [usize; 2],
     max_work: u64,
@@ -51,7 +51,7 @@ pub fn certify<E:crate::source_seam_tangency::Carrier>(
     certify_with_linear_chart(shell, faces, max_work, max_spans, max_driver_cells, 0)
 }
 /// Optional fresh oblique chart proof has a separate globally bounded budget.
-pub fn certify_with_linear_chart<E:crate::source_seam_tangency::Carrier>(
+pub fn certify_with_linear_chart<E: crate::source_seam_tangency::Carrier>(
     shell: &Shell<E>,
     faces: [usize; 2],
     max_work: u64,

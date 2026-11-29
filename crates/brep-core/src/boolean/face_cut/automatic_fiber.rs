@@ -55,7 +55,12 @@ pub fn partition_fiber_at_face_automatic(
     cutter.validate()?;
     let parameter_box = original_parameter_box(source, face, cutter, cutter_face)?;
     partition_fiber_impl(
-        FiberFaces { source, face, cutter, cutter_face },
+        FiberFaces {
+            source,
+            face,
+            cutter,
+            cutter_face,
+        },
         parameter_box,
         None,
         tolerance_uv,
@@ -72,7 +77,12 @@ fn partition_fiber_impl(
     max_cells: usize,
     max_exact: u64,
 ) -> Result<AutomaticFiberPartition> {
-    let FiberFaces { source, face, cutter, cutter_face } = faces;
+    let FiberFaces {
+        source,
+        face,
+        cutter,
+        cutter_face,
+    } = faces;
     source.validate()?;
     cutter.validate()?;
     let _free = match axis {
@@ -149,7 +159,12 @@ fn partition_fiber_impl(
     let axis = match axis {
         Some(axis) => axis,
         None => qualify_automatic_search(
-            FiberFaces { source: &model, face, cutter, cutter_face },
+            FiberFaces {
+                source: &model,
+                face,
+                cutter,
+                cutter_face,
+            },
             &roots,
             &cutter_roots,
             &mut parameter_box,
@@ -158,12 +173,21 @@ fn partition_fiber_impl(
         )?,
     };
     let mut out = partition_fiber_prebound(
-        FiberFaces { source: &model, face, cutter, cutter_face },
+        FiberFaces {
+            source: &model,
+            face,
+            cutter,
+            cutter_face,
+        },
         &roots,
         parameter_box,
         axis,
         tolerance_uv,
-        FiberWork { max_cells: max_cells - cells, max_exact, max_evaluations: 4096 },
+        FiberWork {
+            max_cells: max_cells - cells,
+            max_exact,
+            max_evaluations: 4096,
+        },
     )?;
     out.cells += cells;
     out.boundary_coverage = boundary_coverage;
@@ -322,7 +346,12 @@ pub(super) fn qualify_automatic_search(
     cells: &mut usize,
     max_cells: usize,
 ) -> Result<ss::FiberAxis> {
-    let FiberFaces { source: model, face, cutter, cutter_face } = faces;
+    let FiberFaces {
+        source: model,
+        face,
+        cutter,
+        cutter_face,
+    } = faces;
     let original = *parameter_box;
     let sources = prebound_partition::original_fiber_sources(
         &model.faces[face].surface,

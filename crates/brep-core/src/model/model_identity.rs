@@ -12,9 +12,7 @@ pub(crate) struct FaceIdentityRegion {
     bounds: [[f64; 2]; 2],
 }
 
-
-
-#[path="model_identity/hash.rs"]
+#[path = "model_identity/hash.rs"]
 mod hash;
-#[path="model_identity/prepare_face_identity.rs"]
+#[path = "model_identity/prepare_face_identity.rs"]
 mod prepare_face_identity;

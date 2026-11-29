@@ -48,7 +48,9 @@ impl VerifiedGearProfile {
     pub fn radial_ranges(&self) -> &[[f64; 2]] {
         &self.radial_ranges
     }
-    pub(super) fn is_internal(&self) -> bool { self.internal }
+    pub(super) fn is_internal(&self) -> bool {
+        self.internal
+    }
     pub fn teeth(&self) -> usize {
         self.teeth
     }
@@ -532,25 +534,45 @@ pub fn gear_with_verified_profile(
 /// optional companion is its bore. The returned profile owns the verified source.
 pub fn replace_verified_gear_sector(
     pattern: &mut nurbs_core::involute::LosslessSectorPattern,
-    index: usize, replacement: &[Curve], internal: bool, companion: Option<&[Curve]>,
-    tolerance: f64, limits: ProfileEmbeddingLimits,
+    index: usize,
+    replacement: &[Curve],
+    internal: bool,
+    companion: Option<&[Curve]>,
+    tolerance: f64,
+    limits: ProfileEmbeddingLimits,
 ) -> Result<VerifiedGearProfile> {
     let teeth = pattern.sector_count();
     let width = replacement.len();
-    if !(3..=256).contains(&teeth) || ![4,6].contains(&width) || index >= teeth ||
-        internal && companion.is_none() || companion.is_some_and(|c| c.is_empty() || c.len() > 128) {
+    if !(3..=256).contains(&teeth)
+        || ![4, 6].contains(&width)
+        || index >= teeth
+        || internal && companion.is_none()
+        || companion.is_some_and(|c| c.is_empty() || c.len() > 128)
+    {
         return Err(refuse("Invalid grouped gear replacement or companion"));
     }
-    if pattern.sector(0)?.len() != width { return Err(refuse("Replacement tooth layout differs")); }
+    if pattern.sector(0)?.len() != width {
+        return Err(refuse("Replacement tooth layout differs"));
+    }
     let mut outline = Vec::with_capacity(teeth * width);
     for tooth in 0..teeth {
-        if tooth == index { outline.extend_from_slice(replacement); }
-        else { outline.extend(pattern.sector(tooth)?); }
+        if tooth == index {
+            outline.extend_from_slice(replacement);
+        } else {
+            outline.extend(pattern.sector(tooth)?);
+        }
     }
     let mut wires = vec![outline];
-    if let Some(circle) = companion { wires.insert(usize::from(!internal), circle.to_vec()); }
+    if let Some(circle) = companion {
+        wires.insert(usize::from(!internal), circle.to_vec());
+    }
     let (_, verified) = certify_grouped_profile_embedding(
-        &wires, teeth, width, usize::from(internal), tolerance, limits,
+        &wires,
+        teeth,
+        width,
+        usize::from(internal),
+        tolerance,
+        limits,
     )?;
     pattern.replace_sector_with_closed_joins(index, replacement)?;
     Ok(verified)
@@ -565,7 +587,10 @@ mod cross_sign_tests {
     fn resolves_tied_products_using_the_binary_inputs() {
         let epsilon = f64::EPSILON;
         assert_eq!(cross_sign([1.0 + epsilon, 1.0], [1.0, 1.0 - epsilon]), Less);
-        assert_eq!(cross_sign([f64::MIN_POSITIVE, 0.0], [0.0, f64::MIN_POSITIVE]), Greater);
+        assert_eq!(
+            cross_sign([f64::MIN_POSITIVE, 0.0], [0.0, f64::MIN_POSITIVE]),
+            Greater
+        );
         assert_eq!(cross_sign([f64::MAX, f64::MAX], [2.0, 3.0]), Greater);
         assert_eq!(cross_sign([2.0, 3.0], [4.0, 6.0]), Equal);
     }

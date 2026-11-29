@@ -6,12 +6,16 @@ pub fn bowl() -> Model {
 }
 
 pub fn above_bowl() -> Model {
-    brep_core::transform::affine(&warped_box(-1.), [
-        [1., 0., 0., 0.],
-        [0., 1., 0., 0.],
-        [0., 0., -1., 0.],
-        [0., 0., 0., 1.],
-    ]).unwrap()
+    brep_core::transform::affine(
+        &warped_box(-1.),
+        [
+            [1., 0., 0., 0.],
+            [0., 1., 0., 0.],
+            [0., 0., -1., 0.],
+            [0., 0., 0., 1.],
+        ],
+    )
+    .unwrap()
 }
 
 fn warped_box(sign: f64) -> Model {
@@ -60,7 +64,8 @@ fn warped_box(sign: f64) -> Model {
                         let mut p = (0..3)
                             .map(|k| o[k] + u[k] * s + v[k] * t)
                             .collect::<Vec<_>>();
-                        p[2] += sign * (square(0) + square(1) - p[0] - p[1] + 0.5 - 0.3125_f64.powi(2));
+                        p[2] +=
+                            sign * (square(0) + square(1) - p[0] - p[1] + 0.5 - 0.3125_f64.powi(2));
                         p
                     })
                     .collect()

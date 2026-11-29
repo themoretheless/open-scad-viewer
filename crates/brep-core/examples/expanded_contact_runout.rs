@@ -21,142 +21,500 @@ fn main() {
     );
     let plan = r::plan_radius_network(&source, 0, &[request], 10000).unwrap();
     let supports = plan.edges[0].supports.map(|f| &source.faces[f].surface);
-    if std::env::args().any(|a| a == "--exact-source-panels" || a == "--exact-source-curvature" || a == "--exact-source-brep" || a == "--exact-source-brep-split") {
-        let source_brep=std::env::args().any(|a|a=="--exact-source-brep" || a=="--exact-source-brep-split");
-        let check_curvature=source_brep || std::env::args().any(|a|a=="--exact-source-curvature");
-        let mut budget=nurbs_core::original_graph_transition::Budget::new(if check_curvature {10_000_000}else{1_000_000}).unwrap();
-        let mut exact_panels=Vec::new();let mut preview_error=0f64;
-        let mut source_laws=Vec::new();
+    if std::env::args().any(|a| {
+        a == "--exact-source-panels"
+            || a == "--exact-source-curvature"
+            || a == "--exact-source-brep"
+            || a == "--exact-source-brep-split"
+    }) {
+        let source_brep = std::env::args()
+            .any(|a| a == "--exact-source-brep" || a == "--exact-source-brep-split");
+        let check_curvature =
+            source_brep || std::env::args().any(|a| a == "--exact-source-curvature");
+        let mut budget = nurbs_core::original_graph_transition::Budget::new(if check_curvature {
+            10_000_000
+        } else {
+            1_000_000
+        })
+        .unwrap();
+        let mut exact_panels = Vec::new();
+        let mut preview_error = 0f64;
+        let mut source_laws = Vec::new();
         for width in &proposal.width_segments {
-            let law=nurbs_core::original_graph_transition::SourceContactCurvatureLaw::new(supports[0],width,&mut budget).unwrap();
-            source_laws.push((exact_panels.len(),law));
-            let patch=if std::env::args().any(|a|a=="--convex-g2"){nurbs_core::original_graph_transition::build_convex_g2(supports,width,&mut budget).unwrap()}else if std::env::args().any(|a|a=="--quadratic-core-g2"){nurbs_core::original_graph_transition::build_quadratic_core_g2(supports,width,&mut budget).unwrap()}else{nurbs_core::original_graph_transition::build(supports,width,&mut budget).unwrap()};
-            assert_eq!(patch.contact_jets(),[true;2]);
-            let (_display,error)=patch.preview(&mut budget).unwrap();
-            preview_error=preview_error.max(error);exact_panels.push(patch);
+            let law = nurbs_core::original_graph_transition::SourceContactCurvatureLaw::new(
+                supports[0],
+                width,
+                &mut budget,
+            )
+            .unwrap();
+            source_laws.push((exact_panels.len(), law));
+            let patch = if std::env::args().any(|a| a == "--convex-g2") {
+                nurbs_core::original_graph_transition::build_convex_g2(supports, width, &mut budget)
+                    .unwrap()
+            } else if std::env::args().any(|a| a == "--quadratic-core-g2") {
+                nurbs_core::original_graph_transition::build_quadratic_core_g2(
+                    supports,
+                    width,
+                    &mut budget,
+                )
+                .unwrap()
+            } else {
+                nurbs_core::original_graph_transition::build(supports, width, &mut budget).unwrap()
+            };
+            assert_eq!(patch.contact_jets(), [true; 2]);
+            let (_display, error) = patch.preview(&mut budget).unwrap();
+            preview_error = preview_error.max(error);
+            exact_panels.push(patch);
         }
         if source_brep {
-            let mut strip=brep_core::exact_graph_strip::assemble(exact_panels,1e-7,&mut budget).unwrap();
-            if std::env::args().any(|a|a=="--exact-source-brep-split") {
-                let edge=strip.topology().loops[0].coedges[1].edge;
-                let first=strip.split_edge(edge,num_rational::BigRational::new(1.into(),3.into()),&mut budget).unwrap();
-                let second=strip.split_edge(first.right_edge,num_rational::BigRational::new(1.into(),2.into()),&mut budget).unwrap();
-                println!("source_owned_shared_splits root={} first={} second={} face_uses={},{}",first.root_id,first.root_parameter,second.root_parameter,first.face_uses,second.face_uses);
-                let edge=strip.topology().loops[0].coedges[0].edge;
-                let rim=strip.split_edge(edge,num_rational::BigRational::new(1.into(),3.into()),&mut budget).unwrap();
-                println!("source_owned_rim_split root={} parameter={} face_uses={}",rim.root_id,rim.root_parameter,rim.face_uses);
+            let mut strip =
+                brep_core::exact_graph_strip::assemble(exact_panels, 1e-7, &mut budget).unwrap();
+            if std::env::args().any(|a| a == "--exact-source-brep-split") {
+                let edge = strip.topology().loops[0].coedges[1].edge;
+                let first = strip
+                    .split_edge(
+                        edge,
+                        num_rational::BigRational::new(1.into(), 3.into()),
+                        &mut budget,
+                    )
+                    .unwrap();
+                let second = strip
+                    .split_edge(
+                        first.right_edge,
+                        num_rational::BigRational::new(1.into(), 2.into()),
+                        &mut budget,
+                    )
+                    .unwrap();
+                println!(
+                    "source_owned_shared_splits root={} first={} second={} face_uses={},{}",
+                    first.root_id,
+                    first.root_parameter,
+                    second.root_parameter,
+                    first.face_uses,
+                    second.face_uses
+                );
+                let edge = strip.topology().loops[0].coedges[0].edge;
+                let rim = strip
+                    .split_edge(
+                        edge,
+                        num_rational::BigRational::new(1.into(), 3.into()),
+                        &mut budget,
+                    )
+                    .unwrap();
+                println!(
+                    "source_owned_rim_split root={} parameter={} face_uses={}",
+                    rim.root_id, rim.root_parameter, rim.face_uses
+                );
             }
-            for proposal in strip.source_end_splits().unwrap() {strip.apply_source_end_split(&proposal,&mut budget).unwrap();}
-            let end_bindings=strip.source_end_contacts(&mut budget).unwrap();
-            assert!(end_bindings.iter().all(|binding|binding.is_current(&strip)));
-            println!("source_owned_original_end_contacts={} current=true exact_source_lifts=true original_second_order_contact=true",end_bindings.len());
-            let bindings=strip.source_contacts(&mut budget).unwrap();
-            assert!(bindings.iter().all(|binding|binding.is_current(&strip)));
-            let covered=bindings.iter().map(|binding|binding.edge()).chain(end_bindings.iter().map(|binding|binding.edge())).collect::<std::collections::BTreeSet<_>>();
-            assert_eq!(covered.len(),bindings.len()+end_bindings.len());
-            assert_eq!(covered,strip.geometry().open_edges.iter().copied().collect());
-            println!("source_owned_source_perimeter_covered={}/{}",covered.len(),strip.geometry().open_edges.len());
+            for proposal in strip.source_end_splits().unwrap() {
+                strip
+                    .apply_source_end_split(&proposal, &mut budget)
+                    .unwrap();
+            }
+            let end_bindings = strip.source_end_contacts(&mut budget).unwrap();
+            assert!(
+                end_bindings
+                    .iter()
+                    .all(|binding| binding.is_current(&strip))
+            );
+            println!(
+                "source_owned_original_end_contacts={} current=true exact_source_lifts=true original_second_order_contact=true",
+                end_bindings.len()
+            );
+            let bindings = strip.source_contacts(&mut budget).unwrap();
+            assert!(bindings.iter().all(|binding| binding.is_current(&strip)));
+            let covered = bindings
+                .iter()
+                .map(|binding| binding.edge())
+                .chain(end_bindings.iter().map(|binding| binding.edge()))
+                .collect::<std::collections::BTreeSet<_>>();
+            assert_eq!(covered.len(), bindings.len() + end_bindings.len());
+            assert_eq!(
+                covered,
+                strip.geometry().open_edges.iter().copied().collect()
+            );
+            println!(
+                "source_owned_source_perimeter_covered={}/{}",
+                covered.len(),
+                strip.geometry().open_edges.len()
+            );
 
-            println!("source_owned_original_contacts={} current=true exact_source_lifts=true",bindings.len());
-            let regions=strip.retained_regions(&mut budget).unwrap();
-            assert!(regions.iter().all(|region|region.is_current(&strip)));
-            assert_eq!(regions[0].parameter_area(),regions[1].parameter_area());
-            println!("source_owned_retained_regions=2 exact_closed_loops=true graph_domains=true uses={},{} areas={},{}",regions[0].uses().len(),regions[1].uses().len(),regions[0].parameter_area(),regions[1].parameter_area());
-            assert_eq!(source,before);
-            let top=strip.topology();
-            let curvature=strip.fields().iter().map(|r|r.absolute_curvature_upper.unwrap()).fold(0f64,f64::max);
-            println!("source_owned_brep faces={} edges={} vertices={} exact_uses={} open_edges={} g2_joins={} curvature_upper={} shared_coefficients={} closed={} bodies={}",
-                top.faces.len(),top.edges.len(),top.vertices.len(),strip.geometry().boundary_uses,strip.geometry().open_edges.len(),strip.joins().len(),curvature,budget.used(),top.shells[0].closed,top.bodies.len());
-            let roof=strip.sew_retained(&mut budget).unwrap();let top=roof.topology();
-            let original_map=roof.bind_original_boundaries(&source,plan.edges[0].supports,&mut budget).unwrap();
-            assert!(original_map.is_current(&source,&roof));
-            println!("source_owned_original_edge_links={} named=true current=true outer_covered={}/{}",original_map.edges().len(),roof.geometry().open_edges.iter().filter(|edge|original_map.edges().iter().any(|b|b.roof_edge==**edge)).count(),roof.geometry().open_edges.len());
+            println!(
+                "source_owned_original_contacts={} current=true exact_source_lifts=true",
+                bindings.len()
+            );
+            let regions = strip.retained_regions(&mut budget).unwrap();
+            assert!(regions.iter().all(|region| region.is_current(&strip)));
+            assert_eq!(regions[0].parameter_area(), regions[1].parameter_area());
+            println!(
+                "source_owned_retained_regions=2 exact_closed_loops=true graph_domains=true uses={},{} areas={},{}",
+                regions[0].uses().len(),
+                regions[1].uses().len(),
+                regions[0].parameter_area(),
+                regions[1].parameter_area()
+            );
+            assert_eq!(source, before);
+            let top = strip.topology();
+            let curvature = strip
+                .fields()
+                .iter()
+                .map(|r| r.absolute_curvature_upper.unwrap())
+                .fold(0f64, f64::max);
+            println!(
+                "source_owned_brep faces={} edges={} vertices={} exact_uses={} open_edges={} g2_joins={} curvature_upper={} shared_coefficients={} closed={} bodies={}",
+                top.faces.len(),
+                top.edges.len(),
+                top.vertices.len(),
+                strip.geometry().boundary_uses,
+                strip.geometry().open_edges.len(),
+                strip.joins().len(),
+                curvature,
+                budget.used(),
+                top.shells[0].closed,
+                top.bodies.len()
+            );
+            let roof = strip.sew_retained(&mut budget).unwrap();
+            let top = roof.topology();
+            let original_map = roof
+                .bind_original_boundaries(&source, plan.edges[0].supports, &mut budget)
+                .unwrap();
+            assert!(original_map.is_current(&source, &roof));
+            println!(
+                "source_owned_original_edge_links={} named=true current=true outer_covered={}/{}",
+                original_map.edges().len(),
+                roof.geometry()
+                    .open_edges
+                    .iter()
+                    .filter(|edge| original_map.edges().iter().any(|b| b.roof_edge == **edge))
+                    .count(),
+                roof.geometry().open_edges.len()
+            );
 
-            println!("source_owned_retained_field_bounds={:?}",roof.source_fields().iter().map(|r|(r.absolute_curvature_upper,r.cells,r.shape_cells)).collect::<Vec<_>>());
+            println!(
+                "source_owned_retained_field_bounds={:?}",
+                roof.source_fields()
+                    .iter()
+                    .map(|r| (r.absolute_curvature_upper, r.cells, r.shape_cells))
+                    .collect::<Vec<_>>()
+            );
 
-            println!("source_owned_sewn_roof faces={} edges={} vertices={} exact_uses={} open_edges={} shared_coefficients={} closed={} bodies={}",top.faces.len(),top.edges.len(),top.vertices.len(),roof.geometry().boundary_uses,roof.geometry().open_edges.len(),budget.used(),top.shells[0].closed,top.bodies.len());
+            println!(
+                "source_owned_sewn_roof faces={} edges={} vertices={} exact_uses={} open_edges={} shared_coefficients={} closed={} bodies={}",
+                top.faces.len(),
+                top.edges.len(),
+                top.vertices.len(),
+                roof.geometry().boundary_uses,
+                roof.geometry().open_edges.len(),
+                budget.used(),
+                top.shells[0].closed,
+                top.bodies.len()
+            );
 
-            let closed=roof.close_original_shell(&source,plan.edges[0].supports,&mut budget).unwrap();
-            let top=closed.topology();
-            assert_eq!((top.faces.len(),top.edges.len(),top.vertices.len()),(27,82,57));
-            assert!(top.shells[0].closed&&top.bodies.is_empty());
+            let closed = roof
+                .close_original_shell(&source, plan.edges[0].supports, &mut budget)
+                .unwrap();
+            let top = closed.topology();
+            assert_eq!(
+                (top.faces.len(), top.edges.len(), top.vertices.len()),
+                (27, 82, 57)
+            );
+            assert!(top.shells[0].closed && top.bodies.is_empty());
             assert!(closed.geometry().open_edges.is_empty());
-            assert_eq!(source,before);
-            println!("source_owned_closed_shell faces={} edges={} vertices={} exact_uses={} open_edges={} imported_field_bounds={:?} shared_coefficients={} closed={} bodies={} solid_admitted=false",top.faces.len(),top.edges.len(),top.vertices.len(),closed.geometry().boundary_uses,closed.geometry().open_edges.len(),closed.imported_fields().iter().map(|r|r.absolute_curvature_upper).collect::<Vec<_>>(),budget.used(),top.shells[0].closed,top.bodies.len());
+            assert_eq!(source, before);
+            println!(
+                "source_owned_closed_shell faces={} edges={} vertices={} exact_uses={} open_edges={} imported_field_bounds={:?} shared_coefficients={} closed={} bodies={} solid_admitted=false",
+                top.faces.len(),
+                top.edges.len(),
+                top.vertices.len(),
+                closed.geometry().boundary_uses,
+                closed.geometry().open_edges.len(),
+                closed
+                    .imported_fields()
+                    .iter()
+                    .map(|r| r.absolute_curvature_upper)
+                    .collect::<Vec<_>>(),
+                budget.used(),
+                top.shells[0].closed,
+                top.bodies.len()
+            );
             // Control-fixture acceptance bound, derived from the ORIGINAL full
             // support hull box. This is not a user-requested volume tolerance.
-            let mut box_=std::array::from_fn::<_,3,_>(|k|{let q=num_rational::BigRational::from_float(source.faces[0].surface.control_points[0][0][k]).unwrap();[q.clone(),q]});
-            for p in source.faces.iter().flat_map(|f|f.surface.control_points.iter().flatten()) {for k in 0..3{let q=num_rational::BigRational::from_float(p[k]).unwrap();box_[k][0]=box_[k][0].clone().min(q.clone());box_[k][1]=box_[k][1].clone().max(q);}}
-            let maximum=box_.iter().map(|r|&r[1]-&r[0]).product::<num_rational::BigRational>();
-            let bounds=brep_core::exact_graph_strip::VolumeBounds::new(num_rational::BigRational::from_integer(0.into()),maximum).unwrap();
-            let native=closed.admit_volume(bounds,351,&mut budget).unwrap();
-            println!("source_owned_native_volume volume={} bounds=[{},{}] bodies={} outer_shell={} global_embedding={} native_volume_admitted=true fillet_radius_thickness_qualified=false application_admitted=false shared_coefficients={}",native.volume(),native.bounds().minimum(),native.bounds().maximum(),native.topology().bodies.len(),native.topology().bodies[0].outer_shell,native.qualification().embedding().globally_embedded(),budget.used());
+            let mut box_ = std::array::from_fn::<_, 3, _>(|k| {
+                let q = num_rational::BigRational::from_float(
+                    source.faces[0].surface.control_points[0][0][k],
+                )
+                .unwrap();
+                [q.clone(), q]
+            });
+            for p in source
+                .faces
+                .iter()
+                .flat_map(|f| f.surface.control_points.iter().flatten())
+            {
+                for k in 0..3 {
+                    let q = num_rational::BigRational::from_float(p[k]).unwrap();
+                    box_[k][0] = box_[k][0].clone().min(q.clone());
+                    box_[k][1] = box_[k][1].clone().max(q);
+                }
+            }
+            let maximum = box_
+                .iter()
+                .map(|r| &r[1] - &r[0])
+                .product::<num_rational::BigRational>();
+            let bounds = brep_core::exact_graph_strip::VolumeBounds::new(
+                num_rational::BigRational::from_integer(0.into()),
+                maximum,
+            )
+            .unwrap();
+            let native = closed.admit_volume(bounds, 351, &mut budget).unwrap();
+            println!(
+                "source_owned_native_volume volume={} bounds=[{},{}] bodies={} outer_shell={} global_embedding={} native_volume_admitted=true fillet_radius_thickness_qualified=false application_admitted=false shared_coefficients={}",
+                native.volume(),
+                native.bounds().minimum(),
+                native.bounds().maximum(),
+                native.topology().bodies.len(),
+                native.topology().bodies[0].outer_shell,
+                native.qualification().embedding().globally_embedded(),
+                budget.used()
+            );
             // Reuse the immutable proofs produced by the admission itself;
             // rerunning the same audits here wastes the shared work budget.
-            let original=native.qualification().embedding();
-            let retained=original.retained();let transverse=retained.transverse();let hulls=transverse.hulls();
-            println!("source_owned_admitted_proofs pairs={} separated={} transverse={} retained={} original={} unresolved={:?} charts={} proofs_reused=true shared_coefficients={}",hulls.pairs().len(),hulls.separated(),transverse.contacts().len(),retained.contacts().len(),original.contacts().len(),original.unresolved(),original.charts().proven().len(),budget.used());
-            assert_eq!(native.original_shell().original_source(),&before);
-            let radius=native.inspect_transition_normal_radius(request.radius_mm,0.001,[[0.,1.],[0.25,0.75]],1000,&mut budget).unwrap();
-            println!("source_owned_normal_radius target_mm={} tolerance_mm=0.001 domain=[[0,1],[0.25,0.75]] declared_direction_within={} reports={:?} shared_coefficients={}",request.radius_mm,radius.declared_direction_within(),radius.reports().iter().map(|(face,r)|(*face,r.decision,r.witness_radius_mm,r.witness_uv,r.coefficient_work)).collect::<Vec<_>>(),budget.used());
-            if std::env::args().any(|a|a=="--convex-g2") {
-                let core=native.inspect_transition_normal_radius(request.radius_mm,0.001,[[0.,1.],[0.499,0.501]],1000,&mut budget).unwrap();
-                println!("source_owned_convex_core_radius target_mm={} domain=[[0,1],[0.499,0.501]] reports={:?} shared_coefficients={}",request.radius_mm,core.reports().iter().map(|(face,r)|(*face,r.decision)).collect::<Vec<_>>(),budget.used());
+            let original = native.qualification().embedding();
+            let retained = original.retained();
+            let transverse = retained.transverse();
+            let hulls = transverse.hulls();
+            println!(
+                "source_owned_admitted_proofs pairs={} separated={} transverse={} retained={} original={} unresolved={:?} charts={} proofs_reused=true shared_coefficients={}",
+                hulls.pairs().len(),
+                hulls.separated(),
+                transverse.contacts().len(),
+                retained.contacts().len(),
+                original.contacts().len(),
+                original.unresolved(),
+                original.charts().proven().len(),
+                budget.used()
+            );
+            assert_eq!(native.original_shell().original_source(), &before);
+            let radius = native
+                .inspect_transition_normal_radius(
+                    request.radius_mm,
+                    0.001,
+                    [[0., 1.], [0.25, 0.75]],
+                    1000,
+                    &mut budget,
+                )
+                .unwrap();
+            println!(
+                "source_owned_normal_radius target_mm={} tolerance_mm=0.001 domain=[[0,1],[0.25,0.75]] declared_direction_within={} reports={:?} shared_coefficients={}",
+                request.radius_mm,
+                radius.declared_direction_within(),
+                radius
+                    .reports()
+                    .iter()
+                    .map(|(face, r)| (
+                        *face,
+                        r.decision,
+                        r.witness_radius_mm,
+                        r.witness_uv,
+                        r.coefficient_work
+                    ))
+                    .collect::<Vec<_>>(),
+                budget.used()
+            );
+            if std::env::args().any(|a| a == "--convex-g2") {
+                let core = native
+                    .inspect_transition_normal_radius(
+                        request.radius_mm,
+                        0.001,
+                        [[0., 1.], [0.499, 0.501]],
+                        1000,
+                        &mut budget,
+                    )
+                    .unwrap();
+                println!(
+                    "source_owned_convex_core_radius target_mm={} domain=[[0,1],[0.499,0.501]] reports={:?} shared_coefficients={}",
+                    request.radius_mm,
+                    core.reports()
+                        .iter()
+                        .map(|(face, r)| (*face, r.decision))
+                        .collect::<Vec<_>>(),
+                    budget.used()
+                );
             }
-            let laws=native.inspect_transition_source_laws(&source_laws,0.001,0.001, 0.001,[[0.,1.],[0.25,0.75]],&mut budget).unwrap();
-            println!("source_owned_source_curvature_laws complete={} curvature_tolerance_inverse_mm=0.001 radial_distance_tolerance_mm=0.001 normal_chord_tolerance=0.001 reports={:?} shared_coefficients={}",laws.all_within(),laws.reports().iter().map(|(face,r)|(*face,r.decision,r.source_inverse_radius_range,r.error_inverse_mm,r.radial_distance_error_upper_mm,r.normal_chord_error_upper,r.coefficient_work)).collect::<Vec<_>>(),budget.used());
-            let wall=native.inspect_aligned_wall_lower_bound(num_rational::BigRational::from_integer(2.into()),1e-6,378,&mut budget).unwrap();
+            let laws = native
+                .inspect_transition_source_laws(
+                    &source_laws,
+                    0.001,
+                    0.001,
+                    0.001,
+                    [[0., 1.], [0.25, 0.75]],
+                    &mut budget,
+                )
+                .unwrap();
+            println!(
+                "source_owned_source_curvature_laws complete={} curvature_tolerance_inverse_mm=0.001 radial_distance_tolerance_mm=0.001 normal_chord_tolerance=0.001 reports={:?} shared_coefficients={}",
+                laws.all_within(),
+                laws.reports()
+                    .iter()
+                    .map(|(face, r)| (
+                        *face,
+                        r.decision,
+                        r.source_inverse_radius_range,
+                        r.error_inverse_mm,
+                        r.radial_distance_error_upper_mm,
+                        r.normal_chord_error_upper,
+                        r.coefficient_work
+                    ))
+                    .collect::<Vec<_>>(),
+                budget.used()
+            );
+            let wall = native
+                .inspect_aligned_wall_lower_bound(
+                    num_rational::BigRational::from_integer(2.into()),
+                    1e-6,
+                    378,
+                    &mut budget,
+                )
+                .unwrap();
             println!("source_owned_aligned_wall complete={} minimum_mm={} max_sine_squared={} products={} distance={} normal_excluded={} unresolved={:?} global_unconstrained_thickness=false attained_witness=false shared_coefficients={}",wall.complete(),wall.minimum_mm(),wall.max_sine_squared(),wall.pairs().len(),wall.pairs().iter().filter(|p|p.decision==brep_core::exact_graph_strip::AlignedWallPairDecision::DistanceLowerBound).count(),wall.pairs().iter().filter(|p|p.decision==brep_core::exact_graph_strip::AlignedWallPairDecision::OpposedNormalsExcluded).count(),wall.pairs().iter().filter(|p|p.decision==brep_core::exact_graph_strip::AlignedWallPairDecision::Unresolved).map(|p|p.faces).collect::<Vec<_>>(),budget.used());
-            let witness=wall.find_axis_material_witness(&mut budget).unwrap();
-            println!("source_owned_aligned_wall_witness {:?} exact_minimum={:?} unconstrained_thickness=false shared_coefficients={}",witness.as_ref().map(|w|(w.axis(),w.faces(),w.length_mm(),w.endpoint_uv(),w.endpoints(),w.excluded_faces().len())),witness.as_ref().and_then(|w|wall.exact_minimum_with(w)),budget.used());
-            #[cfg(feature="codec")]
-            if std::env::args().any(|a|a=="--frozen-graph-body") {
-                use brep_core::exact_graph_strip::{VolumeBounds,transport::{FrozenGraphVolume,RootCut,VolumeRecipe}};
+            let witness = wall.find_axis_material_witness(&mut budget).unwrap();
+            println!(
+                "source_owned_aligned_wall_witness {:?} exact_minimum={:?} unconstrained_thickness=false shared_coefficients={}",
+                witness.as_ref().map(|w| (
+                    w.axis(),
+                    w.faces(),
+                    w.length_mm(),
+                    w.endpoint_uv(),
+                    w.endpoints(),
+                    w.excluded_faces().len()
+                )),
+                witness.as_ref().and_then(|w| wall.exact_minimum_with(w)),
+                budget.used()
+            );
+            #[cfg(feature = "codec")]
+            if std::env::args().any(|a| a == "--frozen-graph-body") {
+                use brep_core::exact_graph_strip::{
+                    VolumeBounds,
+                    transport::{FrozenGraphVolume, RootCut, VolumeRecipe},
+                };
                 use num_rational::BigRational as Q;
-                assert!(std::env::args().any(|a|a=="--convex-g2"));
-                let frozen=FrozenGraphVolume::construct(VolumeRecipe{source:source.clone(),supports:plan.edges[0].supports,widths:proposal.width_segments.clone(),cuts:vec![RootCut{root:1,parameter:Q::new(1.into(),3.into())},RootCut{root:1,parameter:Q::new(2.into(),3.into())},RootCut{root:21,parameter:Q::new(1.into(),3.into())}],tolerance_mm:1e-7,bounds:VolumeBounds::new(Q::from_integer(0.into()),Q::from_integer(40.into())).unwrap()},351,&mut budget).unwrap();
-                assert_eq!(frozen.body().volume(),native.volume());
-                let artifact=frozen.export(4<<20).unwrap();
-                let bytes=value_codec::encode_binary(&artifact).unwrap();
-                let decoded=value_codec::decode_binary(&bytes).unwrap();
-                let restored=FrozenGraphVolume::restore(&decoded,4<<20,351,&mut budget).unwrap();
-                assert_eq!(restored.export(4<<20).unwrap(),artifact);
-                let top=restored.body().topology();
-                println!("source_owned_frozen_graph_body format={} binary_bytes={} faces={} edges={} vertices={} bodies={} exact_volume_equal=true exact_geometry_equal=true all_pairs_reproved={} application_admitted=false shared_coefficients={}",brep_core::exact_graph_strip::transport::FORMAT,bytes.len(),top.faces.len(),top.edges.len(),top.vertices.len(),top.bodies.len(),restored.body().qualification().embedding().globally_embedded(),budget.used());
+                assert!(std::env::args().any(|a| a == "--convex-g2"));
+                let frozen = FrozenGraphVolume::construct(
+                    VolumeRecipe {
+                        source: source.clone(),
+                        supports: plan.edges[0].supports,
+                        widths: proposal.width_segments.clone(),
+                        cuts: vec![
+                            RootCut {
+                                root: 1,
+                                parameter: Q::new(1.into(), 3.into()),
+                            },
+                            RootCut {
+                                root: 1,
+                                parameter: Q::new(2.into(), 3.into()),
+                            },
+                            RootCut {
+                                root: 21,
+                                parameter: Q::new(1.into(), 3.into()),
+                            },
+                        ],
+                        tolerance_mm: 1e-7,
+                        bounds: VolumeBounds::new(
+                            Q::from_integer(0.into()),
+                            Q::from_integer(40.into()),
+                        )
+                        .unwrap(),
+                    },
+                    351,
+                    &mut budget,
+                )
+                .unwrap();
+                assert_eq!(frozen.body().volume(), native.volume());
+                let artifact = frozen.export(4 << 20).unwrap();
+                let bytes = value_codec::encode_binary(&artifact).unwrap();
+                let decoded = value_codec::decode_binary(&bytes).unwrap();
+                let restored =
+                    FrozenGraphVolume::restore(&decoded, 4 << 20, 351, &mut budget).unwrap();
+                assert_eq!(restored.export(4 << 20).unwrap(), artifact);
+                let top = restored.body().topology();
+                println!(
+                    "source_owned_frozen_graph_body format={} binary_bytes={} faces={} edges={} vertices={} bodies={} exact_volume_equal=true exact_geometry_equal=true all_pairs_reproved={} application_admitted=false shared_coefficients={}",
+                    brep_core::exact_graph_strip::transport::FORMAT,
+                    bytes.len(),
+                    top.faces.len(),
+                    top.edges.len(),
+                    top.vertices.len(),
+                    top.bodies.len(),
+                    restored
+                        .body()
+                        .qualification()
+                        .embedding()
+                        .globally_embedded(),
+                    budget.used()
+                );
             }
             return;
         }
-        let mut joined=0;
+        let mut joined = 0;
         for pair in exact_panels.windows(2) {
-            if pair[0].joins_position_exact(&pair[1],&mut budget).unwrap() {joined+=1;}
+            if pair[0].joins_position_exact(&pair[1], &mut budget).unwrap() {
+                joined += 1;
+            }
         }
-        let mut joins_g2=0;
+        let mut joins_g2 = 0;
         if check_curvature {
-            for (i,pair) in exact_panels.windows(2).enumerate() {
-                let report=pair[0].inspect_join_g2(&pair[1],1e-5,1e-5,&mut budget).unwrap();
-                if report.within {joins_g2+=1;}
+            for (i, pair) in exact_panels.windows(2).enumerate() {
+                let report = pair[0]
+                    .inspect_join_g2(&pair[1], 1e-5, 1e-5, &mut budget)
+                    .unwrap();
+                if report.within {
+                    joins_g2 += 1;
+                }
                 println!("source_owned_internal_g2 join={i} report={report:?}");
             }
-            println!("source_owned_internal_g2_covered={joins_g2}/{}",exact_panels.len()-1);
+            println!(
+                "source_owned_internal_g2_covered={joins_g2}/{}",
+                exact_panels.len() - 1
+            );
         }
-        let mut panel_curvature_admitted=false;
+        let mut panel_curvature_admitted = false;
         if check_curvature {
-            let mut within=0;let mut upper=0f64;
-            for (i,panel) in exact_panels.iter().enumerate() {
-                let report=panel.inspect_curvature(10.,100_000,&mut budget).unwrap();
+            let mut within = 0;
+            let mut upper = 0f64;
+            for (i, panel) in exact_panels.iter().enumerate() {
+                let report = panel.inspect_curvature(10., 100_000, &mut budget).unwrap();
                 println!("source_owned_curvature panel={i} report={report:?}");
-                if report.decision==nurbs_core::original_graph_transition::CurvatureDecision::Within {
-                    within+=1;upper=upper.max(report.absolute_curvature_upper.unwrap());
+                if report.decision
+                    == nurbs_core::original_graph_transition::CurvatureDecision::Within
+                {
+                    within += 1;
+                    upper = upper.max(report.absolute_curvature_upper.unwrap());
                 }
             }
-            println!("source_owned_curvature_covered={within}/{} upper={upper} shared_coefficients={}",exact_panels.len(),budget.used());
-            panel_curvature_admitted=within==exact_panels.len();
+            println!(
+                "source_owned_curvature_covered={within}/{} upper={upper} shared_coefficients={}",
+                exact_panels.len(),
+                budget.used()
+            );
+            panel_curvature_admitted = within == exact_panels.len();
         }
-        assert_eq!(source,before);
-        println!("source_owned_internal_positions={joined}/{}",exact_panels.len()-1);
-        println!("source_owned_panels={} whole_contact_two_jets={} coefficient_work={} preview_error_upper={} curvature_admitted={panel_curvature_admitted} closed_body_admitted=false",
-            exact_panels.len(),2*exact_panels.len(),budget.used(),preview_error);
-        if check_curvature && (!panel_curvature_admitted || joins_g2+1!=exact_panels.len() || joined+1!=exact_panels.len()) {
+        assert_eq!(source, before);
+        println!(
+            "source_owned_internal_positions={joined}/{}",
+            exact_panels.len() - 1
+        );
+        println!(
+            "source_owned_panels={} whole_contact_two_jets={} coefficient_work={} preview_error_upper={} curvature_admitted={panel_curvature_admitted} closed_body_admitted=false",
+            exact_panels.len(),
+            2 * exact_panels.len(),
+            budget.used(),
+            preview_error
+        );
+        if check_curvature
+            && (!panel_curvature_admitted
+                || joins_g2 + 1 != exact_panels.len()
+                || joined + 1 != exact_panels.len())
+        {
             std::process::exit(8);
         }
         return;
@@ -164,10 +522,20 @@ fn main() {
     let contacts = runout::contacts(skin, supports);
     if std::env::args().any(|a| a == "--native-point-lift") {
         for side in 0..2 {
-            let report=nurbs_core::curve_surface_agreement::verify_exact_point(
-                &contacts[side].curve,&contacts[side].support_pcurve,supports[side],false,0.5,1_000_000
-            ).unwrap().unwrap();
-            println!("native_point_lift side={side} normalized_t=0.5 result={:?} work={} whole_edge_admitted=false",report.point_equality,report.work_used);
+            let report = nurbs_core::curve_surface_agreement::verify_exact_point(
+                &contacts[side].curve,
+                &contacts[side].support_pcurve,
+                supports[side],
+                false,
+                0.5,
+                1_000_000,
+            )
+            .unwrap()
+            .unwrap();
+            println!(
+                "native_point_lift side={side} normalized_t=0.5 result={:?} work={} whole_edge_admitted=false",
+                report.point_equality, report.work_used
+            );
         }
         return;
     }
@@ -175,7 +543,13 @@ fn main() {
     if std::env::args().any(|a| a == "--exact-contact-witness") {
         for side in 0..2 {
             for t in [0.25, 0.5, 1., 1.5, 1.75] {
-                exact_witness::print(&contacts[side].curve, &contacts[side].support_pcurve, supports[side], side, t);
+                exact_witness::print(
+                    &contacts[side].curve,
+                    &contacts[side].support_pcurve,
+                    supports[side],
+                    side,
+                    t,
+                );
             }
         }
         return;
@@ -436,7 +810,10 @@ fn main() {
                 .take(4)
                 .collect::<Vec<_>>();
             println!("saved_global_agreement_frontier={unequal:?}");
-            println!("saved_global_exact_counterexample={}", report.agreement.has_exact_counterexample());
+            println!(
+                "saved_global_exact_counterexample={}",
+                report.agreement.has_exact_counterexample()
+            );
             for pair in report
                 .intersections
                 .pairs

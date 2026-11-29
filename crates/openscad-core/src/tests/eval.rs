@@ -490,7 +490,7 @@ fn stable_lazy_scope_semantics() {
     assert!(
         evaluation
             .warnings
-            .contains(&"Ignoring unknown variable 'unknown_name'".to_string())
+            .iter().any(|w| w == "Ignoring unknown variable 'unknown_name'")
     );
     // A forward reference sees no later binding; the reference is unknown.
     let evaluation = eval_ok("a = b; b = 1; cube(is_undef(a) ? 1 : 2);", STABLE);
@@ -543,13 +543,13 @@ fn stable_functions_and_recursion() {
     assert!(
         evaluation
             .warnings
-            .contains(&"Ignoring excess positional argument".to_string())
+            .iter().any(|w| w == "Ignoring excess positional argument")
     );
     let evaluation = eval_ok("function h(a) = a; cube(h(1, bogus = 2));", STABLE);
     assert!(
         evaluation
             .warnings
-            .contains(&"Ignoring unknown argument bogus".to_string())
+            .iter().any(|w| w == "Ignoring unknown argument bogus")
     );
     // Functions shadowed by variables and first-class calls.
     assert_eq!(
@@ -615,14 +615,14 @@ fn stable_ranges_and_undef_semantics() {
     assert!(
         evaluation
             .warnings
-            .contains(&"begin is greater than the end, but step is positive".to_string())
+            .iter().any(|w| w == "begin is greater than the end, but step is positive")
     );
     assert_eq!(evaluation.shapes.len(), 1);
     let evaluation = eval_ok("cube([0:\"a\":2]);", STABLE);
     assert!(
         evaluation
             .warnings
-            .contains(&"Invalid range bounds produce undef".to_string())
+            .iter().any(|w| w == "Invalid range bounds produce undef")
     );
     // undef arithmetic: undefined operations warn and yield undef.
     let evaluation = eval_ok("cube(undef + 1);", STABLE);
@@ -652,12 +652,12 @@ fn stable_ranges_and_undef_semantics() {
 #[test]
 fn stable_echo_and_assert() {
     let evaluation = eval_ok("echo(\"hello\"); cube(1);", STABLE);
-    assert!(evaluation.warnings.contains(&"ECHO: \"hello\"".to_string()));
+    assert!(evaluation.warnings.iter().any(|w| w == "ECHO: \"hello\""));
     let evaluation = eval_ok("echo(a = 1, 2); cube(1);", STABLE);
-    assert!(evaluation.warnings.contains(&"ECHO: a = 1, 2".to_string()));
+    assert!(evaluation.warnings.iter().any(|w| w == "ECHO: a = 1, 2"));
     // Stable assignments are lazy: the echo fires when the variable is read.
     let evaluation = eval_ok("x = echo(40 + 2) 0; cube(x + 1);", STABLE);
-    assert!(evaluation.warnings.contains(&"ECHO: 42".to_string()));
+    assert!(evaluation.warnings.iter().any(|w| w == "ECHO: 42"));
     assert_eq!(
         eval_err("assert(false) cube(1);", STABLE),
         "Assertion 'false' failed"
@@ -711,7 +711,7 @@ fn stable_modules_children_and_stack() {
         "module inner() { echo(parent_module(1)); } module outer() { inner(); } outer(); cube(1);",
         STABLE,
     );
-    assert!(evaluation.warnings.contains(&"ECHO: \"outer\"".to_string()));
+    assert!(evaluation.warnings.iter().any(|w| w == "ECHO: \"outer\""));
     // Lexical scope: module bodies see their definition scope, not the caller's.
     assert_eq!(
         shape_count(
@@ -778,7 +778,7 @@ fn stable_host_dependent_modules_fail_without_project() {
     assert!(
         evaluation
             .warnings
-            .contains(&"Can't open DXF file 'a.dxf'!".to_string())
+            .iter().any(|w| w == "Can't open DXF file 'a.dxf'!")
     );
 }
 
@@ -820,7 +820,7 @@ fn builtins_numeric_functions() {
     assert!(
         evaluation
             .warnings
-            .contains(&"min() expects at least 1 argument".to_string())
+            .iter().any(|w| w == "min() expects at least 1 argument")
     );
 }
 

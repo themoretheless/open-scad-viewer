@@ -108,8 +108,7 @@ fn suppress_through_hole_in_block() {
     assert_eq!(holes.len(), 1, "one bore: {holes:?}");
     let before = model.clone();
 
-    let report = suppress_feature(&model, &FeatureRef::Hole(holes[0].clone()), &budget())
-        .unwrap();
+    let report = suppress_feature(&model, &FeatureRef::Hole(holes[0].clone()), &budget()).unwrap();
     assert_eq!(report.kind, "hole");
     assert_eq!(report.new_sharp_edges, 0);
     report.model.validate().unwrap();
@@ -157,8 +156,7 @@ fn suppress_closed_pocket_in_block() {
     let before = model.clone();
 
     let report =
-        suppress_feature(&model, &FeatureRef::Pocket(pockets[0].clone()), &budget())
-            .unwrap();
+        suppress_feature(&model, &FeatureRef::Pocket(pockets[0].clone()), &budget()).unwrap();
     assert_eq!(report.kind, "pocket");
     report.model.validate().unwrap();
     // Filled pocket → full block 40×30×20.
@@ -182,7 +180,11 @@ fn suppress_closed_pocket_in_block() {
     );
     // No pocket remains; the model is a plain block.
     let graph = graph_with_attrs(&report.model);
-    assert!(find_pockets(&report.model, &graph, &budget()).unwrap().is_empty());
+    assert!(
+        find_pockets(&report.model, &graph, &budget())
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(model, before);
 }
 
@@ -192,14 +194,7 @@ fn suppress_closed_pocket_in_cup() {
     // pocket, a documented matcher overlap): the mouth lives on the outer
     // loops of the coplanar annulus shards, so the merge path re-sews
     // them into one disk face; the curved bore wall is deleted outright.
-    const CUP: [[f64; 2]; 6] = [
-        [0., 0.],
-        [5., 0.],
-        [5., 6.],
-        [2., 6.],
-        [2., 2.],
-        [0., 2.],
-    ];
+    const CUP: [[f64; 2]; 6] = [[0., 0.], [5., 0.], [5., 6.], [2., 6.], [2., 2.], [0., 2.]];
     let model = crate::analytic::revolve(&CUP).unwrap();
     let graph = graph_with_attrs(&model);
     let pockets = find_pockets(&model, &graph, &budget()).unwrap();
@@ -208,8 +203,7 @@ fn suppress_closed_pocket_in_cup() {
     let before = model.clone();
 
     let report =
-        suppress_feature(&model, &FeatureRef::Pocket(pockets[0].clone()), &budget())
-            .unwrap();
+        suppress_feature(&model, &FeatureRef::Pocket(pockets[0].clone()), &budget()).unwrap();
     assert_eq!(report.kind, "pocket");
     report.model.validate().unwrap();
     // Filled pocket → solid cylinder r = 5, h = 6.
@@ -256,8 +250,7 @@ fn diverging_supports_fail_with_face_ids_and_rollback() {
     bogus.supports = [parallel_walls[0], parallel_walls[1]];
 
     let before = rounded.clone();
-    let error =
-        suppress_feature(&rounded, &FeatureRef::FilletChain(bogus), &budget()).unwrap_err();
+    let error = suppress_feature(&rounded, &FeatureRef::FilletChain(bogus), &budget()).unwrap_err();
     assert_eq!(error.code, SUPPRESS_DIVERGENT, "{error:?}");
     assert!(
         error.message.contains(&parallel_walls[0].to_string())
@@ -269,7 +262,9 @@ fn diverging_supports_fail_with_face_ids_and_rollback() {
     assert_eq!(rounded, before);
     let graph = graph_with_attrs(&rounded);
     assert_eq!(
-        find_fillet_chains(&rounded, &graph, &budget()).unwrap().len(),
+        find_fillet_chains(&rounded, &graph, &budget())
+            .unwrap()
+            .len(),
         1,
         "feature still there after rollback"
     );
@@ -286,8 +281,7 @@ fn open_pocket_is_refused_typed() {
     if let Some(pocket) = pockets.iter().find(|p| p.kind == PocketKind::Open) {
         let before = model.clone();
         let error =
-            suppress_feature(&model, &FeatureRef::Pocket(pocket.clone()), &budget())
-                .unwrap_err();
+            suppress_feature(&model, &FeatureRef::Pocket(pocket.clone()), &budget()).unwrap_err();
         assert_eq!(error.code, SUPPRESS_UNSUPPORTED, "{error:?}");
         assert_eq!(model, before);
     }
@@ -305,12 +299,11 @@ fn out_of_range_feature_is_invalid() {
         supports: [0, 1],
     };
     let before = model.clone();
-    let error = suppress_feature(&model, &FeatureRef::FilletChain(chain.clone()), &budget())
-        .unwrap_err();
+    let error =
+        suppress_feature(&model, &FeatureRef::FilletChain(chain.clone()), &budget()).unwrap_err();
     assert_eq!(error.code, SUPPRESS_INVALID, "{error:?}");
     chain.faces = vec![];
-    let error = suppress_feature(&model, &FeatureRef::FilletChain(chain), &budget())
-        .unwrap_err();
+    let error = suppress_feature(&model, &FeatureRef::FilletChain(chain), &budget()).unwrap_err();
     assert_eq!(error.code, SUPPRESS_INVALID, "{error:?}");
     assert_eq!(model, before);
 }
@@ -332,10 +325,7 @@ fn face_at(model: &Model, axis: usize, value: f64) -> usize {
                 .iter()
                 .map(|&v| model.vertices[v].point)
                 .collect();
-            (points
-                .iter()
-                .all(|p| (p[axis] - value).abs() < 1e-9))
-            .then_some(i)
+            (points.iter().all(|p| (p[axis] - value).abs() < 1e-9)).then_some(i)
         })
         .expect("face at the given plane exists")
 }
@@ -366,8 +356,15 @@ fn move_block_wall_extends_box() {
 
     let report = move_face(&model, wall, [1., 0., 0.], 2., &budget()).unwrap();
     assert_eq!(report.moved_face, wall);
-    assert!(report.driven_faces.is_empty(), "no coplanar shards on a box");
-    assert_eq!(report.absorbing_faces.len(), 4, "four side walls bound the move");
+    assert!(
+        report.driven_faces.is_empty(),
+        "no coplanar shards on a box"
+    );
+    assert_eq!(
+        report.absorbing_faces.len(),
+        4,
+        "four side walls bound the move"
+    );
     assert!(report.absorbed_faces.is_empty() && report.annihilated_faces.is_empty());
     report.model.validate().unwrap();
     assert!(
@@ -414,8 +411,7 @@ fn move_pocket_floor_deeper_and_shallower() {
         deeper.delta_volume_estimate_mm3
     );
     assert!(
-        (deeper.volume_after_mm3 - (volume_before - floor_area)).abs()
-            < 1e-6 * volume_before,
+        (deeper.volume_after_mm3 - (volume_before - floor_area)).abs() < 1e-6 * volume_before,
         "deeper volume: {}",
         deeper.volume_after_mm3
     );
@@ -428,8 +424,7 @@ fn move_pocket_floor_deeper_and_shallower() {
     // Shallower: +z by 1 mm gives the mirror delta.
     let shallower = move_face(&model, floor, [0., 0., 1.], 1., &budget()).unwrap();
     assert!(
-        (shallower.volume_after_mm3 - (volume_before + floor_area)).abs()
-            < 1e-6 * volume_before,
+        (shallower.volume_after_mm3 - (volume_before + floor_area)).abs() < 1e-6 * volume_before,
         "shallower volume: {}",
         shallower.volume_after_mm3
     );
@@ -470,7 +465,10 @@ fn move_absorbs_thin_wall_between_pockets() {
     // absorbed and the moved face annihilates with the far side x=5.25.
     let report = move_face(&model, wall, [1., 0., 0.], 0.5, &budget()).unwrap();
     report.model.validate().unwrap();
-    assert!(!report.absorbed_faces.is_empty(), "top strip absorbed: {report:?}");
+    assert!(
+        !report.absorbed_faces.is_empty(),
+        "top strip absorbed: {report:?}"
+    );
     assert!(
         report.annihilated_faces.contains(&wall),
         "moved face annihilated with the far wall side: {:?}",
@@ -682,8 +680,7 @@ fn offset_tube_wall_auto_expands_to_concentric_pair() {
     assert!(!inner.is_empty() && !outer.is_empty());
     let before = model.clone();
 
-    let report = offset_face(&model, inner[0], 0.5, OffsetOptions::default(), &budget())
-        .unwrap();
+    let report = offset_face(&model, inner[0], 0.5, OffsetOptions::default(), &budget()).unwrap();
     assert_eq!(report.kind, "cylinder-radius");
     assert!(report.auto_expanded, "pair auto-expanded");
     // Both walls moved: sibling patches of both cylinders.
@@ -696,7 +693,10 @@ fn offset_tube_wall_auto_expands_to_concentric_pair() {
     // Wall thickness preserved exactly (pair offset by the same delta).
     let tb = report.wall_thickness_before_mm.unwrap();
     let ta = report.wall_thickness_after_mm.unwrap();
-    assert!((tb - 3.).abs() < 1e-3 && (ta - tb).abs() < 1e-9, "{tb} -> {ta}");
+    assert!(
+        (tb - 3.).abs() < 1e-3 && (ta - tb).abs() < 1e-9,
+        "{tb} -> {ta}"
+    );
     report.model.validate().unwrap();
 
     // Acceptance probe: wall thickness in a sample grid, 1e-9 · scale.
@@ -704,12 +704,19 @@ fn offset_tube_wall_auto_expands_to_concentric_pair() {
     let (inner_after, outer_after, axis_after) = tube_wall_faces(&report.model);
     let (ilo, ihi) = radial_samples(&report.model, &inner_after, &axis_after);
     let (olo, ohi) = radial_samples(&report.model, &outer_after, &axis_after);
-    assert!((ilo - 2.5).abs() < 1e-9 * scale && (ihi - 2.5).abs() < 1e-9 * scale,
-        "inner radius samples: {ilo}..{ihi}");
-    assert!((olo - 5.5).abs() < 1e-9 * scale && (ohi - 5.5).abs() < 1e-9 * scale,
-        "outer radius samples: {olo}..{ohi}");
+    assert!(
+        (ilo - 2.5).abs() < 1e-9 * scale && (ihi - 2.5).abs() < 1e-9 * scale,
+        "inner radius samples: {ilo}..{ihi}"
+    );
+    assert!(
+        (olo - 5.5).abs() < 1e-9 * scale && (ohi - 5.5).abs() < 1e-9 * scale,
+        "outer radius samples: {olo}..{ohi}"
+    );
     let thickness = olo - ihi;
-    assert!((thickness - 3.).abs() < 1e-9 * scale, "thickness {thickness}");
+    assert!(
+        (thickness - 3.).abs() < 1e-9 * scale,
+        "thickness {thickness}"
+    );
     let _ = axis;
 
     // ΔV = π h [(5.5²−5²) − (2.5²−2²)] = π·6·(5.25−2.25) = 18π.
@@ -870,8 +877,8 @@ fn offset_unsupported_classes_are_refused_typed() {
     let model = crate::analytic::tube(5., 2., 6.).unwrap();
     let (inner, _, _) = tube_wall_faces(&model);
     let before = model.clone();
-    let error = offset_face(&model, inner[0], -2.5, OffsetOptions::default(), &budget())
-        .unwrap_err();
+    let error =
+        offset_face(&model, inner[0], -2.5, OffsetOptions::default(), &budget()).unwrap_err();
     assert_eq!(error.code, OFFSET_UNSUPPORTED, "{error:?}");
     assert_eq!(model, before);
 }

@@ -30,7 +30,9 @@ impl RootBrep {
     }
     pub fn from_topology(topology: RootTopology) -> Result<Self> {
         topology.validate_topology_with_vertices(|v| {
-            v.selector.validate_selector().map_err(|_| unproved("BRep vertex leaves its original root selector"))?;
+            v.selector
+                .validate_selector()
+                .map_err(|_| unproved("BRep vertex leaves its original root selector"))?;
             Ok(())
         })?;
         for edge in &topology.edges {
@@ -232,10 +234,15 @@ impl RootBrep {
 }
 
 mod partition;
-pub use partition::{RootEdgePartitionRequest,RootBrepPartitionLimits,QualifiedRootBrepEdgeSubdivision};
+pub use partition::{
+    QualifiedRootBrepEdgeSubdivision, RootBrepPartitionLimits, RootEdgePartitionRequest,
+};
 
 mod uv_closure;
-pub use uv_closure::{QualifiedRootPeriodicUvClosure, RootUvLoopLift, QualifiedRootUvClosure,qualify_root_uv_joint,qualify_root_uv_joint_period_delta};
+pub use uv_closure::{
+    QualifiedRootPeriodicUvClosure, QualifiedRootUvClosure, RootUvLoopLift, qualify_root_uv_joint,
+    qualify_root_uv_joint_period_delta,
+};
 
 mod face_contours;
 pub use face_contours::RootFaceContour;
@@ -247,15 +254,21 @@ mod face_split;
 pub use face_split::RootFaceChordSplit;
 
 mod hole_assignment;
-pub use hole_assignment::{RootHoleAssignmentLimits,QualifiedRootHoleAssignment};
+pub use hole_assignment::{QualifiedRootHoleAssignment, RootHoleAssignmentLimits};
 
 mod chord_boundary;
-pub use chord_boundary::{RootChordBoundaryLimits,QualifiedRootChordBoundary};
+pub use chord_boundary::{QualifiedRootChordBoundary, RootChordBoundaryLimits};
 
 mod face_region;
 mod periodic_face_path;
-pub use periodic_face_path::{QualifiedRootPeriodicFaceMembership, QualifiedRootPeriodicFaceMembershipBox, QualifiedRootPeriodicFacePath};
-pub use face_region::{QualifiedRootPeriodicFace,QualifiedRootPeriodicFaceBox,QualifiedRootPeriodicFaceEdge,QualifiedRootPeriodicFacePoint,RootFaceRegion,QualifiedRootFaceRegion};
+pub use face_region::{
+    QualifiedRootFaceRegion, QualifiedRootPeriodicFace, QualifiedRootPeriodicFaceBox,
+    QualifiedRootPeriodicFaceEdge, QualifiedRootPeriodicFacePoint, RootFaceRegion,
+};
+pub use periodic_face_path::{
+    QualifiedRootPeriodicFaceMembership, QualifiedRootPeriodicFaceMembershipBox,
+    QualifiedRootPeriodicFacePath,
+};
 
 mod retention;
 pub use retention::RootFaceRetention;
@@ -264,17 +277,23 @@ mod paired_split;
 pub use paired_split::{QualifiedRootPairedChordSplit, RootPairedChordLimits};
 
 mod periodic_split;
-pub use periodic_split::{QualifiedRootPeriodicChordSplit, QualifiedRootPeriodicChildSelection, QualifiedRootPeriodicChildMaterialSeed};
+pub use periodic_split::{
+    QualifiedRootPeriodicChildMaterialSeed, QualifiedRootPeriodicChildSelection,
+    QualifiedRootPeriodicChordSplit,
+};
 
 mod periodic_material;
-pub use periodic_material::{QualifiedRootPeriodicChildMaterial, QualifiedRootPeriodicFaceMaterial, RootPeriodicBooleanContribution};
+pub use periodic_material::{
+    QualifiedRootPeriodicChildMaterial, QualifiedRootPeriodicFaceMaterial,
+    RootPeriodicBooleanContribution,
+};
 
 mod sew;
 
 mod shell_charts;
 pub use shell_charts::{QualifiedRootShellCharts, QualifiedRootShellContacts};
 
-mod shell_flux;
 mod periodic_band;
+mod shell_flux;
 pub use periodic_band::RootPeriodicBandLimits;
 pub use shell_flux::{QualifiedRootShellPositiveFlux, RootShellFluxLimits, RootShellFluxReport};

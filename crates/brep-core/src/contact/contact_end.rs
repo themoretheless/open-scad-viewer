@@ -302,14 +302,7 @@ pub fn patch(
     if !(1..=100000).contains(&max_cells) || max_exact > 1000000 {
         return Err(invalid("Patch admission requires bounded shared work"));
     }
-    let first = connect(
-        contacts,
-        0,
-        skin,
-        ends[0].0,
-        ends[0].1,
-        limits,
-    )?;
+    let first = connect(contacts, 0, skin, ends[0].0, ends[0].1, limits)?;
     let mut cells = first.cells;
     let mut exact_work = first.exact_work;
     if cells == max_cells {
@@ -357,26 +350,10 @@ pub fn patch(
         .collect();
     model.loops.push(crate::Loop {
         coedges: vec![
-            crate::Coedge::new(
-                0,
-                false,
-                first.skin_pcurve.clone(),
-            ),
-            crate::Coedge::new(
-                1,
-                false,
-                contacts[1].contact.fillet_pcurve.clone(),
-            ),
-            crate::Coedge::new(
-                2,
-                true,
-                last.skin_pcurve.reverse()?,
-            ),
-            crate::Coedge::new(
-                3,
-                true,
-                contacts[0].contact.fillet_pcurve.reverse()?,
-            ),
+            crate::Coedge::new(0, false, first.skin_pcurve.clone()),
+            crate::Coedge::new(1, false, contacts[1].contact.fillet_pcurve.clone()),
+            crate::Coedge::new(2, true, last.skin_pcurve.reverse()?),
+            crate::Coedge::new(3, true, contacts[0].contact.fillet_pcurve.reverse()?),
         ],
     });
     model.faces.push(crate::Face {
@@ -404,7 +381,7 @@ pub fn patch(
     let trim =
         nurbs_core::trim_region_audit::inspect(&[curves], tolerance_uv, 10000, stage, stage)?;
     cells += trim.cells + trim.domain_cells;
-    if trim.valid != Some(true) || !matches!(trim.winding[0],Some(1)|Some(-1)) {
+    if trim.valid != Some(true) || !matches!(trim.winding[0], Some(1) | Some(-1)) {
         return Err(unproven("Actual skin trim loop is invalid or unresolved"));
     }
     if trim.winding[0] == Some(-1) {
@@ -416,12 +393,19 @@ pub fn patch(
         if max_cells - cells < 2 {
             return Err(unproven("Reoriented patch trim budget exhausted"));
         }
-        let stage=(max_cells-cells)/2;
-        let curves=model.loops[0].coedges.iter().map(|c|c.pcurve.clone()).collect::<Vec<_>>();
-        let fresh=nurbs_core::trim_region_audit::inspect(&[curves],tolerance_uv,10000,stage,stage)?;
-        cells+=fresh.cells+fresh.domain_cells;
-        if fresh.valid!=Some(true)||fresh.winding[0]!=Some(1) {
-            return Err(unproven("Reoriented actual skin trim loop remains unproven"));
+        let stage = (max_cells - cells) / 2;
+        let curves = model.loops[0]
+            .coedges
+            .iter()
+            .map(|c| c.pcurve.clone())
+            .collect::<Vec<_>>();
+        let fresh =
+            nurbs_core::trim_region_audit::inspect(&[curves], tolerance_uv, 10000, stage, stage)?;
+        cells += fresh.cells + fresh.domain_cells;
+        if fresh.valid != Some(true) || fresh.winding[0] != Some(1) {
+            return Err(unproven(
+                "Reoriented actual skin trim loop remains unproven",
+            ));
         }
     }
     model.validate()?;
@@ -453,7 +437,10 @@ pub fn patch(
             )?;
             cells += r.cells;
             if r.status != curve_surface_agreement::Status::WithinTolerance {
-                return Err(unproven(&format!("Actual saved skin boundary lift is unproven: edge={}, reversed={}, status={:?}, cells={}",c.edge,c.reversed,r.status,r.cells)));
+                return Err(unproven(&format!(
+                    "Actual saved skin boundary lift is unproven: edge={}, reversed={}, status={:?}, cells={}",
+                    c.edge, c.reversed, r.status, r.cells
+                )));
             }
         }
     }

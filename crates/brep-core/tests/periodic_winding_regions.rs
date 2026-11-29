@@ -282,9 +282,9 @@ fn approximate_periodic_regions_refuse_stale_source_and_incomplete_isotopy() {
             admission_work: 30000,
         },
     )
-        .unwrap()
-        .partition
-        .unwrap();
+    .unwrap()
+    .partition
+    .unwrap();
     let mut bad = p.clone();
     bad.pieces[0].translation[0] += 0.125;
     assert!(
@@ -336,9 +336,9 @@ fn coherent_copies_reach_owned_candidate_profiles_without_duplicate_geometry() {
             admission_work: 30000,
         },
     )
-        .unwrap()
-        .partition
-        .unwrap();
+    .unwrap()
+    .partition
+    .unwrap();
     let mut source = [c.clone(), c.clone(), c];
     let mut parts = [p.clone(), p.clone(), p];
     for w in &mut source[1].weights {
@@ -446,9 +446,9 @@ fn reverse_coherent_seam_paths_produce_an_empty_owned_uv_region() {
             admission_work: 30000,
         },
     )
-        .unwrap()
-        .partition
-        .unwrap();
+    .unwrap()
+    .partition
+    .unwrap();
     let rp = periodic::Report {
         candidate_hulls_contained: p.candidate_hulls_contained,
         pieces: p

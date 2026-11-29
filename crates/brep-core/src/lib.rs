@@ -12,6 +12,7 @@ pub mod intersection;
 pub mod minkowski;
 pub mod model;
 pub mod parts;
+pub mod practical_diagnostics;
 pub mod profile;
 pub mod source_body;
 pub mod sweep_offset;
@@ -24,175 +25,173 @@ pub use brep_topology::{MAX_COEDGES, MAX_ENTITIES, MAX_FACES};
 use nurbs_core::{Error, Result, curve::Curve, surface::Surface};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub use crate::features::aag;
-pub use crate::features::aag_features;
-pub use crate::features::aag_fillets;
 pub use crate::body_analysis::analysis;
-pub use crate::parts::analytic;
 pub use crate::boolean::analytic_boolean;
-pub use crate::features::analytic_features;
-pub use nurbs_intersect::analytic_ss;
-/// Section-authored geometric blades.
-pub use crate::parts::blade;
-pub use crate::model::boolean_robustness;
-use crate::model::boolean_support;
 use crate::boolean::box_sphere_boolean;
-pub use crate::parts::circular_blend;
-pub use crate::features::direct_edit;
-pub use crate::features::edge_tangency;
-#[doc(hidden)]
-pub use crate::model::face_senses;
-pub use crate::features::feature_family;
-pub use crate::features::feature_graph;
-pub use crate::features::feature_history;
-pub use crate::features::feature_ops;
-pub use crate::parts::gear;
-pub use crate::features::history_snapshots;
+pub use crate::boolean::close_topology;
+pub use crate::boolean::corner_close;
 use crate::boolean::imprint_assembly;
-pub use crate::features::journal;
-pub use crate::model::keypoints;
-pub use crate::boolean::same_surface_uv_boolean;
+pub use crate::boolean::network_boolean;
 pub use crate::boolean::retained_uv_boolean;
 use crate::boolean::retained_uv_rim;
+pub use crate::boolean::same_surface_uv_boolean;
+pub use crate::boolean::sheet_boolean;
 use crate::boolean::sphere_mate;
 pub use crate::boolean::tolerant_boolean;
-pub use crate::boolean::network_boolean;
-pub use crate::parts::worm;
-pub use gear::{GearGeometry, GearSpec, gear, gear_with_report};
-use crate::model::body_edit;
 pub use crate::contact::boundary_agreement;
 pub use crate::contact::boundary_certificate;
 pub use crate::contact::boundary_embedding;
 pub use crate::contact::boundary_hull_contact;
-pub use crate::boolean::close_topology;
 pub use crate::contact::contact_bind;
 pub use crate::contact::contact_end;
 pub use crate::contact::contact_graft;
 pub use crate::contact::contact_trim;
-pub use crate::boolean::corner_close;
+pub use crate::features::aag;
+pub use crate::features::aag_features;
+pub use crate::features::aag_fillets;
+pub use crate::features::analytic_features;
+pub use crate::features::direct_edit;
+pub use crate::features::edge_tangency;
+pub use crate::features::feature_family;
+pub use crate::features::feature_graph;
+pub use crate::features::feature_history;
+pub use crate::features::feature_ops;
+pub use crate::features::history_snapshots;
+pub use crate::features::journal;
+use crate::model::body_edit;
+pub use crate::model::boolean_robustness;
+use crate::model::boolean_support;
+#[doc(hidden)]
+pub use crate::model::face_senses;
+pub use crate::model::keypoints;
+pub use crate::parts::analytic;
+/// Section-authored geometric blades.
+pub use crate::parts::blade;
+pub use crate::parts::circular_blend;
+pub use crate::parts::gear;
+pub use crate::parts::worm;
+pub use gear::{GearGeometry, GearSpec, gear, gear_with_report};
+pub use nurbs_intersect::analytic_ss;
 /// `nurbs-intersect` owns coverage verification; the lifted arrangement check lives in
 /// `uv_coverage` because it needs kernel arrangements.
 pub mod coverage_verifier {
     pub use crate::uv_coverage::verify_lifted_uv_arrangement_coverage;
     pub use nurbs_intersect::coverage_verifier::*;
 }
+pub use crate::body_analysis::face_curvature;
 use crate::boolean::coaxial_revolution_boolean;
-use crate::boolean::revolution_section;
 use crate::boolean::cone_sphere_boolean;
 use crate::boolean::cylinder_sphere_boolean;
+pub use crate::boolean::face_cut;
+pub use crate::boolean::imprint_pipeline;
+pub use crate::boolean::operations;
+use crate::boolean::revolution_section;
 use crate::boolean::torus_sphere_boolean;
-pub use crate::features::edge_partition;
 pub use crate::contact::face_contact;
 pub use crate::contact::face_contacts;
-pub use crate::intersection::face_crossings;
-pub use crate::body_analysis::face_curvature;
-pub use crate::boolean::face_cut;
-pub use crate::model::face_domain;
-pub use crate::model::face_injectivity;
-pub use crate::features::face_replacement;
-pub use crate::model::face_window;
 pub use crate::contact::fillet_contact;
 pub use crate::contact::fillet_radius;
-pub use crate::boolean::imprint_pipeline;
+pub use crate::features::edge_partition;
+pub use crate::features::face_replacement;
+use crate::features::operation_tolerance;
+pub use crate::features::region_replacement;
+pub use crate::intersection::face_crossings;
 pub use crate::intersection::intersections;
 pub use crate::intersection::nurbs_ss_g6;
 pub use crate::intersection::nurbs_ss_general;
-use crate::features::operation_tolerance;
-pub use crate::boolean::operations;
-pub use crate::sweep_offset::radius_transition_body;
-pub use crate::features::region_replacement;
 pub use crate::intersection::ss_face_membership;
 pub use crate::intersection::ss_trimmed_face;
+pub use crate::model::face_domain;
+pub use crate::model::face_injectivity;
+pub use crate::model::face_window;
+pub use crate::sweep_offset::radius_transition_body;
 pub use crate::sweep_offset::sweep_boundary_owned;
 #[cfg(test)]
 mod sweep_boundary_owned_tests;
-/// Authored trimmed patch networks with continuous admission audits.
-pub use crate::source_body::trimmed_shell;
-pub use crate::contact::watertight;
-pub use operation_tolerance::{
-    ModelToleranceHandoff, admit_operation_input, enforce_model_tolerance_handoff,
-};
-pub use crate::minkowski::affine_lattice;
-pub use crate::profile::bezier_profile;
-pub use crate::contact::boundary_contact_tube;
-pub use crate::model::closed_solid;
 #[cfg(feature = "codec")]
 pub use crate::body_analysis::defects;
+pub use crate::contact::boundary_contact_tube;
+pub use crate::contact::watertight;
 #[cfg(feature = "codec")]
 pub use crate::features::healing;
 #[cfg(feature = "codec")]
 pub use crate::features::healing_report;
 #[cfg(feature = "codec")]
 pub use crate::features::import_policy;
+pub use crate::minkowski::affine_lattice;
+pub use crate::model::closed_solid;
 pub use crate::parts::freeform_cuboid;
+pub use crate::profile::bezier_profile;
 pub use crate::source_body::source_exchange_plan;
+/// Authored trimmed patch networks with continuous admission audits.
+pub use crate::source_body::trimmed_shell;
+pub use operation_tolerance::{
+    ModelToleranceHandoff, admit_operation_input, enforce_model_tolerance_handoff,
+};
 #[cfg(all(test, feature = "codec"))]
 mod exchange_fixtures;
-pub use freeform_cuboid::{freeform_cuboid_solid, freeform_cuboid_with_bump_face};
-pub use crate::source_body::material_chord;
-pub use crate::source_body::material_segment;
-pub use crate::source_body::material_wall;
-pub use crate::source_body::material_wall_coverage;
-pub use crate::minkowski::minkowski3d;
-pub use crate::model::mixed_root_model;
-pub use crate::features::pcurve_repair;
-pub use crate::profile::planar_trim;
-pub use nurbs_intersect::predicate_evidence;
-pub use crate::profile::prism;
-pub use crate::profile::prism_frame;
-pub use crate::profile::profile_certificate;
-use crate::boolean::profile_imprint;
-#[cfg(feature = "codec")]
-pub use crate::intersection::profile_intersections;
-pub use crate::profile::profile_region;
-pub use crate::model::ray_parity;
-pub use crate::model::root_model;
-pub use crate::features::rounded_patch_network;
-pub use crate::intersection::self_intersection;
-pub use crate::contact::shared_boundary;
 pub use crate::body_analysis::shell_distance;
 pub use crate::body_analysis::shell_nesting;
 pub use crate::body_analysis::shell_orientation;
 pub use crate::body_analysis::shell_relation;
 pub use crate::body_analysis::shell_thickness;
-pub use crate::parts::sketch;
 pub use crate::body_analysis::solid_audit;
 pub use crate::body_analysis::solid_distance;
-pub use crate::source_body::source_implicit_body;
+pub use crate::body_analysis::volume_validity;
+use crate::boolean::profile_imprint;
 use crate::boolean::sphere_boolean;
-use crate::profile::stepped_prism;
-pub use crate::sweep_offset::sweep_affine_boundary;
+pub use crate::boolean::trim_sew;
+pub use crate::boolean::uv_arrangement;
+pub use crate::boolean::uv_coverage;
+use crate::boolean::uv_regions;
+pub use crate::contact::shared_boundary;
 pub use crate::contact::sweep_cap_contacts;
+pub use crate::contact::sweep_smoothness;
+pub use crate::contact::trimmed_vertex_contact;
+pub use crate::features::pcurve_repair;
+pub use crate::features::rounded_patch_network;
+#[cfg(feature = "codec")]
+pub use crate::features::tolerance_unify;
+pub use crate::features::transactions;
+pub use crate::features::{operation_contracts, tolerance_hierarchy};
+#[cfg(feature = "codec")]
+pub use crate::intersection::profile_intersections;
+pub use crate::intersection::self_intersection;
+pub use crate::minkowski::minkowski3d;
+pub use crate::model::mixed_root_model;
+pub use crate::model::ray_parity;
+pub use crate::model::root_model;
+pub use crate::model::transform;
+use crate::model::transform_plane_charts;
+pub use crate::parts::sketch;
+pub use crate::profile::planar_trim;
+pub use crate::profile::prism;
+pub use crate::profile::prism_frame;
+pub use crate::profile::profile_certificate;
+pub use crate::profile::profile_region;
+use crate::profile::stepped_prism;
+pub use crate::source_body::material_chord;
+pub use crate::source_body::material_segment;
+pub use crate::source_body::material_wall;
+pub use crate::source_body::material_wall_coverage;
+pub use crate::source_body::source_implicit_body;
+pub use crate::source_body::trimmed_edge_contact;
+pub use crate::source_body::wall_clearance;
+pub use crate::source_body::wall_opposition;
+pub use crate::sweep_offset::sweep_affine_boundary;
 pub use crate::sweep_offset::sweep_miter_layout;
 pub use crate::sweep_offset::sweep_miter_owned;
 pub use crate::sweep_offset::sweep_retained_caps;
 pub use crate::sweep_offset::sweep_retained_charts;
 pub use crate::sweep_offset::sweep_retained_decomposition;
 pub use crate::sweep_offset::sweep_retained_walls;
-pub use crate::contact::sweep_smoothness;
 pub use crate::sweep_offset::sweep_station_reconstruction;
-#[cfg(feature = "codec")]
-pub use crate::features::tolerance_unify;
-pub use crate::features::{operation_contracts, tolerance_hierarchy};
-pub use crate::features::transactions;
-pub use crate::model::transform;
-use crate::model::transform_plane_charts;
-pub use crate::boolean::trim_sew;
-pub use crate::source_body::trimmed_edge_contact;
-pub use crate::contact::trimmed_vertex_contact;
-pub use crate::boolean::uv_arrangement;
-pub use crate::boolean::uv_coverage;
-use crate::boolean::uv_regions;
-pub use crate::body_analysis::volume_validity;
-pub use crate::source_body::wall_clearance;
-pub use crate::source_body::wall_opposition;
 pub use analytic::{
     AffinePose, AffineStationLimits, AffineStationWalls, FiberedBody, FiberedBodyAttempt,
     FiberedBodyLimits, FiberedBodyReport, FiberedSource, LoftCap, SmoothStationWalls,
-    affine_station_walls, capped_loft_surfaces,
-    capped_loft_with_caps, capped_loft_with_caps_checked,
-    construct_fibered_body, cylinder, frustum, natural_section_loft, periodic_section_loft,
-    progressive_affine_profile_body, progressive_authored_profile_body,
+    affine_station_walls, capped_loft_surfaces, capped_loft_with_caps,
+    capped_loft_with_caps_checked, construct_fibered_body, cylinder, frustum, natural_section_loft,
+    periodic_section_loft, progressive_affine_profile_body, progressive_authored_profile_body,
     progressive_guided_profile_body, progressive_profile_body, rational_section_loft, revolve,
     revolve_angle, revolve_region, revolve_region_angle, revolve_wire, revolve_wire_angle,
     ruled_loft, section_loft_surfaces, smooth_station_walls, sphere, torus, tube,
@@ -218,7 +217,10 @@ pub use close_topology::{
     ComplexInterchangeCertificate, ComplexPart, CorrespondenceKind, EdgeRadialRing, EdgeUseRef,
     ExactParameterPartition, FaceRef, LocalCorrespondence, MixedDimensionalBrep, SharedFace,
     TOLERANT_COMPLEX_HEAL_CAPABILITY, TopologyComplexCertificate, VertexFan, VertexUseRef,
-    certify_complex_heal, complex_relation_id, };
+    certify_complex_heal, complex_relation_id,
+};
+pub use freeform_cuboid::{freeform_cuboid_solid, freeform_cuboid_with_bump_face};
+pub use nurbs_intersect::predicate_evidence;
 pub use nurbs_ss_g6::{
     BranchCompletenessCertificate, BranchComponent, BranchGraph, BranchOrientation,
     CertifiedBranchFragment, ContainedGraphBooleanCertificate, CurvedGraphBooleanCertificate,
@@ -295,8 +297,8 @@ impl std::ops::DerefMut for Model {
         &mut self.0
     }
 }
-use crate::model::model_report;
 use crate::body_analysis::model_validation;
+use crate::model::model_report;
 pub use model_report::Report;
 pub(crate) use model_validation::validate_pole_boundary;
 
@@ -491,7 +493,6 @@ pub use crate::source_body::source_root_refinement;
 pub use crate::source_body::source_exchange_endpoints;
 
 pub use crate::source_body::source_exchange_trims;
-
 
 pub use crate::source_body::source_support_shell;
 

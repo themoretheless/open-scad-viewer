@@ -166,27 +166,39 @@ fn nonlinear_original_uv_section_qualifies_without_sampled_polyline() {
     );
     // The original saved chart may be ruled in U rather than V.
     let transpose = |s: &Surface| Surface {
-        degree_u: s.degree_v, degree_v: s.degree_u,
-        knots_u: s.knots_v.clone(), knots_v: s.knots_u.clone(),
-        control_points: (0..s.control_points[0].len()).map(|j|
-            s.control_points.iter().map(|row| row[j].clone()).collect()).collect(),
-        weights: (0..s.weights[0].len()).map(|j|
-            s.weights.iter().map(|row| row[j]).collect()).collect(),
-        periodic_u: false, periodic_v: false,
+        degree_u: s.degree_v,
+        degree_v: s.degree_u,
+        knots_u: s.knots_v.clone(),
+        knots_v: s.knots_u.clone(),
+        control_points: (0..s.control_points[0].len())
+            .map(|j| s.control_points.iter().map(|row| row[j].clone()).collect())
+            .collect(),
+        weights: (0..s.weights[0].len())
+            .map(|j| s.weights.iter().map(|row| row[j]).collect())
+            .collect(),
+        periodic_u: false,
+        periodic_v: false,
     };
     let transposed = transpose(&reparameterized);
     let original = transposed.clone();
-    let both = face_cut::generate_ruled_plane_cut(
-        [&transposed, &plane], None, 1e-7, 100000).unwrap();
-    assert!(both.agreements.iter().all(|p| p.status == Status::WithinTolerance));
+    let both =
+        face_cut::generate_ruled_plane_cut([&transposed, &plane], None, 1e-7, 100000).unwrap();
+    assert!(
+        both.agreements
+            .iter()
+            .all(|p| p.status == Status::WithinTolerance)
+    );
     for t in [2., 2.26, 3., 3.62, 4.] {
-        let at = |c: &nurbs_core::curve::Curve| { let d = c.domain(); d[0]+(d[1]-d[0])*(t-2.)/2. };
+        let at = |c: &nurbs_core::curve::Curve| {
+            let d = c.domain();
+            d[0] + (d[1] - d[0]) * (t - 2.) / 2.
+        };
         let a = reparam.curve.evaluate(at(&reparam.curve)).unwrap().point;
         let b = both.curve.evaluate(at(&both.curve)).unwrap().point;
-        assert!(a.iter().zip(&b).all(|(a,b)| (a-b).abs()<1e-10));
+        assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 1e-10));
         let uv = both.pcurves[0].evaluate(t).unwrap().point;
         let actual = transposed.evaluate(uv[0], uv[1]).unwrap().point;
-        assert!(actual.iter().zip(&b).all(|(a,b)| (a-b).abs()<1e-10));
+        assert!(actual.iter().zip(&b).all(|(a, b)| (a - b).abs() < 1e-10));
     }
     // Clip in the ORIGINAL transposed chart and bind actual world endpoints.
     let clipped_ends = [2.5, 3.5].map(|t| {
@@ -195,11 +207,26 @@ fn nonlinear_original_uv_section_qualifies_without_sampled_polyline() {
     });
     let world_ends = [2.5, 3.5].map(|t| {
         let d = both.curve.domain();
-        let p = both.curve.evaluate(d[0]+(d[1]-d[0])*(t-2.)/2.).unwrap().point; [p[0], p[1], p[2]]
+        let p = both
+            .curve
+            .evaluate(d[0] + (d[1] - d[0]) * (t - 2.) / 2.)
+            .unwrap()
+            .point;
+        [p[0], p[1], p[2]]
     });
     let clip = face_cut::generate_ruled_plane_cut_between(
-        [&transposed, &plane], clipped_ends, world_ends, 1e-7, 100000).unwrap();
-    assert!(clip.agreements.iter().all(|p| p.status == Status::WithinTolerance));
+        [&transposed, &plane],
+        clipped_ends,
+        world_ends,
+        1e-7,
+        100000,
+    )
+    .unwrap();
+    assert!(
+        clip.agreements
+            .iter()
+            .all(|p| p.status == Status::WithinTolerance)
+    );
     assert_eq!(clip.pcurves[0].domain(), [2.5, 3.5]);
     assert_eq!(transposed, original);
     let cubic = Surface {

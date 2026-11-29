@@ -95,14 +95,20 @@ pub fn source(u: [f64; 2], v: [f64; 2]) -> Model {
     if u == [3., 5.] {
         for contour in [hole, patch] {
             for coedge in &mut s.0.loops[contour].coedges {
-                let lifts = [0, 1].map(|end| [
-                    (coedge.pcurve.control_points[end][0] / 4.).floor() as i32, 0,
-                ]);
-                *coedge = coedge.clone().with_trim(brep_topology::CoedgeTrim {
-                    curve_parameter: s.0.edges[coedge.edge].curve.domain(),
-                    pcurve_parameter: coedge.pcurve.domain(),
-                    periodic_lift: lifts,
-                }).unwrap();
+                let lifts = [0, 1].map(|end| {
+                    [
+                        (coedge.pcurve.control_points[end][0] / 4.).floor() as i32,
+                        0,
+                    ]
+                });
+                *coedge = coedge
+                    .clone()
+                    .with_trim(brep_topology::CoedgeTrim {
+                        curve_parameter: s.0.edges[coedge.edge].curve.domain(),
+                        pcurve_parameter: coedge.pcurve.domain(),
+                        periodic_lift: lifts,
+                    })
+                    .unwrap();
             }
         }
     }

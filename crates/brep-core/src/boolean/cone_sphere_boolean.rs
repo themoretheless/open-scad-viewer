@@ -477,7 +477,10 @@ mod tests {
         let far = placed_sphere(1., [0., 0., 30.]);
         assert_eq!(boolean(&c, &far, "union").unwrap().unwrap().bodies.len(), 2);
         let beside = placed_sphere(1., [9., 0., 5.]);
-        assert_eq!(boolean(&c, &beside, "union").unwrap().unwrap().bodies.len(), 2);
+        assert_eq!(
+            boolean(&c, &beside, "union").unwrap().unwrap().bodies.len(),
+            2
+        );
     }
 
     #[test]

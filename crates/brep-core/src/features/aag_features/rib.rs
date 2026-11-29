@@ -25,7 +25,11 @@ fn rib_error(message: impl Into<String>) -> Error {
 fn bbox_diagonal(model: &Model) -> f64 {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
-    for point in model.faces.iter().flat_map(|face| face.surface.control_points.iter().flatten()) {
+    for point in model
+        .faces
+        .iter()
+        .flat_map(|face| face.surface.control_points.iter().flatten())
+    {
         for axis in 0..3.min(point.len()) {
             lo[axis] = lo[axis].min(point[axis]);
             hi[axis] = hi[axis].max(point[axis]);
@@ -38,7 +42,9 @@ fn bounds(model: &Model, face: usize) -> Result<Option<([f64; 3], [f64; 3])>> {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
     let mut count = 0;
-    for wire in std::iter::once(model.faces[face].outer).chain(model.faces[face].holes.iter().copied()) {
+    for wire in
+        std::iter::once(model.faces[face].outer).chain(model.faces[face].holes.iter().copied())
+    {
         for vertex in crate::operations::loop_vertices(model, wire)? {
             let point = model.vertices[vertex].point;
             count += 1;
@@ -66,7 +72,9 @@ pub fn find_ribs(model: &Model, graph: &Aag, budget: &Budget) -> Result<Vec<RibF
         return Err(rib_error("AAG node count does not match model faces"));
     }
     if !graph.stale_face_attrs(model).is_empty() {
-        return Err(rib_error("AAG face attributes missing or stale; run attach_face_attrs first"));
+        return Err(rib_error(
+            "AAG face attributes missing or stale; run attach_face_attrs first",
+        ));
     }
     let mut guard = budget.guard("aag-find-ribs");
     guard.check()?;
@@ -105,13 +113,22 @@ pub fn find_ribs(model: &Model, graph: &Aag, budget: &Budget) -> Result<Vec<RibF
             if dot(na, nb) >= -1. + AXIS_DOT_TOLERANCE {
                 continue;
             }
-            let area_a = graph.nodes[a].attrs.as_ref().expect("fresh attrs checked").area;
-            let area_b = graph.nodes[b].attrs.as_ref().expect("fresh attrs checked").area;
+            let area_a = graph.nodes[a]
+                .attrs
+                .as_ref()
+                .expect("fresh attrs checked")
+                .area;
+            let area_b = graph.nodes[b]
+                .attrs
+                .as_ref()
+                .expect("fresh attrs checked")
+                .area;
             let samples = face_samples(model, a, &mut guard)?;
             let mut distance = 0.;
             let mut used = 0;
             for point in samples {
-                let projected = crate::aag_features::sub(point, crate_scale(nb, dot(nb, point) - ob));
+                let projected =
+                    crate::aag_features::sub(point, crate_scale(nb, dot(nb, point) - ob));
                 if !in_bounds(projected, bb, tolerance) {
                     continue;
                 }
@@ -131,10 +148,16 @@ pub fn find_ribs(model: &Model, graph: &Aag, budget: &Budget) -> Result<Vec<RibF
             // Also require the reverse medial projection, preventing one large
             // plane with only a small overlapping strip from becoming a rib.
             let reverse = face_samples(model, b, &mut guard)?;
-            if reverse.iter().filter(|&&point| {
-                let projected = crate::aag_features::sub(point, crate_scale(na, dot(na, point) - oa));
-                in_bounds(projected, ba, tolerance)
-            }).count() < 4 {
+            if reverse
+                .iter()
+                .filter(|&&point| {
+                    let projected =
+                        crate::aag_features::sub(point, crate_scale(na, dot(na, point) - oa));
+                    in_bounds(projected, ba, tolerance)
+                })
+                .count()
+                < 4
+            {
                 continue;
             }
             let pair = [a.min(b), a.max(b)];
@@ -144,9 +167,18 @@ pub fn find_ribs(model: &Model, graph: &Aag, budget: &Budget) -> Result<Vec<RibF
                 if edge.class != DihedralClass::Concave || edge.uses.len() != 2 {
                     continue;
                 }
-                let inside = edge.uses.iter().filter(|usage| pair.contains(&usage.face)).count();
+                let inside = edge
+                    .uses
+                    .iter()
+                    .filter(|usage| pair.contains(&usage.face))
+                    .count();
                 if inside == 1 {
-                    supports.extend(edge.uses.iter().filter(|usage| !pair.contains(&usage.face)).map(|usage| usage.face));
+                    supports.extend(
+                        edge.uses
+                            .iter()
+                            .filter(|usage| !pair.contains(&usage.face))
+                            .map(|usage| usage.face),
+                    );
                 }
             }
             // Two independent support contacts are the rib signature. A plain
@@ -192,17 +224,30 @@ mod tests {
         let body = crate::boolean(&body, &rib, "union").unwrap();
         let ribs = find_ribs(&body, &graph(&body), &budget()).unwrap();
         assert!(!ribs.is_empty(), "no rib recognized");
-        assert!(ribs.iter().any(|rib| (rib.thickness - 2.).abs() < 1e-6), "{ribs:?}");
+        assert!(
+            ribs.iter().any(|rib| (rib.thickness - 2.).abs() < 1e-6),
+            "{ribs:?}"
+        );
         assert!(ribs.iter().all(|rib| rib.support_faces.len() >= 2));
     }
 
     #[test]
     fn rib_rejects_block_walls_and_stale_or_exhausted_input() {
         let block = crate::cuboid([0.; 3], [10., 10., 10.]).unwrap();
-        assert!(find_ribs(&block, &graph(&block), &budget()).unwrap().is_empty());
+        assert!(
+            find_ribs(&block, &graph(&block), &budget())
+                .unwrap()
+                .is_empty()
+        );
         let plain = Aag::build(&block, &budget()).unwrap();
-        assert_eq!(find_ribs(&block, &plain, &budget()).unwrap_err().code, "BREP_AAG_RIB_INPUT");
+        assert_eq!(
+            find_ribs(&block, &plain, &budget()).unwrap_err().code,
+            "BREP_AAG_RIB_INPUT"
+        );
         let tiny = Budget::new(1, 8, 60_000).unwrap();
-        assert_eq!(find_ribs(&block, &graph(&block), &tiny).unwrap_err().code, "NURBS_RESOURCE_LIMIT");
+        assert_eq!(
+            find_ribs(&block, &graph(&block), &tiny).unwrap_err().code,
+            "NURBS_RESOURCE_LIMIT"
+        );
     }
 }

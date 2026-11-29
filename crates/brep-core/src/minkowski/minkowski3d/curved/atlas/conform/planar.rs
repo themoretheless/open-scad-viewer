@@ -112,9 +112,11 @@ mod tests {
         let coarse = &patches[2];
         let edge = bernstein::edges(&coarse.h)[0].clone();
         let target = [half, Q::zero(), Q::zero()];
-        assert!(nonlinear_cancel::parameter(&edge, &target, &mut work)
-            .unwrap()
-            .is_none());
+        assert!(
+            nonlinear_cancel::parameter(&edge, &target, &mut work)
+                .unwrap()
+                .is_none()
+        );
         assert!(canonical(coarse, &mut work).unwrap().is_some());
         let mut curved = coarse.clone();
         curved.h[1][0][1] += Q::new(1.into(), 16.into());

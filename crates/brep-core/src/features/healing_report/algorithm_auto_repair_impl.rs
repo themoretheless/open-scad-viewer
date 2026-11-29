@@ -163,7 +163,7 @@ pub fn auto_repair_impl(
                         unresolved_defects: vec![refusal.clone()],
                         refusal_reasons: vec![refusal],
                         tolerance_unification: None,
-        stages: Vec::new(),
+                        stages: Vec::new(),
                     },
                 };
             }

@@ -199,18 +199,26 @@ fn crate_scale(a: [f64; 3], s: f64) -> [f64; 3] {
 fn face_parameters(model: &Model, face: usize, u: f64, v: f64) -> [f64; 2] {
     let s = &model.faces[face].surface;
     let map = |t: f64, a: f64, b: f64| {
-        if t == 0. { a } else if t == 1. { b } else { (1. - t) * a + t * b }
+        if t == 0. {
+            a
+        } else if t == 1. {
+            b
+        } else {
+            (1. - t) * a + t * b
+        }
     };
-    [map(u, s.knots_u[s.degree_u], s.knots_u[s.control_points.len()]),
-     map(v, s.knots_v[s.degree_v], s.knots_v[s.control_points[0].len()])]
+    [
+        map(u, s.knots_u[s.degree_u], s.knots_u[s.control_points.len()]),
+        map(
+            v,
+            s.knots_v[s.degree_v],
+            s.knots_v[s.control_points[0].len()],
+        ),
+    ]
 }
 
 /// Sample points of one face on its surface grid (budget-charged).
-fn face_samples(
-    model: &Model,
-    face: usize,
-    guard: &mut BudgetGuard,
-) -> Result<Vec<[f64; 3]>> {
+fn face_samples(model: &Model, face: usize, guard: &mut BudgetGuard) -> Result<Vec<[f64; 3]>> {
     let sampler = SurfaceRefSampler::new(&model.faces[face].surface)?;
     let n = HOLE_SAMPLE_GRID;
     let mut points = Vec::with_capacity(n * n);
@@ -275,11 +283,7 @@ fn angular_span(points: &[[f64; 3]], axis: &Axis) -> f64 {
 }
 
 /// Neighbor faces of `face` across its edges of the requested classes.
-fn neighbors_via(
-    graph: &Aag,
-    face: usize,
-    accept: impl Fn(DihedralClass) -> bool,
-) -> Vec<usize> {
+fn neighbors_via(graph: &Aag, face: usize, accept: impl Fn(DihedralClass) -> bool) -> Vec<usize> {
     let mut out: Vec<usize> = graph.nodes[face]
         .edges
         .iter()
@@ -352,7 +356,9 @@ fn step_kind(fa: &FaceAttrs, axis: &Axis, radius: f64, linear_tol: f64) -> Optio
         }
         SurfaceClass::Cylinder
             if fa.axis.is_some_and(|a| coaxial(&a, axis, linear_tol))
-                && fa.radius.is_some_and(|r| r > radius * (1. + RADIUS_REL_TOLERANCE)) =>
+                && fa
+                    .radius
+                    .is_some_and(|r| r > radius * (1. + RADIUS_REL_TOLERANCE)) =>
         {
             Some(HoleEntry::Counterbore)
         }

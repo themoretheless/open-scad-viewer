@@ -27,9 +27,9 @@ pub(super) fn arc(radius: f64, z: f64, quadrant: usize) -> Curve {
 // Rational t -> ((1-t*t)/(1+t*t), 2*t/(1+t*t)). Unlike the
 // symmetric sqrt(1/2) weight, these binary coefficients satisfy the circle
 // identity exactly. Sphere trims and their equator edges share this traversal.
-pub(super) fn rational_quarter_arc(radius:f64,z:f64,quadrant:usize)->Curve{
-    let mut curve=arc(radius,z,quadrant);
-    curve.weights=vec![1.,1.,2.];
+pub(super) fn rational_quarter_arc(radius: f64, z: f64, quadrant: usize) -> Curve {
+    let mut curve = arc(radius, z, quadrant);
+    curve.weights = vec![1., 1., 2.];
     curve
 }
 pub(super) fn arc_span(radius: f64, z: f64, start: f64, end: f64) -> Curve {
@@ -121,18 +121,20 @@ impl Builder {
             });
             id
         });
-        Coedge::new(
-            edge,
-            a > b,
-            pcurve,
-        )
+        Coedge::new(edge, a > b, pcurve)
     }
     pub(super) fn wire(&mut self, coedges: Vec<Coedge>) -> usize {
         let id = self.model.loops.len();
         self.model.loops.push(Loop { coedges });
         id
     }
-    pub(super) fn face(&mut self, surface: Surface, outer: usize, holes: Vec<usize>, reverse: bool) {
+    pub(super) fn face(
+        &mut self,
+        surface: Surface,
+        outer: usize,
+        holes: Vec<usize>,
+        reverse: bool,
+    ) {
         let face = self.model.faces.len();
         self.model.faces.push(Face {
             surface,
@@ -195,7 +197,12 @@ impl Builder {
             );
         }
     }
-    pub(super) fn rectangular_patch(&mut self, surface: Surface, corners: [usize; 4], curves: [Curve; 4]) {
+    pub(super) fn rectangular_patch(
+        &mut self,
+        surface: Surface,
+        corners: [usize; 4],
+        curves: [Curve; 4],
+    ) {
         let uv = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
         let coedges = curves
             .into_iter()

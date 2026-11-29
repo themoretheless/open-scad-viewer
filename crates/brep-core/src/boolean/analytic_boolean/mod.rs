@@ -10,15 +10,15 @@ use crate::analytic_ss::{
     plane_cylinder, torus_torus,
 };
 use crate::box_sphere_boolean;
-use crate::coverage_verifier::verify_complete_report;
 use crate::coaxial_revolution_boolean;
 use crate::cone_sphere_boolean;
+use crate::coverage_verifier::verify_complete_report;
 use crate::cylinder_sphere_boolean;
-use crate::torus_sphere_boolean;
 use crate::imprint_pipeline::{self, SpatialRelation};
 use crate::intersections::{Coverage, Options, Plane, Report};
 use crate::solid_audit::audit_solid;
 use crate::sphere_boolean;
+use crate::torus_sphere_boolean;
 use crate::trim_sew::{
     CellLabel, ChartEvent, ChartKind, ClassificationCertificate, SewCertificate,
     classify_chart_events, classify_face_outer_loop, classify_imprint_circle_events,

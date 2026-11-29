@@ -213,10 +213,12 @@ mod tests {
         let result = charts(&s, uv, &mut Work::default()).unwrap();
         assert_eq!(result.len(), 3);
         let point = sb::at(&s, &[Q::new(1.into(), 2.into()), Q::zero()]).unwrap();
-        assert!(result
-            .iter()
-            .flat_map(bernstein::corners)
-            .any(|p| p == point));
+        assert!(
+            result
+                .iter()
+                .flat_map(bernstein::corners)
+                .any(|p| p == point)
+        );
     }
     #[test]
     fn curved_boundary_crosses_a_knot_without_becoming_a_chord() {
@@ -246,10 +248,12 @@ mod tests {
             &[Q::new(1.into(), 2.into()), Q::new(1.into(), 16.into())],
         )
         .unwrap();
-        assert!(result
-            .iter()
-            .flat_map(bernstein::corners)
-            .any(|p| p == expected));
+        assert!(
+            result
+                .iter()
+                .flat_map(bernstein::corners)
+                .any(|p| p == expected)
+        );
         // Make x nonlinear too: a general algebraic pullback still refuses.
         let mut bad = uv;
         bad[1][0][0] += Q::new(1.into(), 32.into());

@@ -19,9 +19,7 @@ const MAX_PARTS: usize = 64;
 const MAX_RELATIONS: usize = 4096;
 const MAX_RADIAL_USES: usize = 16;
 
-pub use interchange::{
-    decode_complex, encode_complex, interchange_certificate,
-};
+pub use interchange::{decode_complex, encode_complex, interchange_certificate};
 
 mod interchange;
 

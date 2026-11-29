@@ -169,9 +169,11 @@ fn main() {
                     assert_eq!(source.control_points.len(), p + 1);
                     assert_eq!(source.knots_u.len(), 2 * (p + 1));
                     assert!(source.knots_u[..=p].iter().all(|x| *x == source.knots_u[0]));
-                    assert!(source.knots_u[p + 1..]
-                        .iter()
-                        .all(|x| *x == source.knots_u[p + 1]));
+                    assert!(
+                        source.knots_u[p + 1..]
+                            .iter()
+                            .all(|x| *x == source.knots_u[p + 1])
+                    );
                     assert!(source.knots_u[0] < source.knots_u[p + 1]);
                 }
                 for u in 0..blend.control_points.len() {

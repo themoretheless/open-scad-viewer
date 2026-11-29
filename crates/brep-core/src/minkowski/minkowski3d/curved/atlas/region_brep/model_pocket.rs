@@ -493,18 +493,21 @@ mod tests;
 
 mod ordinary;
 pub use ordinary::{
-    certify_pocket_boolean_model, certify_pocket_boolean_model_with_arcs,
-    verify_pocket_boolean_model, BoundaryArcWitness, CertifiedPocketModel, PocketModelCertificate,
+    BoundaryArcWitness, CertifiedPocketModel, PocketModelCertificate, certify_pocket_boolean_model,
+    certify_pocket_boolean_model_with_arcs, verify_pocket_boolean_model,
 };
 
 pub use ordinary::{
+    CertifiedFramedPocketModel, CertifiedPocketModelBatch, FramedPocketModelCertificate,
+    ModelPocketRequest, PocketCoordinateFrame, PocketModelBatchCertificate,
     certify_framed_pocket_boolean_model, certify_model_pocket_batch,
     certify_oriented_pocket_boolean_model, verify_framed_pocket_boolean_model,
-    verify_model_pocket_batch, CertifiedFramedPocketModel, CertifiedPocketModelBatch,
-    FramedPocketModelCertificate, ModelPocketRequest, PocketCoordinateFrame,
-    PocketModelBatchCertificate,
+    verify_model_pocket_batch,
 };
 
 mod box_boolean;
-pub use box_boolean::{CertifiedGraphBoxBoolean, GraphBoxBooleanCertificate, certify_graph_box_boolean, verify_graph_box_boolean};
 pub(crate) use box_boolean::try_graph_box_boolean;
+pub use box_boolean::{
+    CertifiedGraphBoxBoolean, GraphBoxBooleanCertificate, certify_graph_box_boolean,
+    verify_graph_box_boolean,
+};

@@ -4,13 +4,16 @@
 //! carrier knot cell. No sampled polyline or chord is substituted for a curved
 //! boundary. Construction is staged and becomes visible only after structural
 //! and full-interval boundary validation succeeds.
-use crate::boolean_robustness::{classify_boolean_operand, surface_uv_domains, BooleanOperandKind};
+use crate::boolean_robustness::{BooleanOperandKind, classify_boolean_operand, surface_uv_domains};
 use crate::same_surface_uv_boolean::{
-    boolean_same_surface_uv_with_limits,
     SameSurfaceUvBooleanCertificate, SameSurfaceUvLimits, UvBooleanOperation, UvOperand, UvRegion,
+    boolean_same_surface_uv_with_limits,
 };
-use crate::{Coedge, Edge, Face, FaceUse, Loop, Model, Shell, TopoId, TopologyIds, TopologyLineageRecord, Vertex};
-use nurbs_core::{curve::Curve, surface::Surface, Error, Result};
+use crate::{
+    Coedge, Edge, Face, FaceUse, Loop, Model, Shell, TopoId, TopologyIds, TopologyLineageRecord,
+    Vertex,
+};
+use nurbs_core::{Error, Result, curve::Curve, surface::Surface};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -29,9 +32,15 @@ pub struct RetainedUvBoolean {
 }
 
 impl RetainedUvBoolean {
-    pub fn model(&self) -> &Model { &self.model }
-    pub fn certificate(&self) -> &RetainedUvBooleanCertificate { &self.certificate }
-    pub fn into_model(self) -> Model { self.model }
+    pub fn model(&self) -> &Model {
+        &self.model
+    }
+    pub fn certificate(&self) -> &RetainedUvBooleanCertificate {
+        &self.certificate
+    }
+    pub fn into_model(self) -> Model {
+        self.model
+    }
 }
 
 fn refused(message: impl Into<String>) -> Error {
@@ -58,13 +67,18 @@ fn wrapped(surface: &Surface, mut uv: [f64; 2]) -> [f64; 2] {
 
 fn key(uv: [f64; 2], tolerance: f64) -> Result<(i64, i64)> {
     if !tolerance.is_finite() || tolerance <= 0. || uv.iter().any(|v| !v.is_finite()) {
-        return Err(refused("Retained UV key needs finite coordinates and tolerance"));
+        return Err(refused(
+            "Retained UV key needs finite coordinates and tolerance",
+        ));
     }
     let mut out = [0_i64; 2];
     for axis in 0..2 {
         let value = uv[axis] / tolerance;
         if !value.is_finite() || value.abs() > i64::MAX as f64 {
-            return Err(Error::new("BREP_RESOURCE_LIMIT", "Retained UV key range exhausted"));
+            return Err(Error::new(
+                "BREP_RESOURCE_LIMIT",
+                "Retained UV key range exhausted",
+            ));
         }
         out[axis] = value.round() as i64;
     }
@@ -79,12 +93,18 @@ fn binomial(n: usize, k: usize) -> f64 {
 fn compose_segment(patch: &Surface, a: [f64; 2], b: [f64; 2]) -> Result<Curve> {
     let domain = surface_uv_domains(patch);
     let [du, dv] = [patch.degree_u, patch.degree_v];
-    let degree = du.checked_add(dv).ok_or_else(|| Error::new("BREP_RESOURCE_LIMIT", "Composition degree overflow"))?;
+    let degree = du
+        .checked_add(dv)
+        .ok_or_else(|| Error::new("BREP_RESOURCE_LIMIT", "Composition degree overflow"))?;
     if degree > 64 {
-        return Err(Error::new("BREP_RESOURCE_LIMIT", "Retained UV composition exceeds degree 64"));
+        return Err(Error::new(
+            "BREP_RESOURCE_LIMIT",
+            "Retained UV composition exceeds degree 64",
+        ));
     }
     let delta = [b[0] - a[0], b[1] - a[1]];
-    let normalize = |axis: usize, value: f64| (value - domain[axis][0]) / (domain[axis][1] - domain[axis][0]);
+    let normalize =
+        |axis: usize, value: f64| (value - domain[axis][0]) / (domain[axis][1] - domain[axis][0]);
     let endpoint = |axis: usize, t: f64| normalize(axis, a[axis] + delta[axis] * t);
     // Monomial coefficients of alpha^i(1-alpha)^(n-i), where alpha is linear
     // in the common normalized curve parameter.
@@ -96,11 +116,16 @@ fn compose_segment(patch: &Surface, a: [f64; 2], b: [f64; 2]) -> Result<Curve> {
         }
         for q in 0..=(n - i) {
             let sign = if q % 2 == 0 { 1. } else { -1. };
-            beta[q] = binomial(n - i, q) * sign * (1. - lo).powi((n - i - q) as i32) * (hi - lo).powi(q as i32);
+            beta[q] = binomial(n - i, q)
+                * sign
+                * (1. - lo).powi((n - i - q) as i32)
+                * (hi - lo).powi(q as i32);
         }
         let mut out = vec![0.; n + 1];
         for p in 0..=i {
-            for q in 0..=(n - i) { out[p + q] += alpha[p] * beta[q]; }
+            for q in 0..=(n - i) {
+                out[p + q] += alpha[p] * beta[q];
+            }
         }
         out
     };
@@ -113,7 +138,9 @@ fn compose_segment(patch: &Surface, a: [f64; 2], b: [f64; 2]) -> Result<Curve> {
             let pv = factor_polynomial(dv, j, v[0], v[1]);
             let mut product = vec![0.; degree + 1];
             for p in 0..=du {
-                for q in 0..=dv { product[p + q] += pu[p] * pv[q]; }
+                for q in 0..=dv {
+                    product[p + q] += pu[p] * pv[q];
+                }
             }
             // x^p = sum_(k=p..n) C(k,p)/C(n,p) B_k^n(x).
             for (power, coefficient) in product.into_iter().enumerate() {
@@ -121,7 +148,8 @@ fn compose_segment(patch: &Surface, a: [f64; 2], b: [f64; 2]) -> Result<Curve> {
                     let conversion = binomial(k, power) / binomial(degree, power);
                     let w = patch.weights[i][j];
                     for axis in 0..3 {
-                        numerator[k][axis] += coefficient * conversion * w * patch.control_points[i][j][axis];
+                        numerator[k][axis] +=
+                            coefficient * conversion * w * patch.control_points[i][j][axis];
                     }
                     numerator[k][3] += coefficient * conversion * w;
                 }
@@ -133,14 +161,24 @@ fn compose_segment(patch: &Surface, a: [f64; 2], b: [f64; 2]) -> Result<Curve> {
     }
     let weights = numerator.iter().map(|p| p[3]).collect::<Vec<_>>();
     if weights.iter().any(|w| *w <= 0.) {
-        return Err(refused("Rational UV composition has a non-positive pole weight"));
+        return Err(refused(
+            "Rational UV composition has a non-positive pole weight",
+        ));
     }
-    let control_points = numerator.iter().zip(&weights).map(|(p, w)| {
-        vec![p[0] / w, p[1] / w, p[2] / w]
-    }).collect();
+    let control_points = numerator
+        .iter()
+        .zip(&weights)
+        .map(|(p, w)| vec![p[0] / w, p[1] / w, p[2] / w])
+        .collect();
     let mut knots = vec![0.; degree + 1];
     knots.extend(vec![1.; degree + 1]);
-    let curve = Curve { degree, knots, control_points, weights, periodic: false };
+    let curve = Curve {
+        degree,
+        knots,
+        control_points,
+        weights,
+        periodic: false,
+    };
     curve.validate()?;
     Ok(curve)
 }
@@ -151,15 +189,29 @@ struct Piece {
     curve: Curve,
 }
 
-fn segment_pieces(surface: &Surface, patches: &[Surface], a: [f64; 2], b: [f64; 2], tolerance: f64) -> Result<Vec<Piece>> {
+fn segment_pieces(
+    surface: &Surface,
+    patches: &[Surface],
+    a: [f64; 2],
+    b: [f64; 2],
+    tolerance: f64,
+) -> Result<Vec<Piece>> {
     let d = [b[0] - a[0], b[1] - a[1]];
     let mut cuts = vec![0., 1.];
     for axis in 0..2 {
-        if d[axis].abs() <= tolerance { continue; }
-        let knots = if axis == 0 { &surface.knots_u } else { &surface.knots_v };
+        if d[axis].abs() <= tolerance {
+            continue;
+        }
+        let knots = if axis == 0 {
+            &surface.knots_u
+        } else {
+            &surface.knots_v
+        };
         for &knot in knots {
             let t = (knot - a[axis]) / d[axis];
-            if t > tolerance && t < 1. - tolerance { cuts.push(t); }
+            if t > tolerance && t < 1. - tolerance {
+                cuts.push(t);
+            }
         }
     }
     cuts.sort_by(f64::total_cmp);
@@ -178,14 +230,21 @@ fn segment_pieces(surface: &Surface, patches: &[Surface], a: [f64; 2], b: [f64; 
             p[axis] += shift;
             q[axis] += shift;
         }
-        let patch = patches.iter().find(|patch| {
-            let domain = surface_uv_domains(patch);
-            (0..2).all(|axis| {
-                wrapped_mid[axis] >= domain[axis][0] - tolerance
-                    && wrapped_mid[axis] <= domain[axis][1] + tolerance
+        let patch = patches
+            .iter()
+            .find(|patch| {
+                let domain = surface_uv_domains(patch);
+                (0..2).all(|axis| {
+                    wrapped_mid[axis] >= domain[axis][0] - tolerance
+                        && wrapped_mid[axis] <= domain[axis][1] + tolerance
+                })
             })
-        }).ok_or_else(|| refused("UV segment midpoint has no carrier Bezier cell"))?;
-        out.push(Piece { a: raw_a, b: raw_b, curve: compose_segment(patch, p, q)? });
+            .ok_or_else(|| refused("UV segment midpoint has no carrier Bezier cell"))?;
+        out.push(Piece {
+            a: raw_a,
+            b: raw_b,
+            curve: compose_segment(patch, p, q)?,
+        });
     }
     Ok(out)
 }
@@ -206,12 +265,22 @@ pub fn build_uv_region_sheet(
     limits: SameSurfaceUvLimits,
 ) -> Result<Model> {
     surface.validate()?;
-    if regions.is_empty() { return Model::empty(tolerance_mm); }
+    if regions.is_empty() {
+        return Model::empty(tolerance_mm);
+    }
     let patches = nurbs_core::surface_edit::decompose(surface)?;
     let mut model = Model(
         brep_topology::Model {
-            vertices: vec![], edges: vec![], loops: vec![], faces: vec![],
-            shells: vec![Shell { faces: vec![], closed: false }], bodies: vec![], tolerance_mm,
+            vertices: vec![],
+            edges: vec![],
+            loops: vec![],
+            faces: vec![],
+            shells: vec![Shell {
+                faces: vec![],
+                closed: false,
+            }],
+            bodies: vec![],
+            tolerance_mm,
         },
         TopologyIds::default(),
     );
@@ -221,21 +290,38 @@ pub fn build_uv_region_sheet(
     for region in regions {
         let mut wires = Vec::new();
         for points in std::iter::once(&region.outer).chain(&region.holes) {
-            if points.len() < 3 { return Err(refused("Retained UV loop has fewer than three vertices")); }
+            if points.len() < 3 {
+                return Err(refused("Retained UV loop has fewer than three vertices"));
+            }
             let mut coedges = Vec::new();
             for i in 0..points.len() {
-                for piece in segment_pieces(surface, &patches, points[i], points[(i + 1) % points.len()], limits.tolerance_uv)? {
+                for piece in segment_pieces(
+                    surface,
+                    &patches,
+                    points[i],
+                    points[(i + 1) % points.len()],
+                    limits.tolerance_uv,
+                )? {
                     segment_count += 1;
                     if segment_count > limits.max_segments {
-                        return Err(Error::new("BREP_RESOURCE_LIMIT", "Retained UV edge budget exhausted"));
+                        return Err(Error::new(
+                            "BREP_RESOURCE_LIMIT",
+                            "Retained UV edge budget exhausted",
+                        ));
                     }
                     let wrapped_a = wrapped(surface, piece.a);
                     let wrapped_b = wrapped(surface, piece.b);
-                    let vertex = |uv: [f64; 2], model: &mut Model, vertices: &mut BTreeMap<_, _>| -> Result<usize> {
+                    let vertex = |uv: [f64; 2],
+                                  model: &mut Model,
+                                  vertices: &mut BTreeMap<_, _>|
+                     -> Result<usize> {
                         let k = key(uv, limits.tolerance_uv)?;
-                        if let Some(&id) = vertices.get(&k) { return Ok(id); }
+                        if let Some(&id) = vertices.get(&k) {
+                            return Ok(id);
+                        }
                         let point = surface.evaluate(uv[0], uv[1])?.point;
-                        let point = <[f64; 3]>::try_from(point).map_err(|_| refused("Surface point is not three-dimensional"))?;
+                        let point = <[f64; 3]>::try_from(point)
+                            .map_err(|_| refused("Surface point is not three-dimensional"))?;
                         let id = model.vertices.len();
                         model.vertices.push(Vertex { point });
                         vertices.insert(k, id);
@@ -243,35 +329,59 @@ pub fn build_uv_region_sheet(
                     };
                     let va = vertex(wrapped_a, &mut model, &mut vertices)?;
                     let vb = vertex(wrapped_b, &mut model, &mut vertices)?;
-                    if va == vb { return Err(refused("Retained UV segment collapses to one vertex")); }
+                    if va == vb {
+                        return Err(refused("Retained UV segment collapses to one vertex"));
+                    }
                     let ka = key(wrapped_a, limits.tolerance_uv)?;
                     let kb = key(wrapped_b, limits.tolerance_uv)?;
                     let ra = key(piece.a, limits.tolerance_uv)?;
                     let rb = key(piece.b, limits.tolerance_uv)?;
                     let forward = (ka, ra) <= (kb, rb);
                     let edge_key = if forward {
-                        EdgeKey { vertices: [ka, kb], a: ra, b: rb }
+                        EdgeKey {
+                            vertices: [ka, kb],
+                            a: ra,
+                            b: rb,
+                        }
                     } else {
-                        EdgeKey { vertices: [kb, ka], a: rb, b: ra }
+                        EdgeKey {
+                            vertices: [kb, ka],
+                            a: rb,
+                            b: ra,
+                        }
                     };
                     let edge = if let Some(&edge) = edges.get(&edge_key) {
                         edge
                     } else {
                         let mut curve = piece.curve;
-                        if !forward { curve = curve.reverse()?; }
+                        if !forward {
+                            curve = curve.reverse()?;
+                        }
                         let id = model.edges.len();
-                        model.edges.push(Edge { degenerate: false, vertices: if forward { [va, vb] } else { [vb, va] }, curve });
+                        model.edges.push(Edge {
+                            degenerate: false,
+                            vertices: if forward { [va, vb] } else { [vb, va] },
+                            curve,
+                        });
                         edges.insert(edge_key, id);
                         id
                     };
-                    coedges.push(Coedge::new(edge, !forward, crate::line(piece.a.to_vec(), piece.b.to_vec())));
+                    coedges.push(Coedge::new(
+                        edge,
+                        !forward,
+                        crate::line(piece.a.to_vec(), piece.b.to_vec()),
+                    ));
                 }
             }
             wires.push(model.loops.len());
             model.loops.push(Loop { coedges });
         }
         let face = model.faces.len();
-        model.faces.push(Face { surface: surface.clone(), outer: wires[0], holes: wires[1..].to_vec() });
+        model.faces.push(Face {
+            surface: surface.clone(),
+            outer: wires[0],
+            holes: wires[1..].to_vec(),
+        });
         model.shells[0].faces.push(FaceUse { face, reversed });
     }
     split_shell_components(&mut model);
@@ -299,7 +409,10 @@ fn split_shell_components(model: &mut Model) {
                 if owner[coedge.edge] == usize::MAX {
                     owner[coedge.edge] = face;
                 } else {
-                    let (x, y) = (root(&mut parent, owner[coedge.edge]), root(&mut parent, face));
+                    let (x, y) = (
+                        root(&mut parent, owner[coedge.edge]),
+                        root(&mut parent, face),
+                    );
                     parent[x] = y;
                 }
             }
@@ -315,7 +428,13 @@ fn split_shell_components(model: &mut Model) {
         }
     }
     if !groups.is_empty() {
-        model.shells = groups.into_iter().map(|(_, faces)| Shell { faces, closed: false }).collect();
+        model.shells = groups
+            .into_iter()
+            .map(|(_, faces)| Shell {
+                faces,
+                closed: false,
+            })
+            .collect();
     }
 }
 
@@ -323,14 +442,19 @@ fn split_shell_components(model: &mut Model) {
 /// distinct parents (an operand combined with itself is one parent): one
 /// face into one persists, one into several splits, several merge into each
 /// result face separately, since a merge has exactly one child.
-fn face_lineage(mut parents: Vec<crate::TopoId>, children: Vec<crate::TopoId>) -> Vec<TopologyLineageRecord> {
+fn face_lineage(
+    mut parents: Vec<crate::TopoId>,
+    children: Vec<crate::TopoId>,
+) -> Vec<TopologyLineageRecord> {
     parents.sort();
     parents.dedup();
-    let record = |operation: &str, parents: Vec<crate::TopoId>, children: Vec<crate::TopoId>| TopologyLineageRecord {
-        operation: operation.into(),
-        entity_kind: "face".into(),
-        parents,
-        children,
+    let record = |operation: &str, parents: Vec<crate::TopoId>, children: Vec<crate::TopoId>| {
+        TopologyLineageRecord {
+            operation: operation.into(),
+            entity_kind: "face".into(),
+            parents,
+            children,
+        }
     };
     match (parents.len(), children.len()) {
         (_, 0) => vec![],
@@ -344,7 +468,12 @@ fn face_lineage(mut parents: Vec<crate::TopoId>, children: Vec<crate::TopoId>) -
 }
 
 fn sole_face_use(model: &Model, face: usize) -> Result<FaceUse> {
-    let uses = model.shells.iter().flat_map(|s| &s.faces).filter(|u| u.face == face).collect::<Vec<_>>();
+    let uses = model
+        .shells
+        .iter()
+        .flat_map(|s| &s.faces)
+        .filter(|u| u.face == face)
+        .collect::<Vec<_>>();
     match uses.as_slice() {
         [u] => Ok((*u).clone()),
         _ => Err(refused("Selected face must have exactly one shell use")),
@@ -366,14 +495,21 @@ pub fn boolean_same_surface_uv_retained_with_limits(
     b.validate()?;
     if classify_boolean_operand(a)? != BooleanOperandKind::Sheet
         || classify_boolean_operand(b)? != BooleanOperandKind::Sheet
-        || a.faces.len() != 1 || b.faces.len() != 1 || face_a != 0 || face_b != 0
+        || a.faces.len() != 1
+        || b.faces.len() != 1
+        || face_a != 0
+        || face_b != 0
     {
-        return Err(refused("Retained face-pair Boolean currently admits two single-face open sheets"));
+        return Err(refused(
+            "Retained face-pair Boolean currently admits two single-face open sheets",
+        ));
     }
     let ua = sole_face_use(a, face_a)?;
     let ub = sole_face_use(b, face_b)?;
     if ua.reversed != ub.reversed || equivalence.is_some_and(|map| map.opposite_normals) {
-        return Err(refused("Sheet Boolean needs a common certified material side"));
+        return Err(refused(
+            "Sheet Boolean needs a common certified material side",
+        ));
     }
     let uv = boolean_same_surface_uv_with_limits(
         UvOperand {
@@ -390,18 +526,30 @@ pub fn boolean_same_surface_uv_retained_with_limits(
         operation,
         limits,
     )?;
-    let mut model = build_uv_region_sheet(&a.faces[face_a].surface, uv.regions(), ua.reversed, a.tolerance_mm.max(b.tolerance_mm), limits)?;
+    let mut model = build_uv_region_sheet(
+        &a.faces[face_a].surface,
+        uv.regions(),
+        ua.reversed,
+        a.tolerance_mm.max(b.tolerance_mm),
+        limits,
+    )?;
     model.inherit_topology_ids(&[a, b]);
     let result_faces = model.1.faces.clone();
     if !result_faces.is_empty() {
         let parents = vec![a.1.faces[face_a], b.1.faces[face_b]];
-        model.1.lineage.extend(face_lineage(parents, result_faces.clone()));
+        model
+            .1
+            .lineage
+            .extend(face_lineage(parents, result_faces.clone()));
         model.refresh_change_set(&[a, b]);
     }
     validate_staged(&model)?;
     let certificate = RetainedUvBooleanCertificate {
-        version: 1, source_faces: [a.1.faces[face_a], b.1.faces[face_b]],
-        result_faces, same_sense: ua.reversed, uv: uv.certificate().clone(),
+        version: 1,
+        source_faces: [a.1.faces[face_a], b.1.faces[face_b]],
+        result_faces,
+        same_sense: ua.reversed,
+        uv: uv.certificate().clone(),
     };
     Ok(RetainedUvBoolean { model, certificate })
 }
@@ -414,7 +562,15 @@ pub fn boolean_same_surface_uv_retained(
     equivalence: Option<crate::boolean_robustness::UvEquivalence>,
     operation: UvBooleanOperation,
 ) -> Result<RetainedUvBoolean> {
-    boolean_same_surface_uv_retained_with_limits(a, face_a, b, face_b, equivalence, operation, SameSurfaceUvLimits::default())
+    boolean_same_surface_uv_retained_with_limits(
+        a,
+        face_a,
+        b,
+        face_b,
+        equivalence,
+        operation,
+        SameSurfaceUvLimits::default(),
+    )
 }
 
 pub fn verify_same_surface_uv_retained(
@@ -424,23 +580,40 @@ pub fn verify_same_surface_uv_retained(
     face_b: usize,
     result: &RetainedUvBoolean,
 ) -> Result<()> {
-    if result.certificate.version != 1 { return Err(refused("Retained UV certificate version mismatch")); }
+    if result.certificate.version != 1 {
+        return Err(refused("Retained UV certificate version mismatch"));
+    }
     let fresh = boolean_same_surface_uv_retained_with_limits(
-        a, face_a, b, face_b, result.certificate.uv.equivalence,
-        result.certificate.uv.operation, result.certificate.uv.limits,
+        a,
+        face_a,
+        b,
+        face_b,
+        result.certificate.uv.equivalence,
+        result.certificate.uv.operation,
+        result.certificate.uv.limits,
     )?;
-    if fresh != *result { return Err(refused("Retained UV replay differs from its certificate")); }
+    if fresh != *result {
+        return Err(refused("Retained UV replay differs from its certificate"));
+    }
     Ok(())
 }
 
-fn replace_faces(source: &Model, selected: &[usize], shell: usize, reversed: bool, sheet: Model) -> Result<Model> {
+fn replace_faces(
+    source: &Model,
+    selected: &[usize],
+    shell: usize,
+    reversed: bool,
+    sheet: Model,
+) -> Result<Model> {
     let chosen = selected.iter().copied().collect::<BTreeSet<_>>();
     let mut model = source.clone();
     model.faces.clear();
     model.loops.clear();
     let mut retained_faces = vec![None; source.faces.len()];
     for (i, face) in source.faces.iter().enumerate() {
-        if chosen.contains(&i) { continue; }
+        if chosen.contains(&i) {
+            continue;
+        }
         let mut face = face.clone();
         // Read the source loop before the face is renumbered.
         let outer = source.loops[face.outer].clone();
@@ -456,16 +629,20 @@ fn replace_faces(source: &Model, selected: &[usize], shell: usize, reversed: boo
     }
     let edge_offset = model.edges.len();
     let vertex_offset = model.vertices.len();
-    model.edges.extend(sheet.edges.iter().cloned().map(|mut edge| {
-        edge.vertices.iter_mut().for_each(|v| *v += vertex_offset);
-        edge
-    }));
+    model
+        .edges
+        .extend(sheet.edges.iter().cloned().map(|mut edge| {
+            edge.vertices.iter_mut().for_each(|v| *v += vertex_offset);
+            edge
+        }));
     model.vertices.extend(sheet.vertices.iter().cloned());
     let loop_offset = model.loops.len();
-    model.loops.extend(sheet.loops.iter().cloned().map(|mut wire| {
-        wire.coedges.iter_mut().for_each(|c| c.edge += edge_offset);
-        wire
-    }));
+    model
+        .loops
+        .extend(sheet.loops.iter().cloned().map(|mut wire| {
+            wire.coedges.iter_mut().for_each(|c| c.edge += edge_offset);
+            wire
+        }));
     let new_face = model.faces.len();
     for face in &sheet.faces {
         let mut face = face.clone();
@@ -473,7 +650,12 @@ fn replace_faces(source: &Model, selected: &[usize], shell: usize, reversed: boo
         face.holes.iter_mut().for_each(|wire| *wire += loop_offset);
         model.faces.push(face);
     }
-    for (index, usage) in model.shells.iter_mut().flat_map(|s| &mut s.faces).enumerate() {
+    for (index, usage) in model
+        .shells
+        .iter_mut()
+        .flat_map(|s| &mut s.faces)
+        .enumerate()
+    {
         let _ = index;
         if chosen.contains(&usage.face) {
             usage.face = usize::MAX;
@@ -481,9 +663,15 @@ fn replace_faces(source: &Model, selected: &[usize], shell: usize, reversed: boo
             usage.face = retained_faces[usage.face].unwrap();
         }
     }
-    model.shells.iter_mut().for_each(|s| s.faces.retain(|u| u.face != usize::MAX));
+    model
+        .shells
+        .iter_mut()
+        .for_each(|s| s.faces.retain(|u| u.face != usize::MAX));
     for i in 0..sheet.faces.len() {
-        model.shells[shell].faces.push(FaceUse { face: new_face + i, reversed });
+        model.shells[shell].faces.push(FaceUse {
+            face: new_face + i,
+            reversed,
+        });
     }
     crate::retained_uv_rim::subdivide_and_sew_linear_rims(
         &mut model,
@@ -491,22 +679,49 @@ fn replace_faces(source: &Model, selected: &[usize], shell: usize, reversed: boo
         edge_offset..edge_offset + sheet.edges.len(),
         vertex_offset,
     )?;
-    let used_edges = model.loops.iter().flat_map(|w| &w.coedges).fold(vec![false; model.edges.len()], |mut used, c| { used[c.edge] = true; used });
+    let used_edges = model.loops.iter().flat_map(|w| &w.coedges).fold(
+        vec![false; model.edges.len()],
+        |mut used, c| {
+            used[c.edge] = true;
+            used
+        },
+    );
     let mut edge_map = vec![None; model.edges.len()];
     let mut edges = Vec::new();
     for (i, edge) in model.edges.iter().enumerate() {
-        if used_edges[i] { edge_map[i] = Some(edges.len()); edges.push(edge.clone()); }
+        if used_edges[i] {
+            edge_map[i] = Some(edges.len());
+            edges.push(edge.clone());
+        }
     }
     model.edges = edges;
-    model.loops.iter_mut().flat_map(|w| &mut w.coedges).for_each(|c| c.edge = edge_map[c.edge].unwrap());
-    let used_vertices = model.edges.iter().fold(vec![false; model.vertices.len()], |mut used, e| { used[e.vertices[0]] = true; used[e.vertices[1]] = true; used });
+    model
+        .loops
+        .iter_mut()
+        .flat_map(|w| &mut w.coedges)
+        .for_each(|c| c.edge = edge_map[c.edge].unwrap());
+    let used_vertices =
+        model
+            .edges
+            .iter()
+            .fold(vec![false; model.vertices.len()], |mut used, e| {
+                used[e.vertices[0]] = true;
+                used[e.vertices[1]] = true;
+                used
+            });
     let mut vertex_map = vec![None; model.vertices.len()];
     let mut vertices = Vec::new();
     for (i, vertex) in model.vertices.iter().enumerate() {
-        if used_vertices[i] { vertex_map[i] = Some(vertices.len()); vertices.push(vertex.clone()); }
+        if used_vertices[i] {
+            vertex_map[i] = Some(vertices.len());
+            vertices.push(vertex.clone());
+        }
     }
     model.vertices = vertices;
-    model.edges.iter_mut().for_each(|e| e.vertices = e.vertices.map(|v| vertex_map[v].unwrap()));
+    model
+        .edges
+        .iter_mut()
+        .for_each(|e| e.vertices = e.vertices.map(|v| vertex_map[v].unwrap()));
     model.inherit_topology_ids(&[source]);
     let children = model.1.faces[new_face..].to_vec();
     let parents: Vec<_> = selected.iter().map(|&face| source.1.faces[face]).collect();
@@ -526,29 +741,57 @@ pub fn replace_face_with_uv_regions(
 ) -> Result<Model> {
     source.validate()?;
     let usage = sole_face_use(source, face)?;
-    let shell = source.shells.iter().position(|s| s.faces.iter().any(|u| u.face == face))
+    let shell = source
+        .shells
+        .iter()
+        .position(|s| s.faces.iter().any(|u| u.face == face))
         .ok_or_else(|| refused("Selected face has no shell"))?;
-    let sheet = build_uv_region_sheet(&source.faces[face].surface, regions, usage.reversed, source.tolerance_mm, limits)?;
+    let sheet = build_uv_region_sheet(
+        &source.faces[face].surface,
+        regions,
+        usage.reversed,
+        source.tolerance_mm,
+        limits,
+    )?;
     replace_faces(source, &[face], shell, usage.reversed, sheet)
 }
 
 /// Merge an oriented same-carrier face region inside a retained model. Closed
 /// shells stay closed and retain all unselected faces, bodies and inner shells.
-pub fn merge_same_surface_uv_faces_with_limits(source: &Model, selected: &[usize], limits: SameSurfaceUvLimits) -> Result<Model> {
+pub fn merge_same_surface_uv_faces_with_limits(
+    source: &Model,
+    selected: &[usize],
+    limits: SameSurfaceUvLimits,
+) -> Result<Model> {
     source.validate()?;
     if selected.len() < 2 || selected.iter().any(|&face| face >= source.faces.len()) {
-        return Err(refused("Same-carrier merge needs at least two existing faces"));
+        return Err(refused(
+            "Same-carrier merge needs at least two existing faces",
+        ));
     }
     let unique = selected.iter().copied().collect::<BTreeSet<_>>();
-    if unique.len() != selected.len() { return Err(refused("Duplicate selected face")); }
+    if unique.len() != selected.len() {
+        return Err(refused("Duplicate selected face"));
+    }
     let first = selected[0];
-    let shell = source.shells.iter().position(|s| s.faces.iter().any(|u| u.face == first)).ok_or_else(|| refused("Selected face has no shell"))?;
+    let shell = source
+        .shells
+        .iter()
+        .position(|s| s.faces.iter().any(|u| u.face == first))
+        .ok_or_else(|| refused("Selected face has no shell"))?;
     let reversed = sole_face_use(source, first)?.reversed;
-    if selected.iter().any(|&face| sole_face_use(source, face).ok().is_none_or(|u| u.reversed != reversed)
-        || !source.shells[shell].faces.iter().any(|u| u.face == face))
-        || selected.iter().any(|&face| source.faces[face].surface != source.faces[first].surface)
+    if selected.iter().any(|&face| {
+        sole_face_use(source, face)
+            .ok()
+            .is_none_or(|u| u.reversed != reversed)
+            || !source.shells[shell].faces.iter().any(|u| u.face == face)
+    }) || selected
+        .iter()
+        .any(|&face| source.faces[face].surface != source.faces[first].surface)
     {
-        return Err(refused("Merge requires identical carriers and same-sense uses in one shell"));
+        return Err(refused(
+            "Merge requires identical carriers and same-sense uses in one shell",
+        ));
     }
     let mut current = boolean_same_surface_uv_with_limits(
         UvOperand {
@@ -566,7 +809,13 @@ pub fn merge_same_surface_uv_faces_with_limits(source: &Model, selected: &[usize
         limits,
     )?;
     for &next in &selected[2..] {
-        let staged = build_uv_region_sheet(&source.faces[first].surface, current.regions(), reversed, source.tolerance_mm, limits)?;
+        let staged = build_uv_region_sheet(
+            &source.faces[first].surface,
+            current.regions(),
+            reversed,
+            source.tolerance_mm,
+            limits,
+        )?;
         current = boolean_same_surface_uv_with_limits(
             UvOperand {
                 surface: &source.faces[first].surface,
@@ -583,7 +832,13 @@ pub fn merge_same_surface_uv_faces_with_limits(source: &Model, selected: &[usize
             limits,
         )?;
     }
-    let sheet = build_uv_region_sheet(&source.faces[first].surface, current.regions(), reversed, source.tolerance_mm, limits)?;
+    let sheet = build_uv_region_sheet(
+        &source.faces[first].surface,
+        current.regions(),
+        reversed,
+        source.tolerance_mm,
+        limits,
+    )?;
     replace_faces(source, selected, shell, reversed, sheet)
 }
 

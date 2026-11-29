@@ -91,8 +91,15 @@ pub(super) fn face_point(model: &Model, face: usize, u: f64, v: f64) -> Result<[
 pub(super) fn probe_inside(model: &Model, point: [f64; 3]) -> Result<Option<bool>> {
     let dirs = [[1., 0.317, 0.173], [-0.219, 1., 0.413], [0.271, -0.193, 1.]];
     Ok(
-        crate::ray_parity::classify_point(model, point, &dirs, model.tolerance_mm, 10_000, 200_000)?
-            .parity,
+        crate::ray_parity::classify_point(
+            model,
+            point,
+            &dirs,
+            model.tolerance_mm,
+            10_000,
+            200_000,
+        )?
+        .parity,
     )
 }
 

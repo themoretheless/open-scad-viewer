@@ -116,11 +116,11 @@ pub(crate) fn snap_to_piece(piece: usize, w: [f64; 2]) -> [f64; 2] {
 }
 /// Piece parameter in loop (CCW) direction: piece 0 is (0,0)->(1,0), piece 1
 /// the rational quarter arc (1,0)->(0,1), piece 2 is (0,1)->(0,0).
-pub(crate) fn piece_tau(piece: usize, w: [f64; 2], pcurve:&Curve) -> f64 {
+pub(crate) fn piece_tau(piece: usize, w: [f64; 2], pcurve: &Curve) -> f64 {
     match piece {
         0 => w[0],
         2 => 1. - w[1],
-        _ if pcurve.weights == [1.,1.,2.] => w[1]/(1.+w[0]),
+        _ if pcurve.weights == [1., 1., 2.] => w[1] / (1. + w[0]),
         _ => quarter_arc_parameter(w[0], w[1]),
     }
 }

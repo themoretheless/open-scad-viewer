@@ -199,7 +199,9 @@ impl<'a, E: ChordCarrier> SharedBoundary<'a, E> {
             if method != 0 && fixed != natural_start && fixed != natural_end {
                 return Ok((false, spent, 0));
             }
-            let direction = if fixed == natural_start || (fixed != natural_end && rectangles[side][axis][0] >= fixed) {
+            let direction = if fixed == natural_start
+                || (fixed != natural_end && rectangles[side][axis][0] >= fixed)
+            {
                 1.
             } else if rectangles[side][axis][1] <= fixed {
                 -1.

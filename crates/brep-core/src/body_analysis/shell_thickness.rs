@@ -1,13 +1,13 @@
 //! Closed patch-network skins with independent offset and sewing contracts.
+pub mod contact_pair;
 pub mod freeform_network;
 pub mod intersected_pair;
 pub mod mapped_network;
 pub mod miter_network;
 mod network;
+pub mod parametric_network;
 pub mod planar_network;
 pub mod quadrilateral_network;
-pub mod parametric_network;
-pub mod contact_pair;
 use crate::{Model, Result};
 use nurbs_core::{Error, curve::Curve, surface::Surface, surface_offset, surface_regularity};
 #[derive(Clone, Copy, Debug)]

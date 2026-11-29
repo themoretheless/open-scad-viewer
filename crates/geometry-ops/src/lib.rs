@@ -13,6 +13,7 @@ pub mod sculpt;
 pub mod keypoints;
 pub mod transparency;
 pub mod solid_program;
+pub mod cad_quantity;
 pub mod program_graph;
 pub mod profile_program;
 pub mod extrude_slices;

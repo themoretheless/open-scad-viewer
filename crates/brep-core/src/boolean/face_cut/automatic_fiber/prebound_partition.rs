@@ -26,8 +26,17 @@ pub(crate) fn partition_fiber_prebound(
     tolerance_uv: f64,
     work: FiberWork,
 ) -> Result<AutomaticFiberPartition> {
-    let FiberFaces { source, face, cutter, cutter_face } = faces;
-    let FiberWork { max_cells, max_exact, max_evaluations } = work;
+    let FiberFaces {
+        source,
+        face,
+        cutter,
+        cutter_face,
+    } = faces;
+    let FiberWork {
+        max_cells,
+        max_exact,
+        max_evaluations,
+    } = work;
     let free = match axis {
         ss::FiberAxis::FirstU => 0,
         ss::FiberAxis::FirstV => 1,

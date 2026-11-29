@@ -166,8 +166,7 @@ fn side_lift(
         .points
         .each_ref()
         .map(|p| (&p[free] - &data.uv[0][free]) / &width);
-    if parameters[0] == parameters[1]
-        || parameters.iter().any(|q| q < &Q::zero() || q > &Q::one())
+    if parameters[0] == parameters[1] || parameters.iter().any(|q| q < &Q::zero() || q > &Q::one())
     {
         return Ok(None);
     }
@@ -644,7 +643,10 @@ pub use retained::{RetainedRegion, RetainedUse};
 
 #[path = "exact_graph_strip/roof.rs"]
 mod roof;
-pub use roof::{FaceGeometry, FaceUseGeometry, Roof, RoofTopology, SourceFieldReport, inspect_roof_geometry, inspect_source_support_field};
+pub use roof::{
+    FaceGeometry, FaceUseGeometry, Roof, RoofTopology, SourceFieldReport, inspect_roof_geometry,
+    inspect_source_support_field,
+};
 
 #[path = "exact_graph_strip/original_boundary.rs"]
 mod original_boundary;
@@ -660,11 +662,11 @@ pub use signed_flux::SignedFlux;
 
 #[path = "exact_graph_strip/pair_hulls.rs"]
 mod pair_hulls;
-pub use pair_hulls::{PairHullAudit,PairHullStatus,FacePairHull};
+pub use pair_hulls::{FacePairHull, PairHullAudit, PairHullStatus};
 
 #[path = "exact_graph_strip/transverse_pairs.rs"]
 mod transverse_pairs;
-pub use transverse_pairs::{TransversePairAudit,TransversePairContact};
+pub use transverse_pairs::{TransversePairAudit, TransversePairContact};
 
 #[path = "exact_graph_strip/face_charts.rs"]
 mod face_charts;
@@ -680,7 +682,7 @@ pub use original_pairs::OriginalPairAudit;
 
 #[path = "exact_graph_strip/volume.rs"]
 mod volume;
-pub use volume::{VolumeBounds,VolumeQualification,NativeVolume};
+pub use volume::{NativeVolume, VolumeBounds, VolumeQualification};
 
 #[path = "exact_graph_strip/normal_radius.rs"]
 mod normal_radius;
@@ -692,12 +694,12 @@ pub use source_law::TransitionSourceLawAudit;
 
 #[path = "exact_graph_strip/wall_coverage.rs"]
 mod wall_coverage;
-pub use wall_coverage::{AlignedWallCoverage,AlignedWallPair,AlignedWallPairDecision};
+pub use wall_coverage::{AlignedWallCoverage, AlignedWallPair, AlignedWallPairDecision};
 
 #[path = "exact_graph_strip/wall_witness.rs"]
 mod wall_witness;
 pub use wall_witness::AxisMaterialChord;
 
-#[cfg(feature="codec")]
-#[path="exact_graph_strip/transport.rs"]
+#[cfg(feature = "codec")]
+#[path = "exact_graph_strip/transport.rs"]
 pub mod transport;

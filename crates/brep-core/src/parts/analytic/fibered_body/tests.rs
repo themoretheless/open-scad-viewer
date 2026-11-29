@@ -117,8 +117,8 @@ fn body(attempt: FiberedBodyAttempt) -> Box<FiberedBody> {
 fn original_filled_flat_end_caps_and_walls_have_global_source_ownership_and_complete_g2() {
     let (p, m) = material(false);
     let motion = motion();
-    let b =
-        body(construct_fibered_body(
+    let b = body(
+        construct_fibered_body(
             FiberedSource {
                 profiles: &p,
                 material: &m,
@@ -128,7 +128,9 @@ fn original_filled_flat_end_caps_and_walls_have_global_source_ownership_and_comp
             proposal(),
             1e-8,
             limits(),
-        ).unwrap());
+        )
+        .unwrap(),
+    );
     let r = b.report();
     assert!(
         r.certified
@@ -142,7 +144,11 @@ fn original_filled_flat_end_caps_and_walls_have_global_source_ownership_and_comp
     assert_eq!(r.work.inspected_profile_joins, 4);
     assert_eq!(b.model().faces.len(), 6);
     assert_eq!(
-        r.audits.volume.as_ref().unwrap().known_singular_parameter_ends,
+        r.audits
+            .volume
+            .as_ref()
+            .unwrap()
+            .known_singular_parameter_ends,
         [true; 2]
     );
     assert!(r.audits.regularity.as_ref().unwrap().all_faces_regular);
@@ -179,17 +185,20 @@ fn an_inner_wall_tangent_cusp_is_c0_and_cannot_be_promoted_to_g1_or_g2() {
     let motion = motion();
     let mut l = limits();
     l.order = 0;
-    let b = body(construct_fibered_body(
-        FiberedSource {
-            profiles: &p,
-            material: &m,
-            origin: [0.; 3],
-            motion: &motion,
-        },
-        proposal(),
-        1e-8,
-        l,
-    ).unwrap());
+    let b = body(
+        construct_fibered_body(
+            FiberedSource {
+                profiles: &p,
+                material: &m,
+                origin: [0.; 3],
+                motion: &motion,
+            },
+            proposal(),
+            1e-8,
+            l,
+        )
+        .unwrap(),
+    );
     assert!(b.report().boundary.topology_preserved);
     assert!(!b.report().smoothness.source_g1 && !b.report().smoothness.source_g2);
     assert_eq!(b.report().smoothness.seam_continuity, "C0");
@@ -205,7 +214,8 @@ fn an_inner_wall_tangent_cusp_is_c0_and_cannot_be_promoted_to_g1_or_g2() {
             proposal(),
             1e-8,
             l,
-        ).unwrap();
+        )
+        .unwrap();
         let FiberedBodyAttempt::Refused(r) = x else {
             panic!("cusp got G{order} Solid")
         };
@@ -220,8 +230,8 @@ fn an_inner_wall_tangent_cusp_is_c0_and_cannot_be_promoted_to_g1_or_g2() {
 fn source_binding_budget_failures_mutations_and_invalid_tail_inputs_never_return_partial_models() {
     let (p, m) = material(false);
     let motion = motion();
-    let b =
-        body(construct_fibered_body(
+    let b = body(
+        construct_fibered_body(
             FiberedSource {
                 profiles: &p,
                 material: &m,
@@ -231,7 +241,9 @@ fn source_binding_budget_failures_mutations_and_invalid_tail_inputs_never_return
             proposal(),
             1e-8,
             limits(),
-        ).unwrap());
+        )
+        .unwrap(),
+    );
     for stage in 0..7 {
         let mut l = limits();
         match stage {
@@ -244,22 +256,26 @@ fn source_binding_budget_failures_mutations_and_invalid_tail_inputs_never_return
             6 => l.normal_cells = b.report().work.normal_cells - 1,
             _ => unreachable!(),
         }
-        let FiberedBodyAttempt::Refused(r) =
-            construct_fibered_body(
-                FiberedSource {
-                    profiles: &p,
-                    material: &m,
-                    origin: [0.; 3],
-                    motion: &motion,
-                },
-                proposal(),
-                1e-8,
-                l,
-            ).unwrap()
-        else {
+        let FiberedBodyAttempt::Refused(r) = construct_fibered_body(
+            FiberedSource {
+                profiles: &p,
+                material: &m,
+                origin: [0.; 3],
+                motion: &motion,
+            },
+            proposal(),
+            1e-8,
+            l,
+        )
+        .unwrap() else {
             panic!("short stage {stage} returned Solid")
         };
-        assert!(!r.certified && !r.smoothness.source_g1 && !r.smoothness.source_g2 && !r.boundary.topology_preserved);
+        assert!(
+            !r.certified
+                && !r.smoothness.source_g1
+                && !r.smoothness.source_g2
+                && !r.boundary.topology_preserved
+        );
     }
     let mut changed = b.model().clone();
     changed.faces[0].surface.control_points[1][1][0] =
@@ -285,17 +301,20 @@ fn source_binding_budget_failures_mutations_and_invalid_tail_inputs_never_return
     let mut l = limits();
     l.volume.cells = 100001;
     l.material_pairs = 0;
-    assert!(construct_fibered_body(
-        FiberedSource {
-            profiles: &p,
-            material: &m,
-            origin: [0.; 3],
-            motion: &motion,
-        },
-        proposal(),
-        1e-8,
-        l,
-    ).is_err());
+    assert!(
+        construct_fibered_body(
+            FiberedSource {
+                profiles: &p,
+                material: &m,
+                origin: [0.; 3],
+                motion: &motion,
+            },
+            proposal(),
+            1e-8,
+            l,
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -321,17 +340,20 @@ fn rational_weights_oblique_world_planes_and_descending_fibers_keep_original_and
             source_normal: [0., 0., 0.7],
             world_rows: [[1., 0., 0.], [0., 1., 0.], [-0.3, 0., 0.3]],
         };
-        let b = body(construct_fibered_body(
-            FiberedSource {
-                profiles: &p,
-                material: &m,
-                origin: [0.; 3],
-                motion: &motion,
-            },
-            q,
-            1e-8,
-            limits(),
-        ).unwrap());
+        let b = body(
+            construct_fibered_body(
+                FiberedSource {
+                    profiles: &p,
+                    material: &m,
+                    origin: [0.; 3],
+                    motion: &motion,
+                },
+                q,
+                1e-8,
+                limits(),
+            )
+            .unwrap(),
+        );
         assert!(b.report().smoothness.source_g2);
         assert_eq!(
             b.report().audits.volume.as_ref().unwrap().height_direction,
@@ -349,7 +371,8 @@ fn rational_weights_oblique_world_planes_and_descending_fibers_keep_original_and
                 1e-8,
                 limits(),
                 b.model(),
-            ).unwrap(),
+            )
+            .unwrap(),
         );
         assert_eq!(a.model(), b.model());
         eprintln!(
@@ -386,8 +409,8 @@ fn sharp_profile_corners_remain_explicit_c0_despite_flat_end_cap_jets() {
     let motion = motion();
     let mut l = limits();
     l.order = 0;
-    let b =
-        body(construct_fibered_body(
+    let b = body(
+        construct_fibered_body(
             FiberedSource {
                 profiles: &profiles,
                 material: &m,
@@ -397,23 +420,28 @@ fn sharp_profile_corners_remain_explicit_c0_despite_flat_end_cap_jets() {
             proposal(),
             1e-8,
             l,
-        ).unwrap());
-    assert!(b.report().certified && !b.report().smoothness.source_g1 && !b.report().smoothness.source_g2);
+        )
+        .unwrap(),
+    );
+    assert!(
+        b.report().certified
+            && !b.report().smoothness.source_g1
+            && !b.report().smoothness.source_g2
+    );
     for order in [1, 2] {
         l.order = order;
-        let FiberedBodyAttempt::Refused(r) =
-            construct_fibered_body(
-                FiberedSource {
-                    profiles: &profiles,
-                    material: &m,
-                    origin: [0.; 3],
-                    motion: &motion,
-                },
-                proposal(),
-                1e-8,
-                l,
-            ).unwrap()
-        else {
+        let FiberedBodyAttempt::Refused(r) = construct_fibered_body(
+            FiberedSource {
+                profiles: &profiles,
+                material: &m,
+                origin: [0.; 3],
+                motion: &motion,
+            },
+            proposal(),
+            1e-8,
+            l,
+        )
+        .unwrap() else {
             panic!("sharp corners got G{order}")
         };
         assert_eq!(r.reason, Some("original-profile-geometric-jets-unproved"));
@@ -448,8 +476,8 @@ fn three_pieces() -> Vec<RationalPiece> {
 fn all_original_pose_seams_are_owned_even_at_nonbinary_global_station_parameters() {
     let (p, m) = material(false);
     let motion = three_pieces();
-    let b =
-        body(construct_fibered_body(
+    let b = body(
+        construct_fibered_body(
             FiberedSource {
                 profiles: &p,
                 material: &m,
@@ -459,7 +487,9 @@ fn all_original_pose_seams_are_owned_even_at_nonbinary_global_station_parameters
             proposal(),
             1e-8,
             limits(),
-        ).unwrap());
+        )
+        .unwrap(),
+    );
     assert!(b.report().smoothness.source_g2);
     assert_eq!(b.report().work.inspected_motion_joins, 2);
     assert_eq!(b.model().faces.len(), 14);
@@ -481,7 +511,24 @@ fn all_original_pose_seams_are_owned_even_at_nonbinary_global_station_parameters
     assert_eq!(a.model(), b.model());
     let mut g1 = motion;
     g1[1].controls[2][0][0] = 1.625;
-    let FiberedBodyAttempt::Refused(r) =
+    let FiberedBodyAttempt::Refused(r) = construct_fibered_body(
+        FiberedSource {
+            profiles: &p,
+            material: &m,
+            origin: [0.; 3],
+            motion: &g1,
+        },
+        proposal(),
+        1e-8,
+        limits(),
+    )
+    .unwrap() else {
+        panic!("C1-only original pose seam got G2")
+    };
+    assert_eq!(r.reason, Some("original-multipiece-motion-jets-unproved"));
+    let mut l = limits();
+    l.order = 1;
+    let b = body(
         construct_fibered_body(
             FiberedSource {
                 profiles: &p,
@@ -491,24 +538,9 @@ fn all_original_pose_seams_are_owned_even_at_nonbinary_global_station_parameters
             },
             proposal(),
             1e-8,
-            limits(),
-        ).unwrap()
-    else {
-        panic!("C1-only original pose seam got G2")
-    };
-    assert_eq!(r.reason, Some("original-multipiece-motion-jets-unproved"));
-    let mut l = limits();
-    l.order = 1;
-    let b = body(construct_fibered_body(
-        FiberedSource {
-            profiles: &p,
-            material: &m,
-            origin: [0.; 3],
-            motion: &g1,
-        },
-        proposal(),
-        1e-8,
-        l,
-    ).unwrap());
+            l,
+        )
+        .unwrap(),
+    );
     assert!(b.report().smoothness.source_g1 && !b.report().smoothness.source_g2);
 }

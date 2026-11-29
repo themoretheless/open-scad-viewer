@@ -1,9 +1,7 @@
 //! Principal-curvature bounds on the authored trimmed support. No radius law,
 //! material, embedding or whole-solid admission is inferred from this report.
 use crate::{Model, face_domain::FaceDomain};
-use nurbs_core::{
-    Error, Result, surface_shape_operator, trim_domain::Location,
-};
+use nurbs_core::{Error, Result, surface_shape_operator, trim_domain::Location};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decision {
     Within,
@@ -234,7 +232,15 @@ pub fn inspect_one_sided(
     tolerance_uv: f64,
     limits: Limits,
 ) -> Result<OneSidedReport> {
-    let field = inspect_mode(model, face, maximum, tolerance_uv, limits, &[], Coverage::OneSided)?;
+    let field = inspect_mode(
+        model,
+        face,
+        maximum,
+        tolerance_uv,
+        limits,
+        &[],
+        Coverage::OneSided,
+    )?;
     let s = &model.faces[face].surface;
     let count = |p: usize, k: &[f64], n: usize| (p..n).filter(|&i| k[i] < k[i + 1]).count();
     Ok(OneSidedReport {
@@ -348,12 +354,7 @@ fn inspect_mode(
         continuity,
     };
     for &uv in hints {
-        if probe(
-            at,
-            uv,
-            &mut out,
-            None,
-        )? {
+        if probe(at, uv, &mut out, None)? {
             return Ok(out);
         }
     }
@@ -442,12 +443,7 @@ fn inspect_mode(
             }
         }
         let middle = r.map(|d| d[0] * 0.5 + d[1] * 0.5);
-        if probe(
-            at,
-            middle,
-            &mut out,
-            span,
-        )? {
+        if probe(at, middle, &mut out, span)? {
             return Ok(out);
         }
         if out.translation_invariant_axes == [true, true] {

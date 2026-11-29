@@ -123,14 +123,8 @@ fn trim_fiber_and_cap_impl(
         ));
     }
     let sections = requests.iter().map(|r| r.section).collect::<Vec<_>>();
-    let network = partition_fiber_network_impl(
-        source,
-        &sections,
-        cutter,
-        cutter_face,
-        limits,
-        automatic,
-    )?;
+    let network =
+        partition_fiber_network_impl(source, &sections, cutter, cutter_face, limits, automatic)?;
     let mut cells = network.cells;
     let mut selected = remove_uncut.to_vec();
     for (request, section) in requests.iter().zip(&network.sections) {
@@ -281,7 +275,11 @@ fn partition_fiber_network_impl(
     limits: super::CutLimits,
     automatic: bool,
 ) -> Result<FiberNetwork> {
-    let super::CutLimits { tolerance_uv, max_cells, max_exact } = limits;
+    let super::CutLimits {
+        tolerance_uv,
+        max_cells,
+        max_exact,
+    } = limits;
     source.validate()?;
     cutter.validate()?;
     if !(1..=256).contains(&requests.len())
@@ -392,18 +390,30 @@ fn partition_fiber_network_impl(
             request.axis
         };
         let out = super::automatic_fiber::partition_fiber_prebound(
-            super::automatic_fiber::FiberFaces { source: &model, face: request.face, cutter, cutter_face },
+            super::automatic_fiber::FiberFaces {
+                source: &model,
+                face: request.face,
+                cutter,
+                cutter_face,
+            },
             &owned,
             parameter_box,
             axis,
             tolerance_uv,
-            super::automatic_fiber::FiberWork { max_cells: max_cells - cells, max_exact: (max_exact - exact_work) / (requests.len() - index) as u64, max_evaluations: 4096 - evaluations },
+            super::automatic_fiber::FiberWork {
+                max_cells: max_cells - cells,
+                max_exact: (max_exact - exact_work) / (requests.len() - index) as u64,
+                max_evaluations: 4096 - evaluations,
+            },
         )
         .map_err(|error| {
-            nurbs_core::Error::new(error.code, format!(
-                "Curved-cut face {} with search {:?}: {}",
-                request.face, parameter_box, error.message
-            ))
+            nurbs_core::Error::new(
+                error.code,
+                format!(
+                    "Curved-cut face {} with search {:?}: {}",
+                    request.face, parameter_box, error.message
+                ),
+            )
         })?;
         cells += out.cells;
         exact_work += out.partition.exact_work;

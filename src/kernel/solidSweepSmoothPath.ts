@@ -1,3 +1,4 @@
+import { sweepStationFrames } from '../forma/paletteKernel.mjs'
 import { DirectInputError } from '../i18n/kernelErrors'
 import { evaluateNurbsCurvePoints, type NurbsCurve } from './nurbsCurve'
 import { sampleCurveArrayPath } from './solidInstanceArrayCurvePath'
@@ -50,29 +51,7 @@ export function sweepPathFrames(
   startTangent?: Vec3,
   endTangent?: Vec3,
 ): SweepPathFrame[] {
-  const n = points.length
-  const seg = (i: number) => unit(sub(points[i + 1]!, points[i]!))
-  const tangents = points.map((_, i): Vec3 => {
-    if (i === 0) return startTangent ?? (closed ? unit(add(seg(n - 2), seg(0))) : seg(0))
-    if (i === n - 1) return endTangent ?? (closed ? unit(add(seg(n - 2), seg(0))) : seg(n - 2))
-    return unit(add(seg(i - 1), seg(i)))
-  })
-  const t0 = tangents[0]!
-  let r = unit(add(r0, t0, -dot(r0, t0)))
-  const frames: SweepPathFrame[] = [{ origin: points[0]!, t: t0, r, s: cross(t0, r) }]
-  for (let i = 0; i + 1 < n; i++) {
-    const v1 = sub(points[i + 1]!, points[i]!),
-      c1 = dot(v1, v1)
-    const ti = tangents[i]!,
-      tn = tangents[i + 1]!
-    const rL = add(r, v1, (-2 * dot(v1, r)) / c1),
-      tL = add(ti, v1, (-2 * dot(v1, ti)) / c1)
-    const v2 = sub(tn, tL),
-      c2 = dot(v2, v2)
-    r = unit(c2 > 1e-30 ? add(rL, v2, (-2 * dot(v2, rL)) / c2) : rL)
-    frames.push({ origin: points[i + 1]!, t: tn, r, s: cross(tn, r) })
-  }
-  return frames
+  return sweepStationFrames(points, r0, closed, startTangent, endTangent)
 }
 
 function segmentDistance(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3): number {
@@ -214,23 +193,15 @@ export function buildSmoothSweepToolBrep(
   const loop = closed ? [...points, points[0]!] : points
   const axis = [0, 1, 2].reduce((m, i) => (Math.abs(startTangent[i]!) < Math.abs(startTangent[m]!) ? i : m), 0)
   const r0 = unit(cross(startTangent, [0, 1, 2].map(i => (i === axis ? 1 : 0)) as Vec3))
-  const frames = sweepPathFrames(loop, r0, closed, closed ? undefined : startTangent, closed ? undefined : endTangent)
+  const frames = sweepStationFrames(
+    loop,
+    r0,
+    closed,
+    closed ? undefined : startTangent,
+    closed ? undefined : endTangent,
+    closed,
+  )
   const f0 = frames[0]!
-  if (closed) {
-    // Spread the holonomy so the last frame equals the first one.
-    const last = frames.at(-1)!
-    const holonomy = Math.atan2(dot(cross(last.r, f0.r), f0.t), dot(last.r, f0.r))
-    const arc = [0]
-    for (let i = 1; i < loop.length; i++) arc.push(arc[i - 1]! + len(sub(loop[i]!, loop[i - 1]!)))
-    frames.forEach((f, i) => {
-      const angle = (holonomy * arc[i]!) / arc.at(-1)!,
-        c = Math.cos(angle),
-        sn = Math.sin(angle)
-      const r = add(f.r.map(v => v * c) as Vec3, f.s, sn)
-      f.r = r
-      f.s = cross(f.t, r)
-    })
-  }
   const place = (f: SweepPathFrame) =>
     transformCurve(profile, q => {
       const d = sub(q, f0.origin),

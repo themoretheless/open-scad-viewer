@@ -77,7 +77,13 @@ pub fn replace(
     max_cells: usize,
 ) -> Result<Replacement> {
     replace_with_exact_limit(
-        source, face_id, replacement, boundary, tolerance_uv, max_cells, 1000000,
+        source,
+        face_id,
+        replacement,
+        boundary,
+        tolerance_uv,
+        max_cells,
+        1000000,
     )
 }
 /// Window replacement with a caller-owned shared exact-predicate limit.
@@ -234,11 +240,7 @@ pub fn replace_with_exact_limit(
         coedges: hole_curves
             .into_iter()
             .enumerate()
-            .map(|(i, pcurve)| Coedge::new(
-                edge_start + boundary.len() - 1 - i,
-                true,
-                pcurve,
-            ))
+            .map(|(i, pcurve)| Coedge::new(edge_start + boundary.len() - 1 - i, true, pcurve))
             .collect(),
     });
     model.faces[face_id].holes.push(hole);
@@ -247,11 +249,7 @@ pub fn replace_with_exact_limit(
         coedges: boundary
             .iter()
             .enumerate()
-            .map(|(i, b)| Coedge::new(
-                edge_start + i,
-                false,
-                b.replacement_pcurve.clone(),
-            ))
+            .map(|(i, b)| Coedge::new(edge_start + i, false, b.replacement_pcurve.clone()))
             .collect(),
     });
     let replacement_face = model.faces.len();

@@ -1,14 +1,15 @@
 import {createApp,h,reactive} from 'svet'
 import FormaRegion from '../../src/components/FormaRegion.svt'
-import topbar from '../../src/ui/Topbar.ui?raw'
-import toolbar from '../../src/ui/EditorToolbar.ui?raw'
-import viewer from '../../src/ui/ViewerToolbar.ui?raw'
-import selection from '../../src/ui/SelectionModes.ui?raw'
-import dock from '../../src/ui/DockRail.ui?raw'
-import status from '../../src/ui/Statusbar.ui?raw'
-import stats from '../../src/ui/EditorStats.ui?raw'
-import compute from '../../src/ui/ComputeInspector.ui?raw'
-import workspace from '../../src/ui/WorkspaceActionBar.ui?raw'
+import shellActions from '../../forma-studio/project/ShellActions.ui?raw'
+import topbar from '../../forma-studio/project/Topbar.ui?raw'
+import toolbar from '../../forma-studio/project/EditorToolbar.ui?raw'
+import viewer from '../../forma-studio/project/ViewerToolbar.ui?raw'
+import selection from '../../forma-studio/project/SelectionModes.ui?raw'
+import dock from '../../forma-studio/project/DockRail.ui?raw'
+import status from '../../forma-studio/project/Statusbar.ui?raw'
+import stats from '../../forma-studio/project/EditorStats.ui?raw'
+import compute from '../../forma-studio/project/ComputeInspector.ui?raw'
+import workspace from '../../forma-studio/project/WorkspaceActionBar.ui?raw'
 import '../../src/styles/app-shell.css'
 const style=document.createElement('style');style.textContent=`
 :root{--bg:#1e1d1b;--surface:#292825;--surface-raised:#34332f;--text:#eeeae2;--text-dim:#aaa69d;--accent:#f3a544;--hairline:#47453e;--border:#5a574e;--hover:#39372f;--danger:#ff8585;--radius:5px;--font-ui:system-ui;--font-mono:monospace;--topbar-h:48px;--statusbar-h:30px}
@@ -26,7 +27,7 @@ const events:{name:string,args:unknown[]}[]=[]
 function action(name:string,args:unknown[]){events.push({name,args});switch(name){case'openWorkspaceMode':state.workspaceMode=String(args[0]);break;case'toggleEditor':state.editorOpen=!state.editorOpen;break;case'renderFull':state.rendering=true;break;case'cancelGeometryBuild':state.rendering=false;break;case'setDisplayMode':state.displayMode=String(args[0]);break;case'setSelectionMode':state.selectionMode=String(args[0]);break;case'toggleIsolate':state.isolated=!state.isolated;break;case'selectDockTab':state.dockTab=String(args[0]);break;case'runGeometryAnalysis':state.computeBusy=true;state.canRunCompute=false;break;case'cancelGeometryAnalysis':state.computeBusy=false;state.canRunCompute=true;break}}
 const region=(source:string,slots?:Record<string,()=>unknown>)=>h(FormaRegion,{source,state,onAction:action,onBinding:(key:string,value:unknown)=>{if(key==='autoRender')state.autoRender=Boolean(value)}},slots)
 createApp({render:()=>h('div',{},[
- h('nav',{class:'topbar'},region(topbar,{fileMenu:()=>h('details',{class:'menu file-menu'},h('summary',{'aria-label':'File',class:'file-chip'},'model.scad')),settingsMenu:()=>h('button',{'aria-label':'Settings',class:'icon-btn'},'⚙')})),
+ h('nav',{class:'topbar'},region(topbar,{shellActions:()=>region(shellActions),fileMenu:()=>h('details',{class:'menu file-menu'},h('summary',{'aria-label':'File',class:'file-chip'},'model.scad')),settingsMenu:()=>h('button',{'aria-label':'Settings',class:'icon-btn'},'⚙')})),
  region(toolbar,{vr:()=>h('span',{},'VR'),functionReference:()=>h('button',{'aria-label':'Reference',class:'icon-btn'},'?'),moreMenu:()=>h('button',{'aria-label':'More',class:'icon-btn'},'⋯')}),
  h('section',{class:'fixture-stage'},[region(viewer,{gridAndMaterial:()=>h('button',{'aria-label':'Material',class:'btn view-btn'},'Material')}),region(selection),h('div',{class:'fixture-label'},'UI contract viewport')]),
  region(stats),h('section',{class:'fixture-tools'},[region(dock),region(compute),region(workspace)]),region(status)

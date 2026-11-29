@@ -27,6 +27,15 @@ type SharedRange = ([[Q; 2]; 2], bool);
 
 // Candidate recovery only. The isolator's uniqueness and exact polynomial
 // substitution establish identity, independently of the approximation method.
+fn exact(value: f64) -> Result<Q> {
+    Q::from_float(value).ok_or_else(|| unsupported("Pcurve coordinate is not finite"))
+}
+
+fn exact_domain(curve: &Curve) -> Result<[Q; 2]> {
+    let [a, b] = curve.domain();
+    Ok([exact(a)?, exact(b)?])
+}
+
 fn recover_rational_root(polynomial: &[Q], lo: &Q, hi: &Q) -> Option<Q> {
     let mut midpoint = (lo + hi) / Q::from_integer(2.into());
     let mut p = [BigInt::from(0), BigInt::from(1)];
@@ -97,20 +106,27 @@ fn isolated_rational_root(polynomial: &[Q], lo: Q, hi: Q) -> Option<Q> {
 }
 
 fn exact_event_parameters(event: &AlgebraicEventPosition) -> Result<[Q; 2]> {
-    let ratio = |value: &[String; 2]| Q::new(value[0].parse().unwrap(), value[1].parse().unwrap());
-    let [lo, hi] = event.isolating_interval.each_ref().map(ratio);
-    let polynomial: Vec<_> = event.primitive.iter().map(ratio).collect();
+    let ratio = |value: &[String; 2]| -> Result<Q> {
+        let parse = |text: &String| {
+            text.parse()
+                .map_err(|_| unsupported("Curved event coefficient is not an exact integer"))
+        };
+        Ok(Q::new(parse(&value[0])?, parse(&value[1])?))
+    };
+    let [lo, hi] = &event.isolating_interval;
+    let (lo, hi) = (ratio(lo)?, ratio(hi)?);
+    let polynomial: Vec<_> = event.primitive.iter().map(ratio).collect::<Result<_>>()?;
     let root = isolated_rational_root(&polynomial, lo, hi);
     let read = |polynomial: &Vec<[String; 2]>| {
         if let Some(root) = &root {
-            return Ok(polynomial
+            return polynomial
                 .iter()
                 .rev()
-                .fold(Q::zero(), |sum, c| sum * root + ratio(c)));
+                .try_fold(Q::zero(), |sum, c| Ok(sum * root + ratio(c)?));
         }
         match polynomial.as_slice() {
             [] => Ok(Q::zero()),
-            [constant] => Ok(ratio(constant)),
+            [constant] => ratio(constant),
             _ => Err(unsupported(
                 "Curved event has no exactly representable clock",
             )),
@@ -167,11 +183,14 @@ fn shared_span(a: &Curve, b: &Curve) -> Option<bool> {
     }
     [true, false].into_iter().find(|&forward| {
         let index = |i| if forward { i } else { b.degree - i };
-        let weight = |curve: &Curve, i: usize| Q::from_float(curve.weights[i]).unwrap();
-        let (wa, wb) = (weight(a, 0), weight(b, index(0)));
+        let weight = |curve: &Curve, i: usize| Q::from_float(curve.weights[i]);
+        let (Some(wa), Some(wb)) = (weight(a, 0), weight(b, index(0))) else {
+            return false;
+        };
         (0..=a.degree).all(|i| {
             let j = index(i);
-            a.control_points[i] == b.control_points[j] && weight(a, i) * &wb == weight(b, j) * &wa
+            a.control_points[i] == b.control_points[j]
+                && matches!((weight(a, i), weight(b, j)), (Some(x), Some(y)) if &x * &wb == &y * &wa)
         })
     })
 }
@@ -183,10 +202,17 @@ fn shared_lines(a: &Curve, b: &Curve) -> Result<Option<SharedRange>> {
     {
         return Ok(None);
     }
-    let exact =
-        |c: &Curve| [0, 1].map(|i| [0, 1].map(|k| Q::from_float(c.control_points[i][k]).unwrap()));
-    let [p, q] = exact(a);
-    let [r, s] = exact(b);
+    let points = |c: &Curve| -> Result<[[Q; 2]; 2]> {
+        let point = |i: usize| -> Result<[Q; 2]> {
+            Ok([
+                exact(c.control_points[i][0])?,
+                exact(c.control_points[i][1])?,
+            ])
+        };
+        Ok([point(0)?, point(1)?])
+    };
+    let [p, q] = points(a)?;
+    let [r, s] = points(b)?;
     let delta: [Q; 2] = std::array::from_fn(|i| &q[i] - &p[i]);
     let Some(axis) = delta.iter().position(|v| !v.is_zero()) else {
         return Ok(None);
@@ -206,24 +232,24 @@ fn shared_lines(a: &Curve, b: &Curve) -> Result<Option<SharedRange>> {
     if low >= high {
         return Ok(None);
     }
-    let clock = |curve: &Curve, start: &Q, end: &Q| {
-        let [lo, hi] = curve.domain().map(|v| Q::from_float(v).unwrap());
+    let clock = |curve: &Curve, start: &Q, end: &Q| -> Result<[Q; 2]> {
+        let [lo, hi] = exact_domain(curve)?;
         let param = |point: &Q| &lo + (point - start) * (&hi - &lo) / (end - start);
         let mut interval = [param(&low), param(&high)];
         interval.sort();
-        interval
+        Ok(interval)
     };
     Ok(Some((
-        [clock(a, &p[axis], &q[axis]), clock(b, &r[axis], &s[axis])],
+        [clock(a, &p[axis], &q[axis])?, clock(b, &r[axis], &s[axis])?],
         (p[axis] < q[axis]) == (r[axis] < s[axis]),
     )))
 }
 
 pub(crate) fn reverse_exact(mut curve: Curve) -> Result<Curve> {
-    let [a, b] = curve.domain().map(|v| Q::from_float(v).unwrap());
+    let [a, b] = exact_domain(&curve)?;
     let sum = a + b;
     for knot in &mut curve.knots {
-        *knot = representable(&(&sum - Q::from_float(*knot).unwrap()))?;
+        *knot = representable(&(&sum - exact(*knot)?))?;
     }
     curve.knots.reverse();
     curve.control_points.reverse();
@@ -257,10 +283,7 @@ pub(crate) fn contact_census(
                 )
             })?;
             let overlap = match shared_span(first, second) {
-                Some(forward) => Some((
-                    [first, second].map(|c| c.domain().map(|v| Q::from_float(v).unwrap())),
-                    forward,
-                )),
+                Some(forward) => Some(([exact_domain(first)?, exact_domain(second)?], forward)),
                 None => shared_lines(first, second)?,
             };
             if let Some(([a, b], forward)) = overlap {
@@ -313,8 +336,8 @@ pub(crate) fn contact_census(
                 }
             } else {
                 for &[[a, _], [b, _]] in verified.events() {
-                    cuts[0][i].push(Q::from_float(a).unwrap());
-                    cuts[1][j].push(Q::from_float(b).unwrap());
+                    cuts[0][i].push(exact(a)?);
+                    cuts[1][j].push(exact(b)?);
                 }
             }
             has_contacts |= !verified.events().is_empty();
@@ -346,7 +369,7 @@ pub(crate) fn split_pcurve_on_line(curve: &Curve, line: &Curve) -> Result<[Vec<C
         ));
     };
     let [clock, _] = exact_event_parameters(&node.exact)?;
-    let [a, b] = curve.domain().map(|v| Q::from_float(v).unwrap());
+    let [a, b] = exact_domain(curve)?;
     if clock <= a || clock >= b {
         return Err(unsupported(
             "Chart seam clock is outside the pcurve interior",

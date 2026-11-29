@@ -1,7 +1,7 @@
 //! source profile body operations: split_source_use.
 use super::*;
 impl<'p, 'b> CutEndpoint<'p, 'b> {
-/// Split by an original UV crossing expression, preserving its root on both
+    /// Split by an original UV crossing expression, preserving its root on both
     /// directed fragments. No rounded world point or parameter becomes an end.
     pub fn split_source_use<'c>(
         &'c self,
@@ -82,25 +82,25 @@ impl<'p, 'b> CutEndpoint<'p, 'b> {
         out.reason = "profile-cut-source-partition-qualified";
         Ok(out)
     }
-pub fn proposal(&self) -> &Proposal<'_> {
+    pub fn proposal(&self) -> &Proposal<'_> {
         self.proposal
     }
-pub fn faces(&self) -> [usize; 2] {
+    pub fn faces(&self) -> [usize; 2] {
         [self.face, self.neighbor]
     }
-pub fn edge(&self) -> usize {
+    pub fn edge(&self) -> usize {
         self.edge
     }
-pub fn canonical_bounds(&self) -> [f64; 2] {
+    pub fn canonical_bounds(&self) -> [f64; 2] {
         self.canonical
     }
-pub fn neighbor_uv_bounds(&self) -> [[f64; 2]; 2] {
+    pub fn neighbor_uv_bounds(&self) -> [[f64; 2]; 2] {
         self.neighbor_uv
     }
-pub fn world_bounds(&self) -> [[f64; 2]; 3] {
+    pub fn world_bounds(&self) -> [[f64; 2]; 3] {
         self.world
     }
-#[cfg(feature = "codec")]
+    #[cfg(feature = "codec")]
     pub fn definition(&self) -> value_codec::Value {
         value_codec::json!({"version":1,"kind":"owned-profile-section-end","face":self.face,
             "edge":self.edge,"axis":self.axis,"parameter":self.parameter,"highFreeEnd":self.high})

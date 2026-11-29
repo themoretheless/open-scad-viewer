@@ -154,7 +154,11 @@ pub(super) fn control_bounds(model: &Model) -> ([f64; 3], [f64; 3]) {
 pub(super) fn control_boxes_separated(a: &Model, b: &Model) -> bool {
     let (amin, amax) = control_bounds(a);
     let (bmin, bmax) = control_bounds(b);
-    amin.iter().chain(&amax).chain(&bmin).chain(&bmax).all(|x| x.is_finite())
+    amin.iter()
+        .chain(&amax)
+        .chain(&bmin)
+        .chain(&bmax)
+        .all(|x| x.is_finite())
         && (0..3).any(|i| amax[i] < bmin[i] - 1e-9 || bmax[i] < amin[i] - 1e-9)
 }
 

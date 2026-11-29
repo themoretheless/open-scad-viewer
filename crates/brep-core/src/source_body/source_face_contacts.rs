@@ -620,7 +620,7 @@ fn inspect_impl(
 }
 #[path = "source_face_contacts/projective.rs"]
 mod projective;
-pub use projective::{inspect_shell_with_line_contacts,inspect_shell_with_projective_fibers};
+pub use projective::{inspect_shell_with_line_contacts, inspect_shell_with_projective_fibers};
 
 #[cfg(test)]
 #[path = "source_face_contacts/tests/mod.rs"]

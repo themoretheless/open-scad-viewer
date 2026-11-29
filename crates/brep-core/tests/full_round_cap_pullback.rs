@@ -60,9 +60,11 @@ fn bilinear_irrational_inverse_is_enclosed_and_budgeted() {
     let world = curve(vec![vec![0., 0.], vec![1.125, 1.25]]);
     let proof = pullback::qualify(&s, &world).unwrap();
     assert!(proof.affine_spans().unwrap().is_none());
-    assert!(proof
-        .inverse_box(ratio("1", "2"), ratio("1", "1000000000000"), 0)
-        .is_err());
+    assert!(
+        proof
+            .inverse_box(ratio("1", "2"), ratio("1", "1000000000000"), 0)
+            .is_err()
+    );
     let b = proof
         .inverse_box(ratio("1", "2"), ratio("1", "1000000000000"), 128)
         .unwrap();

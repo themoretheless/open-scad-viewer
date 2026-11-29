@@ -3,13 +3,13 @@
 use super::*;
 #[cfg(feature = "codec")]
 mod geometry_value;
-pub mod lineage;
 pub mod history;
+pub mod lineage;
 pub mod recipe;
 #[cfg(feature = "codec")]
 pub mod transport;
 use crate::profile_certificate::original_restriction::wire::{
-    material, prism, radius::Radius, SmoothEdits,
+    SmoothEdits, material, prism, radius::Radius,
 };
 use material_relation::exact::NoAddedExactMaterial;
 #[derive(Clone, Debug)]

@@ -119,7 +119,11 @@ fn model_bbox_diagonal(model: &Model) -> f64 {
         }
     }
     let diag = norm([hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]);
-    if diag.is_finite() && diag > 0. { diag } else { 1. }
+    if diag.is_finite() && diag > 0. {
+        diag
+    } else {
+        1.
+    }
 }
 
 /// Per-face geometry snapshot used by the matcher.
@@ -148,10 +152,10 @@ fn principal_radius(surface: &crate::Face, budget: &BudgetGuard) -> Result<Optio
     let _ = budget;
     for i in 1..=CURVATURE_SAMPLES {
         for j in 1..=CURVATURE_SAMPLES {
-            let u = u_range[0]
-                + (u_range[1] - u_range[0]) * i as f64 / (CURVATURE_SAMPLES + 1) as f64;
-            let v = v_range[0]
-                + (v_range[1] - v_range[0]) * j as f64 / (CURVATURE_SAMPLES + 1) as f64;
+            let u =
+                u_range[0] + (u_range[1] - u_range[0]) * i as f64 / (CURVATURE_SAMPLES + 1) as f64;
+            let v =
+                v_range[0] + (v_range[1] - v_range[0]) * j as f64 / (CURVATURE_SAMPLES + 1) as f64;
             let eval = sampler.evaluate(u, v)?;
             let Some((k, h)) = eval.curvatures() else {
                 continue;
@@ -263,7 +267,9 @@ pub fn find_fillet_chains_with(
             && info.radius.is_some_and(|r| r <= radius_max)
             && tangential_neighbors[face].len() >= 2
     };
-    let candidates: BTreeSet<usize> = (0..model.faces.len()).filter(|&f| is_candidate(f)).collect();
+    let candidates: BTreeSet<usize> = (0..model.faces.len())
+        .filter(|&f| is_candidate(f))
+        .collect();
     if candidates.is_empty() {
         guard.check()?;
         return Ok(Vec::new());
@@ -538,7 +544,11 @@ mod tests {
         let (out, _) = analytic_fillet_chain(&model, &edges[..2], 0.8).unwrap();
         let aag = attributed(&out);
         let chains = find_fillet_chains(&out, &aag, &budget()).unwrap();
-        assert_eq!(chains.len(), 2, "two rounded corners → two chains: {chains:?}");
+        assert_eq!(
+            chains.len(),
+            2,
+            "two rounded corners → two chains: {chains:?}"
+        );
         for chain in &chains {
             assert_eq!(chain.kind, FilletKind::ConstantRadius);
             assert!(
@@ -560,7 +570,11 @@ mod tests {
             .filter_map(|(index, edge)| {
                 let a = source.vertices[edge.vertices[0]].point;
                 let b = source.vertices[edge.vertices[1]].point;
-                let mid = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + b[2])];
+                let mid = [
+                    0.5 * (a[0] + b[0]),
+                    0.5 * (a[1] + b[1]),
+                    0.5 * (a[2] + b[2]),
+                ];
                 let touches = edge.vertices.iter().any(|&v| {
                     let p = source.vertices[v].point;
                     (0..3).all(|i| (p[i] - max[i]).abs() <= 1e-9)

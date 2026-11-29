@@ -92,7 +92,7 @@ impl QualifiedPairedRootSolid {
             (true, true) => {
                 return Err(unproved(
                     "Mutual bounded root containment contradicts complete separation",
-                ))
+                ));
             }
         };
         Ok(QualifiedRootRelation {

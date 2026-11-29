@@ -69,7 +69,13 @@ pub fn qualify_boundary<'a, E: Carrier>(
     requirement: PoleRequirement,
     limits: Limits,
 ) -> Result<BoundaryReport<'a, E>> {
-    qualify_boundary_impl(body, classes, requirement, limits, BoundaryExtras::default())
+    qualify_boundary_impl(
+        body,
+        classes,
+        requirement,
+        limits,
+        BoundaryExtras::default(),
+    )
 }
 /// Additionally qualify meridian tangent planes on the full closed carrier
 /// using native factored-normal polynomials from this freshly admitted pole

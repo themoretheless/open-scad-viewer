@@ -9,12 +9,12 @@ use nurbs_core::{
 use std::collections::BTreeSet;
 pub mod source_cover;
 pub use source_cover::SourceArcCover;
+pub mod admitted;
 pub mod material_relation;
 pub mod raw_profiles;
-pub mod source_supports;
-pub mod source_caps;
 pub mod source_boundary;
-pub mod admitted;
+pub mod source_caps;
+pub mod source_supports;
 pub use material_relation::{NoAddedProfile, SourceProfileRelation};
 
 pub struct CurvedFullRound {
@@ -46,21 +46,31 @@ impl CurvedFullRound {
     }
     /// Exact source restrictions. The stored construction still has independent
     /// rounded edge geometry; these owners never authorize its material relation.
-    pub fn retained_supports(&self) -> &[crate::profile_certificate::original_restriction::Restriction; 2] {
+    pub fn retained_supports(
+        &self,
+    ) -> &[crate::profile_certificate::original_restriction::Restriction; 2] {
         &self.retained_supports
     }
     /// Source-preserving rational G0 wires. The stored Model, G1, material
     /// inclusion and solid admission require separate proofs on this geometry.
-    pub fn exact_radius(&self) -> &crate::profile_certificate::original_restriction::wire::radius::Radius { &self.exact_radius }
+    pub fn exact_radius(
+        &self,
+    ) -> &crate::profile_certificate::original_restriction::wire::radius::Radius {
+        &self.exact_radius
+    }
     pub fn exact_profile(&self) -> &[crate::profile_certificate::original_restriction::wire::Wire] {
         &self.exact_profile
     }
-    pub fn exact_smoothness(&self) -> &crate::profile_certificate::original_restriction::wire::SmoothEdits {
+    pub fn exact_smoothness(
+        &self,
+    ) -> &crate::profile_certificate::original_restriction::wire::SmoothEdits {
         &self.exact_smoothness
     }
     /// Exact rational closed shell and continuous edge/pcurve agreement.
     /// Embedding, material roles and solid admission remain separate.
-    pub fn exact_shell(&self) -> &crate::profile_certificate::original_restriction::wire::prism::ShellGeometry {
+    pub fn exact_shell(
+        &self,
+    ) -> &crate::profile_certificate::original_restriction::wire::prism::ShellGeometry {
         &self.exact_shell
     }
     /// Admit an embedded extrusion solid from the NEW rational geometry.
@@ -70,7 +80,8 @@ impl CurvedFullRound {
         jordan_limits: crate::profile_certificate::original_restriction::wire::jordan::Limits,
         nesting_limits: crate::profile_certificate::original_restriction::wire::nesting::Limits,
     ) -> Result<crate::profile_certificate::original_restriction::wire::prism::Solid> {
-        self.exact_shell.qualify_solid(jordan_limits, nesting_limits)
+        self.exact_shell
+            .qualify_solid(jordan_limits, nesting_limits)
     }
 }
 /// Infer the three consecutive profile owners from original face identities.
@@ -135,10 +146,12 @@ pub fn build(source: &Model, faces: [usize; 3]) -> Result<CurvedFullRound> {
             exact_sources.push(retained_supports[usize::from(j == next)].clone());
             editable.push(false);
         } else if j == i {
-            for (bridge_index,bridge) in proposal.bridges().iter().enumerate() {
+            for (bridge_index, bridge) in proposal.bridges().iter().enumerate() {
                 exact_sources.push(full(bridge)?);
                 editable.push(true);
-                if bridge_index == 0 { crown_after_piece = Some(exact_sources.len()-1); }
+                if bridge_index == 0 {
+                    crown_after_piece = Some(exact_sources.len() - 1);
+                }
             }
         } else {
             exact_sources.push(raw_sources[0][j].full()?);
@@ -152,21 +165,37 @@ pub fn build(source: &Model, faces: [usize; 3]) -> Result<CurvedFullRound> {
             .ok_or_else(|| error("Invalid exact Full Round wire tolerance"))?;
         [q.numer().to_string(), q.denom().to_string()]
     };
-    let mut exact_profile = vec![exact::wire::sew_tangent_with_contacts(exact_sources, editable, tolerance.clone(),
-        vec![exact::wire::LineContact::new(crown_after_piece.ok_or_else(||error("Missing original crown junction"))?,raw_sources[0][i].full()?)])?];
-    let exact_smoothness = exact_profile[0].qualify_smooth_edits([
-        "0".into(), "1".into(),
-    ])?;
-    let to_ratio = |v:f64| -> Result<crate::profile_certificate::ExactRatio> {
-        let q=num_rational::BigRational::from_float(v).ok_or_else(||error("Nonfinite Full Round radius target"))?;
-        Ok([q.numer().to_string(),q.denom().to_string()])
+    let mut exact_profile = vec![exact::wire::sew_tangent_with_contacts(
+        exact_sources,
+        editable,
+        tolerance.clone(),
+        vec![exact::wire::LineContact::new(
+            crown_after_piece.ok_or_else(|| error("Missing original crown junction"))?,
+            raw_sources[0][i].full()?,
+        )],
+    )?];
+    let exact_smoothness = exact_profile[0].qualify_smooth_edits(["0".into(), "1".into()])?;
+    let to_ratio = |v: f64| -> Result<crate::profile_certificate::ExactRatio> {
+        let q = num_rational::BigRational::from_float(v)
+            .ok_or_else(|| error("Nonfinite Full Round radius target"))?;
+        Ok([q.numer().to_string(), q.denom().to_string()])
     };
-    let center=proposal.center();
-    let exact_radius=exact_profile[0].qualify_edited_radius(
-        [to_ratio(center[0])?,to_ratio(center[1])?],to_ratio(proposal.radius())?,tolerance.clone())?;
+    let center = proposal.center();
+    let exact_radius = exact_profile[0].qualify_edited_radius(
+        [to_ratio(center[0])?, to_ratio(center[1])?],
+        to_ratio(proposal.radius())?,
+        tolerance.clone(),
+    )?;
     for hole in &raw_sources[1..] {
-        let sources = hole.iter().map(raw_profiles::RawProfileCurve::full).collect::<Result<Vec<_>>>()?;
-        exact_profile.push(exact::wire::sew(sources, vec![false; hole.len()], tolerance.clone())?);
+        let sources = hole
+            .iter()
+            .map(raw_profiles::RawProfileCurve::full)
+            .collect::<Result<Vec<_>>>()?;
+        exact_profile.push(exact::wire::sew(
+            sources,
+            vec![false; hole.len()],
+            tolerance.clone(),
+        )?);
     }
     let mut replacement = Vec::new();
     for (j, c) in wire.iter().enumerate() {
@@ -182,7 +211,9 @@ pub fn build(source: &Model, faces: [usize; 3]) -> Result<CurvedFullRound> {
     }
     p.loops[0] = replacement;
     let exact_shell = exact::wire::prism::extrude_binary64(
-        &exact_profile, [p.z_min, p.z_max], source.tolerance_mm,
+        &exact_profile,
+        [p.z_min, p.z_max],
+        source.tolerance_mm,
     )?;
     let mut model = crate::prism::extrude(&p.loops, p.z_min, p.z_max)?;
     full_round_caps::world_charts(&mut model)?;

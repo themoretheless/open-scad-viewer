@@ -144,7 +144,8 @@ fn contours_on_boundary(
                 return false;
             }
             out.controls += 1;
-            if point.len() != 2 || (0..2).any(|a| point[a] < domains[a][0] || point[a] > domains[a][1])
+            if point.len() != 2
+                || (0..2).any(|a| point[a] < domains[a][0] || point[a] > domains[a][1])
             {
                 out.reason = "profile-body-contour-boundary-unproven";
                 return false;

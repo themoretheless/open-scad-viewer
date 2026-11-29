@@ -316,7 +316,7 @@ mod tests {
         let cover = cover.unwrap();
         let node = cover.nodes.iter().position(|n| n.range == [3, 6]).unwrap();
         let certificate = cover.certify(0, node).unwrap();
-        assert_eq!(cover.pair_separated(0,3),Some(true));
+        assert_eq!(cover.pair_separated(0, 3), Some(true));
         assert!(certificate.axis >= 3);
         assert!(certificate.separated());
         assert!(Cover::prepare(&model, cells - 1).0.is_none());

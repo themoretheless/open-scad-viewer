@@ -16,12 +16,12 @@ pub struct Limits {
     pub domain_cells_per_query: usize,
     pub tolerance_uv: f64,
 }
-pub struct Certificate<'a,E = crate::source_shared_edge::SharedEdge> {
+pub struct Certificate<'a, E = crate::source_shared_edge::SharedEdge> {
     body: &'a Body<E>,
     faces: [usize; 2],
     lower_mm: f64,
 }
-impl<'a,E: crate::source_seam_tangency::Carrier> Certificate<'a,E> {
+impl<'a, E: crate::source_seam_tangency::Carrier> Certificate<'a, E> {
     pub fn body(&self) -> &'a Body<E> {
         self.body
     }
@@ -32,8 +32,8 @@ impl<'a,E: crate::source_seam_tangency::Carrier> Certificate<'a,E> {
         self.lower_mm
     }
 }
-pub struct Report<'a,E = crate::source_shared_edge::SharedEdge> {
-    pub certificate: Option<Certificate<'a,E>>,
+pub struct Report<'a, E = crate::source_shared_edge::SharedEdge> {
+    pub certificate: Option<Certificate<'a, E>>,
     pub cells: usize,
     pub spans: usize,
     pub domain_cells: usize,
@@ -60,12 +60,12 @@ fn spans(s: &Surface, r: [[f64; 2]; 2]) -> usize {
 }
 /// A certificate requires complete coverage of the unchanged domain product.
 /// Proximity, boundary membership and exhausted work never create a certificate.
-pub fn qualify<'a,E: crate::source_seam_tangency::Carrier>(
+pub fn qualify<'a, E: crate::source_seam_tangency::Carrier>(
     body: &'a Body<E>,
     faces: [usize; 2],
     minimum_mm: f64,
     limits: Limits,
-) -> Result<Report<'a,E>> {
+) -> Result<Report<'a, E>> {
     let shell = body.geometry().shell();
     if faces[0] == faces[1]
         || faces.iter().any(|&f| f >= shell.faces().len())
@@ -119,17 +119,30 @@ pub fn qualify<'a,E: crate::source_seam_tangency::Carrier>(
         out.cells += 1;
         let mut outside = false;
         for side in 0..2 {
-            let key = (side, [uv[side][0][0].to_bits(), uv[side][0][1].to_bits(),
-                uv[side][1][0].to_bits(), uv[side][1][1].to_bits()]);
-            let allowance = (limits.domain_cells - out.domain_cells).min(limits.domain_cells_per_query);
+            let key = (
+                side,
+                [
+                    uv[side][0][0].to_bits(),
+                    uv[side][0][1].to_bits(),
+                    uv[side][1][0].to_bits(),
+                    uv[side][1][1].to_bits(),
+                ],
+            );
+            let allowance =
+                (limits.domain_cells - out.domain_cells).min(limits.domain_cells_per_query);
             if let Some(&(paid, location)) = domains.get(&key) {
                 // Uncertain results remain conservative; larger budgets may retry.
                 if location != Location::Unresolved || allowance <= paid {
-                    if location == Location::Outside { outside = true; break; }
+                    if location == Location::Outside {
+                        outside = true;
+                        break;
+                    }
                     continue;
                 }
             }
-            if allowance == 0 { break; }
+            if allowance == 0 {
+                break;
+            }
             let classification = source_contour_winding::classify(
                 regions[faces[side]].loops(),
                 uv[side],

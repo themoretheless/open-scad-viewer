@@ -1,7 +1,7 @@
 //! model identity operations: prepare_face_identity.
 use super::*;
 impl Model {
-pub(super) fn prepare_face_identity(&self, face: &Face, key: String) -> FaceIdentityRegion {
+    pub(super) fn prepare_face_identity(&self, face: &Face, key: String) -> FaceIdentityRegion {
         let plane = Self::axis_plane(&face.surface);
         let triangles = plane
             .and_then(|(axis, _, _)| self.face_region(face, axis))
@@ -35,7 +35,10 @@ pub(super) fn prepare_face_identity(&self, face: &Face, key: String) -> FaceIden
             bounds,
         }
     }
-pub(super) fn face_relation(target: &FaceIdentityRegion, candidate: &FaceIdentityRegion) -> bool {
+    pub(super) fn face_relation(
+        target: &FaceIdentityRegion,
+        candidate: &FaceIdentityRegion,
+    ) -> bool {
         if target.key == candidate.key {
             return true;
         }
@@ -62,7 +65,7 @@ pub(super) fn face_relation(target: &FaceIdentityRegion, candidate: &FaceIdentit
                 .any(|b| Self::triangles_overlap(*a, *b))
         })
     }
-pub(crate) fn record_relations(
+    pub(crate) fn record_relations(
         records: &mut Vec<TopologyLineageRecord>,
         entity_kind: &str,
         source_ids: &[TopoId],
@@ -111,7 +114,7 @@ pub(crate) fn record_relations(
             }
         }
     }
-pub(super) fn preserve_unique_ids<'a>(
+    pub(super) fn preserve_unique_ids<'a>(
         target: &mut [TopoId],
         sources: impl Iterator<Item = (&'a [TopoId], &'a [TopoId])>,
     ) {
@@ -145,7 +148,7 @@ pub(super) fn preserve_unique_ids<'a>(
             }
         }
     }
-pub fn inherit_topology_ids(&mut self, sources: &[&Model]) {
+    pub fn inherit_topology_ids(&mut self, sources: &[&Model]) {
         let inherited_lineage: Vec<_> = sources
             .iter()
             .flat_map(|source| source.1.lineage.iter().cloned())

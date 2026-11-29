@@ -93,9 +93,17 @@ fn original_four_root_network_builds_both_caps_on_both_operands() {
     };
     assert_eq!(top.request(), &request(&input, true));
     assert_eq!(bottom.request(), &request(&input, false));
-    assert!(discover_open_ss_paths(&input, 0, OpenSSPathLimits {
-        operations: 1, ..Default::default()
-    }).is_err());
+    assert!(
+        discover_open_ss_paths(
+            &input,
+            0,
+            OpenSSPathLimits {
+                operations: 1,
+                ..Default::default()
+            }
+        )
+        .is_err()
+    );
     let network = partition_open_ss_network(&[top, bottom], Default::default()).unwrap();
     assert_eq!(network.faces()[0].len(), 3);
     assert_eq!(network.faces()[1].len(), 3);

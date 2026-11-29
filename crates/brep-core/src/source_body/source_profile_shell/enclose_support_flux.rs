@@ -1,7 +1,7 @@
 //! source profile shell operations: enclose_support_flux.
 use super::*;
 impl ExpressionShell<'_, '_, '_, '_, '_, '_, '_, '_> {
-/// Flux of a complete support rectangle in its native chart orientation.
+    /// Flux of a complete support rectangle in its native chart orientation.
     /// The caller must classify material trim and apply shell orientation before
     /// summing volume. A support rectangle alone never admits a solid.
     pub fn enclose_support_flux(
@@ -44,7 +44,7 @@ impl ExpressionShell<'_, '_, '_, '_, '_, '_, '_, '_> {
         )?;
         Ok((Some(bound), spent))
     }
-/// First derivatives in the same parameters as `enclose_support`.
+    /// First derivatives in the same parameters as `enclose_support`.
     /// These enclose the supporting expression, without a trim classification.
     pub fn enclose_support_derivatives(
         &self,
@@ -85,88 +85,133 @@ impl ExpressionShell<'_, '_, '_, '_, '_, '_, '_, '_> {
         match kind {
             ShellFaceKind::Retained(_) => {
                 let (bounds, spent) = profile.derivative_bounds(domain, max_spans)?;
-                Ok((bounds.map(|b| std::array::from_fn(|axis| std::array::from_fn(|k| b[k][axis]))), spent))
+                Ok((
+                    bounds.map(|b| std::array::from_fn(|axis| std::array::from_fn(|k| b[k][axis]))),
+                    spent,
+                ))
             }
             ShellFaceKind::Transition => {
                 let first = profile.section(root.axis, root.parameters[0])?;
                 let last = profile.section(root.axis, root.parameters[1])?;
                 let width = root.parameters[1] - root.parameters[0];
-                let bridge = nurbs_core::normal_alignment::ProfileSectionBridge::new(first, last, [width; 2])?;
+                let bridge = nurbs_core::normal_alignment::ProfileSectionBridge::new(
+                    first, last, [width; 2],
+                )?;
                 let (constrained, _) = bridge.constrain_original_rails(max_controls)?;
-                let Some(constrained) = constrained else { return Ok((None, 0)); };
+                let Some(constrained) = constrained else {
+                    return Ok((None, 0));
+                };
                 constrained.derivatives_with_transverse_correction(domain[0], domain[1], max_spans)
             }
             ShellFaceKind::Original(index) => {
-                let source = root.restricted.proposal.body.geometry().shell().faces()[index][0].edges()[0].surface();
-                original_support_derivatives(source,domain,max_spans)
+                let source = root.restricted.proposal.body.geometry().shell().faces()[index][0]
+                    .edges()[0]
+                    .surface();
+                original_support_derivatives(source, domain, max_spans)
             }
         }
     }
-pub fn assembly(&self) -> &OuterEdgeAssembly<'_, '_, '_, '_, '_, '_, '_> {
+    pub fn assembly(&self) -> &OuterEdgeAssembly<'_, '_, '_, '_, '_, '_, '_> {
         self.assembly
     }
-/// Enclose original/exact-profile normals per knot span before hulling.
+    /// Enclose original/exact-profile normals per knot span before hulling.
     /// Corrected transitions retain their own expression derivative bounds.
     pub fn enclose_support_normals(
-        &self, face:usize, domain:[[f64;2];2], max_controls:usize, max_spans:usize,
-    ) -> Result<(Option<[[f64;2];3]>,usize)> {
+        &self,
+        face: usize,
+        domain: [[f64; 2]; 2],
+        max_controls: usize,
+        max_spans: usize,
+    ) -> Result<(Option<[[f64; 2]; 3]>, usize)> {
         // Reuse owner/domain validation, including the exhausted-budget path.
-        self.enclose_support_derivatives(face,domain,max_controls,0)?;
-        if max_spans>100000 {return Err(Error::new("BREP_PROFILE_SHELL","Bound normal span work"));}
-        if max_spans==0 {return Ok((None,0));}
-        let root=self.assembly.patch.rails.face.boundary.rooted[0];
+        self.enclose_support_derivatives(face, domain, max_controls, 0)?;
+        if max_spans > 100000 {
+            return Err(Error::new("BREP_PROFILE_SHELL", "Bound normal span work"));
+        }
+        if max_spans == 0 {
+            return Ok((None, 0));
+        }
+        let root = self.assembly.patch.rails.face.boundary.rooted[0];
         match self.faces[face].kind {
-            ShellFaceKind::Original(index)=> {
-                let source=root.restricted.proposal.body.geometry().shell();
-                nurbs_core::normal_alignment::normal_bounds(source.faces()[index][0].edges()[0].surface(),domain,max_spans)
-                    .map_err(Into::into)
+            ShellFaceKind::Original(index) => {
+                let source = root.restricted.proposal.body.geometry().shell();
+                nurbs_core::normal_alignment::normal_bounds(
+                    source.faces()[index][0].edges()[0].surface(),
+                    domain,
+                    max_spans,
+                )
+                .map_err(Into::into)
             }
-            ShellFaceKind::Retained(_)=>root.restricted.proposal.profile(root.face).unwrap()
-                .normal_bounds(domain,max_spans).map_err(Into::into),
-            ShellFaceKind::Transition=> {
-                let (jet,spent)=self.enclose_support_derivatives(face,domain,max_controls,max_spans)?;
-                Ok((jet.map(segment::normal_from_derivatives).transpose()?,spent))
+            ShellFaceKind::Retained(_) => root
+                .restricted
+                .proposal
+                .profile(root.face)
+                .unwrap()
+                .normal_bounds(domain, max_spans)
+                .map_err(Into::into),
+            ShellFaceKind::Transition => {
+                let (jet, spent) =
+                    self.enclose_support_derivatives(face, domain, max_controls, max_spans)?;
+                Ok((
+                    jet.map(segment::normal_from_derivatives).transpose()?,
+                    spent,
+                ))
             }
         }
     }
-/// Direction bounds may divide out a proven nonzero interior pole factor.
+    /// Direction bounds may divide out a proven nonzero interior pole factor.
     /// Boundary rectangles keep the ordinary normal enclosure and uncertainty.
     pub fn enclose_support_normal_directions(
-        &self,face:usize,domain:[[f64;2];2],max_controls:usize,max_spans:usize,
-    ) -> Result<(Option<[[f64;2];3]>,usize)> {
-        self.enclose_support_derivatives(face,domain,max_controls,0)?;
-        if matches!(self.faces[face].kind,ShellFaceKind::Retained(_)) {
-            let root=self.assembly.patch.rails.face.boundary.rooted[0];
-            return root.restricted.proposal.profile(root.face).unwrap()
-                .interior_normal_direction_bounds(domain,max_spans).map_err(Into::into);
+        &self,
+        face: usize,
+        domain: [[f64; 2]; 2],
+        max_controls: usize,
+        max_spans: usize,
+    ) -> Result<(Option<[[f64; 2]; 3]>, usize)> {
+        self.enclose_support_derivatives(face, domain, max_controls, 0)?;
+        if matches!(self.faces[face].kind, ShellFaceKind::Retained(_)) {
+            let root = self.assembly.patch.rails.face.boundary.rooted[0];
+            return root
+                .restricted
+                .proposal
+                .profile(root.face)
+                .unwrap()
+                .interior_normal_direction_bounds(domain, max_spans)
+                .map_err(Into::into);
         }
-        self.enclose_support_normals(face,domain,max_controls,max_spans)
+        self.enclose_support_normals(face, domain, max_controls, max_spans)
     }
-pub fn faces(&self) -> &[ShellFace] {
+    pub fn faces(&self) -> &[ShellFace] {
         &self.faces
     }
-pub fn pairs(&self) -> &[ShellPair] {
+    pub fn pairs(&self) -> &[ShellPair] {
         &self.pairs
     }
-pub fn poles(&self) -> &[Address] {
+    pub fn poles(&self) -> &[Address] {
         &self.poles
     }
-pub fn vertices(&self) -> usize {
+    pub fn vertices(&self) -> usize {
         self.vertices
     }
-/// Qualified shell vertex at a traversal endpoint. IDs are local to this
+    /// Qualified shell vertex at a traversal endpoint. IDs are local to this
     /// shell and come from exact incidence, never Cartesian proximity.
     pub fn boundary_vertex(&self, address: Address, end: usize) -> Option<usize> {
-        if end > 1 { return None; }
+        if end > 1 {
+            return None;
+        }
         let wire = self.faces.get(address.face)?.loops.get(address.wire)?;
-        if address.edge >= wire.len() { return None; }
+        if address.edge >= wire.len() {
+            return None;
+        }
         let edge = (address.edge + end) % wire.len();
-        self.vertex_ids.get(&(address.face, address.wire, edge)).copied()
+        self.vertex_ids
+            .get(&(address.face, address.wire, edge))
+            .copied()
     }
-pub fn components(&self) -> usize {
+    pub fn components(&self) -> usize {
         self.components
     }
-/// Conservative position enclosure of the exact supporting expression.
+    /// Conservative position enclosure of the exact supporting expression.
     /// This does not assert that the rectangle lies inside its trimmed region.
     /// Original/retained coordinates are (u,v); transition coordinates are
     /// (source free parameter, normalized across parameter).

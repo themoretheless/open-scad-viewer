@@ -121,8 +121,7 @@ pub(crate) fn derive_full_trim(
         for axis in 0..2 {
             if [surface.periodic_u, surface.periodic_v][axis] {
                 let d = domains[axis];
-                periodic_lift[end][axis] =
-                    ((uv[end][axis] - d[0]) / (d[1] - d[0])).floor() as i32;
+                periodic_lift[end][axis] = ((uv[end][axis] - d[0]) / (d[1] - d[0])).floor() as i32;
             }
         }
     }
@@ -133,11 +132,7 @@ pub(crate) fn derive_full_trim(
     })
 }
 
-pub(crate) fn attach_full_trim(
-    edge: &Edge,
-    coedge: &mut Coedge,
-    surface: &Surface,
-) -> Result<()> {
+pub(crate) fn attach_full_trim(edge: &Edge, coedge: &mut Coedge, surface: &Surface) -> Result<()> {
     let trim = derive_full_trim(edge, coedge, surface)?;
     *coedge = coedge.clone().with_trim(trim)?;
     Ok(())
@@ -338,7 +333,11 @@ impl<'m> Assembler<'m> {
                     .ok_or_else(|| unsupported("Imprint: piece of an unsplit edge"))?;
                 let domain = self.src[o].edges[e].curve.domain();
                 let t_lo = if j == 0 { domain[0] } else { table[j - 1].0 };
-                let t_hi = if j == table.len() { domain[1] } else { table[j].0 };
+                let t_hi = if j == table.len() {
+                    domain[1]
+                } else {
+                    table[j].0
+                };
                 let v0 = self.vertex(self.vkey_at(o, e, t_lo)?);
                 let v1 = self.vertex(self.vkey_at(o, e, t_hi)?);
                 Edge {
@@ -396,7 +395,11 @@ impl<'m> Assembler<'m> {
                 };
                 let traversal_reversed = coedge.reversed ^ (c[1] < c[0]);
                 if full_3d && bounds.len() == 2 {
-                    let (ta, tb) = if traversal_reversed { (hi, lo) } else { (lo, hi) };
+                    let (ta, tb) = if traversal_reversed {
+                        (hi, lo)
+                    } else {
+                        (lo, hi)
+                    };
                     let (va, vb) = if traversal_reversed {
                         (src.vertices[1], src.vertices[0])
                     } else {
@@ -489,11 +492,7 @@ impl<'m> Assembler<'m> {
             let mut out = Vec::with_capacity(pieces.len());
             for (_, _, pcurve, key, rev) in pieces {
                 let edge = self.edge(key)?;
-                out.push(Coedge::new(
-                    edge,
-                    rev,
-                    pcurve,
-                ));
+                out.push(Coedge::new(edge, rev, pcurve));
             }
             built.push(out);
         }
@@ -610,11 +609,7 @@ impl<'m> Assembler<'m> {
             } else {
                 (piece.pcurve.reverse()?, !piece.reversed)
             };
-            out.push(Coedge::new(
-                edge,
-                reversed,
-                pcurve,
-            ));
+            out.push(Coedge::new(edge, reversed, pcurve));
         }
         Ok(out)
     }

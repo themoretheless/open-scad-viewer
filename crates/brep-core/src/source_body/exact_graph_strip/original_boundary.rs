@@ -49,8 +49,7 @@ impl OriginalBoundaryMap {
             }
         }
         self.curves.iter().all(|(i, (c, id))| {
-            source.edges.get(*i).is_some_and(|e| e == c)
-                && source.1.edges.get(*i) == Some(id)
+            source.edges.get(*i).is_some_and(|e| e == c) && source.1.edges.get(*i) == Some(id)
         }) && self.vertices.iter().all(|(i, (p, id))| {
             source.vertices.get(*i).is_some_and(|v| &v.point == p)
                 && source.1.vertices.get(*i) == Some(id)
@@ -88,7 +87,9 @@ pub(super) fn traversal_uv(c: &crate::Coedge, world: &Curve) -> Result<[[Q; 2]; 
     world.validate()?;
     let domain = p.domain();
     require(
-        !p.periodic && p.degree == 1 && p.control_points.len() == 2
+        !p.periodic
+            && p.degree == 1
+            && p.control_points.len() == 2
             && p.weights[0] == p.weights[1]
             && p.control_points.iter().all(|p| p.len() == 2)
             && p.knots[..=p.degree].iter().all(|x| *x == domain[0])
@@ -100,11 +101,16 @@ pub(super) fn traversal_uv(c: &crate::Coedge, world: &Curve) -> Result<[[Q; 2]; 
         require(
             trim.periodic_lift == [[0; 2]; 2]
                 && trim.curve_parameter == world.domain()
-                && trim.pcurve_parameter.iter().all(|t| *t >= domain[0] && *t <= domain[1]),
+                && trim
+                    .pcurve_parameter
+                    .iter()
+                    .all(|t| *t >= domain[0] && *t <= domain[1]),
             "Source UV trim needs a complete world edge and no periodic lifts",
         )?;
         trim.pcurve_parameter
-    } else { domain };
+    } else {
+        domain
+    };
     let start = Q::from_float(domain[0]).unwrap();
     let span = Q::from_float(domain[1]).unwrap() - &start;
     require(span > Q::zero(), "Original UV clock has no positive span")?;
@@ -118,7 +124,9 @@ pub(super) fn traversal_uv(c: &crate::Coedge, world: &Curve) -> Result<[[Q; 2]; 
 }
 fn canonical_uv(c: &crate::Coedge, world: &Curve) -> Result<[[Q; 2]; 2]> {
     let mut uv = traversal_uv(c, world)?;
-    if c.reversed { uv.reverse(); }
+    if c.reversed {
+        uv.reverse();
+    }
     Ok(uv)
 }
 fn parameters(original: &[[Q; 2]; 2], actual: &[[Q; 2]; 2]) -> Option<[Q; 2]> {
@@ -178,8 +186,7 @@ impl OriginalBoundaryMap {
         let edge = &roof.topology().edges[link.roof_edge];
         let source_edge = &source.edges[link.source_edge];
         for end in 0..2 {
-            let parameter =
-                link.source_range[usize::from(link.reversed_from_source) ^ end].clone();
+            let parameter = link.source_range[usize::from(link.reversed_from_source) ^ end].clone();
             let vertex = if parameter == Q::zero() {
                 Some(source_edge.vertices[0])
             } else if parameter == Q::one() {

@@ -130,16 +130,18 @@ mod tests {
         let level = roots::ratio(&Q::zero());
         let cert = certify_algebraic_triangle_pullback(&h, 2, &level).unwrap();
         verify_algebraic_triangle_pullback(&h, 2, &level, &cert).unwrap();
-        assert!(cert
-            .branches
-            .cuts
-            .iter()
-            .any(|c| c.parameter[0] != c.parameter[1]));
-        assert!(cert
-            .branches
-            .cuts
-            .iter()
-            .any(|c| c.excluded_nodes.iter().any(|x| *x)));
+        assert!(
+            cert.branches
+                .cuts
+                .iter()
+                .any(|c| c.parameter[0] != c.parameter[1])
+        );
+        assert!(
+            cert.branches
+                .cuts
+                .iter()
+                .any(|c| c.excluded_nodes.iter().any(|x| *x))
+        );
         let mut changed = h.clone();
         changed[1][0][2] = roots::ratio(&Q::zero());
         assert!(verify_algebraic_triangle_pullback(&changed, 2, &level, &cert).is_err());

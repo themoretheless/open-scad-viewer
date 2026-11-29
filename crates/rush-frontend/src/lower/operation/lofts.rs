@@ -245,11 +245,10 @@ impl Compiler {
                 &format!("Guided loft requires named {field}"),
             )?)?;
         }
-        if name == "auto_guided_loft_surface" {
-            if let Some(val) = take_optional(&mut args, "parameter_tolerance") {
+        if name == "auto_guided_loft_surface"
+            && let Some(val) = take_optional(&mut args, "parameter_tolerance") {
                 node["parameter_tolerance"] = raw(val)?;
             }
-        }
         for key in [
             "construction",
             "error_budget",

@@ -47,21 +47,11 @@ fn planar_yz_wide(x: f64) -> Surface {
     surface
 }
 
-
-
-
 fn bumped_xy() -> Surface {
     let mut s = bicubic(0., 0.);
     s.control_points[1][1][2] = 0.02;
     s
 }
-
-
-
-
-
-
-
 
 #[test]
 fn nurbs_boolean_imprint_on_planar_transverse() {
@@ -83,7 +73,6 @@ fn nurbs_boolean_refuses_out_of_matrix() {
         "BREP_NURBS_SS_REFUSED"
     );
 }
-
 
 #[test]
 fn nurbs_solid_boolean_disjoint_cuboids_refuse_v2() {
@@ -128,9 +117,6 @@ fn nurbs_solid_boolean_contact_authors_topology() {
     assert!(!cert.arrangements.is_empty());
     model.validate().unwrap();
 }
-
-
-
 
 #[test]
 fn bc02_nonplanar_bump_plane_publishes_certified_curve() {
@@ -327,20 +313,6 @@ fn nonplanar_contact_typed_refuses_without_curved_prism_fallback() {
     assert_eq!(error.code, "BREP_NURBS_SS_REFUSED");
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[test]
 fn v3_graph_patch_u_v_degree_2_3_intersection_and_difference() {
     for (du, dv, cutter) in [
@@ -396,8 +368,7 @@ fn v3_graph_patch_transform_reflection_swap_and_refusals() {
     ];
     let graph = crate::transform::affine(&graph, matrix).unwrap();
     let cutter = crate::transform::affine(&cutter, matrix).unwrap();
-    let (_, certificate) =
-        nurbs_boolean_graph_patch_v3(&cutter, &graph, "intersection").unwrap();
+    let (_, certificate) = nurbs_boolean_graph_patch_v3(&cutter, &graph, "intersection").unwrap();
     assert!(certificate.permits_topology_change());
     let mut mutation = certificate.clone();
     mutation.cut.tensor_cells = 2;
@@ -544,9 +515,7 @@ fn v5_weight_root_resource_tangency_and_certificate_mutations_refuse() {
         .unwrap()
         .0;
     low_weight.faces[face].surface.weights[0][1] = 0.125;
-    assert!(
-        nurbs_boolean_rational_graph_patch_v5(&low_weight, &cutter, "intersection").is_err()
-    );
+    assert!(nurbs_boolean_rational_graph_patch_v5(&low_weight, &cutter, "intersection").is_err());
 
     let mut nonfactorable = graph;
     let face = canonical_graph_frame_cell(&nonfactorable, true, false)
@@ -575,14 +544,6 @@ fn v5_weight_root_resource_tangency_and_certificate_mutations_refuse() {
         .is_err()
     );
 }
-
-
-
-
-
-
-
-
 
 #[test]
 fn general_multispan_boolean_authors_exact_region_operations() {

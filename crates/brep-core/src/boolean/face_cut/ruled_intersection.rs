@@ -226,9 +226,17 @@ fn construct(
         return Err(unproven("Proposed full section leaves the original chart"));
     }
     if swapped {
-        for p in &mut pc.control_points { p.swap(0, 1); }
+        for p in &mut pc.control_points {
+            p.swap(0, 1);
+        }
     }
-    let lift = agreement::lift(&pc, surfaces[0], endpoints, tolerance_mm * 0.5, (max_cells - 1) / 2)?;
+    let lift = agreement::lift(
+        &pc,
+        surfaces[0],
+        endpoints,
+        tolerance_mm * 0.5,
+        (max_cells - 1) / 2,
+    )?;
     let mut cells = 1 + lift.cells;
     let curve = lift
         .curve
@@ -312,19 +320,40 @@ fn carrier_normal(plane: &Surface) -> Result<[f64; 3]> {
 pub(super) fn longitudinal_axis(s: &Surface, plane: &Surface) -> Result<usize> {
     let normal = carrier_normal(plane)?;
     let origin = &plane.control_points[0][0];
-    let signed = |p: &[f64]| (0..3).map(|k| normal[k]*(p[k]-origin[k])).sum::<f64>();
+    let signed = |p: &[f64]| (0..3).map(|k| normal[k] * (p[k] - origin[k])).sum::<f64>();
     for axis in 0..2 {
         let cross_degree = if axis == 0 { s.degree_v } else { s.degree_u };
-        let cross_count = if axis == 0 { s.control_points[0].len() } else { s.control_points.len() };
-        if cross_degree != 1 || cross_count != 2 { continue; }
-        let count = if axis == 0 { s.control_points.len() } else { s.control_points[0].len() };
-        let differences = (0..count).map(|i| {
-            let (a,b) = if axis == 0 { ((i,0),(i,1)) } else { ((0,i),(1,i)) };
-            s.weights[a.0][a.1]*signed(&s.control_points[a.0][a.1])
-                -s.weights[b.0][b.1]*signed(&s.control_points[b.0][b.1])
-        }).collect::<Vec<_>>();
-        if differences.iter().all(|v| v.is_finite() && *v>0.)
-            || differences.iter().all(|v| v.is_finite() && *v<0.) { return Ok(axis); }
+        let cross_count = if axis == 0 {
+            s.control_points[0].len()
+        } else {
+            s.control_points.len()
+        };
+        if cross_degree != 1 || cross_count != 2 {
+            continue;
+        }
+        let count = if axis == 0 {
+            s.control_points.len()
+        } else {
+            s.control_points[0].len()
+        };
+        let differences = (0..count)
+            .map(|i| {
+                let (a, b) = if axis == 0 {
+                    ((i, 0), (i, 1))
+                } else {
+                    ((0, i), (1, i))
+                };
+                s.weights[a.0][a.1] * signed(&s.control_points[a.0][a.1])
+                    - s.weights[b.0][b.1] * signed(&s.control_points[b.0][b.1])
+            })
+            .collect::<Vec<_>>();
+        if differences.iter().all(|v| v.is_finite() && *v > 0.)
+            || differences.iter().all(|v| v.is_finite() && *v < 0.)
+        {
+            return Ok(axis);
+        }
     }
-    Err(unproven("No ruled carrier direction has a bounded sign-definite denominator"))
+    Err(unproven(
+        "No ruled carrier direction has a bounded sign-definite denominator",
+    ))
 }

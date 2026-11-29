@@ -1,3 +1,4 @@
+import profiles232 from './geometry-delivery-profiles/profiles-232.mjs'
 import profiles231 from './geometry-delivery-profiles/profiles-231.mjs'
 import profiles230 from './geometry-delivery-profiles/profiles-230.mjs'
 import profiles229 from './geometry-delivery-profiles/profiles-229.mjs'
@@ -20,6 +21,7 @@ const profiles = Object.freeze({
     }),
     exactJsChunkBytes:Object.freeze({'assets/DijHYkRD.js':111_400}),
   }),
+  ...profiles232,
   ...profiles231,
   ...profiles230,
   ...profiles229,

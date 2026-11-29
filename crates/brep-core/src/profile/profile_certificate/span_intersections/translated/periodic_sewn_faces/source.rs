@@ -26,8 +26,13 @@ pub fn sew_periodic_source_face(
             "Invalid periodic chart, winding anchor, probe radius or work limit",
         ));
     }
-    let base_uv = base_uv.map(|x| ratio(&Q::from_float(x).unwrap()));
-    let probe_radius = ratio(&Q::from_float(probe_radius).unwrap());
+    let exact = |x: f64| {
+        Q::from_float(x)
+            .map(|q| ratio(&q))
+            .ok_or_else(|| refused("Periodic winding anchor is not finite"))
+    };
+    let base_uv = [exact(base_uv[0])?, exact(base_uv[1])?];
+    let probe_radius = exact(probe_radius)?;
     let chart = [
         [
             surface.knots_u[surface.degree_u],

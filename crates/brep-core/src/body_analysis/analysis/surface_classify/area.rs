@@ -102,8 +102,7 @@ pub(super) fn area_pass(
                     continue;
                 }
                 let (u, v) = (eval.point[0], eval.point[1]);
-                let inner =
-                    integrate_u_spans(surface, start_u, u_breaks, u, v, divisions, guard)?;
+                let inner = integrate_u_spans(surface, start_u, u_breaks, u, v, divisions, guard)?;
                 total += w * (b - a) / 2. * dv * inner;
             }
         }
@@ -137,7 +136,9 @@ pub fn face_area(model: &Model, face_index: usize, budget: &Budget) -> Result<f6
     }
     let mut previous = area_pass(&surface, start_u, &u_breaks, &pcurves, 1, &mut guard)?;
     for divisions in [2usize, 4, 8, 16, 32] {
-        let current = area_pass(&surface, start_u, &u_breaks, &pcurves, divisions, &mut guard)?;
+        let current = area_pass(
+            &surface, start_u, &u_breaks, &pcurves, divisions, &mut guard,
+        )?;
         let delta = (current - previous).abs();
         if delta <= 1e-9 * current.abs().max(1e-300) {
             return Ok(current.abs());

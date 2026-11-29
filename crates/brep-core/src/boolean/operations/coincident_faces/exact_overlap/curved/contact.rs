@@ -262,5 +262,4 @@ mod tests {
         let agreement = crate::boundary_agreement::verify_exact(patch, 100_000).unwrap();
         assert!(agreement.all_equal && agreement.all_joins_exact);
     }
-
 }

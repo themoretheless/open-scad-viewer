@@ -1,4 +1,6 @@
-use brep_core::shell_thickness::quadrilateral_network::{Limits, OffsetSettings, SourceRegion, thicken_with_caps};
+use brep_core::shell_thickness::quadrilateral_network::{
+    Limits, OffsetSettings, SourceRegion, thicken_with_caps,
+};
 use nurbs_core::surface::Surface;
 
 fn plane(x: f64) -> Surface {

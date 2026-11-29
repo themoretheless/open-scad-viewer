@@ -133,8 +133,6 @@ fn correct_physical_poles(
     constrained::correct(&metric, order, scale, x, constraints)
 }
 
-
-
 fn rows(degree: usize, knots: [&[f64]; 2], uv: [f64; 2]) -> Result<[Vec<(usize, f64)>; 6]> {
     let u = basis(degree, knots[0], knots[0].len() - degree - 1, uv[0], false)?;
     let v = basis(degree, knots[1], knots[1].len() - degree - 1, uv[1], false)?;
@@ -299,7 +297,9 @@ fn propose_graph_constraints(
         || !o.regularization.is_finite()
         || !(1e-14..=1e-3).contains(&o.regularization)
     {
-        return Err(refuse("Need 3..16 boundaries and bounded graph fitting work"));
+        return Err(refuse(
+            "Need 3..16 boundaries and bounded graph fitting work",
+        ));
     }
     for i in 0..3 {
         for j in 0..3 {
@@ -772,7 +772,9 @@ pub fn trim_central_graph(
     tolerance_uv: f64,
     limits: crate::trimmed_face_recipe::Limits,
 ) -> Result<crate::trimmed_face_recipe::Report> {
-    if !(3..=16).contains(&collars.boundaries.len()) || candidate.pcurves.len() != collars.boundaries.len() {
+    if !(3..=16).contains(&collars.boundaries.len())
+        || candidate.pcurves.len() != collars.boundaries.len()
+    {
         return Err(refuse(
             "A central trimmed face needs 3..16 original boundary curves and matching pcurves",
         ));
@@ -894,8 +896,17 @@ fn inspect_graph(
             proof.owned.report
         } else {
             nurbs_core::surface_g2_pcurves::inspect(
-                nurbs_core::surface_g2_pcurves::PcurveSeam { curve: &c.curve, pcurves: [&c.original_pcurve, &candidate.pcurves[i]], surfaces: [&c.original_surface, &candidate.surface], reversed: [false; 2] },
-                nurbs_core::surface_g2_pcurves::G2PcurveTolerance { position: tolerances[0], normal: tolerances[1], curvature: tolerances[2] },
+                nurbs_core::surface_g2_pcurves::PcurveSeam {
+                    curve: &c.curve,
+                    pcurves: [&c.original_pcurve, &candidate.pcurves[i]],
+                    surfaces: [&c.original_surface, &candidate.surface],
+                    reversed: [false; 2],
+                },
+                nurbs_core::surface_g2_pcurves::G2PcurveTolerance {
+                    position: tolerances[0],
+                    normal: tolerances[1],
+                    curvature: tolerances[2],
+                },
                 ((max_cells - cells) / (collars.boundaries.len() - i)).min(100000),
                 max_exact.saturating_sub(exact_work) / (collars.boundaries.len() - i) as u64,
             )?

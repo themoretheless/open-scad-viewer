@@ -1,4 +1,4 @@
-use brep_core::{feature_ops::full_round_curved::build, Model};
+use brep_core::{Model, feature_ops::full_round_curved::build};
 use nurbs_core::curve::Curve;
 fn source(weight: f64) -> (Model, [usize; 3]) {
     let curve = |points: [[f64; 2]; 3]| Curve {
@@ -22,13 +22,11 @@ fn source(weight: f64) -> (Model, [usize; 3]) {
             .iter()
             .position(|f| {
                 f.surface.degree_u == 2
-                    && f.surface.control_points.iter().flatten().all(|p| {
-                        if left {
-                            p[0] <= 0.
-                        } else {
-                            p[0] >= 4.
-                        }
-                    })
+                    && f.surface
+                        .control_points
+                        .iter()
+                        .flatten()
+                        .all(|p| if left { p[0] <= 0. } else { p[0] >= 4. })
             })
             .unwrap()
     };
@@ -55,21 +53,24 @@ fn exact_new_full_round_material_uses_canonical_source_and_original_rational_dat
         let r = build(&m, faces).unwrap();
         let radius = r.exact_radius();
         assert_eq!(radius.wire().pieces(), r.exact_profile()[0].pieces());
-        assert!(r
-            .exact_smoothness()
-            .junctions()
-            .iter()
-            .all(|j| j.sine_squared == ["0".to_string(), "1".to_string()]));
+        assert!(
+            r.exact_smoothness()
+                .junctions()
+                .iter()
+                .all(|j| j.sine_squared == ["0".to_string(), "1".to_string()])
+        );
         assert_eq!(r.exact_profile()[0].line_contacts().len(), 1);
         radius.reverify().unwrap();
-        assert!(radius
-            .wire()
-            .qualify_edited_radius(
-                radius.center(),
-                ["1".into(), "100".into()],
-                ["0".into(), "1".into()]
-            )
-            .is_err());
+        assert!(
+            radius
+                .wire()
+                .qualify_edited_radius(
+                    radius.center(),
+                    ["1".into(), "100".into()],
+                    ["0".into(), "1".into()]
+                )
+                .is_err()
+        );
         let relation = r.inspect_exact_source_material(Default::default()).unwrap();
         assert_eq!(relation.source().boundary().source(), &before);
         assert_eq!(relation.result().model().bodies.len(), 1);

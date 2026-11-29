@@ -1,6 +1,5 @@
 use super::*;
 #[test]
-
 #[cfg(feature = "codec")]
 fn box_incidence_and_serialization() {
     let m = cuboid([0.; 3], [2., 3., 4.]).unwrap();

@@ -244,9 +244,18 @@ pub(super) fn admit_disjoint_boolean_shells(
     }
     // A shell's bounded interior is also inside its boundary's control box.
     // A strict gap therefore rules out nesting without casting a ray.
-    let bounds: Vec<_> = topology.shells.iter().map(|shell| {
-        carrier_bounds(shell.faces.iter().map(|use_| &topology.faces[use_.face].surface))
-    }).collect();
+    let bounds: Vec<_> = topology
+        .shells
+        .iter()
+        .map(|shell| {
+            carrier_bounds(
+                shell
+                    .faces
+                    .iter()
+                    .map(|use_| &topology.faces[use_.face].surface),
+            )
+        })
+        .collect();
     let mut inside = vec![vec![false; count]; count];
     for (source, row) in inside.iter_mut().enumerate() {
         for (target, cell) in row.iter_mut().enumerate() {
@@ -268,7 +277,11 @@ pub(super) fn admit_disjoint_boolean_shells(
         let [lo, hi] = report
             .signed_bounds
             .filter(|_| report.accuracy_proven)
-            .ok_or_else(|| unproved(&format!("Boolean body shell signed volume is unresolved: {report:?}")))?;
+            .ok_or_else(|| {
+                unproved(&format!(
+                    "Boolean body shell signed volume is unresolved: {report:?}"
+                ))
+            })?;
         if (depth % 2 == 0 && lo <= 0.) || (depth % 2 != 0 && hi >= 0.) {
             return Err(unproved(
                 "Boolean shell material orientation disagrees with nesting",

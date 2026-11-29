@@ -37,7 +37,11 @@ pub struct Report<E = SharedEdge> {
     pub exact_work: u64,
     pub reason: &'static str,
 }
-pub fn certify<E:crate::source_vertex_contact::VertexCarrier>(shell: &Shell<E>, face: usize, max_work: u64) -> Result<Report<E>> {
+pub fn certify<E: crate::source_vertex_contact::VertexCarrier>(
+    shell: &Shell<E>,
+    face: usize,
+    max_work: u64,
+) -> Result<Report<E>> {
     let regions = shell
         .regions()
         .ok_or_else(|| Error::new("BREP_SOURCE_MATERIAL_HULL", "Original regions required"))?;
@@ -94,7 +98,9 @@ pub fn certify<E:crate::source_vertex_contact::VertexCarrier>(shell: &Shell<E>, 
             let shared = &shell.edges()[index];
             // The privately qualified correspondence stays in the canonical domain.
             // Keeping all original carrier control points enlarges the hull.
-            if shared.corner_range(slot).is_none() || shared.world().weights.iter().any(|w| *w <= 0.) {
+            if shared.corner_range(slot).is_none()
+                || shared.world().weights.iter().any(|w| *w <= 0.)
+            {
                 return Ok(out);
             }
             let source = shared.fragment(slot);

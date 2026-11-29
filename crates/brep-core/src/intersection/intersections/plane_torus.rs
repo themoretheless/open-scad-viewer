@@ -360,4 +360,3 @@ pub fn recognize_torus(model: &Model) -> Result<Option<CanonicalTorus>> {
         patches,
     }))
 }
-

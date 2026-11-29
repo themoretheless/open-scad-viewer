@@ -5,7 +5,7 @@ use num_traits::{ToPrimitive, Zero};
 use nurbs_core::{Result, curve::Curve};
 
 /// Evaluate the local homogeneous spline blossom on a nonempty source span.
-fn blossom(poles: &[[Q; 4]], knots: &[Q], span: usize, args: &[&Q]) -> [Q; 4] {
+fn blossom(poles: &[[Q; 4]], knots: &[Q], span: usize, args: &[&Q]) -> Result<[Q; 4]> {
     let p = args.len();
     let mut rows = poles[span - p..=span].to_vec();
     for (r, &t) in args.iter().enumerate() {
@@ -16,7 +16,8 @@ fn blossom(poles: &[[Q; 4]], knots: &[Q], span: usize, args: &[&Q]) -> [Q; 4] {
                 std::array::from_fn(|k| &rows[j - 1][k] + &alpha * (&rows[j][k] - &rows[j - 1][k]));
         }
     }
-    rows.pop().unwrap()
+    rows.pop()
+        .ok_or_else(|| refused("Empty taper blossom span"))
 }
 
 pub(super) fn multispan(edge: &Curve, widths: [f64; 2]) -> Result<(Curve, Vec<f64>)> {
@@ -45,28 +46,31 @@ pub(super) fn multispan(edge: &Curve, widths: [f64; 2]) -> Result<(Curve, Vec<f6
     if count > 256 {
         return Err(refused("Elevated taper exceeds the control point budget"));
     }
-    let exact = |v: f64| Q::from_float(v).expect("validated finite spline");
-    let knots: Vec<_> = edge.knots.iter().copied().map(exact).collect();
-    let elevated: Vec<_> = curve.knots.iter().copied().map(exact).collect();
+    let exact = |v: f64| Q::from_float(v).ok_or_else(|| refused("Unrepresentable taper spline"));
+    let knots: Vec<_> = edge
+        .knots
+        .iter()
+        .copied()
+        .map(exact)
+        .collect::<Result<_>>()?;
+    let elevated: Vec<_> = curve
+        .knots
+        .iter()
+        .copied()
+        .map(exact)
+        .collect::<Result<_>>()?;
     let poles: Vec<_> = edge
         .control_points
         .iter()
         .zip(&edge.weights)
         .map(|(xyz, w)| {
-            let weight = exact(*w);
-            std::array::from_fn(|k| {
-                if k == 3 {
-                    weight.clone()
-                } else {
-                    exact(xyz[k]) * &weight
-                }
-            })
+            let weight = exact(*w)?;
+            let [x, y, z] = [exact(xyz[0])?, exact(xyz[1])?, exact(xyz[2])?];
+            Ok([x * &weight, y * &weight, z * &weight, weight])
         })
-        .collect();
-    let width_at = |x: &Q| {
-        exact(widths[0])
-            + (x - exact(a)) * (exact(widths[1]) - exact(widths[0])) / (exact(b) - exact(a))
-    };
+        .collect::<Result<_>>()?;
+    let (w0, w1, ea, eb) = (exact(widths[0])?, exact(widths[1])?, exact(a)?, exact(b)?);
+    let width_at = |x: &Q| &w0 + (x - &ea) * (&w1 - &w0) / (&eb - &ea);
     let rounded = |x: Q| {
         x.to_f64()
             .filter(|f| f.is_finite())
@@ -94,7 +98,7 @@ pub(super) fn multispan(edge: &Curve, widths: [f64; 2]) -> Result<(Curve, Vec<f6
                 .enumerate()
                 .filter_map(|(j, q)| (j != skip).then_some(q))
                 .collect();
-            let value = blossom(&poles, &knots, span, &rest);
+            let value = blossom(&poles, &knots, span, &rest)?;
             numerator += width_at(x) * &value[3];
             for (acc, v) in sum.iter_mut().zip(value) {
                 *acc += v;

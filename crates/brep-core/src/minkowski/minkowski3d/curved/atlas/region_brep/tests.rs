@@ -68,11 +68,12 @@ fn independent_curved_caps_keep_algebraic_seams_and_exact_queries() {
     assert_eq!(b.certificate.components.len(), 1);
     assert_eq!(b.certificate.faces.len(), 2);
     assert!(!b.certificate.seams.is_empty());
-    assert!(b
-        .certificate
-        .seams
-        .iter()
-        .all(|e| e.faces == [0, 1] && e.oriented_uses[0] == -e.oriented_uses[1]));
+    assert!(
+        b.certificate
+            .seams
+            .iter()
+            .all(|e| e.faces == [0, 1] && e.oriented_uses[0] == -e.oriented_uses[1])
+    );
     let u = roots::ratio(&q(1, 4));
     let v = u.clone();
     let a = b.evaluate_rational(0, &u, &v).unwrap();
@@ -86,9 +87,10 @@ fn independent_curved_caps_keep_algebraic_seams_and_exact_queries() {
         seam,
         b.evaluate_rational(1, &u, &roots::ratio(&q(1, 8))).unwrap()
     );
-    assert!(b
-        .evaluate_rational(0, &roots::ratio(&q(1, 16)), &roots::ratio(&q(1, 16)))
-        .is_err());
+    assert!(
+        b.evaluate_rational(0, &roots::ratio(&q(1, 16)), &roots::ratio(&q(1, 16)))
+            .is_err()
+    );
     verify_graph_region_brep(&upper, &lower, b.certificate()).unwrap();
     let mut bad = b.certificate.clone();
     bad.seams[0].oriented_uses[1] *= -1;
@@ -123,37 +125,45 @@ fn annular_algebraic_region_has_two_boundary_cycles_per_cap() {
             .unwrap();
     assert_eq!(result.certificate.components.len(), 1);
     assert_eq!(result.certificate.faces.len(), 2);
-    assert!(result
-        .certificate
-        .faces
-        .iter()
-        .all(|f| f.boundary_cycles.len() == 2));
-    assert!(result
-        .evaluate_rational(0, &roots::ratio(&q(1, 4)), &roots::ratio(&q(1, 4)))
-        .is_err());
+    assert!(
+        result
+            .certificate
+            .faces
+            .iter()
+            .all(|f| f.boundary_cycles.len() == 2)
+    );
+    assert!(
+        result
+            .evaluate_rational(0, &roots::ratio(&q(1, 4)), &roots::ratio(&q(1, 4)))
+            .is_err()
+    );
     result
         .evaluate_rational(0, &roots::ratio(&q(11, 32)), &roots::ratio(&q(1, 4)))
         .unwrap();
     let selected = result.certificate.selected.clone();
     assert!(selected.len() > 1);
-    assert!(certify_graph_region_brep_factored(
-        &upper,
-        &lower,
-        &encode(&multiplier),
-        &factors,
-        Some(&selected[..1])
-    )
-    .is_err());
+    assert!(
+        certify_graph_region_brep_factored(
+            &upper,
+            &lower,
+            &encode(&multiplier),
+            &factors,
+            Some(&selected[..1])
+        )
+        .is_err()
+    );
     let mut bad_factors = factors.to_vec();
     bad_factors.pop();
-    assert!(certify_graph_region_brep_factored(
-        &upper,
-        &lower,
-        &encode(&multiplier),
-        &bad_factors,
-        None
-    )
-    .is_err());
+    assert!(
+        certify_graph_region_brep_factored(
+            &upper,
+            &lower,
+            &encode(&multiplier),
+            &bad_factors,
+            None
+        )
+        .is_err()
+    );
     verify_graph_region_brep(&upper, &lower, result.certificate()).unwrap();
 }
 #[test]
@@ -247,13 +257,15 @@ fn quartic_intersection_keeps_irrational_critical_parameters() {
         certify_graph_region_brep_factored(&upper, &lower, &multiplier, &[encode(&equation)], None)
             .unwrap();
     assert_eq!(result.certificate.components.len(), 1);
-    assert!(result
-        .certificate
-        .partition
-        .arrangement
-        .cuts
-        .iter()
-        .any(|cut| cut.parameter[0] != cut.parameter[1]));
+    assert!(
+        result
+            .certificate
+            .partition
+            .arrangement
+            .cuts
+            .iter()
+            .any(|cut| cut.parameter[0] != cut.parameter[1])
+    );
     let u = roots::ratio(&q(1, 4));
     let a = result.evaluate_rational(0, &u, &u).unwrap();
     let b = result.evaluate_rational(1, &u, &u).unwrap();

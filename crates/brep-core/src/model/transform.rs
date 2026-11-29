@@ -31,7 +31,10 @@ pub fn affine(model: &Model, matrix: [[f64; 4]; 4]) -> Result<Model> {
 /// Validate an immutable source once; every output still receives full validation.
 pub fn affine_batch(model: &Model, matrices: &[[[f64; 4]; 4]]) -> Result<Vec<Model>> {
     model.validate()?;
-    matrices.iter().map(|matrix| affine_validated(model, *matrix)).collect()
+    matrices
+        .iter()
+        .map(|matrix| affine_validated(model, *matrix))
+        .collect()
 }
 
 fn affine_validated(model: &Model, matrix: [[f64; 4]; 4]) -> Result<Model> {
@@ -194,21 +197,43 @@ mod tests {
     fn batch_affine_matches_individual_placements_and_refuses_invalid_inputs() {
         let source = crate::cuboid([0., 0., 0.], [1., 2., 3.]).unwrap();
         let matrices = [
-            [[1.,0.,0.,7.],[0.,1.,0.,-2.],[0.,0.,1.,3.],[0.,0.,0.,1.]],
-            [[-2.,0.,0.,0.],[0.,3.,0.,0.],[0.,0.,4.,0.],[0.,0.,0.,1.]],
-            [[1.,0.2,0.,0.],[0.,1.,0.3,0.],[0.,0.,1.,0.],[0.,0.,0.,1.]],
+            [
+                [1., 0., 0., 7.],
+                [0., 1., 0., -2.],
+                [0., 0., 1., 3.],
+                [0., 0., 0., 1.],
+            ],
+            [
+                [-2., 0., 0., 0.],
+                [0., 3., 0., 0.],
+                [0., 0., 4., 0.],
+                [0., 0., 0., 1.],
+            ],
+            [
+                [1., 0.2, 0., 0.],
+                [0., 1., 0.3, 0.],
+                [0., 0., 1., 0.],
+                [0., 0., 0., 1.],
+            ],
         ];
         let before = value_codec::to_string(&source).unwrap();
         let batch = affine_batch(&source, &matrices).unwrap();
         for (model, matrix) in batch.iter().zip(matrices) {
-            assert_eq!(value_codec::to_string(model).unwrap(), value_codec::to_string(&affine(&source, matrix).unwrap()).unwrap());
+            assert_eq!(
+                value_codec::to_string(model).unwrap(),
+                value_codec::to_string(&affine(&source, matrix).unwrap()).unwrap()
+            );
         }
         assert_eq!(value_codec::to_string(&source).unwrap(), before);
-        let mut singular = matrices; singular[1][0] = [0.;4];
+        let mut singular = matrices;
+        singular[1][0] = [0.; 4];
         assert!(affine_batch(&source, &singular).is_err());
-        let mut invalid = source.clone(); invalid.vertices[0].point[0] = f64::NAN;
+        let mut invalid = source.clone();
+        invalid.vertices[0].point[0] = f64::NAN;
         assert!(affine_batch(&invalid, &matrices).is_err());
-        let mut overflow = matrices; overflow[0][0][0] = f64::MAX; overflow[0][0][3] = f64::MAX;
+        let mut overflow = matrices;
+        overflow[0][0][0] = f64::MAX;
+        overflow[0][0][3] = f64::MAX;
         assert!(affine_batch(&source, &overflow).is_err());
     }
     #[test]
@@ -294,7 +319,10 @@ pub fn profile(
             "A 2D B-rep transform must be numerically nonsingular",
         ));
     }
-    let general = loops.iter().flatten().any(|c| crate::bezier_profile::requires_general(c,tolerance));
+    let general = loops
+        .iter()
+        .flatten()
+        .any(|c| crate::bezier_profile::requires_general(c, tolerance));
     if general {
         crate::bezier_profile::validate_profile(loops, tolerance)?;
     } else {
@@ -315,7 +343,11 @@ pub fn profile(
             }
         }
     }
-    if result.iter().flatten().any(|c| crate::bezier_profile::requires_general(c,tolerance)) {
+    if result
+        .iter()
+        .flatten()
+        .any(|c| crate::bezier_profile::requires_general(c, tolerance))
+    {
         crate::bezier_profile::validate_profile(&result, tolerance)?;
     } else {
         crate::planar_trim::validate(&result, tolerance)?;
@@ -347,10 +379,19 @@ mod profile_tests {
         let mut shear = matrix;
         shear[4] = 1.;
         let sheared = profile(&loops, shear, 1e-7).unwrap();
-        assert!((crate::bezier_profile::signed_area(&sheared[0],1e-7).unwrap()-36.*std::f64::consts::PI).abs()<1e-5);
-        assert!(sheared[0].iter().all(|c|c.degree==2));
-        crate::profile_certificate::verify(&sheared,1e-7,
-            &crate::profile_certificate::certify(&sheared,1e-7).unwrap()).unwrap();
+        assert!(
+            (crate::bezier_profile::signed_area(&sheared[0], 1e-7).unwrap()
+                - 36. * std::f64::consts::PI)
+                .abs()
+                < 1e-5
+        );
+        assert!(sheared[0].iter().all(|c| c.degree == 2));
+        crate::profile_certificate::verify(
+            &sheared,
+            1e-7,
+            &crate::profile_certificate::certify(&sheared, 1e-7).unwrap(),
+        )
+        .unwrap();
         let mut lifted = matrix;
         lifted[14] = 1.;
         assert!(profile(&loops, lifted, 1e-7).is_err());

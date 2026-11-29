@@ -86,15 +86,14 @@ fn derive(
     let (selected, local) = selected.ok_or_else(|| {
         refused("Side witness needs a regular interior original knot cell parameter")
     })?;
-    let queries = arithmetic::carrier_sides::probes(
-        arithmetic::carrier_sides::TransverseSegment {
+    let queries =
+        arithmetic::carrier_sides::probes(arithmetic::carrier_sides::TransverseSegment {
             nets: &nets,
             selected,
             t: &local,
             radius: &decode_ratio(radius)?,
             refinements,
-        },
-    )?;
+        })?;
     Ok([
         certify_rational_point_winding(loops, queries[0].clone().map(|q| ratio(&q)))?,
         certify_rational_point_winding(loops, queries[1].clone().map(|q| ratio(&q)))?,

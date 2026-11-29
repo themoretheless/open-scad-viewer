@@ -42,7 +42,12 @@ fn charge(w: &mut Work, v: &Q) -> Option<()> {
     w.used += 1;
     (v.numer().bits() <= 8192 && v.denom().bits() <= 8192).then_some(())
 }
-pub(super) fn project(s: &Surface, p: &Polygon, axes: [usize; 2], w: &mut Work) -> Option<(Polygon, i8)> {
+pub(super) fn project(
+    s: &Surface,
+    p: &Polygon,
+    axes: [usize; 2],
+    w: &mut Work,
+) -> Option<(Polygon, i8)> {
     let (du, dv) = (s.degree_u, s.degree_v);
     if s.periodic_u
         || s.periodic_v

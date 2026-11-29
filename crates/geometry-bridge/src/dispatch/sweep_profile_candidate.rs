@@ -43,11 +43,10 @@ pub(super) fn build(v: Value) -> Result<Value> {
             // Replay the complete original constructor, never caller-authored sections,
             // retained geometry or a scalar certificate. The base receipt stays separate.
             let station_reconstruction=if v["op"].as_str().is_some_and(|op|op.ends_with("_reconstruct_stations")) {
-                if let Some(expected)=optional_field::<brep_core::Model>(&v,"expected_source_model")? {
-                    if expected!=result.model {
+                if let Some(expected)=optional_field::<brep_core::Model>(&v,"expected_source_model")?
+                    && expected!=result.model {
                         return Err(input("Station reconstruction source model differs from native original constructor"));
                     }
-                }
                 let report=result.reconstruct_stations(
                     field(&v,"station_quantum")?,field(&v,"station_tolerance")?,field(&v,"station_max_work")?,
                 )?;

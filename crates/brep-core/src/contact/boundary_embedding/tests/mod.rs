@@ -266,9 +266,7 @@ fn trimmed_plane_hulls_require_complete_exact_boundary_prerequisites() {
             .any(|p| p.faces == [0, 1] && p.reason == "shared-boundary")
     );
     assert!(
-        r.proven
-            && r.intersections.absence_proven
-            && r.intersections.pairs.all_pairs_classified
+        r.proven && r.intersections.absence_proven && r.intersections.pairs.all_pairs_classified
     );
     assert_eq!(
         r.hull_contacts

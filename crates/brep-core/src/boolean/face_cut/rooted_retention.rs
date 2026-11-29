@@ -43,7 +43,11 @@ pub fn plan_rooted_retention(
     limits: super::CutLimits,
     max_domain_cells: usize,
 ) -> Result<RootedRetention> {
-    let super::CutLimits { tolerance_uv, max_cells, max_exact } = limits;
+    let super::CutLimits {
+        tolerance_uv,
+        max_cells,
+        max_exact,
+    } = limits;
     source.validate()?;
     cutter.validate()?;
     if !(1..=256).contains(&requests.len())

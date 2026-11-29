@@ -548,7 +548,7 @@ pub fn propose_six_edge_corner(source: &Model, handles: [f64; 3]) -> Result<SixE
 
 #[path = "six_edge_corner/graph_proof.rs"]
 mod graph_proof;
-pub use graph_proof::{SixEdgeGraphProof,inspect_six_edge_graph};
+pub use graph_proof::{SixEdgeGraphProof, inspect_six_edge_graph};
 
 fn radius_intervals(handles: [f64; 3]) -> Result<[[f64; 2]; 3]> {
     use nurbs_core::interval_eval::Interval as I;

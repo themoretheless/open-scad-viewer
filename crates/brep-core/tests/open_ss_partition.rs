@@ -630,11 +630,7 @@ fn open_ss_automatic_binding_supports_nonlinear_pcurves_and_bounds_inversions() 
             let [a, b] = old.domain();
             let p = old.control_points[0].clone();
             let q = old.control_points[1].clone();
-            let middle = p
-                .iter()
-                .zip(&q)
-                .map(|(&a, &b)| a + (b - a) * 0.5)
-                .collect();
+            let middle = p.iter().zip(&q).map(|(&a, &b)| a + (b - a) * 0.5).collect();
             c.pcurve = Curve {
                 degree: 2,
                 knots: vec![a, a, a, b, b, b],
@@ -685,10 +681,9 @@ fn open_ss_automatic_binding_supports_nonlinear_pcurves_and_bounds_inversions() 
         trimmed.loops[0].coedges[slot] = c.with_trim(window).unwrap();
         trimmed.validate().unwrap();
         let before = trimmed.clone();
-        let out = face_cut::partition_open_ss_components_automatic(
-            &trimmed, 0, &plane, 0, limits(),
-        )
-        .unwrap();
+        let out =
+            face_cut::partition_open_ss_components_automatic(&trimmed, 0, &plane, 0, limits())
+                .unwrap();
         let retained: Vec<_> = out.models[0]
             .loops
             .iter()

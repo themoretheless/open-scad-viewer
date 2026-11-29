@@ -176,7 +176,12 @@ pub(super) fn certify_qualified_outline(
     let (grouped, projected, k) = grouped(&source)?;
     // The constructor independently replays the embedding certificate against this exact wire.
     let (certificate, _) = certify_grouped_profile_embedding(
-        std::slice::from_ref(&projected), teeth, k, 0, 1e-7, limits,
+        std::slice::from_ref(&projected),
+        teeth,
+        k,
+        0,
+        1e-7,
+        limits,
     )?;
     Ok(VerifiedBevelProfile {
         source,

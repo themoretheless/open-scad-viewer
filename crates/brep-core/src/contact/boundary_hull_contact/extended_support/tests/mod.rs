@@ -26,7 +26,7 @@ fn skewed_station_model() -> Model {
 }
 #[test]
 fn skewed_station_hulls_meet_only_at_owned_vertex() {
-    let model=skewed_station_model();
+    let model = skewed_station_model();
     let c = certify(&model, [0, 7]).expect("skewed common station vertex");
     assert!(c.vertex.is_some());
     assert!(c.edges.is_empty());
@@ -60,12 +60,9 @@ fn quintic_station_vertex_support_uses_bounded_exact_plane_proposals() {
         ]
     };
     for degree in [5, 13] {
-        let mut model = crate::rational_section_loft(&[
-            section(0., 0.),
-            section(5., 0.25),
-            section(10., 0.5),
-        ])
-        .unwrap();
+        let mut model =
+            crate::rational_section_loft(&[section(0., 0.), section(5., 0.25), section(10., 0.5)])
+                .unwrap();
         for face in &mut model.faces[..8] {
             face.surface = nurbs_core::surface_edit::elevate(
                 &face.surface,
@@ -147,8 +144,7 @@ fn retained_hollow_sweep_vertex_contacts_require_authored_vertex_ownership() {
             .collect();
         vec![outer, inner]
     };
-    let model =
-        crate::rational_section_loft(&[section(0.), section(5.), section(10.)]).unwrap();
+    let model = crate::rational_section_loft(&[section(0.), section(5.), section(10.)]).unwrap();
     let before = model.clone();
     let walls = model.faces.len() - 2;
     let mut vertices = Vec::new();
@@ -204,12 +200,14 @@ fn coincident_geometry_without_shared_topology_is_not_authorized() {
     // The minimal Boolean cavity has edge contacts but no vertex-only face
     // pairs. Own the latter with an authored multi-station loft, independently
     // of how Boolean chooses to split coplanar faces.
-    let edge=(0..m.faces.len()).flat_map(|a|(a+1..m.faces.len()).map(move |b|[a,b]))
-        .find_map(|pair|certify(&m,pair).filter(|c|!c.edges.is_empty())).unwrap();
-    let loft=skewed_station_model();
-    let vertex=certify(&loft,[0,7]).expect("authored vertex-only contact");
+    let edge = (0..m.faces.len())
+        .flat_map(|a| (a + 1..m.faces.len()).map(move |b| [a, b]))
+        .find_map(|pair| certify(&m, pair).filter(|c| !c.edges.is_empty()))
+        .unwrap();
+    let loft = skewed_station_model();
+    let vertex = certify(&loft, [0, 7]).expect("authored vertex-only contact");
     assert!(vertex.vertex.is_some() && vertex.edges.is_empty());
-    for (m,c) in [(&m,edge),(&loft,vertex)] {
+    for (m, c) in [(&m, edge), (&loft, vertex)] {
         let mut broken = m.clone();
         let face = &m.faces[c.faces[1]];
         for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {

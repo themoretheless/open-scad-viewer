@@ -39,7 +39,12 @@ impl QualifiedInteriorSsLoop {
         let mut seeds = [[0.; 2]; 2];
         for (support, &(source, face)) in sources.iter().enumerate() {
             seeds[support] = find_cycle_cut_seed(
-                source.model(), face, &wire, support, limits.cuts[support], seed_cells_per_support,
+                source.model(),
+                face,
+                &wire,
+                support,
+                limits.cuts[support],
+                seed_cells_per_support,
             )?;
         }
         let [(first, first_face), (second, second_face)] = sources;
@@ -48,9 +53,22 @@ impl QualifiedInteriorSsLoop {
         // The cycle already owns the regular embedded branch and its entire
         // first-return traversal. Reuse that proof at native chart boundaries.
         let joints = wire.qualify_knot_aware_joints(limits.joint_depth, limits.geometry)?;
-        let a = split_closed_contour_candidate(first, first_face, &wire, 0, seeds[0], limits.cuts[0])?;
-        let b = split_closed_contour_candidate(second, second_face, &wire, 1, seeds[1], limits.cuts[1])?;
-        Ok(Self { cuts: [a, b], joints, cycle: Some(cycle.clone()), limits })
+        let a =
+            split_closed_contour_candidate(first, first_face, &wire, 0, seeds[0], limits.cuts[0])?;
+        let b = split_closed_contour_candidate(
+            second,
+            second_face,
+            &wire,
+            1,
+            seeds[1],
+            limits.cuts[1],
+        )?;
+        Ok(Self {
+            cuts: [a, b],
+            joints,
+            cycle: Some(cycle.clone()),
+            limits,
+        })
     }
 
     pub fn cuts(&self) -> &[ClosedCutCandidate; 2] {
@@ -90,23 +108,29 @@ fn find_cycle_cut_seed(
     limits: ClosedCutLimits,
     cells: usize,
 ) -> Result<[f64; 2]> {
-    let surface = &model.faces.get(face)
-        .ok_or_else(|| unproved("Cycle cut source face is absent"))?.surface;
+    let surface = &model
+        .faces
+        .get(face)
+        .ok_or_else(|| unproved("Cycle cut source face is absent"))?
+        .surface;
     let domain = crate::face_domain::FaceDomain::new(model, face, limits.tolerance_uv)?;
     let native = crate::boolean_robustness::surface_uv_domains(surface);
     let mut pending = std::collections::VecDeque::from([(native, 0)]);
     let mut domain_cells = limits.placement_domain_cells;
     for _ in 0..cells {
-        let Some((mut cell, axis)) = pending.pop_front() else { break };
+        let Some((mut cell, axis)) = pending.pop_front() else {
+            break;
+        };
         let seed = cell.map(|[lo, hi]| lo * 0.5 + hi * 0.5);
-        if let Ok(winding) = ss::qualify_original_ss_winding(
-            wire, support, seed, limits.per_boundary_winding,
-        ) {
+        if let Ok(winding) =
+            ss::qualify_original_ss_winding(wire, support, seed, limits.per_boundary_winding)
+        {
             if matches!(winding.winding(), -1 | 1) {
                 if domain_cells == 0 {
                     return Err(unproved("Cycle cut seed domain work exhausted"));
                 }
-                let classification = domain.classify(seed.map(|x| [x; 2]), domain_cells.min(100000))?;
+                let classification =
+                    domain.classify(seed.map(|x| [x; 2]), domain_cells.min(100000))?;
                 domain_cells -= classification.cells;
                 if classification.location == Location::Inside {
                     return Ok(seed);
@@ -120,7 +144,9 @@ fn find_cycle_cut_seed(
             pending.extend([(cell, 1 - axis), (right, 1 - axis)]);
         }
     }
-    Err(unproved(&format!("No interior cycle cut seed proved on support {support}")))
+    Err(unproved(&format!(
+        "No interior cycle cut seed proved on support {support}"
+    )))
 }
 
 fn injective(body: &crate::closed_solid::QualifiedClosedSolid, face: usize) -> Result<()> {
@@ -180,7 +206,9 @@ fn neighborhood(
         };
         if !(knots[p] < uv[0] && uv[1] < knots[n])
             || knots[p..=n].iter().any(|t| {
-                uv[0] <= *t && *t <= uv[1] && !((*t == uv[0] && certified(0)) || (*t == uv[1] && certified(1)))
+                uv[0] <= *t
+                    && *t <= uv[1]
+                    && !((*t == uv[0] && certified(0)) || (*t == uv[1] && certified(1)))
             })
         {
             return Err(unproved(
@@ -270,4 +298,16 @@ pub fn qualify_paired_interior_loop(
 }
 
 mod census;
-pub use census::{PairedRootSolidAdmission, QualifiedPairedRootSolid, QualifiedRootBoolean, SeparatedRootBoolean,QualifiedRootShellForest,RootRelationKind,RootRelationLimits,RootRelationWork,QualifiedRootRelation,RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits,RootCavityCoverageWork,QualifiedRootCavitySolid,RootSurfaceMaterialLimits,QualifiedRootSurfaceMaterialBox,RootMaterialBoxLimits,RootMaterialBoxWork,QualifiedRootMaterialBox,RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport, RootBoundaryVolumeLimits, RootBoundaryVolumeReport, ClosedSsBooleanLimits, PairedBooleanPatches, QualifiedPairedRootBoundary, QualifiedArrangementMaterialRectangle, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, QualifiedCensusMaterialRectangle, InteriorCensusAnchor, InteriorCensusLimits, ClosedSsCensusLimits, QualifiedInteriorSsCensus, qualify_interior_ss_census};
+pub use census::{
+    CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, ClosedSsBooleanLimits,
+    ClosedSsCensusLimits, InteriorCensusAnchor, InteriorCensusLimits, PairedBooleanPatches,
+    PairedRootSolidAdmission, QualifiedArrangementMaterialRectangle,
+    QualifiedCensusMaterialRectangle, QualifiedInteriorSsCensus, QualifiedPairedRootBoundary,
+    QualifiedPairedRootSolid, QualifiedRootBoolean, QualifiedRootCavitySolid,
+    QualifiedRootMaterialBox, QualifiedRootRelation, QualifiedRootShellForest,
+    QualifiedRootSurfaceMaterialBox, RootBoundaryVolumeLimits, RootBoundaryVolumeReport,
+    RootCavityCoverageWork, RootCavityLimits, RootDisjointBodyAssembly, RootMaterialBoxLimits,
+    RootMaterialBoxWork, RootRelationKind, RootRelationLimits, RootRelationWork,
+    RootShellSubtraction, RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport,
+    RootSurfaceMaterialLimits, SeparatedRootBoolean, qualify_interior_ss_census,
+};

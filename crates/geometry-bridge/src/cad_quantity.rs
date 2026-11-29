@@ -8,29 +8,10 @@ pub fn parse(v: Value) -> Result<Value> {
         return Err(input("Unknown quantity kind."));
     }
     let invalid = |reason: &str| Ok(json!({"valid":false,"reason":reason}));
-    if text.len() > 128 {
-        return invalid("number");
-    }
-    let normalized = text.trim().to_lowercase().replace(',', ".");
-    let end = normalized
-        .find(|c: char| !c.is_ascii_digit() && !matches!(c, '.' | '+' | '-' | 'e'))
-        .unwrap_or(normalized.len());
-    let Ok(number) = normalized[..end].parse::<f64>() else {
-        return invalid("number");
+    let value = match geometry_ops::cad_quantity::parse(&text, &kind) {
+        Ok(value) => value,
+        Err(reason) => return invalid(reason),
     };
-    let unit = normalized[end..].trim();
-    let factor = match (kind.as_str(), unit) {
-        (_, "") | ("length", "mm") | ("angle", "deg" | "°") => 1.0,
-        ("length", "cm") => 10.0,
-        ("length", "m") => 1000.0,
-        ("length", "in" | "\"") => 25.4,
-        ("angle", "rad") => 180.0 / std::f64::consts::PI,
-        _ => return invalid("unit"),
-    };
-    let value = number * factor;
-    if !value.is_finite() {
-        return invalid("number");
-    }
     if v.get("min")
         .and_then(Value::as_f64)
         .is_some_and(|min| value < min)

@@ -71,28 +71,36 @@ fn local_boolean(a: &Model, b: &Model, operation: &str) -> Result<Option<Model>>
         return Ok(None);
     };
     let tolerance = a.tolerance_mm.max(b.tolerance_mm);
-    let construct = |(loops, exact): (Vec<Vec<nurbs_core::curve::Curve>>, bool), lo, hi| -> Result<Model> {
-        if loops.is_empty() {
-            return Model::empty(tolerance);
-        }
-        let mut result = if exact {
-            prism::extrude_exact_profile(&loops, lo, hi)?
-        } else {
-            prism::extrude(&loops, lo, hi)?
+    let construct =
+        |(loops, exact): (Vec<Vec<nurbs_core::curve::Curve>>, bool), lo, hi| -> Result<Model> {
+            if loops.is_empty() {
+                return Model::empty(tolerance);
+            }
+            let mut result = if exact {
+                prism::extrude_exact_profile(&loops, lo, hi)?
+            } else {
+                prism::extrude(&loops, lo, hi)?
+            };
+            result.tolerance_mm = tolerance;
+            result.inherit_topology_ids(&[a, b]);
+            result.validate()?;
+            Ok(result)
         };
-        result.tolerance_mm = tolerance;
-        result.inherit_topology_ids(&[a, b]);
-        result.validate()?;
-        Ok(result)
-    };
-    let periodic = a.faces.iter().chain(&b.faces)
+    let periodic = a
+        .faces
+        .iter()
+        .chain(&b.faces)
         .any(|face| face.surface.periodic_u || face.surface.periodic_v);
     let planar = |operation| {
         if periodic {
             let sources = [&pa.loops[..], &pb.loops[..]];
             let exact = match operation {
-                "intersection" => Some(crate::model::planar_pcurve_regions::intersect_planar_pcurves(sources, 4096)),
-                "difference" => Some(crate::model::planar_pcurve_regions::subtract_planar_pcurves(sources, 4096)),
+                "intersection" => Some(
+                    crate::model::planar_pcurve_regions::intersect_planar_pcurves(sources, 4096),
+                ),
+                "difference" => Some(
+                    crate::model::planar_pcurve_regions::subtract_planar_pcurves(sources, 4096),
+                ),
                 _ => None,
             };
             if let Some(Ok(loops)) = exact {

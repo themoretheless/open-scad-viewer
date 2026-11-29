@@ -163,10 +163,19 @@ mod tests {
         exhausted.material.volume.boundary.contacts.pairs = 1;
         exhausted.material.volume.boundary.contacts.cells = 1;
         exhausted.material.volume.boundary.contacts.cells_per_pair = 1;
-        let limited = inspect(&model, [&aa,&bb], [103.,-48.,82.], [19.2,0.,-14.4],
-            1e-5,1e-7,1e-6,exhausted).unwrap();
+        let limited = inspect(
+            &model,
+            [&aa, &bb],
+            [103., -48., 82.],
+            [19.2, 0., -14.4],
+            1e-5,
+            1e-7,
+            1e-6,
+            exhausted,
+        )
+        .unwrap();
         assert!(!limited.converged && limited.interval_mm.is_none());
-        assert_eq!(limited.candidate.chord.reason,"volume-unproven");
+        assert_eq!(limited.candidate.chord.reason, "volume-unproven");
     }
     #[test]
     fn full_wall_groups_have_bounds_from_material_not_surface_gap() {

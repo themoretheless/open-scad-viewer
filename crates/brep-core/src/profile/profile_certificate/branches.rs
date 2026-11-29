@@ -2,10 +2,10 @@
 //! arithmetic; open-slab branches are ordered real root sections, with checked
 //! one-sided incidences. No sampled continuation decides connectivity.
 use super::*;
-use algebraic_intersections::{decode_ratio, ratio, ExactRatio};
+use algebraic_intersections::{ExactRatio, decode_ratio, ratio};
 use arithmetic::algebraic_events::{self as roots, fibers};
 use arithmetic::bivariate::{self as bi, Bi};
-use arithmetic::{at, derivative, gcd, product, quotient, sub, Poly};
+use arithmetic::{Poly, at, derivative, gcd, product, quotient, sub};
 #[derive(Clone, Debug, PartialEq)]
 pub struct BranchCut {
     pub parameter: [ExactRatio; 2],
@@ -592,7 +592,7 @@ fn finish(
 #[cfg(feature = "codec")]
 mod codec {
     use super::*;
-    use value_codec::{error, json, Deserialize, Serialize, Value};
+    use value_codec::{Deserialize, Serialize, Value, error, json};
     impl Serialize for BranchCut {
         fn to_value(&self) -> Value {
             json!({"parameter":self.parameter,"fibers":self.fibers,"vertical":self.vertical,"verticalArcs":self.vertical_arcs,"left":self.left,"right":self.right,"excludedNodes":self.excluded_nodes})

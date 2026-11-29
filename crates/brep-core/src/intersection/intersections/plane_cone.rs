@@ -434,4 +434,3 @@ pub fn recognize_cone(model: &Model) -> Result<Option<CanonicalCone>> {
         caps: cap_ids,
     }))
 }
-

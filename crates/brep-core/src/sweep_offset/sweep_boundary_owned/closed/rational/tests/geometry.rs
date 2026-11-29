@@ -24,7 +24,8 @@ fn original_correlated_center_motion_owns_caps_and_global_g2_without_reference()
     assert!(b.report().source.g2);
     assert_eq!(
         b.report()
-            .chart.proof_coordinates
+            .chart
+            .proof_coordinates
             .as_ref()
             .unwrap()
             .column_factor
@@ -73,7 +74,10 @@ fn carrier_axis_outside_material_owns_original_global_g2() {
         )
         .unwrap(),
     );
-    assert_eq!(b.report().chart.material_uv_bounds, Some([[1., 5.], [-2., 2.]]));
+    assert_eq!(
+        b.report().chart.material_uv_bounds,
+        Some([[1., 5.], [-2., 2.]])
+    );
     let w = b.report().chart.proof_uv_window;
     assert!(w[0][0] > 0. && w[0][1] < 1.);
     assert_eq!(b.joint_certificate(2).unwrap().boundary_error_upper(), 0.);

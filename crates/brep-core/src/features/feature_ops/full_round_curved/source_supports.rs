@@ -9,9 +9,9 @@ use num_rational::BigRational as Q;
 use num_traits::FromPrimitive;
 use std::collections::{BTreeMap, BTreeSet};
 pub mod lower_rims;
-pub mod vertical_seams;
 pub mod profiles;
 mod rectangle;
+pub mod vertical_seams;
 fn q(v: f64) -> Result<Q> {
     Q::from_f64(v).ok_or_else(|| error("Nonfinite original support coefficient"))
 }

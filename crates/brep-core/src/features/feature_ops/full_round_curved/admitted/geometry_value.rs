@@ -1,7 +1,7 @@
 //! Lossless NURBS representation of the ACTUAL admitted rational topology.
 use super::*;
 use crate::profile_certificate::ExactRatio;
-use value_codec::{json, Value};
+use value_codec::{Value, json};
 fn ratio(q: &num_rational::BigRational) -> ExactRatio {
     [q.numer().to_string(), q.denom().to_string()]
 }

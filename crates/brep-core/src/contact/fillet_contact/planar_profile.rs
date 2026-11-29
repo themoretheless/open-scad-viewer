@@ -3,7 +3,11 @@ use nurbs_core::{Error, Result, surface::Surface};
 fn fail(s: &str) -> Error {
     Error::new("BREP_PLANAR_G2_PROFILE", s)
 }
-pub(super) enum BoundedKind {Cubic,Matched,Quartic}
+pub(super) enum BoundedKind {
+    Cubic,
+    Matched,
+    Quartic,
+}
 pub(super) fn refit_bounded(
     s: &Surface,
     supports: [&Surface; 2],
@@ -49,9 +53,9 @@ pub(super) fn refit_bounded(
     let proposal =
         nurbs_core::construct::curves::bounded_corner::propose(radius, maximum, tolerance)?;
     let c = match kind {
-        BoundedKind::Matched=>proposal.composite_matched_g2()?,
-        BoundedKind::Cubic=>proposal.composite_cubic()?,
-        BoundedKind::Quartic=>proposal.quartic_g2()?,
+        BoundedKind::Matched => proposal.composite_matched_g2()?,
+        BoundedKind::Cubic => proposal.composite_cubic()?,
+        BoundedKind::Quartic => proposal.quartic_g2()?,
     };
     let free = 3 - a.0 - b.0;
     let axial = [

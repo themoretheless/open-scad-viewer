@@ -140,9 +140,8 @@ fn active_seam_pcurve<'a>(
     if c.pcurve.periodic || surface.periodic_u || surface.periodic_v || remaining == 0 {
         return Ok(None);
     }
-    let restricted = nurbs_core::editing::exact_curve_merge::clamp_exact_curve_on(
-        &c.pcurve, range, remaining,
-    )?;
+    let restricted =
+        nurbs_core::editing::exact_curve_merge::clamp_exact_curve_on(&c.pcurve, range, remaining)?;
     *work += restricted.work_used;
     Ok(restricted.curve.map(|p| (Cow::Owned(p), reversed)))
 }
@@ -212,28 +211,39 @@ fn inspect_manifold_seam(
         graph_work,
     } = budgets;
     let surfaces = [&model.faces[a].surface, &model.faces[b].surface];
-    if surfaces.iter().any(|surface| surface.periodic_u || surface.periodic_v) {
+    if surfaces
+        .iter()
+        .any(|surface| surface.periodic_u || surface.periodic_v)
+    {
         let positions = super::complete::selected_periodic_join(
-            model, [a, b], [ca, cb], &mut out.exact_work, max_exact,
+            model,
+            [a, b],
+            [ca, cb],
+            &mut out.exact_work,
+            max_exact,
         )?;
-        return Ok(positions.map(|(positions, orientation)| (
-            surface_g2::Report {
-                position_bounds: [0., 0.],
-                branches: std::array::from_fn(|i| {
-                    let aligned = (i == 0) == (orientation == surface_g2::Orientation::Same);
-                    let normal = if aligned { 0. } else { 2. };
-                    surface_g2::BranchBounds {
-                        normal_lower: normal, tensor_lower: 0.,
-                        normal_upper: Some(normal), tensor_upper: aligned.then_some(0.),
-                    }
-                }),
-                orientation: Some(orientation),
-                regularity_proven: true,
-                decision: Decision::WithinTolerance,
-                cells: 1,
-            },
-            positions,
-        )));
+        return Ok(positions.map(|(positions, orientation)| {
+            (
+                surface_g2::Report {
+                    position_bounds: [0., 0.],
+                    branches: std::array::from_fn(|i| {
+                        let aligned = (i == 0) == (orientation == surface_g2::Orientation::Same);
+                        let normal = if aligned { 0. } else { 2. };
+                        surface_g2::BranchBounds {
+                            normal_lower: normal,
+                            tensor_lower: 0.,
+                            normal_upper: Some(normal),
+                            tensor_upper: aligned.then_some(0.),
+                        }
+                    }),
+                    orientation: Some(orientation),
+                    regularity_proven: true,
+                    decision: Decision::WithinTolerance,
+                    cells: 1,
+                },
+                positions,
+            )
+        }));
     }
     let Some((pa, ra)) = active_seam_pcurve(model, a, ca, &mut out.exact_work, max_exact)? else {
         return Ok(None);
@@ -269,7 +279,12 @@ fn inspect_manifold_seam(
             },
             remaining,
         )
-        .map_err(|e| Error::new("BREP_G2_GRAPH", &format!("edge={edge} faces=[{a},{b}]: {e}")))?;
+        .map_err(|e| {
+            Error::new(
+                "BREP_G2_GRAPH",
+                &format!("edge={edge} faces=[{a},{b}]: {e}"),
+            )
+        })?;
         if proof.coefficient_work > remaining
             || (proof.owned.report.geometric.decision == Decision::WithinTolerance
                 && proof.owned.positions.is_none())
@@ -290,8 +305,17 @@ fn inspect_manifold_seam(
         if p.geometric.decision == Decision::Unresolved && out.cells + p.geometric.cells < max_cells
         {
             let mut fallback = surface_g2_pcurves::inspect(
-                surface_g2_pcurves::PcurveSeam { curve: &model.edges[edge].curve, pcurves, surfaces, reversed },
-                surface_g2_pcurves::G2PcurveTolerance { position: t.position, normal: t.normal, curvature: t.curvature },
+                surface_g2_pcurves::PcurveSeam {
+                    curve: &model.edges[edge].curve,
+                    pcurves,
+                    surfaces,
+                    reversed,
+                },
+                surface_g2_pcurves::G2PcurveTolerance {
+                    position: t.position,
+                    normal: t.normal,
+                    curvature: t.curvature,
+                },
                 max_cells - out.cells - p.geometric.cells,
                 max_exact - out.exact_work - p.positions.exact_work,
             )?;
@@ -303,8 +327,17 @@ fn inspect_manifold_seam(
         p
     } else {
         surface_g2_pcurves::inspect(
-            surface_g2_pcurves::PcurveSeam { curve: &model.edges[edge].curve, pcurves, surfaces, reversed },
-            surface_g2_pcurves::G2PcurveTolerance { position: t.position, normal: t.normal, curvature: t.curvature },
+            surface_g2_pcurves::PcurveSeam {
+                curve: &model.edges[edge].curve,
+                pcurves,
+                surfaces,
+                reversed,
+            },
+            surface_g2_pcurves::G2PcurveTolerance {
+                position: t.position,
+                normal: t.normal,
+                curvature: t.curvature,
+            },
             max_cells - out.cells,
             max_exact - out.exact_work,
         )?
@@ -445,7 +478,8 @@ fn inspect_edges_impl(
                     },
                     &mut coefficient_work,
                     &mut out,
-                )?.map(|(geom, pos)| {
+                )?
+                .map(|(geom, pos)| {
                     positions = Some(pos);
                     geom
                 })
@@ -501,20 +535,30 @@ mod corner_tests {
     fn active_chart_trim_preserves_selected_geometric_g2_and_its_budget() {
         let sections = [0., 1., 2.].map(|z| {
             let corners = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
-            vec![(0..4).map(|i| {
-                let [[x, y], [u, v]] = [corners[i], corners[(i + 1) % 4]];
-                crate::line(vec![x, y, z], vec![u, v, z])
-            }).collect::<Vec<_>>()]
+            vec![
+                (0..4)
+                    .map(|i| {
+                        let [[x, y], [u, v]] = [corners[i], corners[(i + 1) % 4]];
+                        crate::line(vec![x, y, z], vec![u, v, z])
+                    })
+                    .collect::<Vec<_>>(),
+            ]
         });
         let mut model = crate::rational_section_loft(&sections).unwrap();
         let outer = model.faces[0].outer;
         let other = model.faces[4].outer;
-        let index = model.loops[outer].coedges.iter().position(|c| {
-            model.loops[other].coedges.iter().any(|d| d.edge == c.edge)
-        }).unwrap();
+        let index = model.loops[outer]
+            .coedges
+            .iter()
+            .position(|c| model.loops[other].coedges.iter().any(|d| d.edge == c.edge))
+            .unwrap();
         let edge = model.loops[outer].coedges[index].edge;
         let world = model.edges[edge].curve.domain();
-        let t = Tolerances { position: 1e-7, normal: 1e-5, curvature: 1e-4 };
+        let t = Tolerances {
+            position: 1e-7,
+            normal: 1e-5,
+            curvature: 1e-4,
+        };
         let original = inspect_edges_with_exact(&model, &[edge], t, 256, 100_000).unwrap();
         assert!(original.within_tolerance);
         let c = &mut model.0.loops[outer].coedges[index];
@@ -523,23 +567,30 @@ mod corner_tests {
         c.pcurve = crate::Curve {
             degree: 1,
             knots: vec![0., 0., 4., 4.],
-            control_points: [-1., 3.].map(|t| {
-                a.iter().zip(b).map(|(a, b)| a + t * (b - a)).collect()
-            }).to_vec(),
+            control_points: [-1., 3.]
+                .map(|t| a.iter().zip(b).map(|(a, b)| a + t * (b - a)).collect())
+                .to_vec(),
             weights: vec![1.; 2],
             periodic: false,
         };
-        *c = c.clone().with_trim(brep_topology::CoedgeTrim {
-            curve_parameter: world,
-            pcurve_parameter: [2., 1.],
-            periodic_lift: [[0; 2]; 2],
-        }).unwrap();
+        *c = c
+            .clone()
+            .with_trim(brep_topology::CoedgeTrim {
+                curve_parameter: world,
+                pcurve_parameter: [2., 1.],
+                periodic_lift: [[0; 2]; 2],
+            })
+            .unwrap();
         model.validate().unwrap();
         let before = model.clone();
         let report = inspect_edges_with_exact(&model, &[edge], t, 256, 100_000).unwrap();
         assert!(report.within_tolerance);
         assert!(report.exact_work > original.exact_work);
-        assert!(!inspect_edges_with_exact(&model, &[edge], t, 256, 0).unwrap().within_tolerance);
+        assert!(
+            !inspect_edges_with_exact(&model, &[edge], t, 256, 0)
+                .unwrap()
+                .within_tolerance
+        );
         assert_eq!(model, before);
     }
     #[test]

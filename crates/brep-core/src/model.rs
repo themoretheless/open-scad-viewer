@@ -3,9 +3,9 @@ pub(crate) mod body_edit;
 pub mod boolean_robustness;
 pub(crate) mod boolean_support;
 pub mod closed_solid;
-pub mod face_domain;
-mod face_compression;
 mod edge_compression;
+mod face_compression;
+pub mod face_domain;
 pub mod face_injectivity;
 #[doc(hidden)]
 pub mod face_senses;

@@ -191,9 +191,17 @@ pub fn compact_with_uv_tolerance(
         work.cells += joined.visited();
         let (trim, transferred) = clocks::transfer(
             clocks::WireTransfer {
-                source, intermediate, face, wire: w, cycle: &cycle,
-                world: &world, uv: &joined, reversed: backwards,
-                tolerance: tol, uv_tolerance, limits,
+                source,
+                intermediate,
+                face,
+                wire: w,
+                cycle: &cycle,
+                world: &world,
+                uv: &joined,
+                reversed: backwards,
+                tolerance: tol,
+                uv_tolerance,
+                limits,
             },
             &mut work,
         )?;

@@ -452,15 +452,11 @@ impl<'m, M: Mate> Imprint<'m, M> {
                 && t > 0.
                 && t < 1.
             {
-                let known = self
-                    .asm
-                    .splits
-                    .get(&(o, e))
-                    .is_some_and(|table| {
-                        table
-                            .iter()
-                            .any(|(et, eid)| *eid == id && (et - t).abs() <= 1e-12)
-                    });
+                let known = self.asm.splits.get(&(o, e)).is_some_and(|table| {
+                    table
+                        .iter()
+                        .any(|(et, eid)| *eid == id && (et - t).abs() <= 1e-12)
+                });
                 if !known {
                     self.asm.attach_edge(id, o, e, t);
                 }

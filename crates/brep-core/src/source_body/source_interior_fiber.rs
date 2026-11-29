@@ -201,10 +201,12 @@ mod tests {
                 periodic_u: false,
                 periodic_v: false,
             };
-            assert!(certify(&transposed, plane(y), 0, level, 100_000_000, 10)
-                .unwrap()
-                .certificate
-                .is_some());
+            assert!(
+                certify(&transposed, plane(y), 0, level, 100_000_000, 10)
+                    .unwrap()
+                    .certificate
+                    .is_some()
+            );
             let mut domain = s.clone();
             domain.knots_v = vec![2., 2., 2., 4., 4., 4.];
             assert!(
@@ -213,34 +215,46 @@ mod tests {
                     .certificate
                     .is_some()
             );
-            assert!(certify(&s, plane(y + 1e-12), 1, level, 100_000_000, 10)
-                .unwrap()
-                .certificate
-                .is_none());
-            assert!(certify(&s, plane(y), 1, level + 1e-12, 100_000_000, 10)
-                .unwrap()
-                .certificate
-                .is_none());
-            assert!(certify(&s, plane(y), 1, level, 100_000_000, 0)
-                .unwrap()
-                .certificate
-                .is_none());
-            assert!(certify(&s, plane(y), 1, level, 1, 10)
-                .unwrap()
-                .certificate
-                .is_none());
+            assert!(
+                certify(&s, plane(y + 1e-12), 1, level, 100_000_000, 10)
+                    .unwrap()
+                    .certificate
+                    .is_none()
+            );
+            assert!(
+                certify(&s, plane(y), 1, level + 1e-12, 100_000_000, 10)
+                    .unwrap()
+                    .certificate
+                    .is_none()
+            );
+            assert!(
+                certify(&s, plane(y), 1, level, 100_000_000, 0)
+                    .unwrap()
+                    .certificate
+                    .is_none()
+            );
+            assert!(
+                certify(&s, plane(y), 1, level, 1, 10)
+                    .unwrap()
+                    .certificate
+                    .is_none()
+            );
             let mut changed = s.clone();
             changed.control_points[1][1][1] += 1e-12;
-            assert!(certify(&changed, plane(y), 1, level, 100_000_000, 10)
-                .unwrap()
-                .certificate
-                .is_none());
+            assert!(
+                certify(&changed, plane(y), 1, level, 100_000_000, 10)
+                    .unwrap()
+                    .certificate
+                    .is_none()
+            );
             let mut changed = s.clone();
             changed.weights[1][1] += 1e-12;
-            assert!(certify(&changed, plane(y), 1, level, 100_000_000, 10)
-                .unwrap()
-                .certificate
-                .is_none());
+            assert!(
+                certify(&changed, plane(y), 1, level, 100_000_000, 10)
+                    .unwrap()
+                    .certificate
+                    .is_none()
+            );
         }
     }
     #[test]
@@ -260,10 +274,12 @@ mod tests {
                 .certificate
                 .is_none()
         );
-        assert!(certify(&s, plane(1.), 1, 1., 100_000_000, 10)
-            .unwrap()
-            .certificate
-            .is_none());
+        assert!(
+            certify(&s, plane(1.), 1, 1., 100_000_000, 10)
+                .unwrap()
+                .certificate
+                .is_none()
+        );
         assert!(certify(&s, plane(f64::NAN), 1, 0.625, 100_000_000, 10).is_err());
     }
 }

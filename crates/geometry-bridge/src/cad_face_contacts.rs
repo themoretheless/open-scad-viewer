@@ -34,7 +34,7 @@ fn diagnose_sweep_volume_impl(v:Value,proposals:&[Option<[[i8;3];2]>],capture_ch
         let key=volume_request_key(&v)?;
         if let Some(mut report)=VOLUME_SESSIONS.with(|r|r.borrow_mut().completed.take())
             .filter(|(previous,_)|*previous==key).map(|(_,report)|report) {
-            if !capture_charts {if let Some(object)=report.as_object_mut() {object.remove("retainedWallCharts");}}
+            if !capture_charts&& let Some(object)=report.as_object_mut() {object.remove("retainedWallCharts");}
             return Ok(report);
         }
     }
@@ -661,14 +661,13 @@ pub fn sphere(v:Value)->Result<Value> {
 }
 
 pub(super) fn compact_volume_report(mut report: Value) -> Value {
-    if let Some(fields) = report.as_object_mut() {
-        if let Some(groups) = fields.remove("disjointGroups") {
+    if let Some(fields) = report.as_object_mut()
+        && let Some(groups) = fields.remove("disjointGroups") {
             fields.insert(
                 "groupCertificateCount".into(),
                 json!(groups.as_array().map_or(0, |a| a.len())),
             );
         }
-    }
     report
 }
 

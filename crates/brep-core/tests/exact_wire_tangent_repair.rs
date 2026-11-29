@@ -56,19 +56,23 @@ fn exact_tangent_intersection_bounds_middle_control_and_preserves_all_weights() 
         }
     }
     let proof = repaired.qualify_smooth_edits(q("0", "1")).unwrap();
-    assert!(proof
-        .junctions()
-        .iter()
-        .all(|j| j.sine_squared == q("0", "1")));
+    assert!(
+        proof
+            .junctions()
+            .iter()
+            .all(|j| j.sine_squared == q("0", "1"))
+    );
     proof.reverify().unwrap();
     repaired.reverify().unwrap();
 }
 #[test]
 fn parallel_lines_do_not_create_a_fabricated_quadratic_intersection() {
-    assert!(wire::sew_tangent_repaired(
-        sources(true),
-        vec![false, true, false, false, false, false],
-        q("1", "1")
-    )
-    .is_err());
+    assert!(
+        wire::sew_tangent_repaired(
+            sources(true),
+            vec![false, true, false, false, false, false],
+            q("1", "1")
+        )
+        .is_err()
+    );
 }

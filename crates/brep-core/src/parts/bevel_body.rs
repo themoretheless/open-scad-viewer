@@ -69,11 +69,7 @@ fn add_face(
         ([a, 1.], [a, 0.]),
     ];
     let coedges = (0..4)
-        .map(|i| Coedge::new(
-            edges[i],
-            i >= 2,
-            unit_line(uv[i].0, uv[i].1),
-        ))
+        .map(|i| Coedge::new(edges[i], i >= 2, unit_line(uv[i].0, uv[i].1)))
         .collect();
     let outer = loops.len();
     loops.push(Loop { coedges });
@@ -104,7 +100,11 @@ const REPORTED_UNRESOLVED_USES: usize = 3;
 
 /// Scales the outer profile to the inner cone distance and bounds the
 /// coordinate rounding against the nominal ratio.
-fn scaled_inner_profile(curves: &[Curve], ratio: f64, nominal_ratio: I) -> Result<(Vec<Curve>, f64)> {
+fn scaled_inner_profile(
+    curves: &[Curve],
+    ratio: f64,
+    nominal_ratio: I,
+) -> Result<(Vec<Curve>, f64)> {
     let mut inner = curves.to_vec();
     let mut radial_error = 0_f64;
     for c in &mut inner {

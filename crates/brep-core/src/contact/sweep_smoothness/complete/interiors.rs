@@ -53,7 +53,12 @@ pub(crate) fn geometric_joins(
 }
 
 #[cfg(test)]
-pub(super) fn inspect(model: &Model, order: usize, cells: usize, exact_work: u64) -> Result<InteriorReport> {
+pub(super) fn inspect(
+    model: &Model,
+    order: usize,
+    cells: usize,
+    exact_work: u64,
+) -> Result<InteriorReport> {
     inspect_with_charts(model, order, cells, exact_work, None)
 }
 
@@ -90,8 +95,13 @@ pub(super) fn inspect_with_charts(
         let remaining_cells = cells - report.cells;
         let remaining_work = exact_work - report.exact_work;
         let geometric = if let Some(opened) = charts.and_then(|charts| charts.prepared(face)) {
-            geometric::inspect_opened(opened, [surface.periodic_u, surface.periodic_v],
-                order, remaining_cells, remaining_work)?
+            geometric::inspect_opened(
+                opened,
+                [surface.periodic_u, surface.periodic_v],
+                order,
+                remaining_cells,
+                remaining_work,
+            )?
         } else {
             geometric::inspect(surface, order, remaining_cells, remaining_work)?
         };

@@ -256,15 +256,17 @@ mod tests {
     fn model() -> Model {
         let section = |z| {
             let points = [[0., 0., z], [1., 0., z], [1., 1., z], [0., 1., z]];
-            vec![(0..4)
-                .map(|i| Curve {
-                    degree: 1,
-                    knots: vec![0., 0., 1., 1.],
-                    control_points: vec![points[i].to_vec(), points[(i + 1) % 4].to_vec()],
-                    weights: vec![1., 2.],
-                    periodic: false,
-                })
-                .collect()]
+            vec![
+                (0..4)
+                    .map(|i| Curve {
+                        degree: 1,
+                        knots: vec![0., 0., 1., 1.],
+                        control_points: vec![points[i].to_vec(), points[(i + 1) % 4].to_vec()],
+                        weights: vec![1., 2.],
+                        periodic: false,
+                    })
+                    .collect(),
+            ]
         };
         crate::rational_section_loft(&[section(0.), section(1.)]).unwrap()
     }

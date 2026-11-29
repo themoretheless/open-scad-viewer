@@ -124,7 +124,11 @@ pub(super) fn partition_prebound(
     roots: &[(usize, [[f64; 2]; 3])],
     limits: super::CutLimits,
 ) -> Result<(Partition, [usize; 2], usize)> {
-    let super::CutLimits { tolerance_uv, max_cells, max_exact } = limits;
+    let super::CutLimits {
+        tolerance_uv,
+        max_cells,
+        max_exact,
+    } = limits;
     if roots.len() != 2 || max_cells < 8 {
         return Err(unproven("Need two bound roots and remaining section work"));
     }
@@ -163,7 +167,8 @@ pub(super) fn partition_prebound(
         let uv = &uses[0].pcurve.control_points[0];
         owned.push((vertex, [uv[0], uv[1]]));
     }
-    let longitudinal = super::ruled_intersection::longitudinal_axis(&support.surface, &second.surface)?;
+    let longitudinal =
+        super::ruled_intersection::longitudinal_axis(&support.surface, &second.surface)?;
     owned.sort_by(|a, b| a.1[longitudinal].total_cmp(&b.1[longitudinal]));
     if owned[0].1[longitudinal] >= owned[1].1[longitudinal] || max_cells - cells < 4 {
         return Err(unproven(

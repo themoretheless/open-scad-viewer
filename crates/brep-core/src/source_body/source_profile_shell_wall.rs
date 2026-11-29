@@ -65,11 +65,8 @@ impl<'g, 'x, 'o, 'i, 'f, 'a, 's, 'p, 'b>
         max_sine_squared: f64,
         limits: WallScanLimits,
     ) -> Result<ExpressionWallQualification<'v, 'g, 'x, 'o, 'i, 'f, 'a, 's, 'p, 'b>> {
-        let report = self.inspect_trimmed_minimum_aligned_chords(
-            minimum_mm,
-            max_sine_squared,
-            limits,
-        )?;
+        let report =
+            self.inspect_trimmed_minimum_aligned_chords(minimum_mm, max_sine_squared, limits)?;
         let certificate = if report.complete && report.pending.is_empty() {
             Some(ExpressionAlignedChordMinimum {
                 geometry: self,
@@ -139,7 +136,7 @@ fn rectangle_contains(outer: [[f64; 2]; 2], inner: [[f64; 2]; 2]) -> bool {
     })
 }
 #[cfg(test)]
-#[path="source_profile_shell_wall/tests/product_tests.rs"]
+#[path = "source_profile_shell_wall/tests/product_tests.rs"]
 mod product_tests;
 #[derive(Default)]
 pub struct ExpressionWallSpanStages {
@@ -246,8 +243,7 @@ impl value_codec::Serialize for ExpressionWallReport {
     }
 }
 
-
-#[path="source_profile_shell_wall/inspect_minimum_aligned_chords.rs"]
+#[path = "source_profile_shell_wall/inspect_minimum_aligned_chords.rs"]
 mod inspect_minimum_aligned_chords;
-#[path="source_profile_shell_wall/inspect_trimmed_minimum_aligned_chords.rs"]
+#[path = "source_profile_shell_wall/inspect_trimmed_minimum_aligned_chords.rs"]
 mod inspect_trimmed_minimum_aligned_chords;

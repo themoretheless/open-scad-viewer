@@ -94,7 +94,8 @@ pub(crate) fn coedge_side(
     pcurve: &Curve,
     reversed: bool,
 ) -> Option<(&'static str, bool)> {
-    let label = boundary(s, pcurve, Axis::Profile).or_else(|| boundary(s, pcurve, Axis::Station))?;
+    let label =
+        boundary(s, pcurve, Axis::Profile).or_else(|| boundary(s, pcurve, Axis::Station))?;
     let free = usize::from(label.starts_with('u'));
     let [first, last] = pcurve.control_points.as_slice() else {
         return None;
@@ -137,7 +138,10 @@ fn cap_scope(model: &Model, cap_faces: &[usize]) -> Result<CapScope> {
         )?;
         caps[face] = true;
         for wire in face_wires(&model.faces[face]) {
-            let wire = model.loops.get(wire).ok_or_else(|| invalid("Invalid cap loop"))?;
+            let wire = model
+                .loops
+                .get(wire)
+                .ok_or_else(|| invalid("Invalid cap loop"))?;
             for c in &wire.coedges {
                 require(c.edge < cap_owned.len(), "Invalid cap edge")?;
                 cap_owned[c.edge] = true;
@@ -164,7 +168,10 @@ fn wall_uses(model: &Model, caps: &[bool], axis: Axis) -> Result<WallUses> {
         }
         let mut found = [false; 2];
         for wire in face_wires(face) {
-            let wire = model.loops.get(wire).ok_or_else(|| invalid("Invalid wall loop"))?;
+            let wire = model
+                .loops
+                .get(wire)
+                .ok_or_else(|| invalid("Invalid wall loop"))?;
             for c in &wire.coedges {
                 require(c.edge < out.uses.len(), "Invalid wall edge")?;
                 if let Some(label) = boundary(&face.surface, &c.pcurve, axis) {

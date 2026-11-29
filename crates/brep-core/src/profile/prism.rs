@@ -111,12 +111,7 @@ pub(crate) fn extrude_exact_profile(loops: &[Vec<Curve>], z_min: f64, z_max: f64
     extrude_impl(loops, z_min, z_max, true)
 }
 
-fn extrude_impl(
-    loops: &[Vec<Curve>],
-    z_min: f64,
-    z_max: f64,
-    exact_caps: bool,
-) -> Result<Model> {
+fn extrude_impl(loops: &[Vec<Curve>], z_min: f64, z_max: f64, exact_caps: bool) -> Result<Model> {
     if !z_min.is_finite()
         || !z_max.is_finite()
         || z_min.abs() > 1e6
@@ -205,11 +200,23 @@ fn extrude_impl(
             "Prism profile exceeds 254 active curve spans",
         ));
     }
-    let components = if profile.iter().flatten().any(|c| crate::bezier_profile::requires_general(c,TOLERANCE)) {
-        let (components,depths)=crate::bezier_profile::classify_components(&profile,TOLERANCE)?;
-        for (wire,depth) in profile.iter().zip(depths){if (crate::bezier_profile::signed_area(wire,TOLERANCE)?>0.)!=(depth%2==0){return Err(unsupported("Bézier boundaries require material-left winding"));}}
+    let components = if profile
+        .iter()
+        .flatten()
+        .any(|c| crate::bezier_profile::requires_general(c, TOLERANCE))
+    {
+        let (components, depths) = crate::bezier_profile::classify_components(&profile, TOLERANCE)?;
+        for (wire, depth) in profile.iter().zip(depths) {
+            if (crate::bezier_profile::signed_area(wire, TOLERANCE)? > 0.) != (depth % 2 == 0) {
+                return Err(unsupported(
+                    "Bézier boundaries require material-left winding",
+                ));
+            }
+        }
         components
-    } else { crate::profile_region::components(&profile, TOLERANCE)? };
+    } else {
+        crate::profile_region::components(&profile, TOLERANCE)?
+    };
     if curve_count + 2 * components.len() > 256 {
         return Err(Error::new(
             "BREP_RESOURCE_LIMIT",
@@ -234,7 +241,11 @@ fn extrude_impl(
             return Err(unsupported("Prism profile has degenerate bounds"));
         }
         let cap_curve = |curve: &Curve| {
-            if exact_caps { curve.clone() } else { cap_pcurve(curve, bounds) }
+            if exact_caps {
+                curve.clone()
+            } else {
+                cap_pcurve(curve, bounds)
+            }
         };
         let cap = |z| {
             let mut surface = cap_surface(bounds, z);
@@ -285,20 +296,12 @@ fn extrude_impl(
             let bottom_wire = wire
                 .iter()
                 .enumerate()
-                .map(|(i, c)| Coedge::new(
-                    low_edges[i],
-                    false,
-                    cap_curve(c),
-                ))
+                .map(|(i, c)| Coedge::new(low_edges[i], false, cap_curve(c)))
                 .collect();
             let top_wire = wire
                 .iter()
                 .enumerate()
-                .map(|(i, c)| Coedge::new(
-                    high_edges[i],
-                    false,
-                    cap_curve(c),
-                ))
+                .map(|(i, c)| Coedge::new(high_edges[i], false, cap_curve(c)))
                 .collect();
             bottom_loops.push(push_loop(&mut model, bottom_wire));
             top_loops.push(push_loop(&mut model, top_wire));
@@ -307,26 +310,10 @@ fn extrude_impl(
                 let outer = push_loop(
                     &mut model,
                     vec![
-                        Coedge::new(
-                            low_edges[i],
-                            false,
-                            line(vec![0., 0.], vec![1., 0.]),
-                        ),
-                        Coedge::new(
-                            vertical[j],
-                            false,
-                            line(vec![1., 0.], vec![1., 1.]),
-                        ),
-                        Coedge::new(
-                            high_edges[i],
-                            true,
-                            line(vec![1., 1.], vec![0., 1.]),
-                        ),
-                        Coedge::new(
-                            vertical[i],
-                            true,
-                            line(vec![0., 1.], vec![0., 0.]),
-                        ),
+                        Coedge::new(low_edges[i], false, line(vec![0., 0.], vec![1., 0.])),
+                        Coedge::new(vertical[j], false, line(vec![1., 0.], vec![1., 1.])),
+                        Coedge::new(high_edges[i], true, line(vec![1., 1.], vec![0., 1.])),
+                        Coedge::new(vertical[i], true, line(vec![0., 1.], vec![0., 0.])),
                     ],
                 );
                 let surface = Surface {
@@ -380,28 +367,46 @@ fn extrude_impl(
 /// so it preserves the admitted profile's components, holes and orientation.
 /// This is not the general correspondence problem for independent profiles.
 pub fn loft_scaled(
-    loops: &[Vec<Curve>], z_min: f64, z_max: f64, scale: f64, offset: [f64; 2],
+    loops: &[Vec<Curve>],
+    z_min: f64,
+    z_max: f64,
+    scale: f64,
+    offset: [f64; 2],
 ) -> Result<Model> {
     if !scale.is_finite() || scale <= 0. || !offset.iter().all(|x| x.is_finite()) {
-        return Err(Error::new("BREP_INVALID_SIZE", "Loft requires a finite positive scale and finite offset"));
+        return Err(Error::new(
+            "BREP_INVALID_SIZE",
+            "Loft requires a finite positive scale and finite offset",
+        ));
     }
     let mut model = extrude(loops, z_min, z_max)?;
     let map = |p: &mut [f64]| -> Result<()> {
-        let t = (p[2]-z_min)/(z_max-z_min);
-        let factor = 1.+t*(scale-1.);
-        for i in 0..2 { p[i] = factor*p[i]+t*offset[i]; }
-        if p.iter().any(|x| !x.is_finite() || x.abs()>1e6) {
-            return Err(Error::new("BREP_INVALID_SIZE", "Loft control coordinates exceed +/-1000000 mm"));
+        let t = (p[2] - z_min) / (z_max - z_min);
+        let factor = 1. + t * (scale - 1.);
+        for i in 0..2 {
+            p[i] = factor * p[i] + t * offset[i];
+        }
+        if p.iter().any(|x| !x.is_finite() || x.abs() > 1e6) {
+            return Err(Error::new(
+                "BREP_INVALID_SIZE",
+                "Loft control coordinates exceed +/-1000000 mm",
+            ));
         }
         Ok(())
     };
-    for vertex in &mut model.vertices { map(&mut vertex.point)?; }
+    for vertex in &mut model.vertices {
+        map(&mut vertex.point)?;
+    }
     for edge in &mut model.edges {
-        for point in &mut edge.curve.control_points { map(point)?; }
+        for point in &mut edge.curve.control_points {
+            map(point)?;
+        }
     }
     for face in &mut model.faces {
         for row in &mut face.surface.control_points {
-            for point in row { map(point)?; }
+            for point in row {
+                map(point)?;
+            }
         }
     }
     model.validate()?;
@@ -677,11 +682,14 @@ pub(crate) fn side_is_proven(
         return Ok(false);
     }
     let periodic_profile = surface.periodic_u || surface.periodic_v;
-    let mut boundaries = BTreeMap::<(usize,usize),Vec<[f64;2]>>::new();
+    let mut boundaries = BTreeMap::<(usize, usize), Vec<[f64; 2]>>::new();
     for coedge in &model.loops[face.outer].coedges {
         let pcurve = &coedge.pcurve;
-        if coedge.trim().is_some_and(|t| t.curve_parameter != model.edges[coedge.edge].curve.domain()
-            || t.pcurve_parameter != pcurve.domain() || (!periodic_profile && t.periodic_lift != [[0;2];2])) || pcurve.degree != 1
+        if coedge.trim().is_some_and(|t| {
+            t.curve_parameter != model.edges[coedge.edge].curve.domain()
+                || t.pcurve_parameter != pcurve.domain()
+                || (!periodic_profile && t.periodic_lift != [[0; 2]; 2])
+        }) || pcurve.degree != 1
             || pcurve.control_points.len() != 2
             || pcurve.weights[0] != pcurve.weights[1]
             || pcurve.periodic
@@ -705,17 +713,26 @@ pub(crate) fn side_is_proven(
         } else {
             return Ok(false);
         };
-        if a[varying] == b[varying] || a[varying].min(b[varying]) < domain[varying][0]
-            || a[varying].max(b[varying]) > domain[varying][1] { return Ok(false); }
-        boundaries.entry((constant,side)).or_default().push([a[varying],b[varying]]);
+        if a[varying] == b[varying]
+            || a[varying].min(b[varying]) < domain[varying][0]
+            || a[varying].max(b[varying]) > domain[varying][1]
+        {
+            return Ok(false);
+        }
+        boundaries
+            .entry((constant, side))
+            .or_default()
+            .push([a[varying], b[varying]]);
         if periodic_profile {
-            if model.edges[coedge.edge].degenerate || !periodic_boundary_agrees(model, coedge, surface)? {
+            if model.edges[coedge.edge].degenerate
+                || !periodic_boundary_agrees(model, coedge, surface)?
+            {
                 return Ok(false);
             }
             continue;
         }
         let mut iso = surface.iso(if constant == 0 { Axis::U } else { Axis::V }, a[constant])?;
-        if [a[varying].min(b[varying]),a[varying].max(b[varying])] != carrier_domain[varying] {
+        if [a[varying].min(b[varying]), a[varying].max(b[varying])] != carrier_domain[varying] {
             iso = iso.trim(a[varying].min(b[varying]), a[varying].max(b[varying]))?;
         }
         if a[varying] > b[varying] {
@@ -725,19 +742,30 @@ pub(crate) fn side_is_proven(
         {
             return Ok(false);
         }
-
     }
     // Subdivision does not change a rectangular carrier. Each side must have
     // one consistently directed, exact, gap-free and nonoverlapping coverage.
-    if boundaries.len()!=4 { return Ok(false); }
-    for ((constant,_),segments) in &mut boundaries {
-        let forward=segments[0][0]<segments[0][1];
-        if segments.iter().any(|s|(s[0]<s[1])!=forward) { return Ok(false); }
-        for s in segments.iter_mut() { if s[0]>s[1] {s.swap(0,1);} }
-        segments.sort_by(|a,b|a[0].total_cmp(&b[0]));
-        let varying=1-*constant;
-        if segments[0][0]!=domain[varying][0] || segments.last().unwrap()[1]!=domain[varying][1]
-            || segments.windows(2).any(|s|s[0][1]!=s[1][0]) {return Ok(false);}
+    if boundaries.len() != 4 {
+        return Ok(false);
+    }
+    for ((constant, _), segments) in &mut boundaries {
+        let forward = segments[0][0] < segments[0][1];
+        if segments.iter().any(|s| (s[0] < s[1]) != forward) {
+            return Ok(false);
+        }
+        for s in segments.iter_mut() {
+            if s[0] > s[1] {
+                s.swap(0, 1);
+            }
+        }
+        segments.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let varying = 1 - *constant;
+        if segments[0][0] != domain[varying][0]
+            || segments.last().unwrap()[1] != domain[varying][1]
+            || segments.windows(2).any(|s| s[0][1] != s[1][0])
+        {
+            return Ok(false);
+        }
     }
     Ok(true)
 }

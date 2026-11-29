@@ -14,10 +14,10 @@
 //! `tolerance_mm`, and an incomplete network or a wrong predicate gives a
 //! wrong solid that validation may or may not catch. Callers state what
 //! they certified.
+use crate::Model;
 use crate::imprint_assembly::{Assembler, ChartVertices, EKey, VKey, face_reversed};
 use crate::imprint_pipeline::{self, SpatialRelation};
 use crate::uv_regions::{Piece, pcurve_point};
-use crate::Model;
 use nurbs_core::{Error, Result, curve::Curve};
 use std::collections::BTreeMap;
 
@@ -79,20 +79,31 @@ pub fn network_boolean(
         ));
     }
     if !(tolerance.is_finite() && tolerance > 0.) {
-        return Err(Error::new("BREP_INVALID_INPUT", "Network tolerance must be positive"));
+        return Err(Error::new(
+            "BREP_INVALID_INPUT",
+            "Network tolerance must be positive",
+        ));
     }
     let operands = [a, b];
     for piece in pieces {
         for o in 0..2 {
             if piece.faces[o] >= operands[o].faces.len() {
-                return Err(Error::new("BREP_INVALID_INPUT", "Network piece face out of range"));
+                return Err(Error::new(
+                    "BREP_INVALID_INPUT",
+                    "Network piece face out of range",
+                ));
             }
         }
         for end in piece.ends {
-            if let NetworkEnd::Vertex { operand, vertex, .. } = end
+            if let NetworkEnd::Vertex {
+                operand, vertex, ..
+            } = end
                 && (operand > 1 || vertex >= operands[operand].vertices.len())
             {
-                return Err(Error::new("BREP_INVALID_INPUT", "Network vertex out of range"));
+                return Err(Error::new(
+                    "BREP_INVALID_INPUT",
+                    "Network vertex out of range",
+                ));
             }
         }
     }
@@ -115,15 +126,22 @@ pub fn network_boolean(
         second_difference.want_inside.reverse();
         second_difference.flip.reverse();
         let first = assemble_retained_network(
-            operands, Assembler::new(a, b, "difference")?, pieces, inside, tolerance,
+            operands,
+            Assembler::new(a, b, "difference")?,
+            pieces,
+            inside,
+            tolerance,
         )?;
-        let second = assemble_retained_network(
-            operands, second_difference, pieces, inside, tolerance,
-        )?;
+        let second =
+            assemble_retained_network(operands, second_difference, pieces, inside, tolerance)?;
         return crate::boolean_support::concatenate_bodies(&first, &second);
     }
     assemble_retained_network(
-        operands, Assembler::new(a, b, operation)?, pieces, inside, tolerance,
+        operands,
+        Assembler::new(a, b, operation)?,
+        pieces,
+        inside,
+        tolerance,
     )
 }
 
@@ -148,9 +166,17 @@ fn assemble_retained_network(
                 }
                 id
             }
-            NetworkEnd::Vertex { operand, vertex, on, point } => {
+            NetworkEnd::Vertex {
+                operand,
+                vertex,
+                on,
+                point,
+            } => {
                 // A special that shares the original vertex's chart slot.
-                let existing = asm.specials.iter().position(|v| v.orig == Some((operand, vertex)));
+                let existing = asm
+                    .specials
+                    .iter()
+                    .position(|v| v.orig == Some((operand, vertex)));
                 let id = existing.unwrap_or_else(|| {
                     let id = asm.special(point);
                     asm.specials[id].orig = Some((operand, vertex));
@@ -227,8 +253,12 @@ mod tests {
         let b = crate::cuboid([1.; 3], [3.; 3]).unwrap();
         let solids = [&a, &b];
         let rim = [
-            [2., 1., 1.], [2., 2., 1.], [1., 2., 1.],
-            [1., 2., 2.], [1., 1., 2.], [2., 1., 2.],
+            [2., 1., 1.],
+            [2., 2., 1.],
+            [1., 2., 1.],
+            [1., 2., 2.],
+            [1., 1., 2.],
+            [2., 1., 2.],
         ];
         let end = |point: [f64; 3]| {
             let on = std::array::from_fn(|side| {
@@ -237,8 +267,7 @@ mod tests {
                     let [a, b] = curve.vertices.map(|v| model.vertices[v].point);
                     let axis = (0..3).find(|&axis| a[axis] != b[axis])?;
                     let ratio = (point[axis] - a[axis]) / (b[axis] - a[axis]);
-                    if !(0. < ratio && ratio < 1.)
-                        || (0..3).any(|i| i != axis && point[i] != a[i])
+                    if !(0. < ratio && ratio < 1.) || (0..3).any(|i| i != axis && point[i] != a[i])
                     {
                         return None;
                     }
@@ -249,36 +278,51 @@ mod tests {
             assert_eq!(on.iter().flatten().count(), 1);
             NetworkEnd::Edges { on, point }
         };
-        let pieces = (0..rim.len()).map(|index| {
-            let [start, finish] = [rim[index], rim[(index + 1) % rim.len()]];
-            let faces = std::array::from_fn(|side| {
-                let boundary = if side == 0 { 2. } else { 1. };
-                let axis = (0..3).find(|&i| start[i] == boundary && finish[i] == boundary).unwrap();
-                solids[side].faces.iter().position(|face| {
-                    face.surface.control_points.iter().flatten().all(|p| p[axis] == boundary)
-                }).unwrap()
-            });
-            let pcurves = std::array::from_fn(|side| {
-                let surface = &solids[side].faces[faces[side]].surface;
-                let origin = &surface.control_points[0][0];
-                let axes = [&surface.control_points[1][0], &surface.control_points[0][1]];
-                let knots = [&surface.knots_u, &surface.knots_v];
-                let uv = |point: [f64; 3]| {
-                    (0..2).map(|i| {
-                        let axis = (0..3).find(|&k| axes[i][k] != origin[k]).unwrap();
-                        let unit = (point[axis] - origin[axis]) / (axes[i][axis] - origin[axis]);
-                        knots[i][1] + unit * (knots[i][2] - knots[i][1])
-                    }).collect::<Vec<_>>()
-                };
-                Curve::from_polyline(vec![uv(start), uv(finish)]).unwrap()
-            });
-            NetworkPiece {
-                faces,
-                curve: Curve::from_polyline(vec![start.to_vec(), finish.to_vec()]).unwrap(),
-                pcurves,
-                ends: [end(start), end(finish)],
-            }
-        }).collect::<Vec<_>>();
+        let pieces = (0..rim.len())
+            .map(|index| {
+                let [start, finish] = [rim[index], rim[(index + 1) % rim.len()]];
+                let faces = std::array::from_fn(|side| {
+                    let boundary = if side == 0 { 2. } else { 1. };
+                    let axis = (0..3)
+                        .find(|&i| start[i] == boundary && finish[i] == boundary)
+                        .unwrap();
+                    solids[side]
+                        .faces
+                        .iter()
+                        .position(|face| {
+                            face.surface
+                                .control_points
+                                .iter()
+                                .flatten()
+                                .all(|p| p[axis] == boundary)
+                        })
+                        .unwrap()
+                });
+                let pcurves = std::array::from_fn(|side| {
+                    let surface = &solids[side].faces[faces[side]].surface;
+                    let origin = &surface.control_points[0][0];
+                    let axes = [&surface.control_points[1][0], &surface.control_points[0][1]];
+                    let knots = [&surface.knots_u, &surface.knots_v];
+                    let uv = |point: [f64; 3]| {
+                        (0..2)
+                            .map(|i| {
+                                let axis = (0..3).find(|&k| axes[i][k] != origin[k]).unwrap();
+                                let unit =
+                                    (point[axis] - origin[axis]) / (axes[i][axis] - origin[axis]);
+                                knots[i][1] + unit * (knots[i][2] - knots[i][1])
+                            })
+                            .collect::<Vec<_>>()
+                    };
+                    Curve::from_polyline(vec![uv(start), uv(finish)]).unwrap()
+                });
+                NetworkPiece {
+                    faces,
+                    curve: Curve::from_polyline(vec![start.to_vec(), finish.to_vec()]).unwrap(),
+                    pcurves,
+                    ends: [end(start), end(finish)],
+                }
+            })
+            .collect::<Vec<_>>();
         let inside = |side: usize, point: [f64; 3]| {
             let lo = if side == 0 { 1. } else { 0. };
             Ok(point.into_iter().all(|x| lo < x && x < lo + 2.))

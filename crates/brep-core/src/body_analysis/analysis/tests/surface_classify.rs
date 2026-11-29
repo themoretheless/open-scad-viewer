@@ -58,12 +58,7 @@ fn noisy_cylinder_patch(radius: f64, height: f64, noise: f64) -> Surface {
         degree_v: 1,
         knots_u: vec![0., 0., 0., 0., 1., 1., 1., 1.],
         knots_v: vec![0., 0., 1., 1.],
-        control_points: vec![
-            row([radius, 0.]),
-            row(q1),
-            row(q2),
-            row([0., radius]),
-        ],
+        control_points: vec![row([radius, 0.]), row(q1), row(q2), row([0., radius])],
         weights: vec![vec![1., 1.], vec![w1, w1], vec![w2, w2], vec![1., 1.]],
         periodic_u: false,
         periodic_v: false,
@@ -76,7 +71,10 @@ fn exact_cylinder_patch_classifies_with_axis_and_radius() {
     let result = classify_surface(&surface, 1e-6, &budget()).unwrap();
     assert_eq!(result.class, SurfaceClass::Cylinder);
     let axis = result.axis.unwrap();
-    assert!((axis.direction[2].abs() - 1.).abs() < 1e-6, "axis along z: {axis:?}");
+    assert!(
+        (axis.direction[2].abs() - 1.).abs() < 1e-6,
+        "axis along z: {axis:?}"
+    );
     assert!((result.radius.unwrap() - 2.).abs() < 1e-6);
     assert!(result.max_deviation < 1e-9, "exact patch fits exactly");
 }

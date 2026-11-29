@@ -50,7 +50,11 @@ pub(in crate::minkowski::minkowski3d) fn curve_in_interval(
     }
     Ok(true)
 }
-pub(in crate::minkowski::minkowski3d) fn validate_uv(s: &Surface, p: &[H], work: &mut Work) -> Result<()> {
+pub(in crate::minkowski::minkowski3d) fn validate_uv(
+    s: &Surface,
+    p: &[H],
+    work: &mut Work,
+) -> Result<()> {
     for (axis, k, d, n) in [
         (0, &s.knots_u, s.degree_u, s.control_points.len()),
         (1, &s.knots_v, s.degree_v, s.control_points[0].len()),
@@ -113,7 +117,11 @@ impl Trace {
         }
     }
 }
-pub(in crate::minkowski::minkowski3d) fn same_trace(a: &Trace, b: &Trace, work: &mut Work) -> Result<bool> {
+pub(in crate::minkowski::minkowski3d) fn same_trace(
+    a: &Trace,
+    b: &Trace,
+    work: &mut Work,
+) -> Result<bool> {
     if a.endpoints()? != b.endpoints()? {
         return Ok(false);
     }

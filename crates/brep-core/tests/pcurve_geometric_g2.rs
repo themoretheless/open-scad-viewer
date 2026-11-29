@@ -1,6 +1,9 @@
 #[path = "../examples/support/face_window_fixture.rs"]
 mod fixture;
-use brep_core::{face_window, sweep_smoothness::geometric::{self, Tolerances}};
+use brep_core::{
+    face_window,
+    sweep_smoothness::geometric::{self, Tolerances},
+};
 use nurbs_core::surface_join::Decision;
 fn tolerances() -> Tolerances {
     Tolerances {
@@ -74,7 +77,9 @@ fn declared_degenerate_edges_do_not_receive_a_regular_seam_certificate() {
     let edge = built.edges[0];
     built.model.edges[edge].degenerate = true;
     let before = built.model.clone();
-    let error = geometric::inspect_edges(&built.model, &[edge], tolerances(), 100000).err().unwrap();
+    let error = geometric::inspect_edges(&built.model, &[edge], tolerances(), 100000)
+        .err()
+        .unwrap();
     assert_eq!(error.code, "BREP_INVALID_TOPOLOGY");
     assert_eq!(built.model, before);
 }

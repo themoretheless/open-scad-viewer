@@ -26,14 +26,19 @@ fn qualify(weight: f64, right: f64, left: f64) {
     let expected = usize::from(right < 4.) + usize::from(left > 0.) + 2;
     assert_eq!(r.exact_radius().spans().len(), expected);
     r.exact_radius().reverify().unwrap();
-    assert!(r
-        .exact_smoothness()
-        .junctions()
-        .iter()
-        .all(|j| j.sine_squared == ["0".to_string(), "1".to_string()]));
+    assert!(
+        r.exact_smoothness()
+            .junctions()
+            .iter()
+            .all(|j| j.sine_squared == ["0".to_string(), "1".to_string()])
+    );
     let relation = r.inspect_exact_source_material(Default::default()).unwrap();
-    eprintln!("family weight={weight} right={right} left={left} spans={expected} added={} removed={} rays={}",
-        relation.relation().added().count(),relation.relation().removed().count(),relation.relation().ray_cells());
+    eprintln!(
+        "family weight={weight} right={right} left={left} spans={expected} added={} removed={} rays={}",
+        relation.relation().added().count(),
+        relation.relation().removed().count(),
+        relation.relation().ray_cells()
+    );
     if let Some(witness) = relation.relation().added().next() {
         eprintln!("unexpected added: {witness:?}");
     }

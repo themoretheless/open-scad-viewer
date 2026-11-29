@@ -15,9 +15,9 @@ pub struct Tolerances {
     pub normal: f64,
     pub sewing: f64,
 }
-pub mod cap;
 mod automatic;
 mod binding;
+pub mod cap;
 pub use automatic::{Attempt, AutomaticReport, DiscoveryLimits, discover};
 fn refused(s: &str) -> Error {
     Error::new("BREP_CONTACT_CAP_PAIR_REFUSED", s)

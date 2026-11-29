@@ -60,13 +60,7 @@ pub(in crate::profile::profile_certificate) fn probes_with_owned_intervals(
     matrix: usize,
     intervals: &[[branch_neighbourhood::ParameterValue; 2]],
 ) -> Result<[[Q; 2]; 2]> {
-    owned_groups(
-        segment,
-        centers,
-        matrix,
-        intervals,
-        None,
-    )
+    owned_groups(segment, centers, matrix, intervals, None)
 }
 /// Each source carrier has several translated chart candidates. Exactly ONE
 /// actual center root must be owned across all candidates of EACH group.
@@ -90,13 +84,7 @@ pub(in crate::profile::profile_certificate) fn probes_with_owned_center_groups(
             "Periodic center groups omit an original source carrier",
         ));
     }
-    owned_groups(
-        segment,
-        centers,
-        matrix,
-        intervals,
-        Some(groups),
-    )
+    owned_groups(segment, centers, matrix, intervals, Some(groups))
 }
 fn owned_groups(
     segment: TransverseSegment<'_>,
@@ -105,7 +93,9 @@ fn owned_groups(
     intervals: &[[branch_neighbourhood::ParameterValue; 2]],
     groups: Option<&[usize]>,
 ) -> Result<[[Q; 2]; 2]> {
-    let TransverseSegment { nets, refinements, .. } = segment;
+    let TransverseSegment {
+        nets, refinements, ..
+    } = segment;
     if intervals.len() != nets.len()
         || centers.is_empty()
         || centers.len() > if groups.is_some() { 36864 } else { 4096 }
@@ -497,7 +487,7 @@ mod tests {
                 64,
                 &intervals,
             )
-                .is_err()
+            .is_err()
         );
         assert_eq!(
             probes_with_owned_center_groups(
@@ -588,17 +578,20 @@ mod tests {
         }];
         let t = Q::new(1.into(), 2.into());
         let radius = Q::new(1.into(), 16.into());
-        assert!(probes_with_centers(
-            TransverseSegment {
-                nets: &nets,
-                selected: 0,
-                t: &t,
-                radius: &radius,
-                refinements: 192,
-            },
-            &centers,
-            64,
-        ).is_err());
+        assert!(
+            probes_with_centers(
+                TransverseSegment {
+                    nets: &nets,
+                    selected: 0,
+                    t: &t,
+                    radius: &radius,
+                    refinements: 192,
+                },
+                &centers,
+                64,
+            )
+            .is_err()
+        );
         let root = branch_neighbourhood::ParameterValue {
             primitive: vec![-t.clone(), q(0), q(1)],
             value: vec![q(0), q(1)],
@@ -617,7 +610,7 @@ mod tests {
             64,
             &intervals,
         )
-            .unwrap();
+        .unwrap();
         assert_eq!(p, [[t.clone(), radius.clone()], [t, -radius]]);
         let mut invalid = intervals.clone();
         invalid[1][1] = value(q(2));
@@ -693,51 +686,63 @@ mod common_center_tests {
             })
             .collect::<Vec<_>>();
         let nets = vec![net.clone(), net, other];
-        assert!(probes_with_centers(
-            TransverseSegment {
-                nets: &nets,
-                selected: 0,
-                t: &q(1, 2),
-                radius: &q(1, 8),
-                refinements: 192,
-            },
-            &centers,
-            64,
-        ).is_ok());
-        assert!(probes_with_centers(
-            TransverseSegment {
-                nets: &nets,
-                selected: 0,
-                t: &q(1, 2),
-                radius: &q(1, 1),
-                refinements: 192,
-            },
-            &centers,
-            64,
-        ).is_err());
-        assert!(probes_with_centers(
-            TransverseSegment {
-                nets: &nets,
-                selected: 0,
-                t: &q(1, 2),
-                radius: &q(1, 8),
-                refinements: 192,
-            },
-            &centers[..1],
-            64,
-        ).is_err());
+        assert!(
+            probes_with_centers(
+                TransverseSegment {
+                    nets: &nets,
+                    selected: 0,
+                    t: &q(1, 2),
+                    radius: &q(1, 8),
+                    refinements: 192,
+                },
+                &centers,
+                64,
+            )
+            .is_ok()
+        );
+        assert!(
+            probes_with_centers(
+                TransverseSegment {
+                    nets: &nets,
+                    selected: 0,
+                    t: &q(1, 2),
+                    radius: &q(1, 1),
+                    refinements: 192,
+                },
+                &centers,
+                64,
+            )
+            .is_err()
+        );
+        assert!(
+            probes_with_centers(
+                TransverseSegment {
+                    nets: &nets,
+                    selected: 0,
+                    t: &q(1, 2),
+                    radius: &q(1, 8),
+                    refinements: 192,
+                },
+                &centers[..1],
+                64,
+            )
+            .is_err()
+        );
         let mut wrong = centers.clone();
         wrong[1].bounds[1] = parameter(q(1, 4));
-        assert!(probes_with_centers(
-            TransverseSegment {
-                nets: &nets,
-                selected: 0,
-                t: &q(1, 2),
-                radius: &q(1, 8),
-                refinements: 192,
-            },
-            &wrong,
-            64,
-        ).is_err());
+        assert!(
+            probes_with_centers(
+                TransverseSegment {
+                    nets: &nets,
+                    selected: 0,
+                    t: &q(1, 2),
+                    radius: &q(1, 8),
+                    refinements: 192,
+                },
+                &wrong,
+                64,
+            )
+            .is_err()
+        );
     }
 }

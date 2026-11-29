@@ -27,7 +27,7 @@
 //! `sphere_sphere::lift_clipped` (clipped arcs, with exact endpoint
 //! inversion), and exact rational quadratic ellipse arcs in the plane UV.
 //! Nothing here authorizes a topology change.
-use super::sphere_sphere::{RECOGNITION};
+use super::sphere_sphere::RECOGNITION;
 use super::*;
 use crate::Model;
 
@@ -179,4 +179,3 @@ pub fn recognize_plane(model: &Model) -> Result<Option<CanonicalPlane>> {
         error,
     }))
 }
-

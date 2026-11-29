@@ -33,7 +33,7 @@ pub struct Report<E = SharedEdge> {
     pub driver_cells: usize,
     pub reason: &'static str,
 }
-pub fn certify<E:crate::source_seam_tangency::Carrier>(
+pub fn certify<E: crate::source_seam_tangency::Carrier>(
     shell: &Shell<E>,
     faces: [usize; 2],
     max_work: u64,

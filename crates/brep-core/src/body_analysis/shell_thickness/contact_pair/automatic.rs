@@ -328,7 +328,14 @@ pub fn discover(
         };
         // Enclosing several successful tubes is a proposal, never an inherited
         // uniform branch proof. thicken must prove the entire enclosing band.
-        let built = thicken(sources, reversed, distance, b, tolerances, limits.construction);
+        let built = thicken(
+            sources,
+            reversed,
+            distance,
+            b,
+            tolerances,
+            limits.construction,
+        );
         let (skin, reason) = match built {
             Ok(s) => (Some(s), "qualified-local-skin".into()),
             Err(e) => (None, e.to_string()),

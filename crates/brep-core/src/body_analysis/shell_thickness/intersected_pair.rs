@@ -132,7 +132,12 @@ pub fn thicken(
     limits: Limits,
     search: Search,
 ) -> Result<Thickness> {
-    let crate::shell_thickness::planar_network::OffsetSettings { signed_thickness, normal_tolerance, normal_cells, sewing_tolerance } = offset;
+    let crate::shell_thickness::planar_network::OffsetSettings {
+        signed_thickness,
+        normal_tolerance,
+        normal_cells,
+        sewing_tolerance,
+    } = offset;
     super::freeform_network::validate(
         sources,
         sources,

@@ -216,7 +216,9 @@ fn discover(
 
 // Endpoint pairs only select an additional whole-use proof route. Equal
 // endpoints never declare sharing; prepared_clock + original lifts must prove it.
-pub(in crate::body_analysis::shell_thickness) fn has_clock_candidates(prepared: &prepare::Prepared) -> bool {
+pub(in crate::body_analysis::shell_thickness) fn has_clock_candidates(
+    prepared: &prepare::Prepared,
+) -> bool {
     let mut buckets = BTreeMap::<[[u64; 3]; 2], Vec<&Curve>>::new();
     for piece in prepared.pieces.iter().flatten() {
         let a = key(point(&piece.curve, false));

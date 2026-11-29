@@ -40,25 +40,24 @@ pub unsafe fn abi_free(ptr: usize, len: usize) {
         // its true capacity is recorded by `packed`. Everything else allocated
         // here (`abi_alloc`, `abi_export_alloc`, boxed slices) has
         // capacity == length, which is the fallback.
-        let cap = LAST_RESPONSE_CAP.with(|c| {
-            let (p, cap) = c.get();
-            if p == ptr {
-                c.set((0, 0));
-                cap
-            } else {
-                len
+        let cap = RESPONSE_CAPS.with(|caps| {
+            let mut caps = caps.borrow_mut();
+            match caps.iter().position(|&(p, _)| p == ptr) {
+                Some(index) => caps.swap_remove(index).1,
+                None => len,
             }
         });
         unsafe { drop(Vec::from_raw_parts(ptr as *mut u8, len, cap)) }
     }
 }
 thread_local! {static LAST_RESPONSE: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };}
-// Capacity of the last packed response allocation. `encode_binary` grows its
-// Vec amortized, so capacity usually exceeds length; the response is freed
-// before the next request (see `decodePacked` on the host), so a single slot
-// suffices. Buffers not matching the slot (request/staging allocations from
-// `abi_alloc`, boxed slices) have capacity == length and take the fallback.
-thread_local! {static LAST_RESPONSE_CAP: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };}
+// Capacities of packed responses not yet freed. `encode_binary` grows its Vec
+// amortized, so capacity usually exceeds length. Hosts normally free a response
+// before the next request, but one that issues another request first must not
+// make `abi_free` rebuild the older Vec with the wrong layout, so every live
+// response keeps its own entry. Buffers without an entry (request/staging
+// allocations from `abi_alloc`, boxed slices) have capacity == length.
+thread_local! {static RESPONSE_CAPS: std::cell::RefCell<Vec<(usize, usize)>> = const { std::cell::RefCell::new(Vec::new()) };}
 /// Native hosts fetch responses through these (the packed u64 return truncates
 /// the pointer to 32 bits, which only wasm32 linear memory can promise).
 pub fn abi_response_ptr() -> usize {
@@ -86,7 +85,9 @@ fn packed(v: Value) -> u64 {
     // via `Vec::from_raw_parts(ptr, len, cap)` using the recorded capacity.
     std::mem::forget(bytes);
     LAST_RESPONSE.with(|last| last.set((ptr, len)));
-    LAST_RESPONSE_CAP.with(|last| last.set((ptr, cap)));
+    if cap != len {
+        RESPONSE_CAPS.with(|caps| caps.borrow_mut().push((ptr, cap)));
+    }
     ((len as u64) << 32) | ptr as u64
 }
 fn geometry(result: Result<Value>) -> Value {

@@ -18,13 +18,13 @@ pub struct Limits {
     pub domain_cells_per_query: usize,
     pub tolerance_uv: f64,
 }
-pub struct Certificate<'a,E = crate::source_shared_edge::SharedEdge> {
+pub struct Certificate<'a, E = crate::source_shared_edge::SharedEdge> {
     body: &'a Body<E>,
     faces: [usize; 2],
     lower_mm: f64,
     max_sine_squared: f64,
 }
-impl<'a,E: crate::source_shared_chord_map::ChordCarrier> Certificate<'a,E> {
+impl<'a, E: crate::source_shared_chord_map::ChordCarrier> Certificate<'a, E> {
     pub fn body(&self) -> &'a Body<E> {
         self.body
     }
@@ -38,8 +38,8 @@ impl<'a,E: crate::source_shared_chord_map::ChordCarrier> Certificate<'a,E> {
         self.lower_mm
     }
 }
-pub struct Report<'a,E = crate::source_shared_edge::SharedEdge> {
-    pub certificate: Option<Certificate<'a,E>>,
+pub struct Report<'a, E = crate::source_shared_edge::SharedEdge> {
+    pub certificate: Option<Certificate<'a, E>>,
     pub normal_spans: usize,
     pub normal_products: usize,
     pub factored_queries: usize,
@@ -69,34 +69,59 @@ fn spans(s: &Surface, r: [[f64; 2]; 2]) -> usize {
 }
 /// A certificate requires complete coverage of the unchanged domain product.
 /// Proximity, boundary membership and exhausted work never create a certificate.
-pub fn qualify<'a,E: crate::source_shared_chord_map::ChordCarrier>(
+pub fn qualify<'a, E: crate::source_shared_chord_map::ChordCarrier>(
     body: &'a Body<E>,
     faces: [usize; 2],
     minimum_mm: f64,
     limits: Limits,
-) -> Result<Report<'a,E>> {
-    qualify_with_factors(body,faces,minimum_mm,limits,[None,None],0)
+) -> Result<Report<'a, E>> {
+    qualify_with_factors(body, faces, minimum_mm, limits, [None, None], 0)
 }
 /// Reuse only source-bound factors already prepared by the whole-wall gate.
 /// Their directions at poles do not establish regular tangent planes.
-pub(crate) fn qualify_with_factors<'a,E: crate::source_shared_chord_map::ChordCarrier>(
-    body: &'a Body<E>, faces: [usize;2], minimum_mm:f64, limits:Limits,
-    factors:[Option<&nurbs_core::factored_surface_normals::Certificate<'_>>;2],
-    query_budget:usize,
-) -> Result<Report<'a,E>> {
-    qualify_with_prepared(body,faces,minimum_mm,limits,factors,query_budget,None)
+pub(crate) fn qualify_with_factors<'a, E: crate::source_shared_chord_map::ChordCarrier>(
+    body: &'a Body<E>,
+    faces: [usize; 2],
+    minimum_mm: f64,
+    limits: Limits,
+    factors: [Option<&nurbs_core::factored_surface_normals::Certificate<'_>>; 2],
+    query_budget: usize,
+) -> Result<Report<'a, E>> {
+    qualify_with_prepared(body, faces, minimum_mm, limits, factors, query_budget, None)
 }
 /// Reuse exact original anchors whose preparation work was charged by the caller.
 /// Full coverage is still required for a pair certificate.
-pub fn qualify_with_anchors<'a,E: crate::source_shared_chord_map::ChordCarrier>(body:&'a Body<E>,faces:[usize;2],minimum_mm:f64,
-    limits:Limits,anchors:&crate::source_wall_anchor::PreparedPair<'a,E>)->Result<Report<'a,E>> {
-    qualify_with_prepared(body,faces,minimum_mm,limits,[None,None],0,Some(anchors))
+pub fn qualify_with_anchors<'a, E: crate::source_shared_chord_map::ChordCarrier>(
+    body: &'a Body<E>,
+    faces: [usize; 2],
+    minimum_mm: f64,
+    limits: Limits,
+    anchors: &crate::source_wall_anchor::PreparedPair<'a, E>,
+) -> Result<Report<'a, E>> {
+    qualify_with_prepared(
+        body,
+        faces,
+        minimum_mm,
+        limits,
+        [None, None],
+        0,
+        Some(anchors),
+    )
 }
-pub(crate) fn qualify_with_prepared<'a,E: crate::source_shared_chord_map::ChordCarrier>(body:&'a Body<E>,faces:[usize;2],minimum_mm:f64,
-    limits:Limits,factors:[Option<&nurbs_core::factored_surface_normals::Certificate<'_>>;2],
-    query_budget:usize,anchors:Option<&crate::source_wall_anchor::PreparedPair<'a,E>>)->Result<Report<'a,E>> {
-    if anchors.is_some_and(|a|!a.matches(body,faces)) {
-        return Err(nurbs_core::Error::new("NURBS_INVALID_INPUT","Use anchors prepared for this original body and ordered face pair"));
+pub(crate) fn qualify_with_prepared<'a, E: crate::source_shared_chord_map::ChordCarrier>(
+    body: &'a Body<E>,
+    faces: [usize; 2],
+    minimum_mm: f64,
+    limits: Limits,
+    factors: [Option<&nurbs_core::factored_surface_normals::Certificate<'_>>; 2],
+    query_budget: usize,
+    anchors: Option<&crate::source_wall_anchor::PreparedPair<'a, E>>,
+) -> Result<Report<'a, E>> {
+    if anchors.is_some_and(|a| !a.matches(body, faces)) {
+        return Err(nurbs_core::Error::new(
+            "NURBS_INVALID_INPUT",
+            "Use anchors prepared for this original body and ordered face pair",
+        ));
     }
     let shell = body.geometry().shell();
     if faces[0] == faces[1]
@@ -138,7 +163,7 @@ pub(crate) fn qualify_with_prepared<'a,E: crate::source_shared_chord_map::ChordC
     // Reuse the exact retained-region sources that own prepared normal facts.
     let surfaces = faces.map(|f| regions[f].loops()[0][0].surface());
     let natural = surfaces.map(domain);
-    let shared_boundary=crate::source_shared_chord_map::prepare_for_chords(body,faces,100000)?;
+    let shared_boundary = crate::source_shared_chord_map::prepare_for_chords(body, faces, 100000)?;
     let [mut first_normals, mut second_normals] =
         surfaces.map(nurbs_core::normal_alignment::OriginalNormalCache::new);
     let interior_seam = shared_boundary.as_ref().is_some_and(|shared| {
@@ -203,15 +228,19 @@ pub(crate) fn qualify_with_prepared<'a,E: crate::source_shared_chord_map::ChordC
             return Ok(out);
         }
         out.cells += 1;
-        let mut normal_components=[None;2];
+        let mut normal_components = [None; 2];
         if let Some(sine) = threshold {
-            let (normals,queries) = match first_normals.inspect_other_with_factors(
+            let (normals, queries) = match first_normals.inspect_other_with_factors(
                 &mut second_normals,
                 uv,
                 sine,
                 limits.normal_spans - out.normal_spans,
-                if query_budget-out.factored_queries>=2 {factors} else {[None,None]},
-                query_budget-out.factored_queries,
+                if query_budget - out.factored_queries >= 2 {
+                    factors
+                } else {
+                    [None, None]
+                },
+                query_budget - out.factored_queries,
             ) {
                 Ok(report) => report,
                 Err(error) if error.code == "NURBS_NUMERIC_ERROR" => {
@@ -227,7 +256,7 @@ pub(crate) fn qualify_with_prepared<'a,E: crate::source_shared_chord_map::ChordC
             };
             out.normal_spans += normals.spans;
             out.factored_queries += queries;
-            normal_components=normals.normal_components;
+            normal_components = normals.normal_components;
             if normals.aligned == Some(false) {
                 out.normal_products += 1;
                 continue;
@@ -294,9 +323,13 @@ pub(crate) fn qualify_with_prepared<'a,E: crate::source_shared_chord_map::ChordC
         }
         // Positional enclosures and paid normal boxes refer to this same
         // unchanged chart product. Oblique chords cannot witness wall thickness.
-        let points=std::array::from_fn(|side|std::array::from_fn(|axis|boxes[side][axis]));
-        if nurbs_core::normal_alignment::endpoint_chord_excluded(points,normal_components,limits.max_sine_squared)? {
-            out.normal_products+=1;
+        let points = std::array::from_fn(|side| std::array::from_fn(|axis| boxes[side][axis]));
+        if nurbs_core::normal_alignment::endpoint_chord_excluded(
+            points,
+            normal_components,
+            limits.max_sine_squared,
+        )? {
+            out.normal_products += 1;
             continue;
         }
         let chosen = (0..2)
@@ -313,16 +346,15 @@ pub(crate) fn qualify_with_prepared<'a,E: crate::source_shared_chord_map::ChordC
                 width((s, a)).total_cmp(&width((t, b)))
             });
         let mut excluded = false;
-        if let Some(shared) = shared_boundary.as_ref().filter(|_| interior_seam || chosen.is_none()) {
+        if let Some(shared) = shared_boundary
+            .as_ref()
+            .filter(|_| interior_seam || chosen.is_none())
+        {
             if (0..2).all(|side| shared.canonical_bounds(side, uv[side]).is_ok()) {
                 let geometric = (limits.spans - out.spans).min(64);
                 let normals = (limits.normal_spans - out.normal_spans).min(64);
-                match shared.exclude_normal_chords(
-                    uv,
-                    limits.max_sine_squared,
-                    geometric,
-                    normals,
-                ) {
+                match shared.exclude_normal_chords(uv, limits.max_sine_squared, geometric, normals)
+                {
                     Ok((proof, used, normal_used)) => {
                         out.spans += used;
                         out.normal_spans += normal_used;

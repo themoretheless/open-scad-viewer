@@ -5,7 +5,7 @@ use nurbs_core::{
     Error, Result,
     interval_eval::{self, Interval as I},
 };
-pub struct BoundaryEndpoint<'a,E = SharedEdge> {
+pub struct BoundaryEndpoint<'a, E = SharedEdge> {
     edge: &'a E,
     ends: [usize; 2],
     canonical: [f64; 2],
@@ -13,7 +13,7 @@ pub struct BoundaryEndpoint<'a,E = SharedEdge> {
     uv: [[[f64; 2]; 2]; 2],
     world: [[f64; 2]; 3],
 }
-impl<E> BoundaryEndpoint<'_,E> {
+impl<E> BoundaryEndpoint<'_, E> {
     pub fn edge(&self) -> &E {
         self.edge
     }

@@ -286,9 +286,7 @@ fn reprove(
                 || first.edge != children[order[0]]
                 || second.edge != children[order[1]]
             {
-                return Err(refuse(
-                    "Split use children are misordered or misoriented",
-                ));
+                return Err(refuse("Split use children are misordered or misoriented"));
             }
             let end = first
                 .pcurve
@@ -311,8 +309,7 @@ fn reprove(
             }
             let mut covered = 0.;
             for child in [first, second] {
-                covered +=
-                    reprove_use(source, candidate, use_, old, child, tolerance, &mut cells)?;
+                covered += reprove_use(source, candidate, use_, old, child, tolerance, &mut cells)?;
             }
             if let Some(trim) = old.trim() {
                 let authored = (trim.curve_parameter[1] - trim.curve_parameter[0]).abs();
@@ -392,7 +389,11 @@ pub fn split_edge(
                     continue;
                 }
                 let [p0, p1] = use_.pcurve.domain();
-                let t = if use_.reversed { 1. - fraction } else { fraction };
+                let t = if use_.reversed {
+                    1. - fraction
+                } else {
+                    fraction
+                };
                 cuts.push(crate::edge_partition::PcurveCut {
                     wire,
                     coedge,
@@ -565,7 +566,9 @@ mod tests {
         }
         // The clock itself is part of the proof.
         assert_eq!(
-            check(&source, &candidate, parameter + 1e-3).unwrap_err().code,
+            check(&source, &candidate, parameter + 1e-3)
+                .unwrap_err()
+                .code,
             EDGE_SPLIT_REFUSED
         );
     }

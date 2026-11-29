@@ -25,7 +25,9 @@ pub struct Quotient {
     pub polar: Option<surface_quotient_injectivity::PolarReport>,
 }
 impl Quotient {
-    pub fn proven(&self) -> bool { self.result.proven || self.polar.as_ref().is_some_and(|r|r.proven) }
+    pub fn proven(&self) -> bool {
+        self.result.proven || self.polar.as_ref().is_some_and(|r| r.proven)
+    }
 }
 impl Face {
     pub fn absence_proven(&self) -> bool {
@@ -104,7 +106,7 @@ fn inspect_impl(
             && max_spans - report.spans >= 256
         {
             if let Some((axis, end, edge, vertex)) = declared_pole_chart(model, face) {
-                let canonical = canonical_pole_surface(&f.surface,axis);
+                let canonical = canonical_pole_surface(&f.surface, axis);
                 let proof = surface_quotient_injectivity::certify_source_frame(
                     &canonical,
                     end,
@@ -112,12 +114,18 @@ fn inspect_impl(
                     max_spans - report.spans,
                 )?;
                 report.spans += proof.cells;
-                let polar = if !proof.proven && max_spans-report.spans >= 64 {
-                    let r=surface_quotient_injectivity::certify_polar_source_frame(
-                        &canonical,end,8,max_spans-report.spans)?;
-                    report.spans+=r.cells;
+                let polar = if !proof.proven && max_spans - report.spans >= 64 {
+                    let r = surface_quotient_injectivity::certify_polar_source_frame(
+                        &canonical,
+                        end,
+                        8,
+                        max_spans - report.spans,
+                    )?;
+                    report.spans += r.cells;
                     Some(r)
-                } else { None };
+                } else {
+                    None
+                };
                 Some(Quotient {
                     collapsed_axis: axis,
                     collapsed_end: end,
@@ -154,18 +162,37 @@ pub fn inspect_with_projections(
     inspect_impl(model, max_spans, max_linear_cells, false, proposals)
 }
 
-pub(crate) fn declared_pole(model:&Model,face:usize)->Option<(usize,usize,usize)> {
-    let (axis,end,edge,vertex)=declared_pole_chart(model,face)?;
-    (axis==0).then_some((end,edge,vertex))
+pub(crate) fn declared_pole(model: &Model, face: usize) -> Option<(usize, usize, usize)> {
+    let (axis, end, edge, vertex) = declared_pole_chart(model, face)?;
+    (axis == 0).then_some((end, edge, vertex))
 }
 /// Exact parameter exchange, not a fitted/rounded proxy surface.
-pub(crate) fn canonical_pole_surface(s:&nurbs_core::surface::Surface,axis:usize)->nurbs_core::surface::Surface {
-    if axis==0 {return s.clone();}
-    nurbs_core::surface::Surface {degree_u:s.degree_v,degree_v:s.degree_u,knots_u:s.knots_v.clone(),knots_v:s.knots_u.clone(),
-        control_points:(0..s.control_points[0].len()).map(|v|s.control_points.iter().map(|r|r[v].clone()).collect()).collect(),
-        weights:(0..s.weights[0].len()).map(|v|s.weights.iter().map(|r|r[v]).collect()).collect(),periodic_u:s.periodic_v,periodic_v:s.periodic_u}
+pub(crate) fn canonical_pole_surface(
+    s: &nurbs_core::surface::Surface,
+    axis: usize,
+) -> nurbs_core::surface::Surface {
+    if axis == 0 {
+        return s.clone();
+    }
+    nurbs_core::surface::Surface {
+        degree_u: s.degree_v,
+        degree_v: s.degree_u,
+        knots_u: s.knots_v.clone(),
+        knots_v: s.knots_u.clone(),
+        control_points: (0..s.control_points[0].len())
+            .map(|v| s.control_points.iter().map(|r| r[v].clone()).collect())
+            .collect(),
+        weights: (0..s.weights[0].len())
+            .map(|v| s.weights.iter().map(|r| r[v]).collect())
+            .collect(),
+        periodic_u: s.periodic_v,
+        periodic_v: s.periodic_u,
+    }
 }
-pub(crate) fn declared_pole_chart(model:&Model,face:usize)->Option<(usize,usize,usize,usize)> {
+pub(crate) fn declared_pole_chart(
+    model: &Model,
+    face: usize,
+) -> Option<(usize, usize, usize, usize)> {
     let f = &model.faces[face];
     let s = &f.surface;
     let u = [s.knots_u[s.degree_u], s.knots_u[s.control_points.len()]];
@@ -190,11 +217,13 @@ pub(crate) fn declared_pole_chart(model:&Model,face:usize)->Option<(usize,usize,
             let b = &ce.pcurve.control_points[1];
             if a[0] == b[0] && ((a[1] == v[0] && b[1] == v[1]) || (a[1] == v[1] && b[1] == v[0])) {
                 if let Some(end) = u.iter().position(|value| *value == a[0]) {
-                    return Some((0,end, ce.edge, edge.vertices[0]));
+                    return Some((0, end, ce.edge, edge.vertices[0]));
                 }
             }
-            if a[1]==b[1] && ((a[0]==u[0] && b[0]==u[1]) || (a[0]==u[1] && b[0]==u[0])) {
-                if let Some(end)=v.iter().position(|value|*value==a[1]) {return Some((1,end,ce.edge,edge.vertices[0]));}
+            if a[1] == b[1] && ((a[0] == u[0] && b[0] == u[1]) || (a[0] == u[1] && b[0] == u[0])) {
+                if let Some(end) = v.iter().position(|value| *value == a[1]) {
+                    return Some((1, end, ce.edge, edge.vertices[0]));
+                }
             }
         }
     }
@@ -205,20 +234,31 @@ mod tests {
     use super::*;
     #[test]
     fn unequal_annular_radii_cover_regular_middle_and_owned_pole_quotients() {
-        for radii in [[0.5,1.25],[1.25,0.5]] {
-            let model=crate::circular_blend::partial_annular_variable_arc(20.,5.,6.,radii,[0.3,0.7,0.4],1e-7).unwrap();
-            let before=value_codec::to_string(&model).unwrap();
-            let r=inspect(&model,10000).unwrap();
+        for radii in [[0.5, 1.25], [1.25, 0.5]] {
+            let model = crate::circular_blend::partial_annular_variable_arc(
+                20.,
+                5.,
+                6.,
+                radii,
+                [0.3, 0.7, 0.4],
+                1e-7,
+            )
+            .unwrap();
+            let before = value_codec::to_string(&model).unwrap();
+            let r = inspect(&model, 10000).unwrap();
             assert!(r.all_faces_injective);
-            assert_eq!(r.faces.len(),31);
+            assert_eq!(r.faces.len(), 31);
             assert!(r.faces.iter().all(Face::absence_proven));
-            for face in [0,10] {assert!(r.faces[face].quotient.as_ref().unwrap().result.proven);}
-            let middle=r.faces[5].result.as_ref().unwrap();
-            assert_eq!(middle.reason,"global-polar-p-matrix");
-            assert!(middle.polar_p_matrix.as_ref().unwrap().determinant_lower>0.);
-            let short=inspect(&model,1).unwrap();assert!(!short.all_faces_injective);
-            assert!(short.faces.iter().any(|f|!f.absence_proven()));
-            assert_eq!(value_codec::to_string(&model).unwrap(),before);
+            for face in [0, 10] {
+                assert!(r.faces[face].quotient.as_ref().unwrap().result.proven);
+            }
+            let middle = r.faces[5].result.as_ref().unwrap();
+            assert_eq!(middle.reason, "global-polar-p-matrix");
+            assert!(middle.polar_p_matrix.as_ref().unwrap().determinant_lower > 0.);
+            let short = inspect(&model, 1).unwrap();
+            assert!(!short.all_faces_injective);
+            assert!(short.faces.iter().any(|f| !f.absence_proven()));
+            assert_eq!(value_codec::to_string(&model).unwrap(), before);
         }
     }
     #[test]
@@ -455,9 +495,9 @@ mod tests {
             assert_eq!(x.reason, "global-projective-projection-contraction");
             assert!(x.projective_projection.is_some());
         }
-        let r = inspect(&model, required-1).unwrap();
+        let r = inspect(&model, required - 1).unwrap();
         assert!(!r.all_faces_injective);
-        assert_eq!(r.spans, required-1);
+        assert_eq!(r.spans, required - 1);
         assert_eq!(
             r.faces.last().unwrap().result.as_ref().unwrap().reason,
             "work-limit"
@@ -490,105 +530,142 @@ pub(crate) struct Inspector {
     model: std::sync::Arc<Model>,
     max_spans: usize,
     max_linear_cells: usize,
-    proposals: Vec<Option<[[i8;3];2]>>,
+    proposals: Vec<Option<[[i8; 3]; 2]>>,
     report: Report,
 }
 impl Inspector {
-    pub(crate) fn new(model: std::sync::Arc<Model>, max_spans: usize, max_linear_cells: usize,
-        proposals: Vec<Option<[[i8;3];2]>>) -> Result<Self> {
+    pub(crate) fn new(
+        model: std::sync::Arc<Model>,
+        max_spans: usize,
+        max_linear_cells: usize,
+        proposals: Vec<Option<[[i8; 3]; 2]>>,
+    ) -> Result<Self> {
         model.validate_boundary_diagnostic_inputs()?;
         if max_spans == 0 || max_spans > 100_000 || max_linear_cells > 100_000 {
-            return Err(Error::new("BREP_INJECTIVITY_BUDGET", "Face injectivity budget must be in 1..100000"));
+            return Err(Error::new(
+                "BREP_INJECTIVITY_BUDGET",
+                "Face injectivity budget must be in 1..100000",
+            ));
         }
         let face_count = model.faces.len();
-        Ok(Self {model, max_spans, max_linear_cells, proposals,
-            report: Report {all_faces_injective:true,spans:0,linear_cells:0,faces:Vec::with_capacity(face_count)}})
+        Ok(Self {
+            model,
+            max_spans,
+            max_linear_cells,
+            proposals,
+            report: Report {
+                all_faces_injective: true,
+                spans: 0,
+                linear_cells: 0,
+                faces: Vec::with_capacity(face_count),
+            },
+        })
     }
-    pub(crate) fn completed_faces(&self) -> usize { self.report.faces.len() }
-    pub(crate) fn finished(&self) -> bool { self.completed_faces() == self.model.faces.len() }
+    pub(crate) fn completed_faces(&self) -> usize {
+        self.report.faces.len()
+    }
+    pub(crate) fn finished(&self) -> bool {
+        self.completed_faces() == self.model.faces.len()
+    }
     pub(crate) fn advance(&mut self, max_faces: usize) -> Result<usize> {
         if !(1..=100_000).contains(&max_faces) {
-            return Err(Error::new("BREP_INJECTIVITY_STEP", "Injectivity step requires 1..100000 faces"));
+            return Err(Error::new(
+                "BREP_INJECTIVITY_STEP",
+                "Injectivity step requires 1..100000 faces",
+            ));
         }
-        let start=self.completed_faces();
-        let stop=start.saturating_add(max_faces).min(self.model.faces.len());
-        while self.completed_faces()<stop {
-            let face=self.completed_faces();
-            let f=&self.model.faces[face];
-        let result = if self.report.spans < self.max_spans {
-            Some(if false {
-                surface_injectivity::certify(&f.surface, self.max_spans - self.report.spans)?
-            } else {
-                surface_injectivity::certify_chart(&f.surface, self.max_spans - self.report.spans)?
-            })
-        } else {
-            None
-        };
-        let linear = if !result.as_ref().is_some_and(|r| r.proven)
-            && self.report.linear_cells < self.max_linear_cells
-        {
-            let proof = nurbs_core::surface_linear_monotonicity::inspect_candidate_with_hint(
-                &f.surface,
-                self.proposals.get(face).copied().flatten(),
-                self.max_linear_cells - self.report.linear_cells,
-            )?;
-            Some(proof)
-        } else {
-            None
-        };
-        self.report.linear_cells += linear.as_ref().map_or(0, |r| r.cells);
-        self.report.spans += result.as_ref().map_or(0, |r| r.spans);
-        let quotient = if result
-            .as_ref()
-            .is_some_and(|r| r.reason == "collapsed-boundary-requires-quotient-proof")
-            && self.max_spans - self.report.spans >= 256
-        {
-            if let Some((axis, end, edge, vertex)) = declared_pole_chart(self.model.as_ref(), face) {
-                let canonical = canonical_pole_surface(&f.surface,axis);
-                let proof = surface_quotient_injectivity::certify_source_frame(
-                    &canonical,
-                    end,
-                    16,
-                    self.max_spans - self.report.spans,
-                )?;
-                self.report.spans += proof.cells;
-                let polar = if !proof.proven && self.max_spans-self.report.spans >= 64 {
-                    let r=surface_quotient_injectivity::certify_polar_source_frame(
-                        &canonical,end,8,self.max_spans-self.report.spans)?;
-                    self.report.spans+=r.cells;
-                    Some(r)
-                } else { None };
-                Some(Quotient {
-                    collapsed_axis: axis,
-                    collapsed_end: end,
-                    pole_edge: edge,
-                    pole_vertex: vertex,
-                    result: proof,
-                    polar,
+        let start = self.completed_faces();
+        let stop = start.saturating_add(max_faces).min(self.model.faces.len());
+        while self.completed_faces() < stop {
+            let face = self.completed_faces();
+            let f = &self.model.faces[face];
+            let result = if self.report.spans < self.max_spans {
+                Some(if false {
+                    surface_injectivity::certify(&f.surface, self.max_spans - self.report.spans)?
+                } else {
+                    surface_injectivity::certify_chart(
+                        &f.surface,
+                        self.max_spans - self.report.spans,
+                    )?
                 })
             } else {
                 None
-            }
-        } else {
-            None
-        };
-        let face = Face {
-            face,
-            result,
-            linear,
-            quotient,
-            periodic_quotient: false,
-        };
-        self.report.all_faces_injective &= face.absence_proven();
-        self.report.faces.push(face);
+            };
+            let linear = if !result.as_ref().is_some_and(|r| r.proven)
+                && self.report.linear_cells < self.max_linear_cells
+            {
+                let proof = nurbs_core::surface_linear_monotonicity::inspect_candidate_with_hint(
+                    &f.surface,
+                    self.proposals.get(face).copied().flatten(),
+                    self.max_linear_cells - self.report.linear_cells,
+                )?;
+                Some(proof)
+            } else {
+                None
+            };
+            self.report.linear_cells += linear.as_ref().map_or(0, |r| r.cells);
+            self.report.spans += result.as_ref().map_or(0, |r| r.spans);
+            let quotient = if result
+                .as_ref()
+                .is_some_and(|r| r.reason == "collapsed-boundary-requires-quotient-proof")
+                && self.max_spans - self.report.spans >= 256
+            {
+                if let Some((axis, end, edge, vertex)) =
+                    declared_pole_chart(self.model.as_ref(), face)
+                {
+                    let canonical = canonical_pole_surface(&f.surface, axis);
+                    let proof = surface_quotient_injectivity::certify_source_frame(
+                        &canonical,
+                        end,
+                        16,
+                        self.max_spans - self.report.spans,
+                    )?;
+                    self.report.spans += proof.cells;
+                    let polar = if !proof.proven && self.max_spans - self.report.spans >= 64 {
+                        let r = surface_quotient_injectivity::certify_polar_source_frame(
+                            &canonical,
+                            end,
+                            8,
+                            self.max_spans - self.report.spans,
+                        )?;
+                        self.report.spans += r.cells;
+                        Some(r)
+                    } else {
+                        None
+                    };
+                    Some(Quotient {
+                        collapsed_axis: axis,
+                        collapsed_end: end,
+                        pole_edge: edge,
+                        pole_vertex: vertex,
+                        result: proof,
+                        polar,
+                    })
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            let face = Face {
+                face,
+                result,
+                linear,
+                quotient,
+                periodic_quotient: false,
+            };
+            self.report.all_faces_injective &= face.absence_proven();
+            self.report.faces.push(face);
         }
-        Ok(self.completed_faces()-start)
+        Ok(self.completed_faces() - start)
     }
     pub(crate) fn finish(self) -> Result<Report> {
         if !self.finished() {
-            return Err(Error::new("BREP_INJECTIVITY_PENDING", "Incomplete native injectivity audit has no final report"));
+            return Err(Error::new(
+                "BREP_INJECTIVITY_PENDING",
+                "Incomplete native injectivity audit has no final report",
+            ));
         }
         Ok(self.report)
     }
 }
-

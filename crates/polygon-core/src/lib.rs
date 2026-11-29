@@ -16,6 +16,7 @@ pub mod lattice_gpu;
 pub mod lattice_tools;
 pub mod local_blend;
 pub mod mesh_editor;
+pub mod orbit_projection;
 pub mod mesh_export;
 pub mod mesh_shell;
 mod mesh_topology;

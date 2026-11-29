@@ -85,8 +85,16 @@ pub fn construct_with_original_smooth_volume<'s, 'a>(
     projection: [[f64; 3]; 3],
     original_limits: OriginalSmoothVolumeLimits,
 ) -> Result<OriginalSmoothBodyAttempt<'s, 'a>> {
-    let SweepSource { sweep, loop_sizes, sections, source_caps } = source;
-    let SweepAccuracy { tolerance_uv, error_budget } = accuracy;
+    let SweepSource {
+        sweep,
+        loop_sizes,
+        sections,
+        source_caps,
+    } = source;
+    let SweepAccuracy {
+        tolerance_uv,
+        error_budget,
+    } = accuracy;
     validate(sweep, loop_sizes, projection, original_limits)?;
     let attempt = construct(
         SweepSource {
@@ -230,8 +238,16 @@ pub fn construct_affine_with_original_smooth_volume<'s, 'a>(
     original_limits: OriginalSmoothVolumeLimits,
     affine: crate::AffineStationLimits,
 ) -> Result<OriginalSmoothBodyAttempt<'s, 'a>> {
-    let SweepSource { sweep, loop_sizes, sections, source_caps } = source;
-    let SweepAccuracy { tolerance_uv, error_budget } = accuracy;
+    let SweepSource {
+        sweep,
+        loop_sizes,
+        sections,
+        source_caps,
+    } = source;
+    let SweepAccuracy {
+        tolerance_uv,
+        error_budget,
+    } = accuracy;
     validate(sweep, loop_sizes, projection, original_limits)?;
     if affine.work > 1000000
         || affine.matrix_cells > 100000

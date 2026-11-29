@@ -26,7 +26,11 @@ impl VerifiedCurveIntersections {
         &self.singular_parameters
     }
 }
-pub(super) fn input(a: &Curve, b: &Curve, self_pair: bool) -> Result<(String, Vec<[Q; 3]>, Vec<[Q; 3]>)> {
+pub(super) fn input(
+    a: &Curve,
+    b: &Curve,
+    self_pair: bool,
+) -> Result<(String, Vec<[Q; 3]>, Vec<[Q; 3]>)> {
     let bits = source_bits(&[vec![a.clone()], vec![b.clone()]], 1e-7)?;
     if self_pair && source_bits(&[vec![a.clone()]], 1e-7)? != source_bits(&[vec![b.clone()]], 1e-7)?
     {
@@ -339,13 +343,27 @@ mod tests {
         assert!(verify_curve_intersections(&a, &b, &c).is_err());
     }
     #[test]
-    fn algebraic_event_parameters_refuse_instead_of_accepting_an_empty_census(){
-        let a=curve(vec![vec![0.,1.],vec![1.,-1.],vec![2.,1.],vec![3.,-1.],vec![4.,1.]]);
-        let b=curve(vec![vec![0.,0.25],vec![4.,0.25]]);
-        assert!(certify_curve_intersections(&a,&b,false).is_err());
-        let (source,_,_)=input(&a,&b,false).unwrap();
-        let forged=CurveIntersectionCertificate{version:1,source,self_pair:false,monotone_axis:None,projection_parameters:Vec::new(),events:Vec::new(),singular_parameters:Vec::new()};
-        assert!(verify_curve_intersections(&a,&b,&forged).is_err());
+    fn algebraic_event_parameters_refuse_instead_of_accepting_an_empty_census() {
+        let a = curve(vec![
+            vec![0., 1.],
+            vec![1., -1.],
+            vec![2., 1.],
+            vec![3., -1.],
+            vec![4., 1.],
+        ]);
+        let b = curve(vec![vec![0., 0.25], vec![4., 0.25]]);
+        assert!(certify_curve_intersections(&a, &b, false).is_err());
+        let (source, _, _) = input(&a, &b, false).unwrap();
+        let forged = CurveIntersectionCertificate {
+            version: 1,
+            source,
+            self_pair: false,
+            monotone_axis: None,
+            projection_parameters: Vec::new(),
+            events: Vec::new(),
+            singular_parameters: Vec::new(),
+        };
+        assert!(verify_curve_intersections(&a, &b, &forged).is_err());
     }
     #[test]
     fn nonprimitive_rational_self_loop_cancels_only_verified_homogeneous_factors() {

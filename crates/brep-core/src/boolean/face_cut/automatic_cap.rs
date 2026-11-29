@@ -29,7 +29,11 @@ pub fn trim_ruled_and_cap(
     cutter_face: usize,
     limits: super::CutLimits,
 ) -> Result<AutomaticCap> {
-    let super::CutLimits { tolerance_uv, max_cells, max_exact } = limits;
+    let super::CutLimits {
+        tolerance_uv,
+        max_cells,
+        max_exact,
+    } = limits;
     source.validate()?;
     let faces = selections.iter().map(|s| s.face).collect::<Vec<_>>();
     let mut seen = std::collections::BTreeSet::new();
@@ -42,12 +46,22 @@ pub fn trim_ruled_and_cap(
                 || !seen.insert(s.face)
                 || s.remove_uv.iter().any(|v| !v.is_finite())
         })
-        || remove_uncut.iter().any(|&f| f >= source.faces.len() || !seen.insert(f))
+        || remove_uncut
+            .iter()
+            .any(|&f| f >= source.faces.len() || !seen.insert(f))
     {
-        return Err(invalid("Need distinct original faces and finite removal seeds"));
+        return Err(invalid(
+            "Need distinct original faces and finite removal seeds",
+        ));
     }
     let partition = super::partition_ruled_network(
-        source, &faces, cutter, cutter_face, tolerance_uv, max_cells, max_exact,
+        source,
+        &faces,
+        cutter,
+        cutter_face,
+        tolerance_uv,
+        max_cells,
+        max_exact,
     )?;
     let mut cells = partition.cells;
     let mut selected = remove_uncut.to_vec();
@@ -80,10 +94,19 @@ pub fn trim_ruled_and_cap(
         return Err(unproven("Shared automatic cap closure work exhausted"));
     }
     let cap = region_replacement::cap_region(
-        &partition.model, &selected, &cutter.faces[cutter_face].surface,
-        tolerance_uv, max_cells - cells, max_exact - partition.exact_work,
+        &partition.model,
+        &selected,
+        &cutter.faces[cutter_face].surface,
+        tolerance_uv,
+        max_cells - cells,
+        max_exact - partition.exact_work,
     )?;
     cells += cap.cells;
     let exact_work = partition.exact_work + cap.replacement.exact_work;
-    Ok(AutomaticCap { cap, selected_sectors: selected, cells, exact_work })
+    Ok(AutomaticCap {
+        cap,
+        selected_sectors: selected,
+        cells,
+        exact_work,
+    })
 }

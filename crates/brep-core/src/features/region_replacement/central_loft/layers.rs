@@ -4,8 +4,8 @@ use super::*;
 mod weighted_field;
 #[derive(PartialEq)]
 pub(super) struct AuthoredRows {
-    pub base: [Curve;2],
-    pub field: [Curve;2],
+    pub base: [Curve; 2],
+    pub field: [Curve; 2],
     pub gain: f64,
 }
 
@@ -362,12 +362,20 @@ pub(super) fn build(
     }
     // Keep base and displacement separately BEFORE rounding world-space sums.
     // They are proposal authorship, never inherited G2/source certificates.
-    let mut components=vec![curves[0].clone(),curves[5].clone()];
-    for (base, fields) in [(&curves[0], &fields[..3]),(&curves[5], &other[..])] {
-        let points=fields.iter().enumerate().flat_map(|(i,f)|
-            f.iter().skip(usize::from(i>0)).map(|p|p.to_vec())).collect::<Vec<_>>();
-        require(points.len()==base.control_points.len(),"Authored displacement basis differs")?;
-        let mut field=base.clone();field.control_points=points;field.validate()?;
+    let mut components = vec![curves[0].clone(), curves[5].clone()];
+    for (base, fields) in [(&curves[0], &fields[..3]), (&curves[5], &other[..])] {
+        let points = fields
+            .iter()
+            .enumerate()
+            .flat_map(|(i, f)| f.iter().skip(usize::from(i > 0)).map(|p| p.to_vec()))
+            .collect::<Vec<_>>();
+        require(
+            points.len() == base.control_points.len(),
+            "Authored displacement basis differs",
+        )?;
+        let mut field = base.clone();
+        field.control_points = points;
+        field.validate()?;
         components.push(field);
     }
     normalize_gauges(&mut curves, work)?;
@@ -393,18 +401,24 @@ pub(super) fn build(
         restore_anchors(c, &anchors, work)?;
     }
     for c in &mut components {
-        let anchors=owned_anchors(c)?;
+        let anchors = owned_anchors(c)?;
         for &t in &internal {
-            let n=c.knots.iter().filter(|&&k|k==t).count();
-            if n<degree {*c=c.insert(t,degree-n)?;}
+            let n = c.knots.iter().filter(|&&k| k == t).count();
+            if n < degree {
+                *c = c.insert(t, degree - n)?;
+            }
             work.charge(c.control_points.len())?;
-            require(c.control_points.len()<=256,"Authored central field control limit")?;
+            require(
+                c.control_points.len() <= 256,
+                "Authored central field control limit",
+            )?;
         }
-        restore_anchors(c,&anchors,work)?;
+        restore_anchors(c, &anchors, work)?;
     }
-    let authored=AuthoredRows {
-        base:[components[0].clone(),components[1].clone()],
-        field:[components[2].clone(),components[3].clone()],gain,
+    let authored = AuthoredRows {
+        base: [components[0].clone(), components[1].clone()],
+        field: [components[2].clone(), components[3].clone()],
+        gain,
     };
     let n = curves[0].control_points.len();
     require(

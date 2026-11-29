@@ -50,7 +50,11 @@ fn meet(
 /// Incidence proves identities; interval intersections only tighten their
 /// display enclosures. No centre point, rounded root or distance join is authority.
 /// This does not certify tessellation, new topology, embedding or volume.
-pub fn inspect<E: crate::source_edge_restriction::RestrictionCarrier>(shell: &Shell<E>, max_spans: usize, max_endpoints: usize) -> Result<Network> {
+pub fn inspect<E: crate::source_edge_restriction::RestrictionCarrier>(
+    shell: &Shell<E>,
+    max_spans: usize,
+    max_endpoints: usize,
+) -> Result<Network> {
     if !(1..=100000).contains(&max_spans) || !(1..=100000).contains(&max_endpoints) {
         return Err(error("Bound source boundary work"));
     }

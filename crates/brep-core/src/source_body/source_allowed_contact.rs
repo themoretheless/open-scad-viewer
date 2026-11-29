@@ -38,15 +38,19 @@ pub struct Report<E = SharedEdge> {
 }
 /// Native edge authority required by the exact shared support-hull proof.
 pub trait Support: crate::source_seam_tangency::Carrier {
-    fn maps_complete_source(&self)->bool;
+    fn maps_complete_source(&self) -> bool;
 }
 impl Support for SharedEdge {
-    fn maps_complete_source(&self)->bool {self.maps_complete_canonical_source()}
+    fn maps_complete_source(&self) -> bool {
+        self.maps_complete_canonical_source()
+    }
 }
 impl Support for crate::source_projective_edge::Edge {
-    fn maps_complete_source(&self)->bool {
-        self.uses().iter().all(|u|{let r=u.range();
-            (r[0][0]==0. && r[1][0]==r[1][1]) || (r[1][0]==0. && r[0][0]==r[0][1])})
+    fn maps_complete_source(&self) -> bool {
+        self.uses().iter().all(|u| {
+            let r = u.range();
+            (r[0][0] == 0. && r[1][0] == r[1][1]) || (r[1][0] == 0. && r[0][0] == r[0][1])
+        })
     }
 }
 pub(crate) fn orient(
@@ -92,7 +96,13 @@ pub(crate) fn orient(
         _ => None,
     })
 }
-pub(crate) fn independent(a: [f64; 3], b: [f64; 3], c: [f64; 3], used: &mut u64, budget: u64) -> Result<bool> {
+pub(crate) fn independent(
+    a: [f64; 3],
+    b: [f64; 3],
+    c: [f64; 3],
+    used: &mut u64,
+    budget: u64,
+) -> Result<bool> {
     for axes in [[0, 1], [0, 2], [1, 2]] {
         match orient(&[a, b, c], Some(axes), used, budget)? {
             Some(Sign::Zero) => {}
@@ -217,7 +227,7 @@ fn linear(c: &Curve) -> bool {
 }
 /// Fresh chart injectivity, exact source planarity and original boundary hulls.
 /// Both faces must cover the complete shared line, including root partitions.
-pub fn certify<E:Support>(
+pub fn certify<E: Support>(
     shell: &Shell<E>,
     faces: [usize; 2],
     max_work: u64,
@@ -286,20 +296,29 @@ pub fn certify<E:Support>(
                     && shell.uses()[i].iter().all(|a| faces.contains(&a.face))
             })
             .collect::<Vec<_>>();
-        if indices[0] != index || !faces.iter().all(|&f| complete_shared_chain(shell, &indices, f)) {
+        if indices[0] != index
+            || !faces
+                .iter()
+                .all(|&f| complete_shared_chain(shell, &indices, f))
+        {
             continue;
         }
-        let endpoints: [[_;3];2]=if edge.maps_complete_source() {
-            std::array::from_fn(|i|std::array::from_fn(|k|edge.world().control_points[i][k]))
-        }else{let Some(segment)=partial_support_segment(edge) else {continue;};segment};
+        let endpoints: [[_; 3]; 2] = if edge.maps_complete_source() {
+            std::array::from_fn(|i| std::array::from_fn(|k| edge.world().control_points[i][k]))
+        } else {
+            let Some(segment) = partial_support_segment(edge) else {
+                continue;
+            };
+            segment
+        };
         let [a, b] = endpoints;
         // Coplanar material charts need a separator transverse to their plane.
         // These finite coordinates only propose a plane: exact original
         // carrier signs and owned zero-line confinement remain authoritative.
-        let transverse=(0..3).filter_map(|axis| {
-            let mut c=a;
-            c[axis]+=1.;
-            (c[axis].is_finite() && c[axis]!=a[axis]).then_some(c)
+        let transverse = (0..3).filter_map(|axis| {
+            let mut c = a;
+            c[axis] += 1.;
+            (c[axis].is_finite() && c[axis] != a[axis]).then_some(c)
         });
         for c in a_plane.into_iter().chain(b_plane).chain(transverse) {
             if !independent(a, b, c, &mut out.exact_work, max_work)? {
@@ -314,9 +333,16 @@ pub fn certify<E:Support>(
                         continue;
                     }
                     let support;
-                    let points=if e.maps_complete_source() {&e.world().control_points}
-                        else {let Some(segment)=partial_support_segment(e) else {valid=false;break;};
-                            support=segment.map(|p|p.to_vec()).to_vec();&support};
+                    let points = if e.maps_complete_source() {
+                        &e.world().control_points
+                    } else {
+                        let Some(segment) = partial_support_segment(e) else {
+                            valid = false;
+                            break;
+                        };
+                        support = segment.map(|p| p.to_vec()).to_vec();
+                        &support
+                    };
                     for p in points {
                         let p = [p[0], p[1], p[2]];
                         match orient(&[a, b, c, p], None, &mut out.exact_work, max_work)? {

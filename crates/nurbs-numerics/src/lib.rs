@@ -33,30 +33,32 @@ pub fn numeric(condition: bool, message: &str) -> Result<()> {
     math_core::ensure(condition, NUMERIC_ERROR, message)
 }
 
-#[doc(hidden)]
-pub mod distance_bounds;
+/// Formerly the flat `crate::bernstein_interpolation` module; `lib.rs` keeps that path as a re-export.
+pub mod bernstein_interpolation;
 #[doc(hidden)]
 pub mod bernstein_product;
 #[doc(hidden)]
-pub mod interval_vec3;
-#[doc(hidden)]
 pub mod bernstein_tensor;
+pub mod compensated;
+#[doc(hidden)]
+pub mod distance_bounds;
+/// Certified nonnegative error-bound arithmetic.
+pub mod error_upper;
 #[doc(hidden)]
 pub mod exact_products;
 #[doc(hidden)]
 pub mod geometric_weights;
+/// Finite-value checks, budgets and canonical hashing (formerly `foundation::guards`).
+pub mod guards;
 #[doc(hidden)]
-pub mod periodic_chart;
+pub mod interval_vec3;
 #[doc(hidden)]
 pub mod outward_interval;
-pub mod compensated;
+#[doc(hidden)]
+pub mod periodic_chart;
+/// Production reductions, enclosures and finite-budget scalar algorithms.
+pub mod practical_algorithms;
+pub mod progress;
 pub mod robust_solvers;
 pub mod sparse_linalg;
 pub mod sturm;
-/// Certified nonnegative error-bound arithmetic.
-pub mod error_upper;
-/// Formerly the flat `crate::bernstein_interpolation` module; `lib.rs` keeps that path as a re-export.
-pub mod bernstein_interpolation;
-/// Finite-value checks, budgets and canonical hashing (formerly `foundation::guards`).
-pub mod guards;
-pub mod progress;

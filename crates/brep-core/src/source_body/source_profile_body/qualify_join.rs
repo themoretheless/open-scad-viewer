@@ -1,7 +1,7 @@
 //! source profile body operations: qualify_join.
 use super::*;
 impl<'a, 's, 'p, 'b> TransitionSection<'a, 's, 'p, 'b> {
-/// Rebuild this section's owned full corrected bridge recipe and cover
+    /// Rebuild this section's owned full corrected bridge recipe and cover
     /// the entire natural section boundary before issuing join authority.
     pub fn qualify_join<'j>(
         &'j self,
@@ -41,7 +41,7 @@ impl<'a, 's, 'p, 'b> TransitionSection<'a, 's, 'p, 'b> {
             reason,
         })
     }
-/// Whole-source convex hulls and monotonic implicit-root side proofs.
+    /// Whole-source convex hulls and monotonic implicit-root side proofs.
     pub fn qualify_exterior<'r>(
         &'r self,
         max_controls: usize,
@@ -138,13 +138,13 @@ impl<'a, 's, 'p, 'b> TransitionSection<'a, 's, 'p, 'b> {
         out.reason = "profile-section-exterior-side-qualified";
         Ok(out)
     }
-pub fn boundary(&self) -> &TransitionBoundary<'_, '_, '_> {
+    pub fn boundary(&self) -> &TransitionBoundary<'_, '_, '_> {
         self.boundary
     }
-pub fn edge_index(&self) -> usize {
+    pub fn edge_index(&self) -> usize {
         if self.high { 1 } else { 3 }
     }
-pub fn contours(&self) -> &CutContourProposal {
+    pub fn contours(&self) -> &CutContourProposal {
         &self.contours
     }
 }

@@ -67,8 +67,7 @@ fn exact_shell_has_independent_box_volume_area_thickness_oracles() {
         .model;
     let properties = crate::analysis::mass_properties(&inward, 1e-10, 300_000).unwrap();
     let expected_volume = 10. * 8. * 6. - 9. * 7. * 5.;
-    let expected_area =
-        2. * (10. * 8. + 10. * 6. + 8. * 6.) + 2. * (9. * 7. + 9. * 5. + 7. * 5.);
+    let expected_area = 2. * (10. * 8. + 10. * 6. + 8. * 6.) + 2. * (9. * 7. + 9. * 5. + 7. * 5.);
     assert!((properties.signed_volume_mm3 - expected_volume).abs() < 1e-6);
     assert!((properties.surface_area_mm2 - expected_area).abs() < 1e-6);
     let xs = inward
@@ -460,26 +459,42 @@ fn enclosure_outer_round_preserves_the_open_cavity() {
     assert!(exact_layered_prism_fillet(&source, &source_edges, 8.).is_err());
     // A minimal Boolean result may contain one complete longitudinal edge.
     // Create an ACTUAL partial chain instead of assuming tessellation splits.
-    let domain=source.edges[source_edge].curve.domain();
-    let split=crate::feature_ops::edge_partition::split(&source,source_edge,
-        &[(domain[0]+domain[1])*0.5],"partial-longitudinal-chain",
-        crate::feature_ops::edge_partition::Limits::default()).unwrap();
-    let split_model=split.model();
-    let chain=split_model.edges.iter().enumerate().filter_map(|(i,e)|
-        e.vertices.iter().all(|&v| {let p=split_model.vertices[v].point;p[0]==0. && p[1]==0.}).then_some(i))
+    let domain = source.edges[source_edge].curve.domain();
+    let split = crate::feature_ops::edge_partition::split(
+        &source,
+        source_edge,
+        &[(domain[0] + domain[1]) * 0.5],
+        "partial-longitudinal-chain",
+        crate::feature_ops::edge_partition::Limits::default(),
+    )
+    .unwrap();
+    let split_model = split.model();
+    let chain = split_model
+        .edges
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            e.vertices
+                .iter()
+                .all(|&v| {
+                    let p = split_model.vertices[v].point;
+                    p[0] == 0. && p[1] == 0.
+                })
+                .then_some(i)
+        })
         .collect::<Vec<_>>();
-    assert!(chain.len()>=2,"the partial-chain regression requires two owned pieces");
-    let complete=exact_layered_prism_fillet(split_model,&chain,1.).unwrap();
+    assert!(
+        chain.len() >= 2,
+        "the partial-chain regression requires two owned pieces"
+    );
+    let complete = exact_layered_prism_fillet(split_model, &chain, 1.).unwrap();
     audit_solid(&complete.model).unwrap();
-    assert!(exact_layered_prism_fillet(split_model,&chain[..1],1.).is_err());
+    assert!(exact_layered_prism_fillet(split_model, &chain[..1], 1.).is_err());
     assert!(round_layered_prism_in_envelope(&source, &outer, &source_edges, 8.).is_err());
     assert!(
-        round_layered_prism_in_envelope(&source, &outer, &[source_edge, source_edge], 1.)
-            .is_err()
+        round_layered_prism_in_envelope(&source, &outer, &[source_edge, source_edge], 1.).is_err()
     );
-    assert!(
-        round_layered_prism_in_envelope(&source, &outer, &[source.edges.len()], 1.).is_err()
-    );
+    assert!(round_layered_prism_in_envelope(&source, &outer, &[source.edges.len()], 1.).is_err());
     let rounded = exact_convex_prism_fillet(&outer, &[edge], 1.)
         .unwrap()
         .model;
@@ -562,8 +577,7 @@ fn enclosure_outer_round_preserves_the_open_cavity() {
         let volume = crate::analysis::mass_properties(&result, 1e-9, 300_000)
             .unwrap()
             .signed_volume_mm3;
-        let expected =
-            7152. - selected.len() as f64 * (1. - std::f64::consts::PI / 4.) * 16. * 20.;
+        let expected = 7152. - selected.len() as f64 * (1. - std::f64::consts::PI / 4.) * 16. * 20.;
         assert!((volume - expected).abs() < 2e-5, "{volume} != {expected}");
         let result_layers = crate::stepped_prism::recognize(&result).unwrap().unwrap();
         assert_eq!(result_layers.len(), 2);
@@ -634,9 +648,7 @@ fn exact_prism_fillet_supports_mixed_and_closed_profile_selections_under_rigid_p
         .enumerate()
         .filter_map(|(i, edge)| {
             let [a, b] = edge.vertices.map(|vertex| placed.vertices[vertex].point);
-            ((a[0] - b[0]).abs() > 5.9
-                && (a[1] - b[1]).abs() < 1e-9
-                && (a[2] - b[2]).abs() < 1e-9)
+            ((a[0] - b[0]).abs() > 5.9 && (a[1] - b[1]).abs() < 1e-9 && (a[2] - b[2]).abs() < 1e-9)
                 .then_some(i)
         })
         .collect();
@@ -678,9 +690,7 @@ fn exact_prism_fillet_has_independent_square_volume_and_radius_oracles() {
         .enumerate()
         .filter_map(|(i, edge)| {
             let [a, b] = edge.vertices.map(|vertex| source.vertices[vertex].point);
-            ((a[0] - b[0]).abs() < 1e-9
-                && (a[1] - b[1]).abs() < 1e-9
-                && (a[2] - b[2]).abs() > 5.9)
+            ((a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9 && (a[2] - b[2]).abs() > 5.9)
                 .then_some(i)
         })
         .collect();
@@ -771,78 +781,151 @@ fn unsupported_transition_and_variable_radius_are_typed_refusals() {
 
 #[test]
 fn variable_radius_frame_does_not_admit_non_cuboids_or_invalid_laws() {
-    let bracket=extrude_polygon(&[[0.,0.],[10.,0.],[10.,3.],[3.,3.],[3.,8.],[0.,8.]],0.,6.).unwrap();
-    let a=0.37_f64;
-    let rotated=crate::transform::affine(&bracket,[
-        [a.cos(),-a.sin(),0.,17.],[a.sin(),a.cos(),0.,-9.],
-        [0.,0.,1.,23.],[0.,0.,0.,1.],
-    ]).unwrap();
+    let bracket = extrude_polygon(
+        &[[0., 0.], [10., 0.], [10., 3.], [3., 3.], [3., 8.], [0., 8.]],
+        0.,
+        6.,
+    )
+    .unwrap();
+    let a = 0.37_f64;
+    let rotated = crate::transform::affine(
+        &bracket,
+        [
+            [a.cos(), -a.sin(), 0., 17.],
+            [a.sin(), a.cos(), 0., -9.],
+            [0., 0., 1., 23.],
+            [0., 0., 0., 1.],
+        ],
+    )
+    .unwrap();
     // Some vertices have three orthogonal incident edges, but the entire
     // body is concave. Frame recovery must not authorize cuboid authorship.
     for edge in 0..rotated.edges.len() {
-        assert_eq!(exact_variable_radius_fillet(&rotated,&[edge],&[[0.4,0.6]]).unwrap_err().code,"BREP_VARIABLE_RADIUS_FILLET_REFUSED");
+        assert_eq!(
+            exact_variable_radius_fillet(&rotated, &[edge], &[[0.4, 0.6]])
+                .unwrap_err()
+                .code,
+            "BREP_VARIABLE_RADIUS_FILLET_REFUSED"
+        );
     }
-    let source=cuboid([0.;3],[10.,8.,6.]).unwrap();
+    let source = cuboid([0.; 3], [10., 8., 6.]).unwrap();
     for edge in 0..source.edges.len() {
-        for pair in [[0.,1.],[-1.,1.],[1.,1.],[f64::NAN,1.],[1.,f64::INFINITY],[1.,100.]] {
-            assert_eq!(exact_variable_radius_fillet(&source,&[edge],&[pair]).unwrap_err().code,"BREP_VARIABLE_RADIUS_FILLET_REFUSED");
+        for pair in [
+            [0., 1.],
+            [-1., 1.],
+            [1., 1.],
+            [f64::NAN, 1.],
+            [1., f64::INFINITY],
+            [1., 100.],
+        ] {
+            assert_eq!(
+                exact_variable_radius_fillet(&source, &[edge], &[pair])
+                    .unwrap_err()
+                    .code,
+                "BREP_VARIABLE_RADIUS_FILLET_REFUSED"
+            );
         }
     }
-    for edges in [vec![],vec![0,1],vec![usize::MAX]] {
-        assert_eq!(exact_variable_radius_fillet(&source,&edges,&[[0.4,0.6]]).unwrap_err().code,"BREP_VARIABLE_RADIUS_FILLET_REFUSED");
+    for edges in [vec![], vec![0, 1], vec![usize::MAX]] {
+        assert_eq!(
+            exact_variable_radius_fillet(&source, &edges, &[[0.4, 0.6]])
+                .unwrap_err()
+                .code,
+            "BREP_VARIABLE_RADIUS_FILLET_REFUSED"
+        );
     }
 }
 
 #[test]
 fn variable_radius_fillet_all_cuboid_edges_under_rigid_placement() {
-    let source = cuboid([-7.,3.,-2.],[3.,11.,4.]).unwrap();
-    let a=0.37_f64;let b=-0.61_f64;
-    let matrix=[
-        [a.cos()*b.cos(),-a.sin(),a.cos()*b.sin(),17.],
-        [a.sin()*b.cos(),a.cos(),a.sin()*b.sin(),-9.],
-        [-b.sin(),0.,b.cos(),23.],[0.,0.,0.,1.],
+    let source = cuboid([-7., 3., -2.], [3., 11., 4.]).unwrap();
+    let a = 0.37_f64;
+    let b = -0.61_f64;
+    let matrix = [
+        [a.cos() * b.cos(), -a.sin(), a.cos() * b.sin(), 17.],
+        [a.sin() * b.cos(), a.cos(), a.sin() * b.sin(), -9.],
+        [-b.sin(), 0., b.cos(), 23.],
+        [0., 0., 0., 1.],
     ];
-    let placed=crate::transform::affine(&source,matrix).unwrap();
-    let before=value_codec::to_value(&placed).unwrap();
+    let placed = crate::transform::affine(&source, matrix).unwrap();
+    let before = value_codec::to_value(&placed).unwrap();
     for edge in 0..source.edges.len() {
-        let [v0,v1]=source.edges[edge].vertices;
-        let p=source.vertices[v0].point;let q=source.vertices[v1].point;
-        let length=(p[0]-q[0]).hypot(p[1]-q[1]).hypot(p[2]-q[2]);
-        for radii in [[0.5,1.5],[1.5,0.5]] {
-            for model in [&source,&placed] {
-                let out=exact_variable_radius_fillet(model,&[edge],&[radii]).unwrap();
+        let [v0, v1] = source.edges[edge].vertices;
+        let p = source.vertices[v0].point;
+        let q = source.vertices[v1].point;
+        let length = (p[0] - q[0]).hypot(p[1] - q[1]).hypot(p[2] - q[2]);
+        for radii in [[0.5, 1.5], [1.5, 0.5]] {
+            for model in [&source, &placed] {
+                let out = exact_variable_radius_fillet(model, &[edge], &[radii]).unwrap();
                 assert!(out.audit.ok && out.naming_complete);
-                assert_eq!(out.model.validate().unwrap().boundary_edge_count,0);
-                let volume=crate::analysis::mass_properties(&out.model,1e-9,300_000).unwrap().signed_volume_mm3;
-                let expected=480.-(1.-std::f64::consts::PI/4.)*length
-                    *(radii[0]*radii[0]+radii[0]*radii[1]+radii[1]*radii[1])/3.;
-                assert!((volume-expected).abs()<2e-5,"edge {edge}, radii {radii:?}: {volume} != {expected}");
+                assert_eq!(out.model.validate().unwrap().boundary_edge_count, 0);
+                let volume = crate::analysis::mass_properties(&out.model, 1e-9, 300_000)
+                    .unwrap()
+                    .signed_volume_mm3;
+                let expected = 480.
+                    - (1. - std::f64::consts::PI / 4.)
+                        * length
+                        * (radii[0] * radii[0] + radii[0] * radii[1] + radii[1] * radii[1])
+                        / 3.;
+                assert!(
+                    (volume - expected).abs() < 2e-5,
+                    "edge {edge}, radii {radii:?}: {volume} != {expected}"
+                );
                 // Volume is symmetric in the endpoint radii: additionally
                 // measure each end of the rational conical patch to catch
                 // accidental A/B reversal during frame recovery.
-                let selected=&model.edges[edge];
-                let origin=model.vertices[selected.vertices[0]].point;
-                let end=model.vertices[selected.vertices[1]].point;
-                let axis: [f64;3]=std::array::from_fn(|i|(end[i]-origin[i])/length);
-                let patch=out.model.faces.iter().find(|f|f.surface.degree_u==2&&f.surface.degree_v==1).unwrap();
-                for v in [0.,1.] {
-                    let point=patch.surface.evaluate(0.5,v).unwrap().point;
-                    let delta: [f64;3]=std::array::from_fn(|i|point[i]-origin[i]);
-                    let along=(0..3).map(|i|delta[i]*axis[i]).sum::<f64>();
-                    let expected_radius=if along.abs()<1e-7 {radii[0]} else {
-                        assert!((along-length).abs()<1e-7);radii[1]
+                let selected = &model.edges[edge];
+                let origin = model.vertices[selected.vertices[0]].point;
+                let end = model.vertices[selected.vertices[1]].point;
+                let axis: [f64; 3] = std::array::from_fn(|i| (end[i] - origin[i]) / length);
+                let patch = out
+                    .model
+                    .faces
+                    .iter()
+                    .find(|f| f.surface.degree_u == 2 && f.surface.degree_v == 1)
+                    .unwrap();
+                for v in [0., 1.] {
+                    let point = patch.surface.evaluate(0.5, v).unwrap().point;
+                    let delta: [f64; 3] = std::array::from_fn(|i| point[i] - origin[i]);
+                    let along = (0..3).map(|i| delta[i] * axis[i]).sum::<f64>();
+                    let expected_radius = if along.abs() < 1e-7 {
+                        radii[0]
+                    } else {
+                        assert!((along - length).abs() < 1e-7);
+                        radii[1]
                     };
-                    let perpendicular: [f64;3]=std::array::from_fn(|i|delta[i]-along*axis[i]);
-                    let measured=perpendicular[0].hypot(perpendicular[1]).hypot(perpendicular[2])/(2_f64.sqrt()-1.);
-                    assert!((measured-expected_radius).abs()<1e-7,"edge {edge}: endpoint radius {measured} != {expected_radius}");
+                    let perpendicular: [f64; 3] =
+                        std::array::from_fn(|i| delta[i] - along * axis[i]);
+                    let measured = perpendicular[0]
+                        .hypot(perpendicular[1])
+                        .hypot(perpendicular[2])
+                        / (2_f64.sqrt() - 1.);
+                    assert!(
+                        (measured - expected_radius).abs() < 1e-7,
+                        "edge {edge}: endpoint radius {measured} != {expected_radius}"
+                    );
                 }
             }
         }
     }
-    assert_eq!(value_codec::to_value(&placed).unwrap(),before);
-    let sheared=crate::transform::affine(&placed,[[1.,0.2,0.,0.],[0.,1.,0.,0.],[0.,0.,1.,0.],[0.,0.,0.,1.]]).unwrap();
+    assert_eq!(value_codec::to_value(&placed).unwrap(), before);
+    let sheared = crate::transform::affine(
+        &placed,
+        [
+            [1., 0.2, 0., 0.],
+            [0., 1., 0., 0.],
+            [0., 0., 1., 0.],
+            [0., 0., 0., 1.],
+        ],
+    )
+    .unwrap();
     for edge in 0..sheared.edges.len() {
-        assert_eq!(exact_variable_radius_fillet(&sheared,&[edge],&[[0.5,1.5]]).unwrap_err().code,"BREP_VARIABLE_RADIUS_FILLET_REFUSED");
+        assert_eq!(
+            exact_variable_radius_fillet(&sheared, &[edge], &[[0.5, 1.5]])
+                .unwrap_err()
+                .code,
+            "BREP_VARIABLE_RADIUS_FILLET_REFUSED"
+        );
     }
 }
 
@@ -927,9 +1010,7 @@ fn exact_valence3_corner_blend_all_eight_corners_and_duplicate_refusal() {
     let mut reference_volume: Option<f64> = None;
     for mask in 0..8 {
         let corner =
-            std::array::from_fn::<_, 3, _>(
-                |i| if mask & (1 << i) == 0 { min[i] } else { max[i] },
-            );
+            std::array::from_fn::<_, 3, _>(|i| if mask & (1 << i) == 0 { min[i] } else { max[i] });
         let vertex = source
             .vertices
             .iter()
@@ -950,9 +1031,12 @@ fn exact_valence3_corner_blend_all_eight_corners_and_duplicate_refusal() {
         let volume = crate::analysis::mass_properties(&out.model, 1e-9, 300_000)
             .unwrap()
             .signed_volume_mm3;
-        let expected = 480. - (1. - std::f64::consts::PI / 4.) * 21.
-            - (1. - std::f64::consts::PI / 6.);
-        assert!((volume - expected).abs() < 2e-5, "corner {mask}: {volume} != {expected}");
+        let expected =
+            480. - (1. - std::f64::consts::PI / 4.) * 21. - (1. - std::f64::consts::PI / 6.);
+        assert!(
+            (volume - expected).abs() < 2e-5,
+            "corner {mask}: {volume} != {expected}"
+        );
         if let Some(reference) = reference_volume {
             assert!(
                 (volume - reference).abs() < 2e-5,
@@ -966,9 +1050,7 @@ fn exact_valence3_corner_blend_all_eight_corners_and_duplicate_refusal() {
             assert!((actual_min[i] - min[i]).abs() < 1e-9);
             assert!((actual_max[i] - max[i]).abs() < 1e-9);
         }
-        assert!(
-            exact_valence3_corner_blend(&source, &[edges[0], edges[0], edges[1]], 1.).is_err()
-        );
+        assert!(exact_valence3_corner_blend(&source, &[edges[0], edges[0], edges[1]], 1.).is_err());
         assert!(exact_valence3_corner_blend(&source, &edges, 3.).is_err());
     }
     assert_eq!(format!("{source:?}"), before);
@@ -1051,7 +1133,6 @@ fn solid_loft_section_match() {
     assert!(cert.complete);
     assert!(!out.faces.is_empty());
 }
-
 
 #[test]
 fn analytic_chamfer_af01_cuboid_edge() {
@@ -1154,13 +1235,9 @@ fn successor_parallel_sweep_certifies_and_bent_rmf_refuses() {
     assert!(certified.audit.ok && certified.naming_complete);
     assert_eq!(certified.context, certified.evidence.context);
     assert_eq!(
-        audited_parallel_frame_sweep(
-            &profile,
-            &[[0., 0., 0.], [0., 0., 2.], [0., 1., 4.]],
-            "rmf",
-        )
-        .unwrap_err()
-        .code,
+        audited_parallel_frame_sweep(&profile, &[[0., 0., 0.], [0., 0., 2.], [0., 1., 4.]], "rmf",)
+            .unwrap_err()
+            .code,
         "BREP_FRAME_LAW_REFUSED"
     );
 }
@@ -1279,8 +1356,7 @@ fn exact_bent_rmf_sweep_certifies_path_frame_laws_and_reversal() {
     let mut reverse_scale = scale;
     reverse_scale.reverse();
     let reversed =
-        audited_bent_rmf_sweep(&profile, &reverse_path, &reverse_twist, &reverse_scale)
-            .unwrap();
+        audited_bent_rmf_sweep(&profile, &reverse_path, &reverse_twist, &reverse_scale).unwrap();
     assert_eq!(
         (
             reversed.model.vertices.len(),
@@ -1399,29 +1475,41 @@ fn solid_loft_refuses_nonrectangular_section_carriers() {
 
 #[test]
 fn constant_radius_fillet_all_cuboid_edges_under_rigid_placement() {
-    let source = cuboid([-7.,3.,-2.],[3.,11.,4.]).unwrap();
-    let a=0.37_f64;let b=-0.61_f64;
-    let placed=crate::transform::affine(&source,[
-        [a.cos()*b.cos(),-a.sin(),a.cos()*b.sin(),17.],
-        [a.sin()*b.cos(),a.cos(),a.sin()*b.sin(),-9.],
-        [-b.sin(),0.,b.cos(),23.],[0.,0.,0.,1.],
-    ]).unwrap();
-    let before=value_codec::to_value(&placed).unwrap();
+    let source = cuboid([-7., 3., -2.], [3., 11., 4.]).unwrap();
+    let a = 0.37_f64;
+    let b = -0.61_f64;
+    let placed = crate::transform::affine(
+        &source,
+        [
+            [a.cos() * b.cos(), -a.sin(), a.cos() * b.sin(), 17.],
+            [a.sin() * b.cos(), a.cos(), a.sin() * b.sin(), -9.],
+            [-b.sin(), 0., b.cos(), 23.],
+            [0., 0., 0., 1.],
+        ],
+    )
+    .unwrap();
+    let before = value_codec::to_value(&placed).unwrap();
     for edge in 0..source.edges.len() {
-        let [v0,v1]=source.edges[edge].vertices;
-        let p=source.vertices[v0].point;let q=source.vertices[v1].point;
-        let length=(p[0]-q[0]).hypot(p[1]-q[1]).hypot(p[2]-q[2]);
-        for radius in [0.1,1.,2.] {
-            for model in [&source,&placed] {
-                let out=exact_convex_prism_fillet(model,&[edge],radius)
-                    .unwrap_or_else(|error|panic!("edge {edge}, radius {radius}: {error:?}"));
+        let [v0, v1] = source.edges[edge].vertices;
+        let p = source.vertices[v0].point;
+        let q = source.vertices[v1].point;
+        let length = (p[0] - q[0]).hypot(p[1] - q[1]).hypot(p[2] - q[2]);
+        for radius in [0.1, 1., 2.] {
+            for model in [&source, &placed] {
+                let out = exact_convex_prism_fillet(model, &[edge], radius)
+                    .unwrap_or_else(|error| panic!("edge {edge}, radius {radius}: {error:?}"));
                 assert!(out.audit.ok && out.naming_complete);
-                assert_eq!(out.model.validate().unwrap().boundary_edge_count,0);
-                let volume=crate::analysis::mass_properties(&out.model,1e-9,300_000).unwrap().signed_volume_mm3;
-                let expected=480.-(1.-std::f64::consts::PI/4.)*length*radius*radius;
-                assert!((volume-expected).abs()<2e-5,"edge {edge}: {volume} != {expected}");
+                assert_eq!(out.model.validate().unwrap().boundary_edge_count, 0);
+                let volume = crate::analysis::mass_properties(&out.model, 1e-9, 300_000)
+                    .unwrap()
+                    .signed_volume_mm3;
+                let expected = 480. - (1. - std::f64::consts::PI / 4.) * length * radius * radius;
+                assert!(
+                    (volume - expected).abs() < 2e-5,
+                    "edge {edge}: {volume} != {expected}"
+                );
             }
         }
     }
-    assert_eq!(value_codec::to_value(&placed).unwrap(),before);
+    assert_eq!(value_codec::to_value(&placed).unwrap(), before);
 }

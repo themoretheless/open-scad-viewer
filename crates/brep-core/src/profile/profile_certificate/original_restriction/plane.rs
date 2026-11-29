@@ -154,8 +154,10 @@ fn inside(net: &[[Q; 3]], domain: &[[Q; 2]; 2]) -> Result<()> {
 impl Chart {
     pub fn reverify(&self) -> Result<()> {
         let current = chart(&self.surface)?;
-        if current.domain != self.domain || current.coefficients != self.coefficients
-            || current.jacobian_sign != self.jacobian_sign {
+        if current.domain != self.domain
+            || current.coefficients != self.coefficients
+            || current.jacobian_sign != self.jacobian_sign
+        {
             return Err(refused("Native cap chart replay changed"));
         }
         Ok(())

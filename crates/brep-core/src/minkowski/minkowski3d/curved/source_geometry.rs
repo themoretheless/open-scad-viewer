@@ -96,8 +96,14 @@ pub(super) fn geometry(
             continue;
         }
         let s = &m.faces[use_.face].surface;
-        let da = [Q::from_float(s.knots_u[s.degree_u]).unwrap(), Q::from_float(s.knots_u[s.control_points.len()]).unwrap()];
-        let db = [Q::from_float(s.knots_v[s.degree_v]).unwrap(), Q::from_float(s.knots_v[s.control_points[0].len()]).unwrap()];
+        let da = [
+            Q::from_float(s.knots_u[s.degree_u]).unwrap(),
+            Q::from_float(s.knots_u[s.control_points.len()]).unwrap(),
+        ];
+        let db = [
+            Q::from_float(s.knots_v[s.degree_v]).unwrap(),
+            Q::from_float(s.knots_v[s.control_points[0].len()]).unwrap(),
+        ];
         for u in stations.windows(2) {
             for v in stations.windows(2) {
                 work.charge(1)?;

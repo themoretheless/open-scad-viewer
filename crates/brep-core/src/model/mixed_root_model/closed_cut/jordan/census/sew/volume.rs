@@ -123,7 +123,10 @@ impl QualifiedPairedRootBoundary {
         limits: RootBoundaryVolumeLimits,
     ) -> Result<RootBoundaryVolumeReport> {
         let topology = self.model.topology();
-        let faces = topology.shells[0].faces.as_slice().try_into()
+        let faces = topology.shells[0]
+            .faces
+            .as_slice()
+            .try_into()
             .map_err(|_| unproved("Expected two paired root faces"))?;
         root_shell_volume(topology, faces, limits)
     }
@@ -167,14 +170,24 @@ pub(super) fn shell_volume(
         propagations: 0,
         reason: "root-band-work-unproved",
     };
-    let Some(mut domains) = domain::Domains::from_shell(topology, faces, rational_tolerance, limits, &mut out)? else {
+    let Some(mut domains) =
+        domain::Domains::from_shell(topology, faces, rational_tolerance, limits, &mut out)?
+    else {
         return Ok(out);
     };
     let mut nodes = Vec::new();
     let mut heap = BinaryHeap::new();
     for face in 0..faces.len() {
         let rectangle = domains.roots[face];
-        let Some(bound) = evaluate(topology, faces, &mut domains, face, rectangle, limits, &mut out)?
+        let Some(bound) = evaluate(
+            topology,
+            faces,
+            &mut domains,
+            face,
+            rectangle,
+            limits,
+            &mut out,
+        )?
         else {
             out.reason = "initial-flux-work-unproved";
             return Ok(out);
@@ -193,7 +206,9 @@ pub(super) fn shell_volume(
         });
     }
     loop {
-        let total = nodes[..faces.len()].iter().try_fold(I::point(0.), |sum, node| sum.add(node.bound))?;
+        let total = nodes[..faces.len()]
+            .iter()
+            .try_fold(I::point(0.), |sum, node| sum.add(node.bound))?;
         out.signed_bounds = Some([total.lo, total.hi]);
         if (total.hi - total.lo).next_up() <= limits.absolute_error {
             out.accuracy_proven = true;
@@ -225,7 +240,8 @@ pub(super) fn shell_volume(
             out.reason = "root-flux-work-limit";
             break;
         };
-        let Some(right) = evaluate(topology, faces, &mut domains, face, b, limits, &mut out)? else {
+        let Some(right) = evaluate(topology, faces, &mut domains, face, b, limits, &mut out)?
+        else {
             out.reason = "root-flux-work-limit";
             break;
         };
@@ -257,24 +273,27 @@ pub(super) fn shell_volume(
 
 mod point;
 pub(super) use point::shell_point;
-pub use point::{RootSolidPointLimits,RootSolidPointReport,RootSolidRayReport};
+pub use point::{RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport};
 
 mod material_box;
 pub(super) use material_box::shell_material_box;
-pub use material_box::{RootMaterialBoxLimits,RootMaterialBoxWork,QualifiedRootMaterialBox};
+pub use material_box::{QualifiedRootMaterialBox, RootMaterialBoxLimits, RootMaterialBoxWork};
 
 mod source_box;
-pub use source_box::{RootSurfaceMaterialLimits,QualifiedRootSurfaceMaterialBox};
+pub use source_box::{QualifiedRootSurfaceMaterialBox, RootSurfaceMaterialLimits};
 
 mod cavity;
-pub use cavity::{RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits,RootCavityCoverageWork,QualifiedRootCavitySolid};
+pub use cavity::{
+    QualifiedRootCavitySolid, RootCavityCoverageWork, RootCavityLimits, RootDisjointBodyAssembly,
+    RootShellSubtraction,
+};
 
 mod relation;
-pub use relation::{RootRelationKind,RootRelationLimits,RootRelationWork,QualifiedRootRelation};
+pub use relation::{QualifiedRootRelation, RootRelationKind, RootRelationLimits, RootRelationWork};
 
 mod shell_forest;
-pub(super) use shell_forest::analyze_shell_nesting;
 pub use shell_forest::QualifiedRootShellForest;
+pub(super) use shell_forest::analyze_shell_nesting;
 
 mod root_boolean;
 pub use root_boolean::{QualifiedRootBoolean, SeparatedRootBoolean};

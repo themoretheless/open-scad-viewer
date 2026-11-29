@@ -1,3 +1,5 @@
+import filletCapabilities from '../../../forma-studio/project/fillet-capabilities.json'
+import chamferCapability from '../../../forma-studio/project/chamfer-capability.json'
 import { NURBS_CAPABILITIES } from './nurbsCapability'
 
 export {
@@ -226,30 +228,9 @@ export const BREP_CAPABILITY_MATRIX: readonly BrepCapabilityDescriptor[] = Objec
       'Exact constant-radius rational cylindrical rounds on any subset of longitudinal edges of an audited strictly-convex planar prism under rigid placement; cap-edge and valence-3 corner networks refuse',
     qualificationPlan: 'docs/qualification/plans/exact-convex-prism-edge-fillet-1.json',
   }),
-  Object.freeze({
-    id: 'exact-convex-straight-edge-chamfer/1',
-    maturity: 'Qualified' as const,
-    permitsTopologyChange: true,
-    notes:
-      'Exact equal-distance support-plane chamfer for connected open/closed straight convex edge selections on audited convex planar polyhedra',
-    qualificationPlan: 'docs/qualification/plans/exact-convex-straight-edge-chamfer-1.json',
-  }),
-  Object.freeze({
-    id: 'exact-valence3-corner-blend/1',
-    maturity: 'Qualified' as const,
-    permitsTopologyChange: true,
-    notes:
-      'Exact equal-radius plane/cylinder/sphere valence-3 network at the max corner of an audited AA cuboid: three rational quarter-cylinders and one stereographic spherical octant with sew/audit/ChangeSet naming',
-    qualificationPlan: 'docs/qualification/plans/exact-valence3-corner-blend-1-qualified.json',
-  }),
-  Object.freeze({
-    id: 'exact-variable-radius-fillet/1',
-    maturity: 'Qualified' as const,
-    permitsTopologyChange: true,
-    notes:
-      'Exact linear cross-section radius law on one straight edge of an audited orthogonal cuboid under rigid placement; rational conical patch. General rolling-ball envelopes, constant-radius substitution and corner networks remain outside this cell.',
-    qualificationPlan: 'docs/qualification/plans/exact-variable-radius-fillet-1-rigid-qualified.json',
-  }),
+  Object.freeze(chamferCapability as BrepCapabilityDescriptor),
+  Object.freeze(filletCapabilities.corner as BrepCapabilityDescriptor),
+  Object.freeze(filletCapabilities.variable as BrepCapabilityDescriptor),
   Object.freeze({
     id: 'exact-parallel-frame-sweep/1',
     maturity: 'Qualified' as const,
@@ -467,25 +448,7 @@ export const BREP_CAPABILITY_MATRIX: readonly BrepCapabilityDescriptor[] = Objec
     qualificationPlan: 'docs/qualification/plans/iges-interchange-2.json',
   }),
   ...NURBS_CAPABILITIES,
-  Object.freeze({
-    id: 'exact-simple-prism-convex-edge-fillet/1',
-    maturity: 'AnalyticComplete' as const,
-    permitsTopologyChange: true,
-    notes: 'Convex longitudinal prism edges; L/C tested.',
-    qualificationPlan: 'docs/qualification/plans/exact-simple-prism-convex-edge-fillet-1.json',
-  }),
-  Object.freeze({
-    id: 'exact-annular-circular-edge-fillet/1',
-    maturity: 'AnalyticComplete' as const,
-    permitsTopologyChange: true,
-    notes: 'Full annular rims; partial arcs refuse.',
-    qualificationPlan: 'docs/qualification/plans/exact-annular-circular-edge-fillet-1.json',
-  }),
-  Object.freeze({
-    id: 'exact-layered-prism-edge-fillet/1',
-    maturity: 'AnalyticComplete' as const,
-    permitsTopologyChange: true,
-    notes: 'Full outer chains; cavity checks.',
-    qualificationPlan: 'docs/qualification/plans/exact-layered-prism-edge-fillet-1.json',
-  }),
+  Object.freeze(filletCapabilities.simple as BrepCapabilityDescriptor),
+  Object.freeze(filletCapabilities.annular as BrepCapabilityDescriptor),
+  Object.freeze(filletCapabilities.layered as BrepCapabilityDescriptor),
 ])

@@ -229,7 +229,10 @@ fn axial_cone_and_frustum_sphere_are_certified_for_every_operation() {
     let cone = crate::frustum(4., 0., 8.).unwrap();
     let pairs = [
         (frustum, shifted(&crate::sphere(3.5).unwrap(), [0., 0., 5.])),
-        (cone.clone(), shifted(&crate::sphere(2.5).unwrap(), [0., 0., 4.])),
+        (
+            cone.clone(),
+            shifted(&crate::sphere(2.5).unwrap(), [0., 0., 4.]),
+        ),
         (cone, shifted(&crate::sphere(1.).unwrap(), [0., 0., -0.5])),
     ];
     for (a, b) in &pairs {

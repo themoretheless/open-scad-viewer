@@ -1,7 +1,7 @@
 //! source profile body operations: qualify_transported_neighbor.
 use super::*;
 impl CutPartition<'_, '_, '_> {
-/// Transport the existing selected root through its admitted original
+    /// Transport the existing selected root through its admitted original
     /// carrier, then freshly prove both restricted compositions and endpoints.
     /// No independently rounded neighbor cutter or root parameter is authored.
     pub fn qualify_transported_neighbor(
@@ -65,7 +65,7 @@ impl CutPartition<'_, '_, '_> {
         out.reason = "profile-cut-transported-neighbor-qualified";
         Ok(out)
     }
-/// Treat the neighbor cutter as a proposal: requalify its root and both
+    /// Treat the neighbor cutter as a proposal: requalify its root and both
     /// restricted world-edge halves. Parameter enclosure overlap is not identity.
     pub fn qualify_neighbor(
         &self,
@@ -138,16 +138,16 @@ impl CutPartition<'_, '_, '_> {
         out.reason = "profile-cut-neighbor-partition-qualified";
         Ok(out)
     }
-pub fn endpoint(&self) -> &CutEndpoint<'_, '_> {
+    pub fn endpoint(&self) -> &CutEndpoint<'_, '_> {
         self.endpoint
     }
-pub fn point(&self) -> &crate::source_contact_point::SourcePoint {
+    pub fn point(&self) -> &crate::source_contact_point::SourcePoint {
         &self.point
     }
-pub fn selected_fragments(&self) -> &[crate::source_boundary_fragment::Fragment; 2] {
+    pub fn selected_fragments(&self) -> &[crate::source_boundary_fragment::Fragment; 2] {
         &self.selected
     }
-pub fn neighbor_ranges(&self) -> [[[f64; 2]; 2]; 2] {
+    pub fn neighbor_ranges(&self) -> [[[f64; 2]; 2]; 2] {
         self.neighbor_ranges
     }
 }

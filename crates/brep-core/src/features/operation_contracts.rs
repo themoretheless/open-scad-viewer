@@ -6,8 +6,8 @@
 //! before it is returned. The wrapped algorithms are unchanged; a contract
 //! refusal publishes nothing. Effective tolerances come only from
 //! [`crate::tolerance_hierarchy::BodyTolerance`].
-use crate::tolerance_hierarchy::BodyTolerance;
 use crate::Model;
+use crate::tolerance_hierarchy::BodyTolerance;
 use nurbs_core::{Error, Result};
 use std::collections::BTreeMap;
 
@@ -129,7 +129,10 @@ fn closed_manifold(model: &Model, code: &'static str) -> Result<()> {
         .validate()
         .map_err(|error| fillet_refused(code, format!("input is not valid: {}", error.message)))?;
     if model.bodies.is_empty() || model.shells.iter().any(|shell| !shell.closed) {
-        return Err(fillet_refused(code, "input must be closed solid bodies".into()));
+        return Err(fillet_refused(
+            code,
+            "input must be closed solid bodies".into(),
+        ));
     }
     let uses = edge_uses(model);
     if let Some((edge, dirs)) = (0..model.edges.len())
@@ -262,7 +265,10 @@ pub fn verify_fillet_postconditions(
         ));
     }
     if !bounds_within(output, input, pre.tolerance.body_mm) {
-        return Err(fillet_refused(CODE, "result grew beyond the input bounds".into()));
+        return Err(fillet_refused(
+            CODE,
+            "result grew beyond the input bounds".into(),
+        ));
     }
     let out_tol = output.tolerance_mm;
     let limit = pre.input_tolerance_mm.max(pre.tolerance.body_mm) * TOLERANCE_GROWTH_LIMIT;
@@ -503,10 +509,7 @@ mod tests {
         assert_eq!(cert.capability, "analytic-fillet/1");
         assert_eq!(post.euler_poincare, 0);
         let expected = -10. * (1. - std::f64::consts::FRAC_PI_4);
-        assert!(
-            (post.volume_change_mm3 - expected).abs() < 1e-3,
-            "{post:?}"
-        );
+        assert!((post.volume_change_mm3 - expected).abs() < 1e-3, "{post:?}");
         assert_eq!(post.output_tolerance_mm, out.tolerance_mm);
         let (_, _, two) = contracted_analytic_fillet_chain(&model, &edges[..2], 1.).unwrap();
         assert!((two.volume_change_mm3 - 2. * expected).abs() < 1e-3);
@@ -519,9 +522,15 @@ mod tests {
         let code = |e: &[usize], r: f64| check_fillet_preconditions(&model, e, r).unwrap_err().code;
         assert_eq!(code(&[], 1.), "BREP_FILLET_EDGE_CHAIN_INVALID");
         assert_eq!(code(&[999], 1.), "BREP_FILLET_EDGE_CHAIN_INVALID");
-        assert_eq!(code(&[edges[0], edges[0]], 1.), "BREP_FILLET_EDGE_CHAIN_INVALID");
+        assert_eq!(
+            code(&[edges[0], edges[0]], 1.),
+            "BREP_FILLET_EDGE_CHAIN_INVALID"
+        );
         assert_eq!(code(&edges[..1], 5.), "BREP_FILLET_RADIUS_EXCEEDS_FEATURE");
-        assert_eq!(code(&edges[..1], f64::NAN), "BREP_FILLET_RADIUS_EXCEEDS_FEATURE");
+        assert_eq!(
+            code(&edges[..1], f64::NAN),
+            "BREP_FILLET_RADIUS_EXCEEDS_FEATURE"
+        );
         assert_eq!(code(&edges[..1], 0.), "BREP_FILLET_RADIUS_EXCEEDS_FEATURE");
         // The contract refuses before the author runs.
         let mut ran = false;
@@ -539,13 +548,17 @@ mod tests {
         let mut open = cube();
         open.shells[0].closed = false;
         assert_eq!(
-            check_fillet_preconditions(&open, &[0], 1.).unwrap_err().code,
+            check_fillet_preconditions(&open, &[0], 1.)
+                .unwrap_err()
+                .code,
             "BREP_FILLET_INPUT_NOT_CLOSED"
         );
         let mut flipped = cube();
         flipped.shells[0].faces[0].reversed ^= true;
         assert_eq!(
-            check_fillet_preconditions(&flipped, &[0], 1.).unwrap_err().code,
+            check_fillet_preconditions(&flipped, &[0], 1.)
+                .unwrap_err()
+                .code,
             "BREP_FILLET_INPUT_NOT_CLOSED"
         );
     }
@@ -555,8 +568,8 @@ mod tests {
         let model = cube();
         let edges = vertical_edges(&model);
         // An author that does nothing changes no volume.
-        let error = with_fillet_contract(&model, &edges[..1], 1., |m| Ok((m.clone(), ())))
-            .unwrap_err();
+        let error =
+            with_fillet_contract(&model, &edges[..1], 1., |m| Ok((m.clone(), ()))).unwrap_err();
         assert_eq!(error.code, "BREP_FILLET_POSTCONDITION_FAILED");
         // An author that inflates the tolerance past the growth limit.
         let error = with_fillet_contract(&model, &edges[..1], 1., |m| {
@@ -620,7 +633,9 @@ mod tests {
         fn gap_beyond_tolerance_or_cap_is_refused_up_front() {
             let model = gap_model(20.);
             assert_eq!(
-                contracted_sew(&model, budget(&model, 30.)).unwrap_err().code,
+                contracted_sew(&model, budget(&model, 30.))
+                    .unwrap_err()
+                    .code,
                 "BREP_SEW_GAP_EXCEEDS_TOLERANCE"
             );
             let model = gap_model(2.);
@@ -648,13 +663,17 @@ mod tests {
             let mut run = crate::healing::tolerant_sew::sew_tolerant_certified(&model, b).unwrap();
             run.run.model.tolerance_mm = model.tolerance_mm * 1e3;
             assert_eq!(
-                verify_sewing_postconditions(&pre, &model, &run, &b).unwrap_err().code,
+                verify_sewing_postconditions(&pre, &model, &run, &b)
+                    .unwrap_err()
+                    .code,
                 "BREP_SEW_POSTCONDITION_FAILED"
             );
             let mut run = crate::healing::tolerant_sew::sew_tolerant_certified(&model, b).unwrap();
             run.run.model.vertices[0].point[2] += 1.;
             assert_eq!(
-                verify_sewing_postconditions(&pre, &model, &run, &b).unwrap_err().code,
+                verify_sewing_postconditions(&pre, &model, &run, &b)
+                    .unwrap_err()
+                    .code,
                 "BREP_SEW_POSTCONDITION_FAILED"
             );
         }

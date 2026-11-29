@@ -246,7 +246,10 @@ impl FeatureGraph {
         let edges = self.dependency_edges();
         let mut incoming: HashMap<String, Vec<String>> = HashMap::new();
         for edge in edges {
-            incoming.entry(edge.dependent).or_default().push(edge.provider);
+            incoming
+                .entry(edge.dependent)
+                .or_default()
+                .push(edge.provider);
         }
         let mut suppressed = Vec::new();
         let mut dangling = Vec::new();
@@ -657,10 +660,7 @@ fn ordered_descriptors(graph: &FeatureGraph, selected: &[bool]) -> Vec<FeatureDe
 
 /// Collect transitive parents and children in O(V + E), returning descriptors
 /// in the graph's current user-facing order. The graph is never mutated.
-pub fn dependency_subgraph(
-    graph: &FeatureGraph,
-    feature: &str,
-) -> Result<DependencySubgraph> {
+pub fn dependency_subgraph(graph: &FeatureGraph, feature: &str) -> Result<DependencySubgraph> {
     let reachable = reachability(graph, feature)?;
     Ok(DependencySubgraph {
         feature: graph.descriptor(&graph.order[reachable.selected]),

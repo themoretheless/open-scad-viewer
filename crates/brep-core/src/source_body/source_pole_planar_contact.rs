@@ -34,7 +34,7 @@ pub struct Report<E = SharedEdge> {
     pub reason: &'static str,
 }
 /// This owns only cross-face contacts; shell chart injectivity is a separate gate.
-pub fn certify<E:crate::source_seam_tangency::Carrier>(
+pub fn certify<E: crate::source_seam_tangency::Carrier>(
     shell: &Shell<E>,
     faces: [usize; 2],
     max_work: u64,

@@ -51,9 +51,11 @@ fn filled_source_hole_is_detected_even_with_identical_outer_boundary() {
     ]);
     let result = region(vec![rectangle([0., 4.], [0., 4.], false)]);
     let relation = material::inspect(&source, &result, material::Limits::default()).unwrap();
-    assert!(relation
-        .added()
-        .any(|s| s.source_winding == 0 && s.result_winding == 1));
+    assert!(
+        relation
+            .added()
+            .any(|s| s.source_winding == 0 && s.result_winding == 1)
+    );
     assert!(relation.source_is_subset());
     relation.reverify().unwrap();
 }
@@ -107,7 +109,7 @@ fn curved_top(end: f64, middle: f64) -> nesting::Nesting {
         .map(|c| exact::restrict_binary64(c, c.domain()).unwrap())
         .collect();
     region(vec![
-        wire::sew(pieces, vec![false; 4], ratio("0", "1")).unwrap()
+        wire::sew(pieces, vec![false; 4], ratio("0", "1")).unwrap(),
     ])
 }
 #[test]

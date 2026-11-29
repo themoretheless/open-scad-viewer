@@ -184,11 +184,19 @@ fn inspect_uses(
     law_domain: [f64; 2],
     check: RadiusCheck<'_>,
 ) -> Result<Report> {
-    let RadiusCheck { law, sides, tolerance_mm, max_cells, max_exact } = check;
+    let RadiusCheck {
+        law,
+        sides,
+        tolerance_mm,
+        max_cells,
+        max_exact,
+    } = check;
     for s in supports {
         s.validate()?;
     }
-    for skin in skins { skin.validate()?; }
+    for skin in skins {
+        skin.validate()?;
+    }
     for c in contacts {
         c.curve.validate()?;
         c.support_pcurve.validate()?;
@@ -224,9 +232,12 @@ fn inspect_uses(
             return Ok(out);
         }
     };
-    if skins.iter().any(|skin| skin.control_points.len()
-        .checked_mul(skin.control_points[0].len()).is_none_or(|n| n > 4096))
-    {
+    if skins.iter().any(|skin| {
+        skin.control_points
+            .len()
+            .checked_mul(skin.control_points[0].len())
+            .is_none_or(|n| n > 4096)
+    }) {
         out.reason = "skin-control-budget";
         return Ok(out);
     }
@@ -720,17 +731,34 @@ mod tests {
 /// construction/contact-radius reports do not authorize this result. The face
 /// must have one shell owner; closure/contact/G2 remain separate qualifications.
 pub fn inspect_saved_skin(
-    model:&crate::Model,
-    skin_face:usize,
-    center:[[f64;4];3],
-    radius:[f64;4],
-    tolerance_mm:f64,
-    max_coefficients:usize,
-)->Result<nurbs_core::skin_radius::Report>{
+    model: &crate::Model,
+    skin_face: usize,
+    center: [[f64; 4]; 3],
+    radius: [f64; 4],
+    tolerance_mm: f64,
+    max_coefficients: usize,
+) -> Result<nurbs_core::skin_radius::Report> {
     model.validate()?;
-    if skin_face>=model.faces.len() || tolerance_mm>model.tolerance_mm
-        || model.shells.iter().flat_map(|s|&s.faces).filter(|f|f.face==skin_face).count()!=1 {
-        return Err(Error::new("BREP_SAVED_SKIN_RADIUS_INPUT","Need one saved skin owner and unchanged model tolerance"));
+    if skin_face >= model.faces.len()
+        || tolerance_mm > model.tolerance_mm
+        || model
+            .shells
+            .iter()
+            .flat_map(|s| &s.faces)
+            .filter(|f| f.face == skin_face)
+            .count()
+            != 1
+    {
+        return Err(Error::new(
+            "BREP_SAVED_SKIN_RADIUS_INPUT",
+            "Need one saved skin owner and unchanged model tolerance",
+        ));
     }
-    nurbs_core::skin_radius::inspect_affine_field(&model.faces[skin_face].surface,center,radius,tolerance_mm,max_coefficients)
+    nurbs_core::skin_radius::inspect_affine_field(
+        &model.faces[skin_face].surface,
+        center,
+        radius,
+        tolerance_mm,
+        max_coefficients,
+    )
 }

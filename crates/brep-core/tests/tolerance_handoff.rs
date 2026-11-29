@@ -21,7 +21,8 @@ fn gap_model() -> Model {
 #[test]
 fn faceted_fillet_publishes_measured_audited_handoff() {
     let model = cuboid([0.; 3], [10.; 3]).unwrap();
-    let (result, handoff) = brep_core::operations::fillet_edges_certified(&model, &[0], 1., 8).unwrap();
+    let (result, handoff) =
+        brep_core::operations::fillet_edges_certified(&model, &[0], 1., 8).unwrap();
     assert!(handoff.design_approximation_mm > 0.);
     assert!(result.tolerance_mm >= model.tolerance_mm);
     assert!(result.tolerance_mm >= handoff.measured_output_mm);
@@ -35,7 +36,8 @@ fn arc_deviation(radius: f64, alpha: f64, segments: usize) -> f64 {
 #[test]
 fn coarse_faceted_fillet_reports_deviation_without_inflating_tolerance() {
     let model = cuboid([0.; 3], [10.; 3]).unwrap();
-    let (result, handoff) = brep_core::operations::fillet_edges_certified(&model, &[0], 1., 4).unwrap();
+    let (result, handoff) =
+        brep_core::operations::fillet_edges_certified(&model, &[0], 1., 4).unwrap();
     let expected = arc_deviation(1., std::f64::consts::FRAC_PI_2, 4);
     // The faceting deviation exceeds the 1e-2 mm tolerance ceiling...
     assert!(expected > 1e-2);
@@ -54,8 +56,14 @@ fn finer_faceted_fillets_keep_input_tolerance() {
     for segments in [6, 8, 16, 32] {
         let (result, handoff) =
             brep_core::operations::fillet_edges_certified(&model, &[0], 1., segments).unwrap();
-        assert_eq!(result.tolerance_mm, model.tolerance_mm, "segments={segments}");
-        assert!(handoff.design_approximation_mm >= arc_deviation(1., std::f64::consts::FRAC_PI_2, segments));
+        assert_eq!(
+            result.tolerance_mm, model.tolerance_mm,
+            "segments={segments}"
+        );
+        assert!(
+            handoff.design_approximation_mm
+                >= arc_deviation(1., std::f64::consts::FRAC_PI_2, segments)
+        );
         result.validate().unwrap();
     }
 }

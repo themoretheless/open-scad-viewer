@@ -103,7 +103,7 @@ fn refused_build_has_no_contour_bindings() {
         build_exact_periodic_trim_sheet_with_bindings(&support(), &[&outer], 1e-8, 1).unwrap();
     assert!(report.sheet.refusal.is_some());
     assert!(report.sheet.model.is_none());
-    assert!(report.contour_bindings.as_slice().is_empty());
+    assert!(report.contour_bindings.is_empty());
 }
 
 #[test]

@@ -74,54 +74,99 @@ fn transition_radius_law_contacts_and_collapsed_end() {
 
 #[test]
 fn polar_projection_certifies_constant_torus_chart_from_original_controls() {
-    for (outer,height,radius,start,sweep) in [(20.,6.,1.25,0.,std::f64::consts::FRAC_PI_2),(8.,4.,0.5,5.9,0.31),(12.,8.,3.,-1.2,0.7)] {
+    for (outer, height, radius, start, sweep) in [
+        (20., 6., 1.25, 0., std::f64::consts::FRAC_PI_2),
+        (8., 4., 0.5, 5.9, 0.31),
+        (12., 8., 3., -1.2, 0.7),
+    ] {
         for direction in [-1., 1.] {
-            let span = plane_cylinder_rim(outer,height,radius,start,direction*sweep).unwrap().remove(0);
-            let (sin,cos) = (start+direction*sweep*0.5).sin_cos();
-            let basis = [[cos,sin,0.,0.],[-sin,cos,0.,0.],[0.,0.,1.,0.]];
-            let proof = nurbs_core::surface_injectivity::certify_polar_projection(&span.surface,basis,16,256).unwrap();
-            assert!(proof.is_some(), "polar contraction: {outer}, {radius}, {start}, {direction}: {proof:?}");
-            assert!(nurbs_core::surface_injectivity::certify_polar_projection(&span.surface,basis,16,255).unwrap().is_none());
+            let span = plane_cylinder_rim(outer, height, radius, start, direction * sweep)
+                .unwrap()
+                .remove(0);
+            let (sin, cos) = (start + direction * sweep * 0.5).sin_cos();
+            let basis = [[cos, sin, 0., 0.], [-sin, cos, 0., 0.], [0., 0., 1., 0.]];
+            let proof = nurbs_core::surface_injectivity::certify_polar_projection(
+                &span.surface,
+                basis,
+                16,
+                256,
+            )
+            .unwrap();
+            assert!(
+                proof.is_some(),
+                "polar contraction: {outer}, {radius}, {start}, {direction}: {proof:?}"
+            );
+            assert!(
+                nurbs_core::surface_injectivity::certify_polar_projection(
+                    &span.surface,
+                    basis,
+                    16,
+                    255
+                )
+                .unwrap()
+                .is_none()
+            );
             let mut folded = span.surface.clone();
             folded.control_points[2] = folded.control_points[0].clone();
             folded.weights[2] = folded.weights[0].clone();
-            assert!(nurbs_core::surface_injectivity::certify_polar_projection(&folded,basis,16,256).unwrap().is_none());
-            let automatic = nurbs_core::surface_injectivity::certify(&span.surface,1000).unwrap();
+            assert!(
+                nurbs_core::surface_injectivity::certify_polar_projection(&folded, basis, 16, 256)
+                    .unwrap()
+                    .is_none()
+            );
+            let automatic = nurbs_core::surface_injectivity::certify(&span.surface, 1000).unwrap();
             assert!(automatic.proven, "automatic polar candidate: {automatic:?}");
             assert!(automatic.polar_projection.is_some());
-            assert_eq!(automatic.reason,"global-polar-projection-contraction");
+            assert_eq!(automatic.reason, "global-polar-projection-contraction");
         }
     }
 }
 
 #[test]
 fn partial_transition_poles_pass_weighted_quotient_proof_without_claiming_g1() {
-    for radius in [1.25,2.5] { for direction in [-1.,1.] {
-        let model=partial_annular_quarter(20.,5.,6.,radius,direction,1e-7).unwrap();
-        for (face,end,projection) in [(0,0,[[0.,direction,0.],[1.,0.,-1.]]),(10,1,[[1.,0.,0.],[0.,direction,-1.]])] {
-            let s=&model.faces[face].surface;
-            let proof=nurbs_core::surface_quotient_injectivity::certify(s,end,projection,16,256).unwrap();
-            assert!(proof.proven,"face {face}, direction {direction}: {proof:?}");
-            let source_proof=nurbs_core::surface_quotient_injectivity::certify_source_frame(s,end,16,256).unwrap();
-            assert!(source_proof.proven,"source frame: {source_proof:?}");
-            assert!(!nurbs_core::surface_injectivity::certify(s,1000).unwrap().proven);
-            if radius==2.5 {
-                let [a,b,e,c]=proof.weighted_bounds.unwrap();assert!(a*b<c*e);
-                assert_eq!(proof.reason,"global-localized-weighted-quotient-dominance");
-                assert!(proof.band_margins_lower.unwrap().iter().all(|m|*m>0.));
+    for radius in [1.25, 2.5] {
+        for direction in [-1., 1.] {
+            let model = partial_annular_quarter(20., 5., 6., radius, direction, 1e-7).unwrap();
+            for (face, end, projection) in [
+                (0, 0, [[0., direction, 0.], [1., 0., -1.]]),
+                (10, 1, [[1., 0., 0.], [0., direction, -1.]]),
+            ] {
+                let s = &model.faces[face].surface;
+                let proof =
+                    nurbs_core::surface_quotient_injectivity::certify(s, end, projection, 16, 256)
+                        .unwrap();
+                assert!(
+                    proof.proven,
+                    "face {face}, direction {direction}: {proof:?}"
+                );
+                let source_proof =
+                    nurbs_core::surface_quotient_injectivity::certify_source_frame(s, end, 16, 256)
+                        .unwrap();
+                assert!(source_proof.proven, "source frame: {source_proof:?}");
+                assert!(
+                    !nurbs_core::surface_injectivity::certify(s, 1000)
+                        .unwrap()
+                        .proven
+                );
+                if radius == 2.5 {
+                    let [a, b, e, c] = proof.weighted_bounds.unwrap();
+                    assert!(a * b < c * e);
+                    assert_eq!(proof.reason, "global-localized-weighted-quotient-dominance");
+                    assert!(proof.band_margins_lower.unwrap().iter().all(|m| *m > 0.));
+                }
             }
         }
-    }}
+    }
 }
 #[test]
 fn zero_radius_neighbor_controls_do_not_acquire_transverse_roundoff() {
-    for (r0,r1,row) in [(0.,1.25,1),(1.25,0.,4)] {
-        for (start,sweep) in [(0.,0.3),(5.9,-0.7),(0.3,1.2)] {
-            let span=plane_cylinder_transition(20.,6.,r0,r1,start,sweep).unwrap();
-            let controls=&span.surface.control_points[row];
-            assert!(controls.iter().all(|p|*p==controls[0]));
-            assert_eq!(controls[0][2],6.);
-            assert_eq!(controls[0],span.centers.control_points[row]);
+    for (r0, r1, row) in [(0., 1.25, 1), (1.25, 0., 4)] {
+        for (start, sweep) in [(0., 0.3), (5.9, -0.7), (0.3, 1.2)] {
+            let span = plane_cylinder_transition(20., 6., r0, r1, start, sweep).unwrap();
+            let controls = &span.surface.control_points[row];
+            assert!(controls.iter().all(|p| *p == controls[0]));
+            assert_eq!(controls[0][2], 6.);
+            assert_eq!(controls[0], span.centers.control_points[row]);
         }
     }
 }
@@ -134,7 +179,11 @@ fn collapsed_transition_tip_has_distinct_normal_limits_not_a_regular_g1_point() 
         for (r0, r1, pole_u) in [(0., 1.25, 0.), (1.25, 0., 1.)] {
             let span = plane_cylinder_transition(20., 6., r0, r1, 0.3, direction * 0.7).unwrap();
             for distance in [0.1, 0.01, 0.001] {
-                let u = if pole_u == 0. { distance } else { 1. - distance };
+                let u = if pole_u == 0. {
+                    distance
+                } else {
+                    1. - distance
+                };
                 let plane = span.surface.evaluate(u, 0.).unwrap();
                 let cylinder = span.surface.evaluate(u, 1.).unwrap();
                 let np = plane.unit_normal().unwrap();
@@ -144,7 +193,13 @@ fn collapsed_transition_tip_has_distinct_normal_limits_not_a_regular_g1_point() 
                 assert!((np[2].abs() - 1.).abs() < 1e-7);
                 assert!(nc[2].abs() < 1e-7);
             }
-            assert!(span.surface.evaluate(pole_u, 0.5).unwrap().unit_normal().is_none());
+            assert!(
+                span.surface
+                    .evaluate(pole_u, 0.5)
+                    .unwrap()
+                    .unit_normal()
+                    .is_none()
+            );
         }
     }
 }
@@ -346,12 +401,8 @@ fn transition_boundaries_certify_poles_and_form_an_oriented_loop() {
         bad.control_points[row][1][0] += 1e-8;
         let boundary = &boundaries[pole_index];
         assert!(
-            crate::validate_pole_boundary(
-                &bad,
-                &boundary.pcurve,
-                boundary.collapsed_pole.unwrap()
-            )
-            .is_err()
+            crate::validate_pole_boundary(&bad, &boundary.pcurve, boundary.collapsed_pole.unwrap())
+                .is_err()
         );
     }
 }
@@ -445,45 +496,102 @@ fn cylinder_trim_uses_contact_rail_as_natural_ruled_boundary() {
 
 #[test]
 fn plane_chart_contains_quarter_arc_controls_beyond_nominal_radius() {
-    let outer=arc(20.,6.,std::f64::consts::PI,std::f64::consts::FRAC_PI_2);
-    let sheet=trimmed_plane(&outer,&outer,20.,6.,[0.;4],5.,1e-7).unwrap();let face=&sheet.faces[0];
+    let outer = arc(20., 6., std::f64::consts::PI, std::f64::consts::FRAC_PI_2);
+    let sheet = trimmed_plane(&outer, &outer, 20., 6., [0.; 4], 5., 1e-7).unwrap();
+    let face = &sheet.faces[0];
     for use_ in &sheet.loops[face.outer].coedges {
-        let r=nurbs_core::curve_surface_agreement::verify_exact(&sheet.edges[use_.edge].curve,&use_.pcurve,&face.surface,use_.reversed,10000).unwrap().unwrap();
-        assert_eq!(r.outcome,cad_predicates::BezierIdentity::Equal,"edge {}: {r:?}",use_.edge);
+        let r = nurbs_core::curve_surface_agreement::verify_exact(
+            &sheet.edges[use_.edge].curve,
+            &use_.pcurve,
+            &face.surface,
+            use_.reversed,
+            10000,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            r.outcome,
+            cad_predicates::BezierIdentity::Equal,
+            "edge {}: {r:?}",
+            use_.edge
+        );
     }
 }
 #[test]
 fn constant_rim_contact_rails_equal_surface_boundary_controls() {
-    for direction in [-1.,1.] {for radius in [0.25,1.25,2.5] {
-        let span=plane_cylinder_rim(20.,6.,radius,0.3,direction*0.7).unwrap().remove(0);
-        for (v,curve) in [(0.,&span.plane_contact),(1.,&span.cylinder_contact)] {
-            let p=nurbs_core::curve::Curve::from_polyline(vec![vec![0.,v],vec![1.,v]]).unwrap();
-            let r=nurbs_core::curve_surface_agreement::verify_exact(curve,&p,&span.surface,false,10000).unwrap().unwrap();
-            assert_eq!(r.outcome,cad_predicates::BezierIdentity::Equal,"radius {radius} v={v}: {r:?}");
+    for direction in [-1., 1.] {
+        for radius in [0.25, 1.25, 2.5] {
+            let span = plane_cylinder_rim(20., 6., radius, 0.3, direction * 0.7)
+                .unwrap()
+                .remove(0);
+            for (v, curve) in [(0., &span.plane_contact), (1., &span.cylinder_contact)] {
+                let p = nurbs_core::curve::Curve::from_polyline(vec![vec![0., v], vec![1., v]])
+                    .unwrap();
+                let r = nurbs_core::curve_surface_agreement::verify_exact(
+                    curve,
+                    &p,
+                    &span.surface,
+                    false,
+                    10000,
+                )
+                .unwrap()
+                .unwrap();
+                assert_eq!(
+                    r.outcome,
+                    cad_predicates::BezierIdentity::Equal,
+                    "radius {radius} v={v}: {r:?}"
+                );
+            }
         }
-    }}
+    }
 }
 #[test]
 fn cylinder_vertical_rails_lift_exactly_in_height_coordinates() {
-    for direction in [-1.,1.] {
-        let span=plane_cylinder_transition(20.,6.,0.,1.25,0.,direction*0.7).unwrap();
-        let sheet=span.trimmed_cylinder_sheet(1e-7).unwrap();let face=&sheet.faces[0];
-        for i in [1,3] {
-            let use_=&sheet.loops[face.outer].coedges[i];
-            let r=nurbs_core::curve_surface_agreement::verify_exact(&sheet.edges[use_.edge].curve,&use_.pcurve,&face.surface,use_.reversed,1_000_000).unwrap().unwrap();
-            assert_eq!(r.outcome,cad_predicates::BezierIdentity::Equal,"vertical rail {i}: {r:?}");
+    for direction in [-1., 1.] {
+        let span = plane_cylinder_transition(20., 6., 0., 1.25, 0., direction * 0.7).unwrap();
+        let sheet = span.trimmed_cylinder_sheet(1e-7).unwrap();
+        let face = &sheet.faces[0];
+        for i in [1, 3] {
+            let use_ = &sheet.loops[face.outer].coedges[i];
+            let r = nurbs_core::curve_surface_agreement::verify_exact(
+                &sheet.edges[use_.edge].curve,
+                &use_.pcurve,
+                &face.surface,
+                use_.reversed,
+                1_000_000,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(
+                r.outcome,
+                cad_predicates::BezierIdentity::Equal,
+                "vertical rail {i}: {r:?}"
+            );
         }
     }
 }
 #[test]
 fn plane_trim_lifts_authored_boundaries_exactly_without_uv_roundtrip() {
-    for direction in [-1.,1.] {
-        let span=plane_cylinder_transition(20.,6.,0.,1.25,0.,direction*0.7).unwrap();
-        let sheet=span.trimmed_plane_sheet(5.,1e-7).unwrap();
-        let face=&sheet.faces[0];
+    for direction in [-1., 1.] {
+        let span = plane_cylinder_transition(20., 6., 0., 1.25, 0., direction * 0.7).unwrap();
+        let sheet = span.trimmed_plane_sheet(5., 1e-7).unwrap();
+        let face = &sheet.faces[0];
         for use_ in &sheet.loops[face.outer].coedges {
-            let result=nurbs_core::curve_surface_agreement::verify_exact(&sheet.edges[use_.edge].curve,&use_.pcurve,&face.surface,use_.reversed,1_000_000).unwrap().unwrap();
-            assert_eq!(result.outcome,cad_predicates::BezierIdentity::Equal,"edge {}: {result:?}",use_.edge);
+            let result = nurbs_core::curve_surface_agreement::verify_exact(
+                &sheet.edges[use_.edge].curve,
+                &use_.pcurve,
+                &face.surface,
+                use_.reversed,
+                1_000_000,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(
+                result.outcome,
+                cad_predicates::BezierIdentity::Equal,
+                "edge {}: {result:?}",
+                use_.edge
+            );
         }
     }
 }
@@ -491,8 +599,7 @@ fn plane_trim_lifts_authored_boundaries_exactly_without_uv_roundtrip() {
 fn plane_trim_maps_all_boundaries_and_rejects_contact_overlap() {
     for direction in [-1., 1.] {
         for (r0, r1) in [(0., 1.25), (1.25, 0.), (0.5, 1.25)] {
-            let span =
-                plane_cylinder_transition(20., 6., r0, r1, 5.9, direction * 0.7).unwrap();
+            let span = plane_cylinder_transition(20., 6., r0, r1, 5.9, direction * 0.7).unwrap();
             let sheet = span.trimmed_plane_sheet(5., 1e-7).unwrap();
             assert_eq!(sheet.validate().unwrap().boundary_edge_count, 4);
             for coedge in &sheet.loops[0].coedges {
@@ -514,8 +621,7 @@ fn plane_trim_maps_all_boundaries_and_rejects_contact_overlap() {
 fn neighbor_regions_share_plane_and_cylinder_contact_edges() {
     for direction in [-1., 1.] {
         for (r0, r1) in [(0., 1.25), (1.25, 0.), (0.5, 1.25)] {
-            let span =
-                plane_cylinder_transition(20., 6., r0, r1, 5.9, direction * 0.7).unwrap();
+            let span = plane_cylinder_transition(20., 6., r0, r1, 5.9, direction * 0.7).unwrap();
             let region = span.trimmed_support_region(5., 1e-7).unwrap();
             let report = region.validate().unwrap();
             assert_eq!(report.face_count, 3);
@@ -599,8 +705,7 @@ fn retained_strip_shares_all_internal_seams_and_keeps_only_outer_boundary() {
 fn annular_sector_has_complete_walls_and_only_two_angular_cuts() {
     for direction in [-1., 1.] {
         for (r0, r1) in [(0., 1.25), (1.25, 0.), (0.5, 1.25)] {
-            let span =
-                plane_cylinder_transition(20., 6., r0, r1, 5.9, direction * 0.7).unwrap();
+            let span = plane_cylinder_transition(20., 6., r0, r1, 5.9, direction * 0.7).unwrap();
             let sector = span.annular_side_sector(5., 1e-7).unwrap();
             let report = sector.validate().unwrap();
             assert_eq!(report.face_count, 5);
@@ -703,15 +808,23 @@ fn unequal_radius_annular_transitions_close_with_exact_shared_seams() {
     for radii in [[0.5, 1.25], [1.25, 0.5], [1., 1.]] {
         for sign in [-1., 1.] {
             let model = partial_annular_variable_arc(
-                20., 5., 6., radii, [sign * 0.3, sign * 0.7, sign * 0.4], 1e-7,
-            ).unwrap();
+                20.,
+                5.,
+                6.,
+                radii,
+                [sign * 0.3, sign * 0.7, sign * 0.4],
+                1e-7,
+            )
+            .unwrap();
             let report = model.validate().unwrap();
             assert_eq!(report.body_count, 1);
             assert_eq!(report.boundary_edge_count, 0);
             assert_eq!(model.edges.iter().filter(|e| e.degenerate).count(), 2);
             // Every non-pole edge has exactly two oppositely oriented uses.
             for (edge_index, edge) in model.edges.iter().enumerate() {
-                if edge.degenerate { continue; }
+                if edge.degenerate {
+                    continue;
+                }
                 let mut uses = Vec::new();
                 for face_use in &model.shells[0].faces {
                     let face = &model.faces[face_use.face];
@@ -733,11 +846,18 @@ fn variable_annular_transition_refuses_invalid_radii_and_spans() {
     for radii in [[0., 1.], [-1., 1.], [f64::NAN, 1.], [1., 6.], [1., 16.]] {
         assert!(partial_annular_variable_arc(20., 5., 6., radii, [0.3, 0.7, 0.4], 1e-7).is_err());
     }
-    for sweeps in [[0., 0.7, 0.4], [0.3, -0.7, 0.4], [0.3, f64::NAN, 0.4], [0.3, 2., 0.4]] {
+    for sweeps in [
+        [0., 0.7, 0.4],
+        [0.3, -0.7, 0.4],
+        [0.3, f64::NAN, 0.4],
+        [0.3, 2., 0.4],
+    ] {
         assert!(partial_annular_variable_arc(20., 5., 6., [0.5, 1.25], sweeps, 1e-7).is_err());
     }
     // A fitting blend must also retain strictly positive inner wall clearance.
-    assert!(partial_annular_variable_arc(20., 19., 6., [0.5, 1.25], [0.3, 0.7, 0.4], 1e-7).is_err());
+    assert!(
+        partial_annular_variable_arc(20., 19., 6., [0.5, 1.25], [0.3, 0.7, 0.4], 1e-7).is_err()
+    );
 }
 
 #[test]
@@ -824,12 +944,8 @@ fn source_preview_admits_only_four_outer_rim_arcs_and_preserves_source() {
     assert_eq!(admitted, 4);
     assert_eq!(original, format!("{source:?}"));
     assert!(
-        crate::analytic_features::build_partial_annular_preview(
-            &source,
-            source.edges.len(),
-            1.25
-        )
-        .is_err()
+        crate::analytic_features::build_partial_annular_preview(&source, source.edges.len(), 1.25)
+            .is_err()
     );
 }
 

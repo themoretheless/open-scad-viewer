@@ -7,8 +7,17 @@ pub fn assemble_projective_fraction_impl(
     discovery: Option<[usize; 2]>,
     work: AssemblyWork,
 ) -> Result<Report<crate::source_projective_edge::Edge>> {
-    let ProjectiveInputs { pairs, planes, maps, candidates, poles } = inputs;
-    let AssemblyWork { max_work, max_driver_cells } = work;
+    let ProjectiveInputs {
+        pairs,
+        planes,
+        maps,
+        candidates,
+        poles,
+    } = inputs;
+    let AssemblyWork {
+        max_work,
+        max_driver_cells,
+    } = work;
     let mut fractions = BTreeMap::new();
     for proposal in fraction_candidates {
         if proposal.pair >= pairs.len()
@@ -55,8 +64,17 @@ pub fn assemble_projective_fraction_impl(
         .collect();
     assemble_core(
         faces,
-        AffineInputs { pairs, planes, maps: &affine, candidates, poles },
-        AssemblyWork { max_work, max_driver_cells },
+        AffineInputs {
+            pairs,
+            planes,
+            maps: &affine,
+            candidates,
+            poles,
+        },
+        AssemblyWork {
+            max_work,
+            max_driver_cells,
+        },
         |input, work, driver| {
             let full = std::array::from_fn(|side| {
                 if input.pair.world_reversed[side] ^ input.sources[side].reversed() {
@@ -81,10 +99,7 @@ pub fn assemble_projective_fraction_impl(
             };
             let r = if let Some(fractions) = fractions.get(&input.index) {
                 crate::source_projective_edge::qualify_with_fraction_candidates(
-                    edge,
-                    candidates,
-                    *fractions,
-                    budget,
+                    edge, candidates, *fractions, budget,
                 )?
             } else if let Some([denominator, count]) = discovery {
                 let discovery = crate::source_projective_edge::FractionDiscovery {

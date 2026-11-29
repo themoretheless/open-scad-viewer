@@ -52,10 +52,18 @@ use caps::*;
 /// unproven and are reported by the model's separate solid audit.
 /// Rebuilding creates independent naming provenance. Match every retained
 /// geometric/topological value; source mutation is checked by the proof owner.
-pub fn section_loft_source_matches(source:&Model,sections:&[Vec<Vec<Curve>>],closed:bool)->Result<bool> {
+pub fn section_loft_source_matches(
+    source: &Model,
+    sections: &[Vec<Vec<Curve>>],
+    closed: bool,
+) -> Result<bool> {
     source.validate()?;
-    let rebuilt=if closed {periodic_section_loft(sections)?} else {rational_section_loft(sections)?};
-    Ok(source.0==rebuilt.0)
+    let rebuilt = if closed {
+        periodic_section_loft(sections)?
+    } else {
+        rational_section_loft(sections)?
+    };
+    Ok(source.0 == rebuilt.0)
 }
 pub fn rational_section_loft(sections: &[Vec<Vec<Curve>>]) -> Result<Model> {
     section_loft(sections, None, None, false)
@@ -86,10 +94,16 @@ pub fn capped_loft_surfaces(
 /// Owned longitudinal edges are extracted from the actual supplied surfaces.
 /// Material/embedding and approximation certificates remain separate audits.
 pub fn section_loft_surfaces(
-    sections:&[Vec<Vec<Curve>>],sides:&[Vec<Surface>],periodic:bool,
-)->Result<Model>{
-    if periodic && sections.len()<4 {return Err(err("Periodic loft needs at least four sections including repeated seam"));}
-    section_loft(sections,None,Some(sides),periodic)
+    sections: &[Vec<Vec<Curve>>],
+    sides: &[Vec<Surface>],
+    periodic: bool,
+) -> Result<Model> {
+    if periodic && sections.len() < 4 {
+        return Err(err(
+            "Periodic loft needs at least four sections including repeated seam",
+        ));
+    }
+    section_loft(sections, None, Some(sides), periodic)
 }
 
 /// Uncapped periodic topology: final section must be an exact repeat of the
@@ -109,12 +123,21 @@ pub fn periodic_section_loft(sections: &[Vec<Vec<Curve>>]) -> Result<Model> {
 /// proposal only; this operation supplies no Solid/embedding certificate.
 pub(crate) fn periodic_material_section_loft(sections: &[Vec<Vec<Curve>>]) -> Result<Model> {
     if sections.len() < 4 {
-        return Err(err("Periodic material loft needs a repeated seam and four sections"));
+        return Err(err(
+            "Periodic material loft needs a repeated seam and four sections",
+        ));
     }
     section_loft_impl(sections, None, None, true, true)
 }
-pub(crate) fn periodic_material_loft_surfaces(sections: &[Vec<Vec<Curve>>], sides: &[Vec<Surface>]) -> Result<Model> {
-    if sections.len() < 4 { return Err(err("Periodic material loft needs a repeated seam and four sections")); }
+pub(crate) fn periodic_material_loft_surfaces(
+    sections: &[Vec<Vec<Curve>>],
+    sides: &[Vec<Surface>],
+) -> Result<Model> {
+    if sections.len() < 4 {
+        return Err(err(
+            "Periodic material loft needs a repeated seam and four sections",
+        ));
+    }
     section_loft_impl(sections, None, Some(sides), true, true)
 }
 fn section_loft(
@@ -151,9 +174,9 @@ fn section_loft_impl(
             for curve in ring {
                 curve.validate()?;
                 if curve
-                        .control_points
-                        .iter()
-                        .any(|p| p.len() != 3 || p.iter().any(|x| x.abs() > 1e6))
+                    .control_points
+                    .iter()
+                    .any(|p| p.len() != 3 || p.iter().any(|x| x.abs() > 1e6))
                 {
                     return Err(err("Need bounded 3D section curves"));
                 }
@@ -205,7 +228,7 @@ fn section_loft_impl(
             || sides
                 .iter()
                 .zip(&prepared[0])
-                .any(|(s, r)| s.len() != r.len() * (prepared.len()-1))
+                .any(|(s, r)| s.len() != r.len() * (prepared.len() - 1))
         {
             return Err(err(
                 "Capped loft side patches must match endpoint Bezier spans",
@@ -226,28 +249,48 @@ fn section_loft_impl(
         // A control-polygon area vector only PROPOSES orientation. It need not
         // be a cap normal or certify the nonplanar material region. The caller
         // must independently verify every retained shell orientation.
-        let points = prepared[0][0].iter().flat_map(|c| &c.control_points)
-            .map(|p| [p[0], p[1], p[2]]).collect::<Vec<_>>();
+        let points = prepared[0][0]
+            .iter()
+            .flat_map(|c| &c.control_points)
+            .map(|p| [p[0], p[1], p[2]])
+            .collect::<Vec<_>>();
         let origin = points[0];
         let mut area = [0.; 3];
         for i in 0..points.len() {
-            let c = cross(minus(points[i], origin), minus(points[(i + 1) % points.len()], origin));
-            for k in 0..3 { area[k] += c[k]; }
+            let c = cross(
+                minus(points[i], origin),
+                minus(points[(i + 1) % points.len()], origin),
+            );
+            for k in 0..3 {
+                area[k] += c[k];
+            }
         }
-        let travel = minus(point(&prepared[1][0][0], true), point(&prepared[0][0][0], true));
+        let travel = minus(
+            point(&prepared[1][0][0], true),
+            point(&prepared[0][0][0], true),
+        );
         let proposed = dot(travel, area);
         (Vec::new(), if proposed < 0. { -1. } else { 1. })
     } else {
         let lower = cap(&prepared[0])?;
-        let upper = if periodic { None } else { Some(cap(prepared.last().unwrap())?) };
-        let travel = minus(point(&prepared[1][0][0], true), point(&prepared[0][0][0], true));
+        let upper = if periodic {
+            None
+        } else {
+            Some(cap(prepared.last().unwrap())?)
+        };
+        let travel = minus(
+            point(&prepared[1][0][0], true),
+            point(&prepared[0][0][0], true),
+        );
         let direction = dot(travel, lower.normal);
         if !direction.is_finite() || direction.abs() <= 1e-10 {
             return Err(err("Initial loft ruling must cross the cap plane"));
         }
         let caps = if let Some(upper) = upper {
             vec![(0, lower), (prepared.len() - 1, upper)]
-        } else { Vec::new() };
+        } else {
+            Vec::new()
+        };
         (caps, direction)
     };
 
@@ -385,7 +428,15 @@ pub fn progressive_profile_body(
     options: nurbs_core::progressive_sweep::Options,
 ) -> Result<(Model, nurbs_core::progressive_sweep::MultiApproximation)> {
     progressive_body_laws(
-        ProgressiveLaws { loops, path, scale, twist, affine: None, frames: None, guidance: None },
+        ProgressiveLaws {
+            loops,
+            path,
+            scale,
+            twist,
+            affine: None,
+            frames: None,
+            guidance: None,
+        },
         options,
     )
 }
@@ -400,7 +451,15 @@ pub fn progressive_affine_profile_body(
     options: nurbs_core::progressive_sweep::Options,
 ) -> Result<(Model, nurbs_core::progressive_sweep::MultiApproximation)> {
     progressive_body_laws(
-        ProgressiveLaws { loops, path, scale, twist, affine: Some((axis_scale, center)), frames: None, guidance: None },
+        ProgressiveLaws {
+            loops,
+            path,
+            scale,
+            twist,
+            affine: Some((axis_scale, center)),
+            frames: None,
+            guidance: None,
+        },
         options,
     )
 }
@@ -413,11 +472,26 @@ pub fn progressive_authored_profile_body(
     laws: nurbs_core::progressive_sweep::AuthoredSweepLaws<'_>,
     mut options: nurbs_core::progressive_sweep::Options,
 ) -> Result<(Model, nurbs_core::progressive_sweep::MultiApproximation)> {
-    let nurbs_core::progressive_sweep::AuthoredSweepLaws { path, scale, twist, longitudinal, transverse, axis_scale, center } =
-        laws;
+    let nurbs_core::progressive_sweep::AuthoredSweepLaws {
+        path,
+        scale,
+        twist,
+        longitudinal,
+        transverse,
+        axis_scale,
+        center,
+    } = laws;
     options.orientation = nurbs_core::progressive_sweep::Orientation::Fixed;
     progressive_body_laws(
-        ProgressiveLaws { loops, path, scale, twist, affine: Some((axis_scale, center)), frames: Some((longitudinal, transverse)), guidance: None },
+        ProgressiveLaws {
+            loops,
+            path,
+            scale,
+            twist,
+            affine: Some((axis_scale, center)),
+            frames: Some((longitudinal, transverse)),
+            guidance: None,
+        },
         options,
     )
 }
@@ -430,9 +504,24 @@ pub fn progressive_guided_profile_body(
     anchor: Option<(usize, f64)>,
     options: nurbs_core::progressive_sweep::Options,
 ) -> Result<(Model, nurbs_core::progressive_sweep::MultiApproximation)> {
-    let nurbs_core::progressive_sweep::ContactSweepLaws { path, scale, twist, guide, axis_scale, center } = laws;
+    let nurbs_core::progressive_sweep::ContactSweepLaws {
+        path,
+        scale,
+        twist,
+        guide,
+        axis_scale,
+        center,
+    } = laws;
     progressive_body_laws(
-        ProgressiveLaws { loops, path, scale, twist, affine: Some((axis_scale, center)), frames: None, guidance: Some((guide, anchor)) },
+        ProgressiveLaws {
+            loops,
+            path,
+            scale,
+            twist,
+            affine: Some((axis_scale, center)),
+            frames: None,
+            guidance: Some((guide, anchor)),
+        },
         options,
     )
 }
@@ -441,38 +530,38 @@ fn progressive_body_laws(
     laws: ProgressiveLaws<'_>,
     options: nurbs_core::progressive_sweep::Options,
 ) -> Result<(Model, nurbs_core::progressive_sweep::MultiApproximation)> {
-    let result=progressive_profile_body_with_evidence(laws,options)?;
-    Ok((result.model,result.approximation))
+    let result = progressive_profile_body_with_evidence(laws, options)?;
+    Ok((result.model, result.approximation))
 }
 
 /// Evidence belongs to the model and endpoints produced in this construction.
 /// Cap material identity remains separate from original-domain and boundary E.
-#[derive(Clone,Copy)]
+#[derive(Clone, Copy)]
 pub struct EndpointCapCorrection {
-    pub quantum:f64,
-    pub tolerance:f64,
-    pub max_work:u64,
+    pub quantum: f64,
+    pub tolerance: f64,
+    pub max_work: u64,
 }
 pub struct ProgressiveBodyEvidence {
-    pub model:Model,
-    pub approximation:nurbs_core::progressive_sweep::MultiApproximation,
-    pub retained_caps:Option<crate::sweep_retained_caps::Report>,
-    pub cap_projection:Option<nurbs_core::progressive_sweep::EndpointCapProjectionReport>,
-    pub filled_cap_error_upper:Option<[f64;2]>,
-    pub cap_correction_error_upper:Option<f64>,
-    pub profile_correction_error_upper:Option<f64>,
-    pub retained_walls:crate::sweep_retained_walls::Report,
-    pub boundary_error_upper:Option<f64>,
-    pub boundary_error_within_budget:Option<bool>,
-    pub body_decomposition_error_upper:Option<f64>,
-    pub body_decomposition_products:usize,
+    pub model: Model,
+    pub approximation: nurbs_core::progressive_sweep::MultiApproximation,
+    pub retained_caps: Option<crate::sweep_retained_caps::Report>,
+    pub cap_projection: Option<nurbs_core::progressive_sweep::EndpointCapProjectionReport>,
+    pub filled_cap_error_upper: Option<[f64; 2]>,
+    pub cap_correction_error_upper: Option<f64>,
+    pub profile_correction_error_upper: Option<f64>,
+    pub retained_walls: crate::sweep_retained_walls::Report,
+    pub boundary_error_upper: Option<f64>,
+    pub boundary_error_within_budget: Option<bool>,
+    pub body_decomposition_error_upper: Option<f64>,
+    pub body_decomposition_products: usize,
     // Constructor-owned premises cannot be replaced by public receipt fields.
-    station_sections:Vec<Vec<Vec<Curve>>>,
-    station_boundary:nurbs_core::sweeps::filled_cap_error::BoundaryCertificate,
-    station_closed:bool,
-    station_budget:f64,
-    annular_caps:Option<AnnularCaps>,
-    cap_selection_work:u64,
+    station_sections: Vec<Vec<Vec<Curve>>>,
+    station_boundary: nurbs_core::sweeps::filled_cap_error::BoundaryCertificate,
+    station_closed: bool,
+    station_budget: f64,
+    annular_caps: Option<AnnularCaps>,
+    cap_selection_work: u64,
 }
 
 mod annular_caps;
@@ -484,39 +573,64 @@ impl ProgressiveBodyEvidence {
     /// Mutating the public model cannot transfer the private source certificate.
     pub fn reconstruct_stations(
         &self,
-        quantum:f64,
-        tolerance:f64,
-        max_work:u64,
-    )->Result<crate::sweep_miter_owned::StationBoundary>{
-        use nurbs_core::{numerics::error_upper,sweeps::filled_cap_error};
-        let source=&self.station_boundary;
-        let mut out=crate::sweep_miter_owned::StationBoundary {
-            reconstruction:None,boundary:None,reason:"source-bound-unproved",
+        quantum: f64,
+        tolerance: f64,
+        max_work: u64,
+    ) -> Result<crate::sweep_miter_owned::StationBoundary> {
+        use nurbs_core::{numerics::error_upper, sweeps::filled_cap_error};
+        let source = &self.station_boundary;
+        let mut out = crate::sweep_miter_owned::StationBoundary {
+            reconstruction: None,
+            boundary: None,
+            reason: "source-bound-unproved",
         };
-        if !source.continuous_bound || source.within_budget!=Some(true) {return Ok(out);}
-        let mut reconstruction=if self.annular_caps.is_some() {
-            annular_caps::reconstruct(&self.model,&self.station_sections,quantum,tolerance,max_work)?
+        if !source.continuous_bound || source.within_budget != Some(true) {
+            return Ok(out);
+        }
+        let mut reconstruction = if self.annular_caps.is_some() {
+            annular_caps::reconstruct(
+                &self.model,
+                &self.station_sections,
+                quantum,
+                tolerance,
+                max_work,
+            )?
         } else {
             crate::sweep_station_reconstruction::reconstruct(
-                &self.model,&self.station_sections,&[],self.station_closed,
-                quantum,tolerance,max_work,
+                &self.model,
+                &self.station_sections,
+                &[],
+                self.station_closed,
+                quantum,
+                tolerance,
+                max_work,
             )?
         };
-        let Some(displacement)=reconstruction.candidate.wall_displacement_upper else {
-            out.reason=reconstruction.candidate.reason;
+        let Some(displacement) = reconstruction.candidate.wall_displacement_upper else {
+            out.reason = reconstruction.candidate.reason;
             return Ok(out);
         };
-        if reconstruction.model.is_none(){out.reason=reconstruction.candidate.reason;return Ok(out);}
-        let wall=source.wall_error_upper.and_then(|upper|error_upper::add(upper,displacement));
-        let boundary=filled_cap_error::compose_boundary(
-            wall,source.filled_cap_error_upper,self.station_closed,Some(self.station_budget),
+        if reconstruction.model.is_none() {
+            out.reason = reconstruction.candidate.reason;
+            return Ok(out);
+        }
+        let wall = source
+            .wall_error_upper
+            .and_then(|upper| error_upper::add(upper, displacement));
+        let boundary = filled_cap_error::compose_boundary(
+            wall,
+            source.filled_cap_error_upper,
+            self.station_closed,
+            Some(self.station_budget),
         );
-        if !boundary.continuous_bound || boundary.within_budget!=Some(true) {
-            reconstruction.model=None;
-            out.reason="boundary-budget-unproved";
-        }else{out.reason="owned-progressive-station-complete-boundary";}
-        out.reconstruction=Some(reconstruction);
-        out.boundary=Some(boundary);
+        if !boundary.continuous_bound || boundary.within_budget != Some(true) {
+            reconstruction.model = None;
+            out.reason = "boundary-budget-unproved";
+        } else {
+            out.reason = "owned-progressive-station-complete-boundary";
+        }
+        out.reconstruction = Some(reconstruction);
+        out.boundary = Some(boundary);
         Ok(out)
     }
 }
@@ -524,24 +638,36 @@ impl ProgressiveBodyEvidence {
 /// Reproduce the constructor's retained sections and certify their complete
 /// correspondence to each original transported section. The error can be
 /// interpolated along a wall only when rational bases agree at every station.
-pub(crate) fn retained_section_partition(sections:&[Vec<Vec<Curve>>],max_products:usize)
-    ->Result<(Vec<Vec<Vec<Curve>>>,Option<f64>,usize)>{
-    if max_products>1000000 {return Err(err("Body decomposition product budget exceeds1000000"));}
-    let mut retained=Vec::new();let mut upper=Some(0f64);let mut products=0;
+pub(crate) fn retained_section_partition(
+    sections: &[Vec<Vec<Curve>>],
+    max_products: usize,
+) -> Result<(Vec<Vec<Vec<Curve>>>, Option<f64>, usize)> {
+    if max_products > 1000000 {
+        return Err(err("Body decomposition product budget exceeds1000000"));
+    }
+    let mut retained = Vec::new();
+    let mut upper = Some(0f64);
+    let mut products = 0;
     for station in sections {
-        let mut rings=Vec::new();
+        let mut rings = Vec::new();
         for ring in station {
-            let mut pieces=Vec::new();
+            let mut pieces = Vec::new();
             for curve in ring {
-                let parts=retained_bezier_pieces(curve)?;
+                let parts = retained_bezier_pieces(curve)?;
                 // Already segmented profiles are copied coefficient-for-
                 // coefficient by the constructor, with no extraction rounding.
-                let exact=nurbs_core::retained_wall_coefficients::segmented_bezier_controls(curve,1000000)
-                    .is_some_and(|source|source==parts);
+                let exact = nurbs_core::retained_wall_coefficients::segmented_bezier_controls(
+                    curve, 1000000,
+                )
+                .is_some_and(|source| source == parts);
                 if !exact && upper.is_some() {
-                    let proof=nurbs_core::curve_decomposition_certificate::inspect_partition(curve,&parts,max_products-products)?;
-                    products+=proof.products;
-                    upper=upper.zip(proof.error_upper).map(|(a,b)|a.max(b));
+                    let proof = nurbs_core::curve_decomposition_certificate::inspect_partition(
+                        curve,
+                        &parts,
+                        max_products - products,
+                    )?;
+                    products += proof.products;
+                    upper = upper.zip(proof.error_upper).map(|(a, b)| a.max(b));
                 }
                 pieces.extend(parts);
             }
@@ -595,7 +721,11 @@ pub fn progressive_profile_body_with_rmf_policy(
     correction: Option<EndpointCapCorrection>,
     rmf_policy: Option<(usize, usize, usize)>,
 ) -> Result<ProgressiveBodyEvidence> {
-    let policy = ProgressiveBodyPolicy { correction, profile_correction: None, rmf_policy };
+    let policy = ProgressiveBodyPolicy {
+        correction,
+        profile_correction: None,
+        rmf_policy,
+    };
     progressive_profile_body_with_rmf_policy_and_corrections(laws, options, policy)
 }
 

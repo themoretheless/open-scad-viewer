@@ -143,7 +143,10 @@ fn original_spatial_material_and_actual_g2_solid_have_independent_global_certifi
         ),
     };
     assert!(body.joint_certificate(0).is_ok());
-    assert!(matches!(body.joint_certificate(2),Err(crate::sweep_boundary_owned::joint::Refusal::OriginalG1)));
+    assert!(matches!(
+        body.joint_certificate(2),
+        Err(crate::sweep_boundary_owned::joint::Refusal::OriginalG1)
+    ));
     let r = body.report();
     assert!(
         r.certified
@@ -306,16 +309,30 @@ fn qualified_mode(mode: usize, count: usize, hole: bool, reverse: bool) {
     if mode > 0 {
         sweep = sweep.with_affine_laws(&axes, &center).unwrap();
     }
-    let source = ClosedSweepSource { sweep: &sweep, loop_sizes: &sizes, sections: count, material: &material };
-    let accuracy = SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.05 };
+    let source = ClosedSweepSource {
+        sweep: &sweep,
+        loop_sizes: &sizes,
+        sections: count,
+        material: &material,
+    };
+    let accuracy = SweepAccuracy {
+        tolerance_uv: 1e-8,
+        error_budget: 0.05,
+    };
     let smooth_limits = nurbs_core::progressive_sweep::OriginalBoundarySmoothnessLimits {
-        order: 2, cells: 100000, exact_work: 1000000, products: 1000000,
+        order: 2,
+        cells: 100000,
+        exact_work: 1000000,
+        products: 1000000,
     };
     let b = match construct_smooth_closed_with_ideal_atlas(
         source,
         accuracy,
         &[],
-        SmoothClosedLimits { original_smoothness: Some(smooth_limits), ..limits() },
+        SmoothClosedLimits {
+            original_smoothness: Some(smooth_limits),
+            ..limits()
+        },
     )
     .unwrap()
     {
@@ -338,9 +355,12 @@ fn qualified_mode(mode: usize, count: usize, hole: bool, reverse: bool) {
             r.orientation
         ),
     };
-    let joint=b.joint_certificate(2).unwrap();
-    assert!(std::ptr::eq(joint.model(),b.model()));
-    assert_eq!(joint.boundary_error_upper(),b.report().boundary_error_upper.unwrap());
+    let joint = b.joint_certificate(2).unwrap();
+    assert!(std::ptr::eq(joint.model(), b.model()));
+    assert_eq!(
+        joint.boundary_error_upper(),
+        b.report().boundary_error_upper.unwrap()
+    );
     let r = b.report();
     assert!(
         r.certified

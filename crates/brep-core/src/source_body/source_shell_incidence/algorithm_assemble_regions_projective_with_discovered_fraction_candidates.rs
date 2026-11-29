@@ -14,7 +14,8 @@ pub fn assemble_regions_projective_with_discovered_fraction_candidates(
         .iter()
         .map(|r| r.world_wires())
         .collect::<Result<Vec<_>>>()?;
-    let mut report = assemble_projective_with_discovered_fraction_candidates(&faces, inputs, discovery, work)?;
+    let mut report =
+        assemble_projective_with_discovered_fraction_candidates(&faces, inputs, discovery, work)?;
     if let Some(shell) = report.shell.as_mut() {
         shell.regions = Some(regions.to_vec());
     }

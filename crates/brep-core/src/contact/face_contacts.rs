@@ -2,14 +2,14 @@
 //! sharing topology does not prove the absence of extra interior intersections.
 #[path = "boundary_stitched_contact.rs"]
 mod boundary_stitched_contact;
-#[path = "source_volume_contact.rs"]
-mod source_volume_contact;
-#[path = "same_support_contact.rs"]
-mod same_support_contact;
 #[path = "projected_trim_contact.rs"]
 mod projected_trim_contact;
 #[path = "projected_trim_network.rs"]
 mod projected_trim_network;
+#[path = "same_support_contact.rs"]
+mod same_support_contact;
+#[path = "source_volume_contact.rs"]
+mod source_volume_contact;
 use crate::face_contact_groups::Certificate as DisjointGroup;
 use crate::{Error, Model, Result, face_domain::FaceDomain};
 use nurbs_core::surface_contact_search::{self, Report as Search};
@@ -302,10 +302,17 @@ pub(crate) fn inspect_with_radial_certificates(
     radial_disjoint: Vec<[usize; 2]>,
 ) -> Result<Report> {
     let mut inspector = Inspector::new(
-        std::sync::Arc::new(model.clone()), tolerance_uv, limits,
-        hulls.to_vec(), caps.to_vec(), modes,
-    )?.with_radial_separation(radial_disjoint);
-    while !inspector.finished() { inspector.advance(64)?; }
+        std::sync::Arc::new(model.clone()),
+        tolerance_uv,
+        limits,
+        hulls.to_vec(),
+        caps.to_vec(),
+        modes,
+    )?
+    .with_radial_separation(radial_disjoint);
+    while !inspector.finished() {
+        inspector.advance(64)?;
+    }
     inspector.finish()
 }
 
@@ -338,7 +345,11 @@ impl Inspector {
         caps: Vec<[usize; 3]>,
         modes: ContactModes,
     ) -> Result<Self> {
-        let ContactModes { sweep_hulls, joint_exact_domain, prepared } = modes;
+        let ContactModes {
+            sweep_hulls,
+            joint_exact_domain,
+            prepared,
+        } = modes;
         model.validate_boundary_diagnostic_inputs()?;
         if !(1..=100_000).contains(&limits.pairs)
             || !(1..=1_000_000).contains(&limits.cells)
@@ -463,9 +474,15 @@ impl Inspector {
             }
             if self.radial_disjoint.binary_search(&[a, b]).is_ok() {
                 self.report.pairs.push(Pair {
-                    faces: [a, b], result: None, boundary: None,
-                    hull_disjoint: false, radial_disjoint: true, hull_cells: 0,
-                    boundary_cells: 0, source_chart_cells: 0, volume_separation: None,
+                    faces: [a, b],
+                    result: None,
+                    boundary: None,
+                    hull_disjoint: false,
+                    radial_disjoint: true,
+                    hull_cells: 0,
+                    boundary_cells: 0,
+                    source_chart_cells: 0,
+                    volume_separation: None,
                     reason: "pair-disjoint",
                 });
                 continue;
@@ -571,8 +588,18 @@ impl Inspector {
         }
     }
     pub(crate) fn finish(self) -> Result<Report> {
-        if self.failed { return Err(Error::new("BREP_CONTACT_FAILED", "Discard a failed traversal")); }
-        if !self.done { return Err(Error::new("BREP_CONTACT_PENDING", "Complete pair traversal before requesting its report")); }
+        if self.failed {
+            return Err(Error::new(
+                "BREP_CONTACT_FAILED",
+                "Discard a failed traversal",
+            ));
+        }
+        if !self.done {
+            return Err(Error::new(
+                "BREP_CONTACT_PENDING",
+                "Complete pair traversal before requesting its report",
+            ));
+        }
         Ok(self.report)
     }
 }
@@ -655,7 +682,10 @@ impl PairContext<'_> {
             pair_allowance: 0,
         };
         self.budgeted_opposite_sides(&mut work, out);
-        work.pair_allowance = self.limits.cells_per_pair.saturating_sub(work.boundary_cells);
+        work.pair_allowance = self
+            .limits
+            .cells_per_pair
+            .saturating_sub(work.boundary_cells);
         // Quintic polygon corner charts need a source-volume proof: their
         // piecewise profile weights need not have one global chart map.
         // Try the exact four-wall cell before spending the pair budget on
@@ -667,7 +697,8 @@ impl PairContext<'_> {
         }
         self.control_hull_separation(&mut work, sa, sb, out);
         if work.periodic && self.chart_open(&work, out) {
-            work.hull_disjoint = crate::boundary_hull_contact::periodic_cap_disjoint(self.model, faces);
+            work.hull_disjoint =
+                crate::boundary_hull_contact::periodic_cap_disjoint(self.model, faces);
             work.hull_cells = 1;
             work.pair_allowance -= 1;
             out.cells += 1;
@@ -734,7 +765,11 @@ impl PairContext<'_> {
             return;
         }
         let allowance = (self.limits.cells - out.cells)
-            .min(self.limits.cells_per_pair.saturating_sub(work.boundary_cells))
+            .min(
+                self.limits
+                    .cells_per_pair
+                    .saturating_sub(work.boundary_cells),
+            )
             .min(CHART_ATTEMPT_CELLS);
         let (certificate, used) =
             crate::shared_boundary::certify_opposite_with_budget(self.model, work.faces, allowance);
@@ -834,19 +869,24 @@ impl PairContext<'_> {
     }
     fn chart_partitions(&self, work: &mut PairWork, out: &mut Report) -> Result<()> {
         use crate::shared_boundary::opposite_rows;
-        let shared_edges = |work: &PairWork| {
-            projected_trim_network::multiple_shared_edges(self.model, work.faces)
-        };
+        let shared_edges =
+            |work: &PairWork| projected_trim_network::multiple_shared_edges(self.model, work.faces);
         if self.chart_open(work, out) && shared_edges(work) {
             self.chart_attempt(work, out, usize::MAX, |model, faces, budget| {
                 let attempt = opposite_rows::certify(model, faces, budget);
-                Ok((attempt.cells, attempt.certificate.map(SharedBoundary::ExactHull)))
+                Ok((
+                    attempt.cells,
+                    attempt.certificate.map(SharedBoundary::ExactHull),
+                ))
             })?;
         }
         if self.chart_open(work, out) {
             self.chart_attempt(work, out, RESTRICTED_ROWS_CELLS, |model, faces, budget| {
                 let attempt = opposite_rows::certify_restricted(model, faces, budget);
-                Ok((attempt.cells, attempt.certificate.map(SharedBoundary::ExactHull)))
+                Ok((
+                    attempt.cells,
+                    attempt.certificate.map(SharedBoundary::ExactHull),
+                ))
             })?;
         }
         if self.chart_open(work, out) && shared_edges(work) {
@@ -854,7 +894,9 @@ impl PairContext<'_> {
                 let attempt = projected_trim_network::certify(model, faces, budget)?;
                 Ok((
                     attempt.cells,
-                    attempt.certificate.map(SharedBoundary::ProjectedTrimNetwork),
+                    attempt
+                        .certificate
+                        .map(SharedBoundary::ProjectedTrimNetwork),
                 ))
             })?;
         }
@@ -863,7 +905,9 @@ impl PairContext<'_> {
                 let attempt = same_support_contact::certify(model, faces, budget)?;
                 Ok((
                     attempt.cells,
-                    attempt.certificate.map(SharedBoundary::SameSupportPartition),
+                    attempt
+                        .certificate
+                        .map(SharedBoundary::SameSupportPartition),
                 ))
             })?;
         }
@@ -872,7 +916,9 @@ impl PairContext<'_> {
                 let attempt = projected_trim_contact::certify(model, faces, budget)?;
                 Ok((
                     attempt.cells,
-                    attempt.certificate.map(SharedBoundary::ProjectedTrimPartition),
+                    attempt
+                        .certificate
+                        .map(SharedBoundary::ProjectedTrimPartition),
                 ))
             })?;
         }
@@ -890,7 +936,8 @@ impl PairContext<'_> {
     fn jordan_partition(&self, work: &mut PairWork, out: &mut Report) -> Result<()> {
         if self.chart_open(work, out) {
             self.chart_attempt(work, out, usize::MAX, |model, faces, budget| {
-                let (certificate, cells) = crate::shared_boundary::jordan_partition::certify_audited(model, faces, budget);
+                let (certificate, cells) =
+                    crate::shared_boundary::jordan_partition::certify_audited(model, faces, budget);
                 Ok((cells, certificate.map(SharedBoundary::ExactHull)))
             })?;
         }
@@ -975,7 +1022,6 @@ impl PairContext<'_> {
 fn face_error() -> Error {
     Error::new("BREP_CONTACT_FACE", "Use face pairs inside the model")
 }
-
 
 #[cfg(test)]
 #[path = "face_contacts/tests/tests_integration.rs"]

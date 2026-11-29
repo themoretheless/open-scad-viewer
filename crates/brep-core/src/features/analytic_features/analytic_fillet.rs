@@ -159,7 +159,10 @@ pub fn analytic_fillet(
     edge: usize,
     radius: f64,
 ) -> Result<(Model, FeatureCertificate)> {
-    crate::admit_operation_input(cad_predicates::OperationBoundary::Fillet, model.tolerance_mm)?;
+    crate::admit_operation_input(
+        cad_predicates::OperationBoundary::Fillet,
+        model.tolerance_mm,
+    )?;
     model.validate()?;
     let input_mm = model.tolerance_mm;
     if !(radius.is_finite() && radius > 0.) {
@@ -298,7 +301,10 @@ pub fn analytic_fillet_chain(
     edges: &[usize],
     radius: f64,
 ) -> Result<(Model, FeatureCertificate)> {
-    crate::admit_operation_input(cad_predicates::OperationBoundary::Fillet, model.tolerance_mm)?;
+    crate::admit_operation_input(
+        cad_predicates::OperationBoundary::Fillet,
+        model.tolerance_mm,
+    )?;
     model.validate()?;
     let input_mm = model.tolerance_mm;
     if edges.is_empty() {

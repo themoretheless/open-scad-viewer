@@ -118,10 +118,7 @@ impl Defect {
         let unique = self.entities.iter().collect::<BTreeSet<_>>();
         if self.entities.is_empty()
             || unique.len() != self.entities.len()
-            || !self
-                .entities
-                .windows(2)
-                .all(|pair| pair[0] < pair[1])
+            || !self.entities.windows(2).all(|pair| pair[0] < pair[1])
             || self
                 .measured
                 .is_some_and(|value| !value.is_finite() || value < 0.)
@@ -170,7 +167,9 @@ pub struct DefectReport {
 
 impl DefectReport {
     pub fn validate(&self) -> Result<()> {
-        if self.cells > 1_000_000 || self.unchecked.iter().collect::<BTreeSet<_>>().len() != self.unchecked.len() {
+        if self.cells > 1_000_000
+            || self.unchecked.iter().collect::<BTreeSet<_>>().len() != self.unchecked.len()
+        {
             return Err(Error::new(
                 DEFECT_CLASSIFY_INVALID,
                 "Invalid defect report work count or unchecked classes",
@@ -215,12 +214,21 @@ impl<'de> Deserialize<'de> for DefectReport {
     fn from_value(value: Value) -> value_codec::Result<Self> {
         require_keys(
             &value,
-            &["schema", "version", "defects", "complete", "cells", "unchecked"],
+            &[
+                "schema",
+                "version",
+                "defects",
+                "complete",
+                "cells",
+                "unchecked",
+            ],
         )?;
         let schema: String = decode(&value, "schema")?;
         let version: u32 = decode(&value, "version")?;
         if schema != DEFECT_REPORT_SCHEMA || version != DEFECT_REPORT_VERSION {
-            return Err(value_codec::error("Unsupported defect report schema/version"));
+            return Err(value_codec::error(
+                "Unsupported defect report schema/version",
+            ));
         }
         Ok(Self {
             defects: decode(&value, "defects")?,
@@ -262,7 +270,9 @@ fn require_keys(value: &Value, expected: &[&str]) -> value_codec::Result<()> {
         .as_object()
         .ok_or_else(|| value_codec::error("Expected object"))?;
     if object.len() != expected.len() || expected.iter().any(|field| !object.contains_key(*field)) {
-        return Err(value_codec::error("Unknown or missing defect report fields"));
+        return Err(value_codec::error(
+            "Unknown or missing defect report fields",
+        ));
     }
     Ok(())
 }
@@ -275,17 +285,17 @@ fn make_defect(
 ) -> Defect {
     Defect {
         kind,
-        entities: entities.into_iter().collect::<BTreeSet<_>>().into_iter().collect(),
+        entities: entities
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect(),
         measured,
         severity,
     }
 }
 
-fn push(
-    defects: &mut Vec<Defect>,
-    defect: Defect,
-    budget: DefectBudget,
-) -> Result<()> {
+fn push(defects: &mut Vec<Defect>, defect: Defect, budget: DefectBudget) -> Result<()> {
     if defects.len() >= budget.max_defects {
         return Err(Error::new(
             DEFECT_CLASSIFY_BUDGET,
@@ -331,7 +341,12 @@ pub fn classify_defects(model: &Model, budget: DefectBudget) -> Result<DefectRep
         if maximum > model.tolerance_mm {
             push(
                 &mut defects,
-                make_defect(DefectKind::GapEdges, entities, Some(maximum), DefectSeverity::Error),
+                make_defect(
+                    DefectKind::GapEdges,
+                    entities,
+                    Some(maximum),
+                    DefectSeverity::Error,
+                ),
                 budget,
             )?;
         }
@@ -399,10 +414,13 @@ pub fn classify_defects(model: &Model, budget: DefectBudget) -> Result<DefectRep
                     .chain(face.holes.iter().copied())
                     .flat_map(|wire| model.loops[wire].coedges.iter())
             })
-            .fold(std::collections::BTreeMap::<usize, usize>::new(), |mut uses, coedge| {
-                *uses.entry(coedge.edge).or_default() += 1;
-                uses
-            });
+            .fold(
+                std::collections::BTreeMap::<usize, usize>::new(),
+                |mut uses, coedge| {
+                    *uses.entry(coedge.edge).or_default() += 1;
+                    uses
+                },
+            );
         for edge in shell.boundary_edges {
             push(
                 &mut defects,
@@ -424,7 +442,12 @@ pub fn classify_defects(model: &Model, budget: DefectBudget) -> Result<DefectRep
             };
             push(
                 &mut defects,
-                make_defect(kind, [model.1.edges[edge]], Some(uses as f64), DefectSeverity::Error),
+                make_defect(
+                    kind,
+                    [model.1.edges[edge]],
+                    Some(uses as f64),
+                    DefectSeverity::Error,
+                ),
                 budget,
             )?;
         }
@@ -458,7 +481,12 @@ mod tests {
         let defect = one(&report, DefectKind::GapEdges);
         assert!(defect.measured.unwrap() > model.tolerance_mm);
         assert!(defect.entities.contains(&model.1.edges[0]));
-        assert!(defect.entities.iter().any(|id| model.1.vertices.contains(id)));
+        assert!(
+            defect
+                .entities
+                .iter()
+                .any(|id| model.1.vertices.contains(id))
+        );
     }
 
     #[test]
@@ -506,17 +534,22 @@ mod tests {
     fn degenerate_orientation_and_nonmanifold_incidence_are_distinct() {
         let mut degenerate = crate::cuboid([0.; 3], [2.; 3]).unwrap();
         degenerate.edges[0].degenerate = true;
-        assert!(one(
-            &classify_defects(&degenerate, DefectBudget::default()).unwrap(),
-            DefectKind::DegenerateEdge
-        )
-        .entities
-        .contains(&degenerate.1.edges[0]));
+        assert!(
+            one(
+                &classify_defects(&degenerate, DefectBudget::default()).unwrap(),
+                DefectKind::DegenerateEdge
+            )
+            .entities
+            .contains(&degenerate.1.edges[0])
+        );
 
         let mut oriented = crate::cuboid([0.; 3], [2.; 3]).unwrap();
         oriented.shells[0].faces[0].reversed = !oriented.shells[0].faces[0].reversed;
         let report = classify_defects(&oriented, DefectBudget::default()).unwrap();
-        assert_eq!(one(&report, DefectKind::WrongOrientation).measured, Some(2.));
+        assert_eq!(
+            one(&report, DefectKind::WrongOrientation).measured,
+            Some(2.)
+        );
 
         let mut nonmanifold = crate::cuboid([0.; 3], [2.; 3]).unwrap();
         let repeated = nonmanifold.shells[0].faces[0].clone();
@@ -528,8 +561,14 @@ mod tests {
     #[test]
     fn tolerance_clean_model_and_json_round_trip() {
         let mut model = crate::cuboid([0.; 3], [2.; 3]).unwrap();
-        model.1.local_tolerances_mm.insert(model.1.vertices[0], 1e-5);
-        model.1.local_tolerances_mm.insert(model.1.edges[0], model.tolerance_mm);
+        model
+            .1
+            .local_tolerances_mm
+            .insert(model.1.vertices[0], 1e-5);
+        model
+            .1
+            .local_tolerances_mm
+            .insert(model.1.edges[0], model.tolerance_mm);
         let report = classify_defects(&model, DefectBudget::default()).unwrap();
         assert_eq!(report.defects.len(), 1);
         assert_eq!(report.defects[0].kind, DefectKind::ToleranceInconsistent);
@@ -542,7 +581,10 @@ mod tests {
         let json = report.to_json().unwrap();
         assert!(json.contains("\"version\":1"));
         assert_eq!(DefectReport::from_json(&json).unwrap(), report);
-        assert_eq!(DefectReport::from_json(&json).unwrap().to_json().unwrap(), json);
+        assert_eq!(
+            DefectReport::from_json(&json).unwrap().to_json().unwrap(),
+            json
+        );
 
         let clean = crate::cuboid([0.; 3], [2.; 3]).unwrap();
         let report = classify_defects(&clean, DefectBudget::default()).unwrap();
@@ -577,7 +619,10 @@ mod tests {
         );
 
         let mut mixed = clean.clone();
-        mixed.1.local_tolerances_mm.insert(mixed.1.vertices[0], 1e-5);
+        mixed
+            .1
+            .local_tolerances_mm
+            .insert(mixed.1.vertices[0], 1e-5);
         assert_eq!(
             classify_defects(
                 &mixed,

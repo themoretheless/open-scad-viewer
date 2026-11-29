@@ -9,10 +9,10 @@ pub use boolean_ops::boolean;
 #[path = "bezier_profile_normalize.rs"]
 mod normalize_ops;
 pub use normalize_ops::normalize;
-#[path = "bezier_profile_arrangement.rs"]
-mod arrangement_ops;
 #[path = "bezier_profile_area.rs"]
 mod area_ops;
+#[path = "bezier_profile_arrangement.rs"]
+mod arrangement_ops;
 #[path = "bezier_profile_coincidence.rs"]
 mod coincidence_ops;
 #[path = "bezier_profile_departure.rs"]
@@ -180,17 +180,25 @@ pub fn signed_area(wire: &[Curve], tolerance: f64) -> Result<f64> {
             .collect();
         if curve.degree > 1 && curve.weights.iter().any(|w| *w != curve.weights[0]) {
             if curve.degree == 2 {
-                if let Ok(contribution) = crate::planar_trim::span_green_area(curve, origin, tolerance) {
+                if let Ok(contribution) =
+                    crate::planar_trim::span_green_area(curve, origin, tolerance)
+                {
                     area += contribution;
                     magnitude += contribution.abs() + extent * extent;
                     continue;
                 }
             }
-            let bounds = area_ops::integral(curve,origin,
-                (tolerance * extent.max(1.) * 0.125).max(512.*f64::EPSILON*extent.max(1.).powi(2)))?;
-            let contribution = bounds.lo + (bounds.hi-bounds.lo)*0.5;
+            let bounds = area_ops::integral(
+                curve,
+                origin,
+                (tolerance * extent.max(1.) * 0.125)
+                    .max(512. * f64::EPSILON * extent.max(1.).powi(2)),
+            )?;
+            let contribution = bounds.lo + (bounds.hi - bounds.lo) * 0.5;
             area += contribution;
-            integration_error += (contribution-bounds.lo).max(bounds.hi-contribution).next_up();
+            integration_error += (contribution - bounds.lo)
+                .max(bounds.hi - contribution)
+                .next_up();
             magnitude += contribution.abs() + extent * extent;
             continue;
         }
@@ -205,7 +213,8 @@ pub fn signed_area(wire: &[Curve], tolerance: f64) -> Result<f64> {
             }
         }
     }
-    let error = integration_error + 128. * f64::EPSILON * (magnitude + scale * extent * wire.len() as f64);
+    let error =
+        integration_error + 128. * f64::EPSILON * (magnitude + scale * extent * wire.len() as f64);
     if !area.is_finite() || area.abs() <= error + 64. * tolerance * tolerance {
         return Err(refused("Bézier boundary orientation is unresolved"));
     }
@@ -228,10 +237,14 @@ pub fn validate_single_wire(wire: &[Curve], tolerance: f64) -> Result<f64> {
             return Err(refused("Bézier boundary endpoints must join exactly"));
         }
     }
-    if wire.len()==2 {
-        let contact=crate::profile_certificate::certify_endpoint_contacts(&wire[0],&wire[1])?;
-        if contact.common_endpoints!=2 {return Err(refused("Two-span boundary needs exactly its two endpoint contacts"));}
-        return signed_area(wire,tolerance);
+    if wire.len() == 2 {
+        let contact = crate::profile_certificate::certify_endpoint_contacts(&wire[0], &wire[1])?;
+        if contact.common_endpoints != 2 {
+            return Err(refused(
+                "Two-span boundary needs exactly its two endpoint contacts",
+            ));
+        }
+        return signed_area(wire, tolerance);
     }
     for i in 0..wire.len() {
         for j in i + 1..wire.len() {

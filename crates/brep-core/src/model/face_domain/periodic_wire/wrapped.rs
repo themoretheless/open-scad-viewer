@@ -64,7 +64,8 @@ fn rotate_at_seam(
         } else if !is_before(&start) || Q::from_float(start[axis]).unwrap() == seam {
             after.push(curve.clone());
         } else {
-            let [left, right] = crate::model::planar_pcurve_regions::split_pcurve_on_line(curve, &divider)?;
+            let [left, right] =
+                crate::model::planar_pcurve_regions::split_pcurve_on_line(curve, &divider)?;
             before.extend(left);
             after.extend(right);
         }

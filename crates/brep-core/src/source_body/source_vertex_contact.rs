@@ -15,7 +15,7 @@ pub struct Certificate<E = crate::source_shared_edge::SharedEdge> {
     point: [f64; 3],
     plane: [[f64; 3]; 3],
     uses: [(Address, usize); 2],
-    material_hulls: [Option<crate::source_planar_material_hull::Certificate<E>>;2],
+    material_hulls: [Option<crate::source_planar_material_hull::Certificate<E>>; 2],
     corner_image: Option<crate::source_corner_plane_image::Certificate>,
 }
 impl<E> Certificate<E> {
@@ -37,8 +37,14 @@ impl<E> Certificate<E> {
     pub fn uses(&self) -> &[(Address, usize); 2] {
         &self.uses
     }
-    pub fn corner_image(&self)->Option<&crate::source_corner_plane_image::Certificate> {self.corner_image.as_ref()}
-    pub fn material_hulls(&self)->&[Option<crate::source_planar_material_hull::Certificate<E>>;2] {&self.material_hulls}
+    pub fn corner_image(&self) -> Option<&crate::source_corner_plane_image::Certificate> {
+        self.corner_image.as_ref()
+    }
+    pub fn material_hulls(
+        &self,
+    ) -> &[Option<crate::source_planar_material_hull::Certificate<E>>; 2] {
+        &self.material_hulls
+    }
 }
 pub struct Report<E = crate::source_shared_edge::SharedEdge> {
     pub certificate: Option<Certificate<E>>,
@@ -90,44 +96,74 @@ pub(crate) fn corner(source: &Fragment, end: usize) -> Option<[f64; 3]> {
     )
 }
 /// Exact source-to-carrier endpoint fractions from private native admission.
-pub trait VertexCarrier:crate::source_seam_tangency::Carrier {
-    fn corner_range(&self,side:usize)->Option<[[f64;2];2]>;
+pub trait VertexCarrier: crate::source_seam_tangency::Carrier {
+    fn corner_range(&self, side: usize) -> Option<[[f64; 2]; 2]>;
 }
 impl VertexCarrier for crate::source_shared_edge::SharedEdge {
-    fn corner_range(&self,side:usize)->Option<[[f64;2];2]> {
-        if self.ranges().is_some() {return None;}
+    fn corner_range(&self, side: usize) -> Option<[[f64; 2]; 2]> {
+        if self.ranges().is_some() {
+            return None;
+        }
         Some(crate::source_seam_tangency::ranges(self)[side])
     }
 }
 impl VertexCarrier for crate::source_projective_edge::Edge {
-    fn corner_range(&self,side:usize)->Option<[[f64;2];2]> {Some(self.uses()[side].range())}
+    fn corner_range(&self, side: usize) -> Option<[[f64; 2]; 2]> {
+        Some(self.uses()[side].range())
+    }
 }
 /// Exact clamped canonical carrier endpoint, including a UV point inside its
 /// surface chart. The private carrier proves the original composition.
 /// An exact endpoint fraction must be zero or one; roots remain unsupported.
-pub(crate) fn carrier_corner<E:VertexCarrier>(shell: &Shell<E>, address: Address, end: usize) -> Option<[f64;3]> {
-    if end>1 {return None;}
-    let (index,slot)=shell.uses().iter().enumerate().find_map(|(i,uses)| {
-        uses.iter().position(|a|*a==address).map(|slot|(i,slot))
+pub(crate) fn carrier_corner<E: VertexCarrier>(
+    shell: &Shell<E>,
+    address: Address,
+    end: usize,
+) -> Option<[f64; 3]> {
+    if end > 1 {
+        return None;
+    }
+    let (index, slot) = shell.uses().iter().enumerate().find_map(|(i, uses)| {
+        uses.iter()
+            .position(|a| *a == address)
+            .map(|slot| (i, slot))
     })?;
-    let shared=&shell.edges()[index];
-    let range=shared.corner_range(slot)?;
-    let source=shared.fragment(slot);
-    let Endpoint::Parameter(t)=source.endpoints()[end] else {return None;};
-    let domain=source.curve().domain();
-    let side=domain.iter().position(|p|*p==t)?;
-    let world=shared.world();
-    let n=world.control_points.len();
-    let d=world.domain();
-    if world.periodic || !world.knots[..=world.degree].iter().all(|t|*t==d[0])
-        || !world.knots[n..].iter().all(|t|*t==d[1]) {return None;}
-    let [numerator,denominator]=range[side];
-    let canonical=if numerator==0. {0} else if numerator==denominator {1} else {return None;};
-    let i=if canonical==0 {0}else{n-1};
-    if world.weights[i]<=0. {return None;}
+    let shared = &shell.edges()[index];
+    let range = shared.corner_range(slot)?;
+    let source = shared.fragment(slot);
+    let Endpoint::Parameter(t) = source.endpoints()[end] else {
+        return None;
+    };
+    let domain = source.curve().domain();
+    let side = domain.iter().position(|p| *p == t)?;
+    let world = shared.world();
+    let n = world.control_points.len();
+    let d = world.domain();
+    if world.periodic
+        || !world.knots[..=world.degree].iter().all(|t| *t == d[0])
+        || !world.knots[n..].iter().all(|t| *t == d[1])
+    {
+        return None;
+    }
+    let [numerator, denominator] = range[side];
+    let canonical = if numerator == 0. {
+        0
+    } else if numerator == denominator {
+        1
+    } else {
+        return None;
+    };
+    let i = if canonical == 0 { 0 } else { n - 1 };
+    if world.weights[i] <= 0. {
+        return None;
+    }
     world.control_points[i].as_slice().try_into().ok()
 }
-pub fn certify<E:VertexCarrier>(shell: &Shell<E>, faces: [usize; 2], max_work: u64) -> Result<Report<E>> {
+pub fn certify<E: VertexCarrier>(
+    shell: &Shell<E>,
+    faces: [usize; 2],
+    max_work: u64,
+) -> Result<Report<E>> {
     let regions = shell
         .regions()
         .ok_or_else(|| Error::new("BREP_SOURCE_CONTACT", "Qualified regions required"))?;
@@ -150,10 +186,13 @@ pub fn certify<E:VertexCarrier>(shell: &Shell<E>, faces: [usize; 2], max_work: u
         for (wire, fragments) in regions[face].loops().iter().enumerate() {
             for (edge, source) in fragments.iter().enumerate() {
                 for end in 0..2 {
-                    let address=Address {face,wire,edge};
-                    if let Some(point)=corner(source,end).or_else(||carrier_corner(shell,address,end)) {
-                        vertices.entry(shell.vertices()[face][wire][edge][end])
-                            .or_insert((point,(address,end)));
+                    let address = Address { face, wire, edge };
+                    if let Some(point) =
+                        corner(source, end).or_else(|| carrier_corner(shell, address, end))
+                    {
+                        vertices
+                            .entry(shell.vertices()[face][wire][edge][end])
+                            .or_insert((point, (address, end)));
                     }
                 }
             }
@@ -165,21 +204,36 @@ pub fn certify<E:VertexCarrier>(shell: &Shell<E>, faces: [usize; 2], max_work: u
         return Ok(out);
     }
 
-    let mut material_hulls=[None,None];
+    let mut material_hulls = [None, None];
     for slot in 0..2 {
-        if out.exact_work==max_work {return Ok(out);}
-        let r=crate::source_planar_material_hull::certify(shell,faces[slot],max_work-out.exact_work)?;
-        out.exact_work+=r.exact_work;material_hulls[slot]=r.certificate;
+        if out.exact_work == max_work {
+            return Ok(out);
+        }
+        let r = crate::source_planar_material_hull::certify(
+            shell,
+            faces[slot],
+            max_work - out.exact_work,
+        )?;
+        out.exact_work += r.exact_work;
+        material_hulls[slot] = r.certificate;
     }
-    let points=std::array::from_fn::<_,2,_>(|slot| {
-        material_hulls[slot].as_ref().map(|h|h.points().to_vec()).unwrap_or_else(|| {
-            regions[faces[slot]].loops()[0][0].surface().control_points.iter().flatten()
-                .map(|p|[p[0],p[1],p[2]]).collect::<Vec<_>>()
-        })
+    let points = std::array::from_fn::<_, 2, _>(|slot| {
+        material_hulls[slot]
+            .as_ref()
+            .map(|h| h.points().to_vec())
+            .unwrap_or_else(|| {
+                regions[faces[slot]].loops()[0][0]
+                    .surface()
+                    .control_points
+                    .iter()
+                    .flatten()
+                    .map(|p| [p[0], p[1], p[2]])
+                    .collect::<Vec<_>>()
+            })
     });
-    let centers=points.each_ref().map(|points| {
-        let count=points.len() as f64;
-        std::array::from_fn::<_,3,_>(|k|points.iter().map(|p|p[k]/count).sum::<f64>())
+    let centers = points.each_ref().map(|points| {
+        let count = points.len() as f64;
+        std::array::from_fn::<_, 3, _>(|k| points.iter().map(|p| p[k] / count).sum::<f64>())
     });
     for (vertex, (point, first)) in &vertices[0] {
         if out.exact_work == max_work {
@@ -193,15 +247,16 @@ pub fn certify<E:VertexCarrier>(shell: &Shell<E>, faces: [usize; 2], max_work: u
             continue;
         }
         for attempt in 0..2 {
-            let mut normal = if attempt==0 {
-                std::array::from_fn::<_,3,_>(|k|centers[0][k]-centers[1][k])
+            let mut normal = if attempt == 0 {
+                std::array::from_fn::<_, 3, _>(|k| centers[0][k] - centers[1][k])
             } else {
-                match proposal::improve(&points,*point,&mut out.exact_work,max_work) {
-                    Some(n)=>n,
-                    None if out.exact_work==max_work=> {
-                        out.reason="source-vertex-contact-work-limit";return Ok(out);
-                    },
-                    None=>continue,
+                match proposal::improve(&points, *point, &mut out.exact_work, max_work) {
+                    Some(n) => n,
+                    None if out.exact_work == max_work => {
+                        out.reason = "source-vertex-contact-work-limit";
+                        return Ok(out);
+                    }
+                    None => continue,
                 }
             };
             let scale = normal.iter().map(|v| v.abs()).fold(0_f64, f64::max);
@@ -284,26 +339,47 @@ pub fn certify<E:VertexCarrier>(shell: &Shell<E>, faces: [usize; 2], max_work: u
     }
     // A coplanar face need not have a strict side. The other original chart
     // can independently prove its entire plane image is the owned point.
-    for (vertex,(point,first)) in &vertices[0] {
-        let Some((other,second))=vertices[1].get(vertex) else {continue;};
-        if point!=other {continue;}
+    for (vertex, (point, first)) in &vertices[0] {
+        let Some((other, second)) = vertices[1].get(vertex) else {
+            continue;
+        };
+        if point != other {
+            continue;
+        }
         for planar in 0..2 {
-            if out.exact_work==max_work {return Ok(out);}
-            let Some(plane)=crate::source_allowed_contact::plane(
-                regions[faces[planar]].loops()[0][0].surface(),&mut out.exact_work,max_work,
-            )? else {continue;};
-            if out.exact_work==max_work {return Ok(out);}
-            let r=crate::source_corner_plane_image::certify(
-                regions[faces[1-planar]].loops()[0][0].surface(),plane,*point,max_work-out.exact_work,
+            if out.exact_work == max_work {
+                return Ok(out);
+            }
+            let Some(plane) = crate::source_allowed_contact::plane(
+                regions[faces[planar]].loops()[0][0].surface(),
+                &mut out.exact_work,
+                max_work,
+            )?
+            else {
+                continue;
+            };
+            if out.exact_work == max_work {
+                return Ok(out);
+            }
+            let r = crate::source_corner_plane_image::certify(
+                regions[faces[1 - planar]].loops()[0][0].surface(),
+                plane,
+                *point,
+                max_work - out.exact_work,
             )?;
-            out.exact_work+=r.exact_work;
-            if let Some(corner_image)=r.certificate {
-                out.certificate=Some(Certificate {
-                    faces,regions:[regions[faces[0]].clone(),regions[faces[1]].clone()],
-                    vertex:*vertex,point:*point,plane,uses:[*first,*second],material_hulls,
-                    corner_image:Some(corner_image),
+            out.exact_work += r.exact_work;
+            if let Some(corner_image) = r.certificate {
+                out.certificate = Some(Certificate {
+                    faces,
+                    regions: [regions[faces[0]].clone(), regions[faces[1]].clone()],
+                    vertex: *vertex,
+                    point: *point,
+                    plane,
+                    uses: [*first, *second],
+                    material_hulls,
+                    corner_image: Some(corner_image),
                 });
-                out.reason="source-vertex-plane-image-qualified";
+                out.reason = "source-vertex-plane-image-qualified";
                 return Ok(out);
             }
         }

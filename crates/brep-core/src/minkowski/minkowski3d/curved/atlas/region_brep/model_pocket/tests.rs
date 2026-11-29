@@ -88,9 +88,11 @@ fn existing_model_is_cut_and_actual_side_walls_are_sewn() {
     let result = pocket(&model, 0);
     assert_eq!(model, saved);
     assert_eq!(result.source_model(), &saved);
-    assert!(result
-        .evaluate_retained_rational(&ratio(1, 4), &ratio(1, 4))
-        .is_err());
+    assert!(
+        result
+            .evaluate_retained_rational(&ratio(1, 4), &ratio(1, 4))
+            .is_err()
+    );
     assert_eq!(
         result
             .evaluate_floor_rational(0, &ratio(1, 4), &ratio(1, 4))
@@ -137,10 +139,12 @@ fn nonconvex_existing_container_is_modified_without_convex_support_assumptions()
     let profile = [[0., 0.], [4., 0.], [4., 1.5], [2., 1.5], [2., 4.], [0., 4.]];
     let model = crate::operations::extrude_polygon(&profile, 0., 1.).unwrap();
     let result = pocket(&model, 0);
-    assert!(result
-        .faces()
-        .iter()
-        .any(|f| matches!(f.kind, PocketFaceKind::Wall { .. })));
+    assert!(
+        result
+            .faces()
+            .iter()
+            .any(|f| matches!(f.kind, PocketFaceKind::Wall { .. }))
+    );
     verify_model_pocket(&model, result.floor_carrier(), result.certificate()).unwrap();
 }
 #[test]
@@ -155,10 +159,12 @@ fn nongraph_curved_cylinder_carriers_are_preserved() {
         .map(|(id, _)| id)
         .collect::<Vec<_>>();
     assert_eq!(nongraph.len(), 4);
-    assert!(nongraph.iter().all(|id| result
-        .faces()
-        .iter()
-        .any(|f| matches!(f.kind,PocketFaceKind::Source{face,..} if face==*id))));
+    assert!(nongraph.iter().all(|id| {
+        result
+            .faces()
+            .iter()
+            .any(|f| matches!(f.kind,PocketFaceKind::Source{face,..} if face==*id))
+    }));
     verify_model_pocket(&cylinder, result.floor_carrier(), result.certificate()).unwrap();
 }
 #[test]
@@ -191,9 +197,11 @@ fn annular_removal_keeps_an_original_surface_island() {
             .count(),
         2
     );
-    assert!(result
-        .evaluate_floor_rational(0, &ratio(1, 4), &ratio(1, 4))
-        .is_err());
+    assert!(
+        result
+            .evaluate_floor_rational(0, &ratio(1, 4), &ratio(1, 4))
+            .is_err()
+    );
     assert_eq!(
         result
             .evaluate_retained_rational(&ratio(1, 4), &ratio(1, 4))
@@ -264,7 +272,11 @@ fn independent_cell_cuts_and_excessive_depth_do_not_make_unproved_bodies() {
         0,
     );
     assert!(reference.is_err());
-    let region = PocketRegion { domain: &encode(&d), factors: &factors, window: window() };
+    let region = PocketRegion {
+        domain: &encode(&d),
+        factors: &factors,
+        window: window(),
+    };
     let all = certify_model_pocket(&model, f, &cap, region, None, 0);
     assert!(
         all.is_err(),
@@ -303,10 +315,18 @@ fn independent_cell_cuts_and_excessive_depth_do_not_make_unproved_bodies() {
             p[2] -= 2.;
         }
     }
-    let region = PocketRegion { domain: &circle(), factors: &[], window: window() };
+    let region = PocketRegion {
+        domain: &circle(),
+        factors: &[],
+        window: window(),
+    };
     assert!(certify_model_pocket(&model, f, &too_deep, region, None, 0).is_err());
     let mut invalid = window();
     invalid[0] = [ratio(1, 2), ratio(9, 16)];
-    let region = PocketRegion { domain: &circle(), factors: &[], window: invalid };
+    let region = PocketRegion {
+        domain: &circle(),
+        factors: &[],
+        window: invalid,
+    };
     assert!(certify_model_pocket(&model, f, &cap, region, None, 0).is_err());
 }

@@ -338,20 +338,41 @@ pub fn push_planar_face(model: &Model, face_id: usize, distance: f64) -> Result<
     }
     // Preserve original rational side surfaces, weights and topology for a
     // recognized single XY profile prism. Fix the opposite cap exactly.
-    if model.bodies.len()==1 {
-        if let Some(profile)=crate::prism::recognize(model)? {
-            if let Some(z)=model.faces.get(face_id).and_then(|f|crate::prism::planar_cap_z(&f.surface)) {
-                if z==profile.z_min || z==profile.z_max {
-                    let height=profile.z_max-profile.z_min;
-                    if height+distance<=model.tolerance_mm*8. {return Err(failed("Displacement consumes the prism"));}
-                    let scale=1.+distance/height;
-                    let fixed=if z==profile.z_max {profile.z_min}else{profile.z_max};
-                    return crate::transform::affine(model,[[1.,0.,0.,0.],[0.,1.,0.,0.],[0.,0.,scale,(1.-scale)*fixed],[0.,0.,0.,1.]]);
+    if model.bodies.len() == 1 {
+        if let Some(profile) = crate::prism::recognize(model)? {
+            if let Some(z) = model
+                .faces
+                .get(face_id)
+                .and_then(|f| crate::prism::planar_cap_z(&f.surface))
+            {
+                if z == profile.z_min || z == profile.z_max {
+                    let height = profile.z_max - profile.z_min;
+                    if height + distance <= model.tolerance_mm * 8. {
+                        return Err(failed("Displacement consumes the prism"));
+                    }
+                    let scale = 1. + distance / height;
+                    let fixed = if z == profile.z_max {
+                        profile.z_min
+                    } else {
+                        profile.z_max
+                    };
+                    return crate::transform::affine(
+                        model,
+                        [
+                            [1., 0., 0., 0.],
+                            [0., 1., 0., 0.],
+                            [0., 0., scale, (1. - scale) * fixed],
+                            [0., 0., 0., 1.],
+                        ],
+                    );
                 }
             }
         }
     }
-    let mut planes = match convex_planes(model) {Ok(p)=>p,Err(_)=>return push_prismatic_cap(model,face_id,distance)};
+    let mut planes = match convex_planes(model) {
+        Ok(p) => p,
+        Err(_) => return push_prismatic_cap(model, face_id, distance),
+    };
     let faces = &model.shells[model.bodies[0].outer_shell].faces;
     let selected = faces
         .iter()

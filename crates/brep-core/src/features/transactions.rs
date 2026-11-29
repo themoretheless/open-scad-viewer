@@ -6,8 +6,8 @@ use crate::ChangeSet;
 use crate::Model;
 use crate::solid_audit::{LocallyValidatedModel, SolidAuditCertificate};
 use crate::trim_sew::{
-    AuthorizedHealPlan, HealOperation, SewCertificate,
-    apply_authorized_heal_checked, prove_model_edge_correspondence, tolerant_endpoint_snapshot,
+    AuthorizedHealPlan, HealOperation, SewCertificate, apply_authorized_heal_checked,
+    prove_model_edge_correspondence, tolerant_endpoint_snapshot,
 };
 use brep_topology::RevisionState;
 use cad_predicates::ToleranceSpecIdentity;
@@ -150,16 +150,21 @@ impl AuthorizedHealTransaction {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let staged = apply_authorized_heal_checked(self.original.model(), plan, self.defer_material_roles, |operation| {
-            if self.cancellation.is_cancelled() {
-                Err(Error::new(
-                    "BREP_HEAL_CANCELLED",
-                    format!("Authorized heal was cancelled at operation {operation}"),
-                ))
-            } else {
-                Ok(())
-            }
-        })?;
+        let staged = apply_authorized_heal_checked(
+            self.original.model(),
+            plan,
+            self.defer_material_roles,
+            |operation| {
+                if self.cancellation.is_cancelled() {
+                    Err(Error::new(
+                        "BREP_HEAL_CANCELLED",
+                        format!("Authorized heal was cancelled at operation {operation}"),
+                    ))
+                } else {
+                    Ok(())
+                }
+            },
+        )?;
         if self.cancellation.is_cancelled() {
             return Err(Error::new(
                 "BREP_HEAL_CANCELLED",
@@ -208,7 +213,8 @@ impl AuthorizedHealTransaction {
                 "Authorized heal produced incomplete persistent naming",
             ));
         }
-        let reapplied = apply_authorized_heal_checked(&model, &plan, self.defer_material_roles, |_| Ok(()))?;
+        let reapplied =
+            apply_authorized_heal_checked(&model, &plan, self.defer_material_roles, |_| Ok(()))?;
         if model != reapplied {
             return Err(Error::new(
                 "BREP_HEAL_NOT_IDEMPOTENT",
@@ -329,11 +335,10 @@ pub(crate) fn authorized_heal_endpoint_tolerant(
     defer_material_roles: bool,
 ) -> Result<AuthorizedHealResult> {
     let context = model.tolerance_context()?;
-    let expected_id = *model
-        .1
-        .vertices
-        .get(vertex)
-        .ok_or_else(|| Error::new("BREP_HEAL_RECIPE_INVALID", "Vertex index is out of range"))?;
+    let expected_id =
+        *model.1.vertices.get(vertex).ok_or_else(|| {
+            Error::new("BREP_HEAL_RECIPE_INVALID", "Vertex index is out of range")
+        })?;
     let admission = tolerant_endpoint_snapshot(model, vertex, to)?;
     let proof = admission
         .edges

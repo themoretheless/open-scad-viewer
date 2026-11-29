@@ -4,11 +4,11 @@
 use super::*;
 use brep_topology::{Coedge, Edge, Face, FaceUse, Loop, Shell, Vertex};
 use num_traits::{FromPrimitive, Signed};
-mod geometry;
 pub mod display;
+mod geometry;
 pub mod solid;
 use geometry::Kind;
-pub use geometry::{verify_geometry, Agreement, Curve3, Pcurve, Surface};
+pub use geometry::{Agreement, Curve3, Pcurve, Surface, verify_geometry};
 pub use solid::Solid;
 pub type Topology = brep_topology::Model<Curve3, Surface, Pcurve, [Q; 3]>;
 #[derive(Clone, Debug)]

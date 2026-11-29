@@ -24,7 +24,9 @@ pub struct CurvatureSeam<E> {
     curvature_tolerance: f64,
 }
 impl<E> CurvatureSeam<E> {
-    pub fn is_exact(&self) -> bool { self.exact }
+    pub fn is_exact(&self) -> bool {
+        self.exact
+    }
     pub fn edge(&self) -> &E {
         &self.edge
     }
@@ -267,7 +269,10 @@ where
 mod tests;
 
 mod polar;
-pub use polar::{PolarCurvatureReport, PolarCurvatureSeam, qualify_polar_curvature, qualify_polar_curvature_exact};
+pub use polar::{
+    PolarCurvatureReport, PolarCurvatureSeam, qualify_polar_curvature,
+    qualify_polar_curvature_exact,
+};
 
 mod exact;
 pub use exact::{ExactCurvatureReport, qualify_curvature_exact};

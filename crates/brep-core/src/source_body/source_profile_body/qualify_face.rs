@@ -1,7 +1,7 @@
 //! source profile body operations: qualify_face.
 use super::*;
 impl<'e, 'a, 's, 'p, 'b> ExteriorSection<'e, 'a, 's, 'p, 'b> {
-/// Fresh global quotient proof plus complete owned-region regularity.
+    /// Fresh global quotient proof plus complete owned-region regularity.
     pub fn qualify_face<'r>(
         &'r self,
         collapsed_end: usize,
@@ -55,7 +55,7 @@ impl<'e, 'a, 's, 'p, 'b> ExteriorSection<'e, 'a, 's, 'p, 'b> {
         }
         Ok(out)
     }
-/// Inspect a rectangle containing the complete qualified exterior region.
+    /// Inspect a rectangle containing the complete qualified exterior region.
     /// No original-surface immersion certificate is inherited by the profile.
     pub fn inspect_regularity(
         &self,
@@ -65,7 +65,7 @@ impl<'e, 'a, 's, 'p, 'b> ExteriorSection<'e, 'a, 's, 'p, 'b> {
         let (profile, domain) = self.profile_domain();
         profile.inspect_regularity(domain, cells, spans)
     }
-pub fn inspect_factored_pole_regularity(
+    pub fn inspect_factored_pole_regularity(
         &self,
         high: bool,
         cells: usize,
@@ -74,7 +74,7 @@ pub fn inspect_factored_pole_regularity(
         let (profile, domain) = self.profile_domain();
         profile.inspect_factored_pole_regularity(domain, high, cells, spans)
     }
-/// Full-chart quotient injectivity also covers this retained subregion.
+    /// Full-chart quotient injectivity also covers this retained subregion.
     pub fn inspect_quotient_injectivity(
         &self,
         collapsed_end: usize,
@@ -89,7 +89,7 @@ pub fn inspect_factored_pole_regularity(
             cells,
         )
     }
-pub(super) fn profile_domain(&self) -> (&WeightProfile<'_>, [[f64; 2]; 2]) {
+    pub(super) fn profile_domain(&self) -> (&WeightProfile<'_>, [[f64; 2]; 2]) {
         let recipe = self.section.boundary.rooted[0];
         let profile = recipe.restricted.proposal.profile(recipe.face).unwrap();
         let source = profile.source();
@@ -107,13 +107,13 @@ pub(super) fn profile_domain(&self) -> (&WeightProfile<'_>, [[f64; 2]; 2]) {
             recipe.parameters[usize::from(self.section.high)];
         (profile, domain)
     }
-pub fn section(&self) -> &TransitionSection<'_, '_, '_, '_> {
+    pub fn section(&self) -> &TransitionSection<'_, '_, '_, '_> {
         self.section
     }
-pub fn kept_loop(&self) -> &[crate::source_boundary_fragment::Fragment] {
+    pub fn kept_loop(&self) -> &[crate::source_boundary_fragment::Fragment] {
         &self.section.contours.loops[self.kept]
     }
-pub fn removed_loop(&self) -> &[crate::source_boundary_fragment::Fragment] {
+    pub fn removed_loop(&self) -> &[crate::source_boundary_fragment::Fragment] {
         &self.section.contours.loops[1 - self.kept]
     }
 }

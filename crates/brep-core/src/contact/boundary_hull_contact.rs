@@ -166,7 +166,6 @@ fn certify_original(model: &Model, faces: [usize; 2]) -> Option<Certificate> {
         .or_else(|| certify_polar_charts(model, faces))
 }
 
-
 // The normalized chart union is globally injective under the projected
 // weighted bounds. Exact shared natural-boundary lifts bind that union to
 // the authored edge, including its owned collapsed endpoint.
@@ -696,9 +695,9 @@ fn certify_vertex_plane(model: &Model, faces: [usize; 2]) -> Option<Certificate>
 #[path = "boundary_hull_contact/tests/mod.rs"]
 mod tests;
 
-#[path="boundary_hull_contact/algorithm_propose_vertex_plane.rs"]
+#[path = "boundary_hull_contact/algorithm_propose_vertex_plane.rs"]
 mod algorithm_propose_vertex_plane;
 use algorithm_propose_vertex_plane::propose_vertex_plane;
-#[path="boundary_hull_contact/algorithm_certify_axis.rs"]
+#[path = "boundary_hull_contact/algorithm_certify_axis.rs"]
 mod algorithm_certify_axis;
 use algorithm_certify_axis::certify_axis;

@@ -37,7 +37,9 @@ impl AffineSeam<'_, '_> {
     }
 
     /// Endpoint prepass; `Err` carries the refusing report.
-    fn endpoints(&self) -> Result<std::result::Result<(ProfilePathReport, f64), ProfilePathReport>> {
+    fn endpoints(
+        &self,
+    ) -> Result<std::result::Result<(ProfilePathReport, f64), ProfilePathReport>> {
         let mut pre = Self::fresh_report();
         let mut endpoint_upper = 0_f64;
         for end in 0..2 {
@@ -48,10 +50,12 @@ impl AffineSeam<'_, '_> {
             pre.cells += 1;
             let budget = self.spans - pre.spans;
             let r = match self.other {
-                Some(other) => {
-                    self.profile
-                        .inspect_profile_normals(other, rectangles, self.threshold, budget)?
-                }
+                Some(other) => self.profile.inspect_profile_normals(
+                    other,
+                    rectangles,
+                    self.threshold,
+                    budget,
+                )?,
                 None => self.profile.inspect_original_normals(
                     self.original,
                     rectangles,
@@ -88,10 +92,13 @@ impl AffineSeam<'_, '_> {
     fn path(&self, pre: ProfilePathReport, endpoint_upper: f64) -> Result<ProfilePathReport> {
         let (cells, spans) = (self.cells - pre.cells, self.spans - pre.spans);
         let mut angular = match self.other {
-            Some(other) => {
-                self.profile
-                    .inspect_profile_path(other, self.lines, self.threshold, cells, spans)?
-            }
+            Some(other) => self.profile.inspect_profile_path(
+                other,
+                self.lines,
+                self.threshold,
+                cells,
+                spans,
+            )?,
             None => self.profile.inspect_original_path(
                 self.original,
                 self.lines,
@@ -214,7 +221,7 @@ impl AffineCut<'_> {
     }
 }
 impl<'a> Proposal<'a> {
-/// Bind a new section end to both retained original edge uses. The selected
+    /// Bind a new section end to both retained original edge uses. The selected
     /// use must be affine on a preserved natural boundary; its neighbor may
     /// have a nonlinear pcurve. No world-distance test grants ownership.
     pub fn cut_endpoint<'p>(
@@ -291,7 +298,7 @@ impl<'a> Proposal<'a> {
         out.reason = "profile-cut-endpoint-owned";
         Ok(out)
     }
-/// Derive both UV paths from private original carrier ownership and compare
+    /// Derive both UV paths from private original carrier ownership and compare
     /// each incident face's actual original or proposed weight representation.
     pub fn qualify_seam<'p>(
         &'p self,
@@ -304,7 +311,7 @@ impl<'a> Proposal<'a> {
     ) -> Result<SeamReport<'p, 'a>> {
         self.qualify_selected_seam([face, neighbor], None, max_edges, threshold, cells, spans)
     }
-/// Qualify a single owned edge; never reuse another edge between its faces.
+    /// Qualify a single owned edge; never reuse another edge between its faces.
     pub fn qualify_edge<'p>(
         &'p self,
         edge: usize,
@@ -324,16 +331,9 @@ impl<'a> Proposal<'a> {
         if self.profile(faces[0]).is_none() {
             faces.reverse();
         }
-        self.qualify_selected_seam(
-            faces,
-            Some(edge),
-            max_edges,
-            threshold,
-            cells,
-            spans,
-        )
+        self.qualify_selected_seam(faces, Some(edge), max_edges, threshold, cells, spans)
     }
-pub(super) fn qualify_selected_seam<'p>(
+    pub(super) fn qualify_selected_seam<'p>(
         &'p self,
         [face, neighbor]: [usize; 2],
         edge: Option<usize>,
@@ -393,7 +393,8 @@ pub(super) fn qualify_selected_seam<'p>(
                 })
             })
         });
-        if !(1..=span_work::MAX_WORK).contains(&cells) || !(1..=span_work::MAX_WORK).contains(&spans)
+        if !(1..=span_work::MAX_WORK).contains(&cells)
+            || !(1..=span_work::MAX_WORK).contains(&spans)
         {
             return Err(Error::new(
                 "BREP_PROFILE_SEAM",
@@ -430,7 +431,7 @@ pub(super) fn qualify_selected_seam<'p>(
         out.angular = Some(angular);
         Ok(out)
     }
-/// Bind angular qualification to two owned section roots on one carrier.
+    /// Bind angular qualification to two owned section roots on one carrier.
     /// The interval covers their exact transported enclosures; it is not made
     /// from independently rounded canonical endpoint scalars.
     pub fn qualify_root_ended_seam<'p>(
@@ -524,7 +525,7 @@ pub(super) fn qualify_selected_seam<'p>(
         out.angular = Some(angular.angular);
         Ok(out)
     }
-/// Qualify only the requested interval of an owned original carrier.
+    /// Qualify only the requested interval of an owned original carrier.
     /// UVs are freshly enclosed from both original pcurves and canonical maps.
     pub fn qualify_edge_interval<'p>(
         &'p self,
@@ -576,7 +577,7 @@ pub(super) fn qualify_selected_seam<'p>(
         };
         Ok(RestrictedSeamReport { seam, angular })
     }
-/// Original nonlinear pcurves remain source-owned; inverse canonical maps
+    /// Original nonlinear pcurves remain source-owned; inverse canonical maps
     /// and complete curve-span enclosures replace manually supplied UV lines.
     pub(super) fn inspect_curved_edge(
         &self,
@@ -599,23 +600,16 @@ pub(super) fn qualify_selected_seam<'p>(
             max_spans,
         )
     }
-pub(super) fn inspect_curved_edge_interval(
+    pub(super) fn inspect_curved_edge_interval(
         &self,
         edge: EdgeInterval,
         threshold: f64,
         max_cells: usize,
         max_spans: usize,
     ) -> Result<nurbs_core::normal_alignment::ProfilePathReport> {
-        self.inspect_curved_edge_interval_policy(
-            edge,
-            threshold,
-            max_cells,
-            max_spans,
-            None,
-            false,
-        )
+        self.inspect_curved_edge_interval_policy(edge, threshold, max_cells, max_spans, None, false)
     }
-pub(crate) fn inspect_original_neighbor_interval(
+    pub(crate) fn inspect_original_neighbor_interval(
         &self,
         edge: EdgeInterval,
         threshold: f64,
@@ -644,16 +638,9 @@ pub(crate) fn inspect_original_neighbor_interval(
                 "Require the actual incident neighbor",
             ));
         }
-        self.inspect_curved_edge_interval_policy(
-            edge,
-            threshold,
-            cells,
-            spans,
-            None,
-            true,
-        )
+        self.inspect_curved_edge_interval_policy(edge, threshold, cells, spans, None, true)
     }
-/// Diagnostic full-edge limit angles on the owned nonlinear pcurve map.
+    /// Diagnostic full-edge limit angles on the owned nonlinear pcurve map.
     /// This does not issue a regular seam or admit a collapsed vertex.
     pub fn inspect_edge_pole_limit_angles(
         &self,

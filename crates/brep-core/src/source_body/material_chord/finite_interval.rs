@@ -238,13 +238,7 @@ pub fn inspect(
             "Need bounded finite nonzero parity directions",
         ));
     }
-    let chord = inspect_interval(
-        model,
-        line,
-        tolerance_uv,
-        max_cells / 4,
-        max_domains / 4,
-    )?;
+    let chord = inspect_interval(model, line, tolerance_uv, max_cells / 4, max_domains / 4)?;
     let mut cells = chord.cells;
     let mut domains = chord.domain_cells;
     if !chord.boundary_free {

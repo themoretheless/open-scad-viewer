@@ -57,8 +57,7 @@ pub use automatic_cap::{AutomaticCap, CapSelection, trim_ruled_and_cap};
 #[path = "face_cut/automatic_fiber.rs"]
 mod automatic_fiber;
 pub use automatic_fiber::{
-    AutomaticFiberPartition, FiberFaces, partition_fiber_at_face,
-    partition_fiber_at_face_automatic,
+    AutomaticFiberPartition, FiberFaces, partition_fiber_at_face, partition_fiber_at_face_automatic,
 };
 #[path = "face_cut/fiber_branches.rs"]
 mod fiber_branches;
@@ -254,7 +253,11 @@ pub fn plan_projected_retention(
     limits: CutLimits,
     max_domain_cells: usize,
 ) -> Result<Retention> {
-    let CutLimits { tolerance_uv, max_cells, max_exact } = limits;
+    let CutLimits {
+        tolerance_uv,
+        max_cells,
+        max_exact,
+    } = limits;
     if !(1..=256).contains(&keep_uv.len())
         || keep_uv.iter().flatten().any(|x| !x.is_finite())
         || !(1..=1000000).contains(&max_domain_cells)
@@ -464,7 +467,11 @@ pub(crate) fn partition_with_shared_limits(
     limits: CutLimits,
     max_pairs: usize,
 ) -> Result<Partition> {
-    let CutLimits { tolerance_uv, max_cells, max_exact } = limits;
+    let CutLimits {
+        tolerance_uv,
+        max_cells,
+        max_exact,
+    } = limits;
     source.validate()?;
     if !source.persistent_naming_complete()
         || !(1..=256).contains(&path.len())

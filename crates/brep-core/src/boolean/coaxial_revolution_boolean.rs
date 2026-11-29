@@ -326,8 +326,14 @@ mod tests {
         let union = solid(boolean(&c, &k, "union").unwrap());
         assert_eq!(z_range(&union), (0., 9.));
         assert!((max_radius(&union) - 4.).abs() < 1e-9);
-        assert!(has_vertex_ring(&union, 2., 1.), "cylinder wall meets the cone base");
-        assert!(has_vertex_ring(&union, 2., 5.), "cone side crosses the wall");
+        assert!(
+            has_vertex_ring(&union, 2., 1.),
+            "cylinder wall meets the cone base"
+        );
+        assert!(
+            has_vertex_ring(&union, 2., 5.),
+            "cone side crosses the wall"
+        );
         let intersection = solid(boolean(&c, &k, "intersection").unwrap());
         assert_eq!(z_range(&intersection), (1., 6.));
         assert!((max_radius(&intersection) - 2.).abs() < 1e-9);
@@ -349,7 +355,11 @@ mod tests {
             (&difference, vc - common),
             (&reverse, vk - common),
         ] {
-            assert!((volume(model) - expected).abs() < 1e-4, "{} vs {expected}", volume(model));
+            assert!(
+                (volume(model) - expected).abs() < 1e-4,
+                "{} vs {expected}",
+                volume(model)
+            );
         }
     }
 
@@ -387,7 +397,10 @@ mod tests {
         let inter = measure(boolean(a, b, "intersection").unwrap());
         let diff = measure(boolean(a, b, "difference").unwrap());
         assert!(inter > 1e-3, "the pair should overlap");
-        assert!((union + inter - va - vb).abs() < 1e-3 * (va + vb), "{union} {inter} {va} {vb}");
+        assert!(
+            (union + inter - va - vb).abs() < 1e-3 * (va + vb),
+            "{union} {inter} {va} {vb}"
+        );
         assert!((diff + inter - va).abs() < 1e-3 * va, "{diff} {inter} {va}");
     }
 

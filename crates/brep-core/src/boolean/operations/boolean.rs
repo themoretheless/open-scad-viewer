@@ -188,6 +188,11 @@ fn curved_boolean_with_proofs(
     match curved_boolean_exact(a, b, operation) {
         Ok(model) => Ok(model),
         Err(error) if proof_refusal(error.code) => {
+            if operation == "difference"
+                && let Ok(Some(result)) = crate::ss_face_membership::two_loop_difference(a, b)
+            {
+                return Ok(result);
+            }
             use crate::body_analysis::through_wall_cylinder::{Region, try_boolean, try_xor};
             let cylindrical =
                 match operation {

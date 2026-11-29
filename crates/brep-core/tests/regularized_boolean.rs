@@ -1,4 +1,6 @@
-use brep_core::{Model, TopoId, analysis::mass_properties, boolean, cuboid, cylinder, sphere, tube};
+use brep_core::{
+    Model, TopoId, analysis::mass_properties, boolean, cuboid, cylinder, sphere, tube,
+};
 
 fn translate(mut model: Model, offset: [f64; 3]) -> Model {
     for vertex in &mut model.vertices {
@@ -41,7 +43,6 @@ fn near(a: f64, b: f64) {
 }
 
 #[test]
-
 #[cfg(feature = "codec")]
 fn empty_and_identical_operands_obey_regularized_set_identities() {
     let empty = Model::empty(1e-7).unwrap();

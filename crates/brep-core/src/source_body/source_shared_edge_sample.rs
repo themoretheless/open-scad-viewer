@@ -7,14 +7,14 @@ use nurbs_core::{
     interval_eval::{self, Interval as I},
 };
 
-pub struct BoundarySample<'a,E = SharedEdge> {
+pub struct BoundarySample<'a, E = SharedEdge> {
     edge: &'a E,
     canonical: f64,
     parameters: [[f64; 2]; 2],
     uv: [[[f64; 2]; 2]; 2],
     world: [[f64; 2]; 3],
 }
-impl<E> BoundarySample<'_,E> {
+impl<E> BoundarySample<'_, E> {
     pub fn edge(&self) -> &E {
         self.edge
     }
@@ -31,141 +31,149 @@ impl<E> BoundarySample<'_,E> {
         self.world
     }
 }
-pub struct BoundarySampleReport<'a,E = SharedEdge> {
-    pub sample: Option<BoundarySample<'a,E>>,
+pub struct BoundarySampleReport<'a, E = SharedEdge> {
+    pub sample: Option<BoundarySample<'a, E>>,
     pub spans: usize,
     pub reason: &'static str,
 }
-pub struct BoundaryChainPoint<'a,E = SharedEdge> {
+pub struct BoundaryChainPoint<'a, E = SharedEdge> {
     pub canonical: f64,
-    pub report: BoundarySampleReport<'a,E>,
+    pub report: BoundarySampleReport<'a, E>,
 }
 /// A requested discrete partition, not a whole-edge error certificate.
-pub struct BoundaryChainReport<'a,E = SharedEdge> {
-    pub points: Vec<BoundaryChainPoint<'a,E>>,
+pub struct BoundaryChainReport<'a, E = SharedEdge> {
+    pub points: Vec<BoundaryChainPoint<'a, E>>,
     pub spans: usize,
     pub pending: usize,
 }
 impl SharedEdge {
-    pub fn sample_interior_chain(&self,canonical:&[f64],max_spans:usize)->Result<BoundaryChainReport<'_>> {
-        sample_interior_chain(self,canonical,max_spans)
+    pub fn sample_interior_chain(
+        &self,
+        canonical: &[f64],
+        max_spans: usize,
+    ) -> Result<BoundaryChainReport<'_>> {
+        sample_interior_chain(self, canonical, max_spans)
     }
-    pub fn sample_interior(&self,canonical:f64,max_spans:usize)->Result<BoundarySampleReport<'_>> {
-        sample_interior(self,canonical,max_spans)
+    pub fn sample_interior(
+        &self,
+        canonical: f64,
+        max_spans: usize,
+    ) -> Result<BoundarySampleReport<'_>> {
+        sample_interior(self, canonical, max_spans)
     }
 }
 
-    /// Preserve every requested point, including points refused by the retained
-    /// domain or the shared work budget. Both incident faces consume this same
-    /// ordered list; they must not independently round or resample its points.
-pub(crate) fn sample_interior_chain<'a,E:Carrier>(
-        edge:&'a E,
-        canonical: &[f64],
-        max_spans: usize,
-    ) -> Result<BoundaryChainReport<'a,E>> {
-        if canonical.len() > 100000
-            || max_spans > 100000
-            || canonical
-                .iter()
-                .any(|t| !t.is_finite() || !(0.0..=1.0).contains(t))
-            || canonical.windows(2).any(|p| p[0] >= p[1])
-        {
-            return Err(Error::new(
-                "BREP_SHARED_SAMPLE",
-                "Choose strictly increasing canonical parameters and bounded work",
-            ));
-        }
-        let mut chain = BoundaryChainReport {
-            points: Vec::with_capacity(canonical.len()),
-            spans: 0,
-            pending: 0,
-        };
-        for &canonical in canonical {
-            let report = sample_interior(edge,canonical, max_spans - chain.spans)?;
-            chain.spans += report.spans;
-            chain.pending += usize::from(report.sample.is_none());
-            chain.points.push(BoundaryChainPoint { canonical, report });
-        }
-        Ok(chain)
+/// Preserve every requested point, including points refused by the retained
+/// domain or the shared work budget. Both incident faces consume this same
+/// ordered list; they must not independently round or resample its points.
+pub(crate) fn sample_interior_chain<'a, E: Carrier>(
+    edge: &'a E,
+    canonical: &[f64],
+    max_spans: usize,
+) -> Result<BoundaryChainReport<'a, E>> {
+    if canonical.len() > 100000
+        || max_spans > 100000
+        || canonical
+            .iter()
+            .any(|t| !t.is_finite() || !(0.0..=1.0).contains(t))
+        || canonical.windows(2).any(|p| p[0] >= p[1])
+    {
+        return Err(Error::new(
+            "BREP_SHARED_SAMPLE",
+            "Choose strictly increasing canonical parameters and bounded work",
+        ));
     }
-    /// Canonical coordinates are normalized to the original world curve.
-    /// Admission requires the entire inverse enclosure to lie strictly inside
-    /// both retained uses. No proximity-based vertex welding is performed.
-pub(crate) fn sample_interior<'a,E:Carrier>(
-        edge:&'a E,
-        canonical: f64,
-        max_spans: usize,
-    ) -> Result<BoundarySampleReport<'a,E>> {
-        if !canonical.is_finite() || !(0.0..=1.0).contains(&canonical) || max_spans > 100000 {
-            return Err(Error::new(
-                "BREP_SHARED_SAMPLE",
-                "Choose a finite canonical parameter and bounded span work",
-            ));
-        }
-        let mut report = BoundarySampleReport {
-            sample: None,
-            spans: 0,
-            reason: "boundary-sample-source-map-unproven",
-        };
-        let mut parameters = [[0.; 2]; 2];
-        for side in 0..2 {
-            // Exact admitted parameter maps may cover only part of the canonical
-            // source. An inverse outside an original chart is an unresolved
-            // sample, not permission to extrapolate or clamp a retained end.
-            let Ok(t) = edge.inverse_parameter(side, I::point(canonical)) else {
-                report.reason = "boundary-sample-retained-interior-unproven";
-                return Ok(report);
-            };
-            let ends = edge.fragment(side).parameter_bounds();
-            if t.lo <= ends[0][1].min(ends[1][1]) || t.hi >= ends[0][0].max(ends[1][0]) {
-                report.reason = "boundary-sample-retained-interior-unproven";
-                return Ok(report);
-            }
-            parameters[side] = [t.lo, t.hi];
-        }
-        let d = edge.world().domain();
-        let t = I::point(d[0])
-            .add(I::point(canonical).mul(I::point(d[1]).sub(I::point(d[0]))?)?)?
-            .intersect(d[0], d[1])?;
-        let queries = [
-            (
-                edge.fragment(0).curve(),
-                I::new(parameters[0][0], parameters[0][1])?,
-            ),
-            (
-                edge.fragment(1).curve(),
-                I::new(parameters[1][0], parameters[1][1])?,
-            ),
-            (edge.world(), t),
-        ];
-        let mut values = Vec::new();
-        for (curve, t) in queries {
-            let spent = (curve.degree..curve.control_points.len())
-                .filter(|&i| {
-                    curve.knots[i] < curve.knots[i + 1]
-                        && curve.knots[i] <= t.hi
-                        && curve.knots[i + 1] >= t.lo
-                })
-                .count();
-            if spent > max_spans - report.spans {
-                report.reason = "boundary-sample-work-limit";
-                return Ok(report);
-            }
-            report.spans += spent;
-            values.push(interval_eval::evaluate_interval(curve, t)?);
-        }
-        report.sample = Some(BoundarySample {
-            edge,
-            canonical,
-            parameters,
-            uv: std::array::from_fn(|side| {
-                std::array::from_fn(|axis| [values[side][axis].lo, values[side][axis].hi])
-            }),
-            world: std::array::from_fn(|axis| [values[2][axis].lo, values[2][axis].hi]),
-        });
-        report.reason = "boundary-sample-qualified";
-        Ok(report)
+    let mut chain = BoundaryChainReport {
+        points: Vec::with_capacity(canonical.len()),
+        spans: 0,
+        pending: 0,
+    };
+    for &canonical in canonical {
+        let report = sample_interior(edge, canonical, max_spans - chain.spans)?;
+        chain.spans += report.spans;
+        chain.pending += usize::from(report.sample.is_none());
+        chain.points.push(BoundaryChainPoint { canonical, report });
     }
+    Ok(chain)
+}
+/// Canonical coordinates are normalized to the original world curve.
+/// Admission requires the entire inverse enclosure to lie strictly inside
+/// both retained uses. No proximity-based vertex welding is performed.
+pub(crate) fn sample_interior<'a, E: Carrier>(
+    edge: &'a E,
+    canonical: f64,
+    max_spans: usize,
+) -> Result<BoundarySampleReport<'a, E>> {
+    if !canonical.is_finite() || !(0.0..=1.0).contains(&canonical) || max_spans > 100000 {
+        return Err(Error::new(
+            "BREP_SHARED_SAMPLE",
+            "Choose a finite canonical parameter and bounded span work",
+        ));
+    }
+    let mut report = BoundarySampleReport {
+        sample: None,
+        spans: 0,
+        reason: "boundary-sample-source-map-unproven",
+    };
+    let mut parameters = [[0.; 2]; 2];
+    for side in 0..2 {
+        // Exact admitted parameter maps may cover only part of the canonical
+        // source. An inverse outside an original chart is an unresolved
+        // sample, not permission to extrapolate or clamp a retained end.
+        let Ok(t) = edge.inverse_parameter(side, I::point(canonical)) else {
+            report.reason = "boundary-sample-retained-interior-unproven";
+            return Ok(report);
+        };
+        let ends = edge.fragment(side).parameter_bounds();
+        if t.lo <= ends[0][1].min(ends[1][1]) || t.hi >= ends[0][0].max(ends[1][0]) {
+            report.reason = "boundary-sample-retained-interior-unproven";
+            return Ok(report);
+        }
+        parameters[side] = [t.lo, t.hi];
+    }
+    let d = edge.world().domain();
+    let t = I::point(d[0])
+        .add(I::point(canonical).mul(I::point(d[1]).sub(I::point(d[0]))?)?)?
+        .intersect(d[0], d[1])?;
+    let queries = [
+        (
+            edge.fragment(0).curve(),
+            I::new(parameters[0][0], parameters[0][1])?,
+        ),
+        (
+            edge.fragment(1).curve(),
+            I::new(parameters[1][0], parameters[1][1])?,
+        ),
+        (edge.world(), t),
+    ];
+    let mut values = Vec::new();
+    for (curve, t) in queries {
+        let spent = (curve.degree..curve.control_points.len())
+            .filter(|&i| {
+                curve.knots[i] < curve.knots[i + 1]
+                    && curve.knots[i] <= t.hi
+                    && curve.knots[i + 1] >= t.lo
+            })
+            .count();
+        if spent > max_spans - report.spans {
+            report.reason = "boundary-sample-work-limit";
+            return Ok(report);
+        }
+        report.spans += spent;
+        values.push(interval_eval::evaluate_interval(curve, t)?);
+    }
+    report.sample = Some(BoundarySample {
+        edge,
+        canonical,
+        parameters,
+        uv: std::array::from_fn(|side| {
+            std::array::from_fn(|axis| [values[side][axis].lo, values[side][axis].hi])
+        }),
+        world: std::array::from_fn(|axis| [values[2][axis].lo, values[2][axis].hi]),
+    });
+    report.reason = "boundary-sample-qualified";
+    Ok(report)
+}
 
 #[cfg(test)]
 mod tests {
@@ -242,7 +250,10 @@ mod tests {
             assert!(bounds[0][0] <= value && value <= bounds[0][1]);
         }
         let limits = |cells, spans| super::super::BoundaryMeshLimits {
-            max_deviation_mm: 1e-6, cells, spans, max_depth: 16,
+            max_deviation_mm: 1e-6,
+            cells,
+            spans,
+            max_depth: 16,
         };
         let mesh = trimmed.prepare_boundary_mesh(limits(100, 100)).unwrap();
         assert!(mesh.pending.is_empty());

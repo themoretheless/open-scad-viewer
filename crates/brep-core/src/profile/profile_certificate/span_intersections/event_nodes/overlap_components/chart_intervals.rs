@@ -48,7 +48,11 @@ pub(super) fn rational(q: &Q) -> OriginalSourceParameter {
         }),
     }
 }
-pub(super) fn interior(a: &OriginalSourceParameter, b: &OriginalSourceParameter, steps: usize) -> Result<Q> {
+pub(super) fn interior(
+    a: &OriginalSourceParameter,
+    b: &OriginalSourceParameter,
+    steps: usize,
+) -> Result<Q> {
     let decode = |v: &OriginalSourceParameter| -> Result<(Vec<Q>, Vec<Q>, [Q; 2])> {
         Ok((
             decode_polynomial(&v.primitive)?,

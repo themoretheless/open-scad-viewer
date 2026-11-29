@@ -1,13 +1,13 @@
 #![cfg(feature = "codec")]
 use brep_core::{
+    Model,
     feature_ops::{
         full_round_curved::admitted::{recipe, transport},
         full_round_exact,
     },
-    Model,
 };
 use nurbs_core::curve::Curve;
-use value_codec::{json, Value};
+use value_codec::{Value, json};
 fn source(weight: f64) -> (Model, [usize; 3]) {
     let curve = |points: [[f64; 2]; 3]| Curve {
         degree: 2,
@@ -30,13 +30,11 @@ fn source(weight: f64) -> (Model, [usize; 3]) {
             .iter()
             .position(|f| {
                 f.surface.degree_u == 2
-                    && f.surface.control_points.iter().flatten().all(|p| {
-                        if left {
-                            p[0] <= 0.
-                        } else {
-                            p[0] >= 4.
-                        }
-                    })
+                    && f.surface
+                        .control_points
+                        .iter()
+                        .flatten()
+                        .all(|p| if left { p[0] <= 0. } else { p[0] >= 4. })
             })
             .unwrap()
     };

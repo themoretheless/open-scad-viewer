@@ -150,7 +150,12 @@ pub fn qualify_clipped_end(
     tolerance_uv: f64,
     limits: nurbs_core::offset_face_loops::Limits,
 ) -> Result<ClippedEndReport> {
-    let EndContact { patch, adjacent, adjacent_pcurve, loop_contact } = contact;
+    let EndContact {
+        patch,
+        adjacent,
+        adjacent_pcurve,
+        loop_contact,
+    } = contact;
     let start = arc.start;
     let EndOwners { shell, owners } = ownership;
     if owners[1].cyclic_index != 0 {
@@ -220,7 +225,12 @@ pub fn qualify_replaced_face(
     tolerance_uv: f64,
     limits: crate::trimmed_face_recipe::Limits,
 ) -> Result<ReplacedEndFace> {
-    let EndContact { patch, adjacent, adjacent_pcurve, loop_contact } = contact;
+    let EndContact {
+        patch,
+        adjacent,
+        adjacent_pcurve,
+        loop_contact,
+    } = contact;
     let start = arc.start;
     let EndOwners { shell, owners } = ownership;
     if owners[1].cyclic_index != 0 {
@@ -376,10 +386,23 @@ mod tests {
             ];
             let result = qualify_replaced_face(
                 &ToleranceContext::default_valid(),
-                EndContact { patch: &patch, adjacent: &plane, adjacent_pcurve: &uv, loop_contact: &loop_contact },
+                EndContact {
+                    patch: &patch,
+                    adjacent: &plane,
+                    adjacent_pcurve: &uv,
+                    loop_contact: &loop_contact,
+                },
                 &wires,
-                EndArc { loop_index: 0, arc_start: 0, arc_count: 2, start },
-                EndOwners { shell: 7, owners: owners(start) },
+                EndArc {
+                    loop_index: 0,
+                    arc_start: 0,
+                    arc_count: 2,
+                    start,
+                },
+                EndOwners {
+                    shell: 7,
+                    owners: owners(start),
+                },
                 1e-8,
                 crate::trimmed_face_recipe::Limits {
                     pairs: 10000,
@@ -462,10 +485,23 @@ mod tests {
         assert!(
             qualify_clipped_end(
                 &context,
-                EndContact { patch: &patch, adjacent: &plane, adjacent_pcurve: &uv, loop_contact: &uv },
+                EndContact {
+                    patch: &patch,
+                    adjacent: &plane,
+                    adjacent_pcurve: &uv,
+                    loop_contact: &uv
+                },
                 &[outer.clone()],
-                EndArc { loop_index: 0, arc_start: 0, arc_count: 2, start: false },
-                EndOwners { shell: 7, owners: owners(false) },
+                EndArc {
+                    loop_index: 0,
+                    arc_start: 0,
+                    arc_count: 2,
+                    start: false
+                },
+                EndOwners {
+                    shell: 7,
+                    owners: owners(false)
+                },
                 1e-8,
                 nurbs_core::offset_face_loops::Limits {
                     pairs: 10000,
@@ -478,10 +514,23 @@ mod tests {
 
         let r = qualify_clipped_end(
             &context,
-            EndContact { patch: &patch, adjacent: &plane, adjacent_pcurve: &uv, loop_contact: &loop_contact },
+            EndContact {
+                patch: &patch,
+                adjacent: &plane,
+                adjacent_pcurve: &uv,
+                loop_contact: &loop_contact,
+            },
             &[outer.clone()],
-            EndArc { loop_index: 0, arc_start: 0, arc_count: 2, start: false },
-            EndOwners { shell: 7, owners: owners(false) },
+            EndArc {
+                loop_index: 0,
+                arc_start: 0,
+                arc_count: 2,
+                start: false,
+            },
+            EndOwners {
+                shell: 7,
+                owners: owners(false),
+            },
             1e-8,
             nurbs_core::offset_face_loops::Limits {
                 pairs: 10000,

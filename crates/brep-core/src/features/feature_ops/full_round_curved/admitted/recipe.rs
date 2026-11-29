@@ -2,11 +2,11 @@
 //! Reconstructs exact geometry without rerunning floating contact solving.
 use super::*;
 use crate::profile_certificate::{
+    ExactRatio,
     original_restriction::{
         self as exact,
         wire::{self, jordan, nesting},
     },
-    ExactRatio,
 };
 #[derive(Clone, Debug)]
 pub struct Recipe {

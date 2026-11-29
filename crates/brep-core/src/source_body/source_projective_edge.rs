@@ -254,8 +254,14 @@ pub fn qualify_with_discovered_fraction_candidates(
     work: EdgeWork,
 ) -> Result<Report> {
     let EdgeSource { fragments, .. } = edge;
-    let EdgeWork { max_work, max_driver } = work;
-    let FractionDiscovery { max_denominator, max_candidates_per_axis } = discovery;
+    let EdgeWork {
+        max_work,
+        max_driver,
+    } = work;
+    let FractionDiscovery {
+        max_denominator,
+        max_candidates_per_axis,
+    } = discovery;
     use crate::source_boundary_fragment::Endpoint;
     let mut spent = initial(max_work, max_driver)?;
     if !(1..=4096).contains(&max_denominator) || !(1..=64).contains(&max_candidates_per_axis) {
@@ -294,7 +300,10 @@ pub fn qualify_with_discovered_fraction_candidates(
         edge,
         candidates,
         fractions,
-        EdgeWork { max_work: max_work - spent.exact_work, max_driver },
+        EdgeWork {
+            max_work: max_work - spent.exact_work,
+            max_driver,
+        },
     )?;
     report.exact_work += spent.exact_work;
     report.root_checks += spent.root_checks;
@@ -306,8 +315,17 @@ fn qualify_impl(
     fraction_candidates: Option<FractionCandidates>,
     work: EdgeWork,
 ) -> Result<Report> {
-    let EdgeSource { world, fragments, ranges, weights, planes } = edge;
-    let EdgeWork { max_work, max_driver } = work;
+    let EdgeSource {
+        world,
+        fragments,
+        ranges,
+        weights,
+        planes,
+    } = edge;
+    let EdgeWork {
+        max_work,
+        max_driver,
+    } = work;
     let mut report = initial(max_work, max_driver)?;
     let mut uses = Vec::new();
     for i in 0..2 {
@@ -493,14 +511,45 @@ mod fraction_tests {
             [None, Some([[1., 3.], [1., 9.]])],
             [Some([[1., 5.], [1., 9.]]), None],
         ];
-        let report = qualify_with_fraction_candidates(EdgeSource { world: &world, fragments: [&fa, &fb], ranges: ranges, weights: weights, planes: [None; 2] }, [[None; 2]; 2], candidates, EdgeWork { max_work: 100000000, max_driver: 10000 })
+        let report = qualify_with_fraction_candidates(
+            EdgeSource {
+                world: &world,
+                fragments: [&fa, &fb],
+                ranges: ranges,
+                weights: weights,
+                planes: [None; 2],
+            },
+            [[None; 2]; 2],
+            candidates,
+            EdgeWork {
+                max_work: 100000000,
+                max_driver: 10000,
+            },
+        )
         .unwrap();
         let exact_work = report.exact_work;
         assert_eq!(report.driver_cells, 0);
         assert_eq!(report.root_checks, 2);
         let edge = report.edge.expect(report.reason);
         let definition = edge.definition();
-        let discovered = qualify_with_discovered_fraction_candidates(EdgeSource { world: &world, fragments: [&fa, &fb], ranges: ranges, weights: weights, planes: [None; 2] }, [[None; 2]; 2], FractionDiscovery { max_denominator: 128, max_candidates_per_axis: 16 }, EdgeWork { max_work: 100000000, max_driver: 10000 })
+        let discovered = qualify_with_discovered_fraction_candidates(
+            EdgeSource {
+                world: &world,
+                fragments: [&fa, &fb],
+                ranges: ranges,
+                weights: weights,
+                planes: [None; 2],
+            },
+            [[None; 2]; 2],
+            FractionDiscovery {
+                max_denominator: 128,
+                max_candidates_per_axis: 16,
+            },
+            EdgeWork {
+                max_work: 100000000,
+                max_driver: 10000,
+            },
+        )
         .unwrap();
         let discovery_work = discovered.exact_work;
         assert!(discovery_work > exact_work && discovery_work <= 100000000);
@@ -509,7 +558,24 @@ mod fraction_tests {
             definition
         );
         assert!(
-            qualify_with_discovered_fraction_candidates(EdgeSource { world: &world, fragments: [&fa, &fb], ranges: ranges, weights: weights, planes: [None; 2] }, [[None; 2]; 2], FractionDiscovery { max_denominator: 128, max_candidates_per_axis: 16 }, EdgeWork { max_work: discovery_work - 1, max_driver: 10000 })
+            qualify_with_discovered_fraction_candidates(
+                EdgeSource {
+                    world: &world,
+                    fragments: [&fa, &fb],
+                    ranges: ranges,
+                    weights: weights,
+                    planes: [None; 2]
+                },
+                [[None; 2]; 2],
+                FractionDiscovery {
+                    max_denominator: 128,
+                    max_candidates_per_axis: 16
+                },
+                EdgeWork {
+                    max_work: discovery_work - 1,
+                    max_driver: 10000
+                }
+            )
             .unwrap()
             .edge
             .is_none()
@@ -588,7 +654,21 @@ mod fraction_tests {
             restriction.display_segments(16).unwrap()
         );
         assert!(
-            qualify_with_fraction_candidates(EdgeSource { world: &world, fragments: [&fa, &fb], ranges: ranges, weights: weights, planes: [None; 2] }, [[None; 2]; 2], candidates, EdgeWork { max_work: exact_work - 1, max_driver: 10000 })
+            qualify_with_fraction_candidates(
+                EdgeSource {
+                    world: &world,
+                    fragments: [&fa, &fb],
+                    ranges: ranges,
+                    weights: weights,
+                    planes: [None; 2]
+                },
+                [[None; 2]; 2],
+                candidates,
+                EdgeWork {
+                    max_work: exact_work - 1,
+                    max_driver: 10000
+                }
+            )
             .unwrap()
             .edge
             .is_none()

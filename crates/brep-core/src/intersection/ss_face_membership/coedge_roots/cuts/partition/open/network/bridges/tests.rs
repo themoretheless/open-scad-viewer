@@ -186,7 +186,10 @@ fn mixed_ss_result_matches_the_exchange_fixture() {
     let top = qualify_open_ss_path(&input, request(&input, true), Default::default()).unwrap();
     let bottom = qualify_open_ss_path(&input, request(&input, false), Default::default()).unwrap();
     let r = partition_open_ss_network(&[&top, &bottom], Default::default()).unwrap();
-    crate::exchange_fixtures::assert_matches("ss_open_network_bridges", value_codec::json!({"models": value_codec::to_value(r.models()).unwrap(), "source_faces": [m[0].faces.len(), m[1].faces.len()], "cut_edges": value_codec::to_value((0..2).map(|side| r.cuts().iter().flat_map(|cut| cut.sides[side].edges.clone()).collect::<Vec<_>>()).collect::<Vec<_>>()).unwrap()}));
+    crate::exchange_fixtures::assert_matches(
+        "ss_open_network_bridges",
+        value_codec::json!({"models": value_codec::to_value(r.models()).unwrap(), "source_faces": [m[0].faces.len(), m[1].faces.len()], "cut_edges": value_codec::to_value((0..2).map(|side| r.cuts().iter().flat_map(|cut| cut.sides[side].edges.clone()).collect::<Vec<_>>()).collect::<Vec<_>>()).unwrap()}),
+    );
 }
 
 #[test]

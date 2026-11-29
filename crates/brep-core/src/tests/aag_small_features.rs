@@ -19,9 +19,7 @@ fn filleted_box(radius: f64) -> Model {
         .find_map(|(index, edge)| {
             let a = model.vertices[edge.vertices[0]].point;
             let b = model.vertices[edge.vertices[1]].point;
-            ((a[0] - b[0]).abs() < 1e-9
-                && (a[1] - b[1]).abs() < 1e-9
-                && (a[2] - b[2]).abs() > 1.)
+            ((a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9 && (a[2] - b[2]).abs() > 1.)
                 .then_some(index)
         })
         .unwrap();
@@ -110,8 +108,8 @@ fn small_feature_corpus_meets_recall_and_false_positive_bounds() {
     let (mut tp, mut fp, mut fn_) = (0usize, 0usize, 0usize);
     for (name, model, expected) in &cases {
         let graph = graph_with_attrs(model);
-        let report = scan_small_features(model, &graph, &SmallFeatureOptions::default(), &budget())
-            .unwrap();
+        let report =
+            scan_small_features(model, &graph, &SmallFeatureOptions::default(), &budget()).unwrap();
         if let Some((kind, size, size_tol, delta)) = *expected {
             let matched = report
                 .candidates
@@ -161,8 +159,13 @@ fn small_feature_defaults_scale_and_absolute_override_work() {
     // bbox-relative default now admits the same 4 mm hole.
     let enlarged = crate::analytic::tube(50., 2., 60.).unwrap();
     let graph = graph_with_attrs(&enlarged);
-    let enlarged_report =
-        scan_small_features(&enlarged, &graph, &SmallFeatureOptions::default(), &budget()).unwrap();
+    let enlarged_report = scan_small_features(
+        &enlarged,
+        &graph,
+        &SmallFeatureOptions::default(),
+        &budget(),
+    )
+    .unwrap();
     assert!(enlarged_report.bbox_diagonal > 9.999 * compact_report.bbox_diagonal);
     assert!(enlarged_report.hole_diameter_max > 9.999 * compact_report.hole_diameter_max);
     assert_eq!(enlarged_report.candidates.len(), 1, "{enlarged_report:?}");
@@ -172,8 +175,8 @@ fn small_feature_defaults_scale_and_absolute_override_work() {
         hole_diameter_max: Some(5.),
         ..SmallFeatureOptions::default()
     };
-    let overridden = scan_small_features(&compact, &graph_with_attrs(&compact), &options, &budget())
-        .unwrap();
+    let overridden =
+        scan_small_features(&compact, &graph_with_attrs(&compact), &options, &budget()).unwrap();
     assert_eq!(overridden.hole_diameter_max, 5.);
     assert_eq!(overridden.candidates.len(), 1);
     assert_eq!(overridden.candidates[0].kind, SmallFeatureKind::Hole);
@@ -304,13 +307,8 @@ fn small_feature_scan_scales_toward_ten_thousand_faces() {
     let mut graph = Aag::build(&model, &budget()).unwrap();
     graph.attach_face_attrs(&model, &budget()).unwrap();
     let scan_start = std::time::Instant::now();
-    let report = scan_small_features(
-        &model,
-        &graph,
-        &SmallFeatureOptions::default(),
-        &budget(),
-    )
-    .unwrap();
+    let report =
+        scan_small_features(&model, &graph, &SmallFeatureOptions::default(), &budget()).unwrap();
     let scan_elapsed = scan_start.elapsed();
     let elapsed = start.elapsed();
     assert!(report.candidates.is_empty(), "{report:?}");

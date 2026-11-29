@@ -109,15 +109,15 @@ impl ShellContactAudit<'_> {
         let mut seen = std::collections::BTreeSet::new();
         for pair in &self.pairs {
             let [a, b] = pair.support.faces;
-            if a >= count || b >= count || a == b
-                || !seen.insert([a.min(b), a.max(b)])
-            {
+            if a >= count || b >= count || a == b || !seen.insert([a.min(b), a.max(b)]) {
                 return false;
             }
         }
         seen.len() == expected
     }
-    pub fn linear_cells(&self) -> usize { self.linear_cells }
+    pub fn linear_cells(&self) -> usize {
+        self.linear_cells
+    }
     pub fn owners(&self) -> &[ShellFace] {
         self.owners
     }
@@ -252,12 +252,23 @@ impl ExpressionShell<'_, '_, '_, '_, '_, '_, '_, '_> {
             }
         }
         for pair in &mut out.pairs {
-            if !matches!(pair.proof,PairContactProof::Pending) {continue;}
+            if !matches!(pair.proof, PairContactProof::Pending) {
+                continue;
+            }
             for &edge in &pair.support.shared_edges {
-                let ShellPairKind::Section(end)=self.pairs[edge].kind else {continue;};
-                let section=self.qualify_transition_section_contact(end,region,limits.controls_per_enclosure)?;
-                pair.reason=section.reason;
-                if let Some(certificate)=section.certificate {pair.proof=PairContactProof::TransitionSection(certificate);break;}
+                let ShellPairKind::Section(end) = self.pairs[edge].kind else {
+                    continue;
+                };
+                let section = self.qualify_transition_section_contact(
+                    end,
+                    region,
+                    limits.controls_per_enclosure,
+                )?;
+                pair.reason = section.reason;
+                if let Some(certificate) = section.certificate {
+                    pair.proof = PairContactProof::TransitionSection(certificate);
+                    break;
+                }
             }
         }
         Ok(out)
@@ -374,34 +385,115 @@ mod tests {
     use super::*;
     #[test]
     fn diagnostic_groups_count_only_pending_and_preserve_owner_indices() {
-        let owners=[ShellFace {kind:ShellFaceKind::Original(5),loops:vec![]},ShellFace {kind:ShellFaceKind::Retained(0),loops:vec![]},ShellFace {kind:ShellFaceKind::Transition,loops:vec![]},ShellFace {kind:ShellFaceKind::Original(7),loops:vec![]}];
-        let pair=|faces,reason,proof| AuditedContactPair {support:ShellSupportPair {faces,shared_edges:vec![],inspection:SupportPairReport {separated:vec![],pending:vec![],outside:vec![],domain_cells:0,cells:0,spans:0}},reason,proof};
-        let audit=ShellContactAudit {owners:&owners,pairs:vec![pair([0,1],"budget",PairContactProof::Pending),pair([2,0],"budget",PairContactProof::Pending),pair([1,2],"boundary",PairContactProof::Pending),pair([0,3],"excluded",PairContactProof::Excluded)],cells:0,spans:0,domain_cells:0,exact_work:0,driver_cells:0,linear_cells:0};
-        let d=audit.diagnostics();
-        assert_eq!(d["pendingPairs"].as_u64(),Some(3));
-        assert_eq!(d["pendingByReason"]["budget"].as_u64(),Some(2));
-        assert_eq!(d["pendingByReason"]["boundary"].as_u64(),Some(1));
+        let owners = [
+            ShellFace {
+                kind: ShellFaceKind::Original(5),
+                loops: vec![],
+            },
+            ShellFace {
+                kind: ShellFaceKind::Retained(0),
+                loops: vec![],
+            },
+            ShellFace {
+                kind: ShellFaceKind::Transition,
+                loops: vec![],
+            },
+            ShellFace {
+                kind: ShellFaceKind::Original(7),
+                loops: vec![],
+            },
+        ];
+        let pair = |faces, reason, proof| AuditedContactPair {
+            support: ShellSupportPair {
+                faces,
+                shared_edges: vec![],
+                inspection: SupportPairReport {
+                    separated: vec![],
+                    pending: vec![],
+                    outside: vec![],
+                    domain_cells: 0,
+                    cells: 0,
+                    spans: 0,
+                },
+            },
+            reason,
+            proof,
+        };
+        let audit = ShellContactAudit {
+            owners: &owners,
+            pairs: vec![
+                pair([0, 1], "budget", PairContactProof::Pending),
+                pair([2, 0], "budget", PairContactProof::Pending),
+                pair([1, 2], "boundary", PairContactProof::Pending),
+                pair([0, 3], "excluded", PairContactProof::Excluded),
+            ],
+            cells: 0,
+            spans: 0,
+            domain_cells: 0,
+            exact_work: 0,
+            driver_cells: 0,
+            linear_cells: 0,
+        };
+        let d = audit.diagnostics();
+        assert_eq!(d["pendingPairs"].as_u64(), Some(3));
+        assert_eq!(d["pendingByReason"]["budget"].as_u64(), Some(2));
+        assert_eq!(d["pendingByReason"]["boundary"].as_u64(), Some(1));
         assert!(d["pendingByReason"]["excluded"].is_null());
-        for key in ["original-retained","original-transition","retained-transition"] {assert_eq!(d["pendingByFaceKinds"][key].as_u64(),Some(1));}
-        assert_eq!(d["faces"][0]["sourceFace"].as_u64(),Some(5));
-        assert_eq!(d["faces"][1]["retainedSide"].as_u64(),Some(0));
-        assert_eq!(d["faces"][2]["kind"].as_str(),Some("transition"));
-        assert_eq!(value_codec::decode_binary(&value_codec::encode_binary(&d).unwrap()).unwrap(),d);
+        for key in [
+            "original-retained",
+            "original-transition",
+            "retained-transition",
+        ] {
+            assert_eq!(d["pendingByFaceKinds"][key].as_u64(), Some(1));
+        }
+        assert_eq!(d["faces"][0]["sourceFace"].as_u64(), Some(5));
+        assert_eq!(d["faces"][1]["retainedSide"].as_u64(), Some(0));
+        assert_eq!(d["faces"][2]["kind"].as_str(), Some("transition"));
+        assert_eq!(
+            value_codec::decode_binary(&value_codec::encode_binary(&d).unwrap()).unwrap(),
+            d
+        );
     }
     #[test]
     fn complete_contacts_require_every_distinct_pair_and_no_pending() {
-        let owners = (0..3).map(|i| ShellFace { kind: ShellFaceKind::Original(i), loops: vec![] }).collect::<Vec<_>>();
+        let owners = (0..3)
+            .map(|i| ShellFace {
+                kind: ShellFaceKind::Original(i),
+                loops: vec![],
+            })
+            .collect::<Vec<_>>();
         let pair = |faces| AuditedContactPair {
-            support: ShellSupportPair { faces, shared_edges: vec![], inspection: SupportPairReport { separated: vec![], pending: vec![], outside: vec![], domain_cells: 0, cells: 0, spans: 0 } },
-            reason: "test-only", proof: PairContactProof::Excluded,
+            support: ShellSupportPair {
+                faces,
+                shared_edges: vec![],
+                inspection: SupportPairReport {
+                    separated: vec![],
+                    pending: vec![],
+                    outside: vec![],
+                    domain_cells: 0,
+                    cells: 0,
+                    spans: 0,
+                },
+            },
+            reason: "test-only",
+            proof: PairContactProof::Excluded,
         };
-        let mut audit = ShellContactAudit { owners: &owners, pairs: vec![], cells: 0, spans: 0, domain_cells: 0, exact_work: 0, driver_cells: 0, linear_cells: 0 };
+        let mut audit = ShellContactAudit {
+            owners: &owners,
+            pairs: vec![],
+            cells: 0,
+            spans: 0,
+            domain_cells: 0,
+            exact_work: 0,
+            driver_cells: 0,
+            linear_cells: 0,
+        };
         assert!(!audit.complete_cross_face_contacts());
-        audit.pairs = vec![pair([0,1]), pair([2,0]), pair([1,2])];
+        audit.pairs = vec![pair([0, 1]), pair([2, 0]), pair([1, 2])];
         assert!(audit.complete_cross_face_contacts());
         audit.pairs[2].proof = PairContactProof::Pending;
         assert!(!audit.complete_cross_face_contacts());
-        for invalid in [[1,0], [2,2], [1,3]] {
+        for invalid in [[1, 0], [2, 2], [1, 3]] {
             audit.pairs[2] = pair(invalid);
             assert!(!audit.complete_cross_face_contacts());
         }

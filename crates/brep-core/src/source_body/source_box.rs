@@ -1,9 +1,9 @@
 //! Actual original rectangular stock, independent of surface UV axis order.
 //! Six exact support planes plus fresh closed embedding/volume admission.
-use crate::{Error, Model, Result, source_body_restore};
-use std::collections::BTreeSet;
-use nurbs_core::ss_intersection as ss;
 use crate::root_model::{QualifiedRootShellPositiveFlux, RootPeriodicBandLimits, unproved};
+use crate::{Error, Model, Result, source_body_restore};
+use nurbs_core::ss_intersection as ss;
+use std::collections::BTreeSet;
 pub struct Limits {
     pub operations: usize,
     pub body: source_body_restore::Limits,

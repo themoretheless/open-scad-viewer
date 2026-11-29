@@ -572,19 +572,27 @@ mod tests {
         Curve::from_polyline(vec![a.to_vec(), b.to_vec()]).unwrap()
     }
     #[test]
-    fn irrational_oblique_normals_and_antipodal_round_joins_are_checked(){
-        for end in [[8.,2.],[2.,2.],[0.,0.]]{for d in [-1.,1.]{
-            let curves=vec![line([0.,0.],[5.,0.]),line([5.,0.],end)];
-            for style in ["bevel","round"]{
-                let c=certify_offset_wire(&curves,d,0.01,false,style,10.).unwrap();verify_offset_wire(&curves,d,0.01,10.,&c).unwrap();
-                if style=="round"{
-                    let mut wrong=c.clone();wrong.joins[0][1]=[5.+100.*d,100.];
-                    assert!(verify_offset_wire(&curves,d,0.01,10.,&wrong).is_err());
+    fn irrational_oblique_normals_and_antipodal_round_joins_are_checked() {
+        for end in [[8., 2.], [2., 2.], [0., 0.]] {
+            for d in [-1., 1.] {
+                let curves = vec![line([0., 0.], [5., 0.]), line([5., 0.], end)];
+                for style in ["bevel", "round"] {
+                    let c = certify_offset_wire(&curves, d, 0.01, false, style, 10.).unwrap();
+                    verify_offset_wire(&curves, d, 0.01, 10., &c).unwrap();
+                    if style == "round" {
+                        let mut wrong = c.clone();
+                        wrong.joins[0][1] = [5. + 100. * d, 100.];
+                        assert!(verify_offset_wire(&curves, d, 0.01, 10., &wrong).is_err());
+                    }
+                }
+                if end != [0., 0.] {
+                    let c = certify_offset_wire(&curves, d, 0.01, false, "miter", 10.).unwrap();
+                    verify_offset_wire(&curves, d, 0.01, 10., &c).unwrap();
+                } else {
+                    assert!(certify_offset_wire(&curves, d, 0.01, false, "miter", 10.).is_err());
                 }
             }
-            if end!=[0.,0.]{let c=certify_offset_wire(&curves,d,0.01,false,"miter",10.).unwrap();verify_offset_wire(&curves,d,0.01,10.,&c).unwrap();}
-            else{assert!(certify_offset_wire(&curves,d,0.01,false,"miter",10.).is_err());}
-        }}
+        }
     }
     #[test]
     fn zero_offset_preserves_a_collapsed_target_point_instead_of_an_empty_image() {

@@ -21,8 +21,17 @@ pub fn propose(
     target_width: [f64; 2],
     budget: ProposalBudget,
 ) -> Result<Proposal> {
-    let RegionSource { surface, wires, contact, address } = source;
-    let RegionAddress { loop_index, start_edge, end_edge } = address;
+    let RegionSource {
+        surface,
+        wires,
+        contact,
+        address,
+    } = source;
+    let RegionAddress {
+        loop_index,
+        start_edge,
+        end_edge,
+    } = address;
     if loop_index >= wires.len()
         || start_edge == end_edge
         || start_edge >= wires[loop_index].len()
@@ -156,9 +165,21 @@ pub fn qualify_interior_contact(
     target: RegionTarget,
     budget: RegionBudget,
 ) -> Result<InteriorContact> {
-    let RegionSource { surface, wires, contact, address } = source;
-    let RegionAddress { loop_index, start_edge, end_edge } = address;
-    let RegionTarget { width: target_width, driver_axis } = target;
+    let RegionSource {
+        surface,
+        wires,
+        contact,
+        address,
+    } = source;
+    let RegionAddress {
+        loop_index,
+        start_edge,
+        end_edge,
+    } = address;
+    let RegionTarget {
+        width: target_width,
+        driver_axis,
+    } = target;
     let RegionBudget {
         cells: max_cells,
         point_checks: max_point_checks,
@@ -175,7 +196,27 @@ pub fn qualify_interior_contact(
             "Choose a UV driver axis and bounded proof work",
         ));
     }
-    let proposal = propose(context, RegionSource { surface, wires, contact, address: RegionAddress { loop_index, start_edge, end_edge } }, tolerance_uv, limits, target_width, ProposalBudget { cells: max_cells, point_checks: max_point_checks, mapping_cells: max_mapping_cells })?;
+    let proposal = propose(
+        context,
+        RegionSource {
+            surface,
+            wires,
+            contact,
+            address: RegionAddress {
+                loop_index,
+                start_edge,
+                end_edge,
+            },
+        },
+        tolerance_uv,
+        limits,
+        target_width,
+        ProposalBudget {
+            cells: max_cells,
+            point_checks: max_point_checks,
+            mapping_cells: max_mapping_cells,
+        },
+    )?;
     let mut out = InteriorContact {
         proposal,
         driver: None,
@@ -383,12 +424,18 @@ impl SourceRegion {
         edge_index: usize,
         roots: &[(&crate::source_contact_point::SourcePoint, Role)],
     ) -> Result<Self> {
-        let wire = self.loops.get(loop_index)
+        let wire = self
+            .loops
+            .get(loop_index)
             .ok_or_else(|| Error::new("BREP_SOURCE_REGION", "Unknown source loop"))?;
-        let edge = wire.get(edge_index)
+        let edge = wire
+            .get(edge_index)
             .ok_or_else(|| Error::new("BREP_SOURCE_REGION", "Unknown source boundary address"))?;
         if roots.len() > 256usize.saturating_sub(wire.len()) {
-            return Err(Error::new("BREP_SOURCE_REGION", "Source boundary partition work limit"));
+            return Err(Error::new(
+                "BREP_SOURCE_REGION",
+                "Source boundary partition work limit",
+            ));
         }
         let mut ordered = roots.to_vec();
         ordered.sort_by(|(a, ra), (b, rb)| {

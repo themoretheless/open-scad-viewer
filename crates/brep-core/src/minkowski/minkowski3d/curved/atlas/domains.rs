@@ -1,14 +1,14 @@
 //! A checked 3D atlas with exact implicit parameter domains. The parent source
 //! charts and their full seam relations are retained, without algebraic rounding.
 use super::*;
-use crate::profile_certificate::{atlas_roots as roots, ExactRatio, ParameterBranchDecomposition};
+use crate::profile_certificate::{ExactRatio, ParameterBranchDecomposition, atlas_roots as roots};
 mod algebra;
 mod complex;
 mod query;
 use algebra::Bi;
 pub(super) use query::locate;
 pub use query::{
-    check_algebraic_domain_atlas, DomainEvaluation, DomainLocation, VerifiedDomainAtlas,
+    DomainEvaluation, DomainLocation, VerifiedDomainAtlas, check_algebraic_domain_atlas,
 };
 pub type DomainPolynomial = Vec<Vec<ExactRatio>>;
 #[derive(Clone, Debug, PartialEq, Eq)]

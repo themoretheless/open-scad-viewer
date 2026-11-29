@@ -367,7 +367,6 @@ fn with_full_fallback_if_needed(
     Ok(report)
 }
 
-
 #[derive(Clone, Debug)]
 pub struct IncrementalRebuildReport {
     pub model: Model,

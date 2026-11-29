@@ -113,20 +113,37 @@ pub fn build_g2(
 /// replace the original-support authority. Both passes share proof budgets.
 /// This qualifies contact positions only, not branch ownership, radius or G2.
 pub fn build_g2_on_domains(
-    supports: [&Surface; 2], domains: [[f64; 4]; 2], radius: f64,
-    options: &FilletOptions, position_tolerance: f64,
-    max_cells: usize, max_exact: u64,
+    supports: [&Surface; 2],
+    domains: [[f64; 4]; 2],
+    radius: f64,
+    options: &FilletOptions,
+    position_tolerance: f64,
+    max_cells: usize,
+    max_exact: u64,
 ) -> Result<Report> {
     let trimmed = [supports[0].trim(domains[0])?, supports[1].trim(domains[1])?];
-    let proposed = build_g2([&trimmed[0], &trimmed[1]], radius, options,
-        position_tolerance, max_cells, max_exact)?;
-    if proposed.status != Status::VerifiedContacts { return Ok(proposed); }
+    let proposed = build_g2(
+        [&trimmed[0], &trimmed[1]],
+        radius,
+        options,
+        position_tolerance,
+        max_cells,
+        max_exact,
+    )?;
+    if proposed.status != Status::VerifiedContacts {
+        return Ok(proposed);
+    }
     let used_cells = proposed.cells;
     let used_exact = proposed.exact_work;
     let edit_error = proposed.skin_edit_error_upper;
     let edit_work = proposed.skin_edit_work;
-    let mut out = qualify(supports, proposed.fillet, position_tolerance,
-        max_cells.saturating_sub(used_cells), max_exact.saturating_sub(used_exact))?;
+    let mut out = qualify(
+        supports,
+        proposed.fillet,
+        position_tolerance,
+        max_cells.saturating_sub(used_cells),
+        max_exact.saturating_sub(used_exact),
+    )?;
     out.cells += used_cells;
     out.exact_work += used_exact;
     out.skin_edit_error_upper = edit_error;
@@ -177,32 +194,73 @@ pub fn build_planar_g2_profile(
     )
 }
 #[derive(Clone, Copy)]
-pub(crate) enum PlanarProfile { Handles(f64), Bounded(f64), Matched(f64), Quartic(f64) }
+pub(crate) enum PlanarProfile {
+    Handles(f64),
+    Bounded(f64),
+    Matched(f64),
+    Quartic(f64),
+}
 /// New bounded-profile proposal; contact evidence is recomputed. The full
 /// saved skin, seams, material and solid still require independent admission.
 pub fn build_bounded_planar_g2_profile(
-    supports: [&Surface;2], radius:f64, maximum:f64, options:&FilletOptions,
-    position_tolerance:f64, max_cells:usize, max_exact:u64,
+    supports: [&Surface; 2],
+    radius: f64,
+    maximum: f64,
+    options: &FilletOptions,
+    position_tolerance: f64,
+    max_cells: usize,
+    max_exact: u64,
 ) -> Result<Report> {
-    build_variable_g2_profile(supports, RadiusLaw::Constant(radius), options,
-        position_tolerance,max_cells,max_exact,Some(PlanarProfile::Bounded(maximum)))
+    build_variable_g2_profile(
+        supports,
+        RadiusLaw::Constant(radius),
+        options,
+        position_tolerance,
+        max_cells,
+        max_exact,
+        Some(PlanarProfile::Bounded(maximum)),
+    )
 }
 #[path = "fillet_contact/planar_profile.rs"]
 mod planar_profile;
 /// Matched-jet proposal; original contact/radius/G2 checks are recomputed.
 pub fn build_matched_planar_g2_profile(
-    supports:[&Surface;2],radius:f64,maximum:f64,options:&FilletOptions,
-    position_tolerance:f64,max_cells:usize,max_exact:u64,
+    supports: [&Surface; 2],
+    radius: f64,
+    maximum: f64,
+    options: &FilletOptions,
+    position_tolerance: f64,
+    max_cells: usize,
+    max_exact: u64,
 ) -> Result<Report> {
-    build_variable_g2_profile(supports,RadiusLaw::Constant(radius),options,
-        position_tolerance,max_cells,max_exact,Some(PlanarProfile::Matched(maximum)))
+    build_variable_g2_profile(
+        supports,
+        RadiusLaw::Constant(radius),
+        options,
+        position_tolerance,
+        max_cells,
+        max_exact,
+        Some(PlanarProfile::Matched(maximum)),
+    )
 }
 pub fn build_quartic_planar_g2_profile(
-    supports:[&Surface;2],radius:f64,maximum:f64,options:&FilletOptions,
-    position_tolerance:f64,max_cells:usize,max_exact:u64,
+    supports: [&Surface; 2],
+    radius: f64,
+    maximum: f64,
+    options: &FilletOptions,
+    position_tolerance: f64,
+    max_cells: usize,
+    max_exact: u64,
 ) -> Result<Report> {
-    build_variable_g2_profile(supports,RadiusLaw::Constant(radius),options,
-        position_tolerance,max_cells,max_exact,Some(PlanarProfile::Quartic(maximum)))
+    build_variable_g2_profile(
+        supports,
+        RadiusLaw::Constant(radius),
+        options,
+        position_tolerance,
+        max_cells,
+        max_exact,
+        Some(PlanarProfile::Quartic(maximum)),
+    )
 }
 fn build_variable_g2_profile(
     supports: [&Surface; 2],
@@ -223,22 +281,61 @@ fn build_variable_g2_profile(
             "Contact qualification needs finite tolerance and bounded shared work",
         ));
     }
-    let constant_radius = match &law { RadiusLaw::Constant(r) => Some(*r), _ => None };
+    let constant_radius = match &law {
+        RadiusLaw::Constant(r) => Some(*r),
+        _ => None,
+    };
     let mut fillet = fillet_surfaces::variable_g2_fillet(supports[0], supports[1], law, options)?;
     if let (Some(profile), Some(surface)) = (handle, fillet.surface.as_ref()) {
         let updated = match profile {
-            PlanarProfile::Handles(fraction) => planar_profile::refit(surface,supports,fraction)?,
+            PlanarProfile::Handles(fraction) => planar_profile::refit(surface, supports, fraction)?,
             PlanarProfile::Bounded(maximum) => {
-                let Some(radius)=constant_radius else {return Err(nurbs_core::Error::new("BREP_PLANAR_G2_PROFILE","Bounded proposal requires constant radius"));};
-                planar_profile::refit_bounded(surface,supports,radius,maximum,position_tolerance,planar_profile::BoundedKind::Cubic)?
+                let Some(radius) = constant_radius else {
+                    return Err(nurbs_core::Error::new(
+                        "BREP_PLANAR_G2_PROFILE",
+                        "Bounded proposal requires constant radius",
+                    ));
+                };
+                planar_profile::refit_bounded(
+                    surface,
+                    supports,
+                    radius,
+                    maximum,
+                    position_tolerance,
+                    planar_profile::BoundedKind::Cubic,
+                )?
             }
             PlanarProfile::Matched(maximum) => {
-                let Some(radius)=constant_radius else {return Err(nurbs_core::Error::new("BREP_PLANAR_G2_PROFILE","Matched proposal requires constant radius"));};
-                planar_profile::refit_bounded(surface,supports,radius,maximum,position_tolerance,planar_profile::BoundedKind::Matched)?
+                let Some(radius) = constant_radius else {
+                    return Err(nurbs_core::Error::new(
+                        "BREP_PLANAR_G2_PROFILE",
+                        "Matched proposal requires constant radius",
+                    ));
+                };
+                planar_profile::refit_bounded(
+                    surface,
+                    supports,
+                    radius,
+                    maximum,
+                    position_tolerance,
+                    planar_profile::BoundedKind::Matched,
+                )?
             }
             PlanarProfile::Quartic(maximum) => {
-                let Some(radius)=constant_radius else {return Err(nurbs_core::Error::new("BREP_PLANAR_G2_PROFILE","Quartic proposal requires constant radius"));};
-                planar_profile::refit_bounded(surface,supports,radius,maximum,position_tolerance,planar_profile::BoundedKind::Quartic)?
+                let Some(radius) = constant_radius else {
+                    return Err(nurbs_core::Error::new(
+                        "BREP_PLANAR_G2_PROFILE",
+                        "Quartic proposal requires constant radius",
+                    ));
+                };
+                planar_profile::refit_bounded(
+                    surface,
+                    supports,
+                    radius,
+                    maximum,
+                    position_tolerance,
+                    planar_profile::BoundedKind::Quartic,
+                )?
             }
         };
         // Both positive-weight supports lie in their control hulls. The
@@ -422,17 +519,28 @@ fn prepare_c2_skin(fillet: &mut FilletReport, tolerance: f64) -> Result<(Option<
     }
     let mut knots = Vec::with_capacity(candidate.knots_v.len() - removals);
     for &knot in &candidate.knots_v {
-        if knot <= domain[0] || knot >= domain[1]
-            || knots.iter().filter(|&&k| k == knot).count() < degree - 2 {
+        if knot <= domain[0]
+            || knot >= domain[1]
+            || knots.iter().filter(|&&k| k == knot).count() < degree - 2
+        {
             knots.push(knot);
         }
     }
     let cost = deviation_work(original, original);
-    if cost > 2000000 { return Ok((None, work)); }
+    if cost > 2000000 {
+        return Ok((None, work));
+    }
     work += cost;
     let edit = nurbs_core::foundation::approximate_edits::remove_surface_knots_report(
-        original, Axis::V, knots, tolerance * 0.25, None)?;
-    if !edit.certificate.accepted { return Ok((None, work)); }
+        original,
+        Axis::V,
+        knots,
+        tolerance * 0.25,
+        None,
+    )?;
+    if !edit.certificate.accepted {
+        return Ok((None, work));
+    }
     let error = edit.certificate.error_upper;
     candidate = edit.surface;
     fillet.surface = Some(candidate);
@@ -492,9 +600,9 @@ pub fn build_linear_at_stations(
     ))
 }
 
-/// Original B-rep support discovery and ordered high-valence neighborhoods.
-pub mod topology;
 /// Fresh selected-edge ownership for bounded original-chart contact collars.
 pub mod branch;
 /// Partial nonparallel branch ownership in convex original polygonal charts.
 pub mod convex_branch;
+/// Original B-rep support discovery and ordered high-valence neighborhoods.
+pub mod topology;

@@ -272,8 +272,11 @@ pub fn import_dxf_polylines(dxf: &str) -> Result<Vec<Vec<[f64; 2]>>> {
                 idx += 1;
             }
             if let (Some(cx), Some(cy), Some(r), Some(deg0), Some(mut deg1)) = (cx, cy, r, a0, a1) {
-                while deg1 <= deg0 {
-                    deg1 += 360.0;
+                if deg1 <= deg0 {
+                    // Closed form of "add 360 until past deg0": a loop never
+                    // terminates for huge finite angles where `deg1 + 360 == deg1`.
+                    let sweep = (deg1 - deg0).rem_euclid(360.0);
+                    deg1 = deg0 + if sweep > 0.0 { sweep } else { 360.0 };
                 }
                 let steps = 16;
                 let mut ring = Vec::with_capacity(steps + 1);
@@ -374,6 +377,13 @@ mod tests {
         let dxf = export_dxf_polylines(&rings, true).unwrap();
         let parsed = import_dxf_polylines(&dxf).unwrap();
         assert_eq!(parsed, rings);
+    }
+
+    #[test]
+    fn dxf_arc_with_huge_finite_angles_terminates() {
+        let dxf = "0\nSECTION\n2\nENTITIES\n0\nARC\n10\n0\n20\n0\n40\n1\n50\n1e300\n51\n-1e300\n0\nENDSEC\n0\nEOF\n";
+        let rings = import_dxf_polylines(dxf).unwrap();
+        assert!(rings.iter().flatten().all(|p| p[0].is_finite() && p[1].is_finite()));
     }
 
     #[test]

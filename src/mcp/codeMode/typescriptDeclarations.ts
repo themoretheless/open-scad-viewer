@@ -105,7 +105,9 @@ export function renderCodeModeTypeScriptDeclarations(
       '  callWithAttachments<T = unknown>(toolName: string, args?: Record<string, unknown>): Promise<{ data: T; attachments: CadSandboxAttachment[] }>;',
     )
     lines.push('  readResource<T = unknown>(uri: string): Promise<T>;')
-    lines.push('  search(options?: { query?: string; domain?: string; include_schemas?: boolean; include_typescript?: boolean; limit?: number }): Promise<unknown>;')
+    lines.push(
+      '  search(options?: { query?: string; domain?: string; include_schemas?: boolean; include_typescript?: boolean; limit?: number }): Promise<unknown>;',
+    )
     lines.push('  stash: {')
     lines.push('    put(key: string, value: unknown): Promise<CadStashEntry>;')
     lines.push('    get<T = unknown>(key: string): Promise<T | null>;')

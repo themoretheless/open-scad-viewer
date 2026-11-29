@@ -169,11 +169,13 @@ mod tests {
         assert!(bounds[1][0] <= 11. / 12. && 11. / 12. <= bounds[1][1]);
         let reversed =
             Fragment::new(&s, &pc, Endpoint::Parameter(18.), Endpoint::Parameter(10.)).unwrap();
-        assert!(qualify(&world, &reversed, range, 100_000_000)
-            .unwrap()
-            .mapped
-            .unwrap()
-            .reversed());
+        assert!(
+            qualify(&world, &reversed, range, 100_000_000)
+                .unwrap()
+                .mapped
+                .unwrap()
+                .reversed()
+        );
         assert!(
             qualify(&world, &f, [[1., 6.], [71. + 1e-12, 96.]], 100_000_000)
                 .unwrap()
@@ -204,10 +206,12 @@ mod tests {
             periodic: false,
         };
         let f = Fragment::new(&s, &pc, Endpoint::Parameter(0.), Endpoint::Parameter(1.)).unwrap();
-        assert!(qualify(&world, &f, [[1., 4.], [3., 4.]], 100_000_000)
-            .unwrap()
-            .mapped
-            .is_some());
+        assert!(
+            qualify(&world, &f, [[1., 4.], [3., 4.]], 100_000_000)
+                .unwrap()
+                .mapped
+                .is_some()
+        );
         let cut = Curve::from_polyline(vec![vec![0.75, 1.25], vec![0.75, -0.25]]).unwrap();
         let root =
             crate::source_contact_point::qualify(&s, &pc, &cut, [[0.4, 0.6], [0.25, 0.4]], 10000)

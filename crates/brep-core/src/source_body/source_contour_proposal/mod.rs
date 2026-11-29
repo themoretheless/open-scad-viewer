@@ -7,9 +7,9 @@ use crate::{
 use cad_predicates::ToleranceContext;
 use nurbs_core::{Error, Result, curve::Curve, surface::Surface};
 
-mod recipe;
-mod inverse_shear;
 mod identity;
+mod inverse_shear;
+mod recipe;
 mod replay;
 use recipe::{CutKind, Original, Recipe};
 pub use replay::ReplayLimits;

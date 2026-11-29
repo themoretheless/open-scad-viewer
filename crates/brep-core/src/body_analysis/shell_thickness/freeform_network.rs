@@ -99,7 +99,12 @@ pub fn thicken_with_caps(
     offset: crate::shell_thickness::planar_network::OffsetSettings,
     limits: Limits,
 ) -> Result<Thickness> {
-    let crate::shell_thickness::planar_network::OffsetSettings { signed_thickness, normal_tolerance, normal_cells, sewing_tolerance } = offset;
+    let crate::shell_thickness::planar_network::OffsetSettings {
+        signed_thickness,
+        normal_tolerance,
+        normal_cells,
+        sewing_tolerance,
+    } = offset;
     validate(
         sources,
         caps,

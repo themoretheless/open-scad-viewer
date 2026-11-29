@@ -1,3 +1,4 @@
+import { materialChannelsValid } from '../forma/paletteKernel.mjs'
 import type { DirectDocument, DirectMaterial } from '../app/directModeling'
 
 export interface EngineeringMaterialSpec {
@@ -136,12 +137,7 @@ export function assignSolidMaterial(
 ): DirectDocument {
   if (material && (!material.name.trim() || material.name.length > 100 || !/^#[0-9a-f]{6}$/i.test(material.color)))
     throw Error('Invalid body material.')
-  if (
-    material &&
-    [material.metallic, material.roughness, material.opacity].some(
-      v => v !== undefined && (!Number.isFinite(v) || v < 0 || v > 1),
-    )
-  )
+  if (material && !materialChannelsValid(material.metallic, material.roughness, material.opacity))
     throw Error('Invalid body material.')
   const next = structuredClone(document)
   for (const body of next.bodies)

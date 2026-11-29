@@ -24,19 +24,32 @@ pub(super) fn lift(c: &Curve) -> Curve {
 }
 /// Complete checked event census, projected to numerical trim parameters only.
 /// This does not certify the rounded trims or the resulting solid.
-pub(super) fn checked_cuts(a: &Curve,b: &Curve,self_pair:bool)->Option<(Vec<[f64;2]>,Vec<f64>)>{
+pub(super) fn checked_cuts(
+    a: &Curve,
+    b: &Curve,
+    self_pair: bool,
+) -> Option<(Vec<[f64; 2]>, Vec<f64>)> {
     use crate::profile_certificate as proof;
-    if let Ok(c)=proof::certify_curve_intersections(a,b,self_pair)
-        && let Ok(r)=proof::verify_curve_intersections(a,b,&c){
-        return Some((r.events().to_vec(),r.singular_parameters().to_vec()));
+    if let Ok(c) = proof::certify_curve_intersections(a, b, self_pair)
+        && let Ok(r) = proof::verify_curve_intersections(a, b, &c)
+    {
+        return Some((r.events().to_vec(), r.singular_parameters().to_vec()));
     }
-    let c=proof::certify_algebraic_intersections(a,b,self_pair,1e-14).ok()?;
-    let r=proof::verify_algebraic_intersections(a,b,&c).ok()?;
-    let midpoint=|p:[f64;2]|p[0]+(p[1]-p[0])*0.5;
-    Some((r.events().iter().map(|p|[midpoint(p[0]),midpoint(p[1])]).collect(),
-        r.singular_parameters().iter().map(|p|midpoint(*p)).collect()))
+    let c = proof::certify_algebraic_intersections(a, b, self_pair, 1e-14).ok()?;
+    let r = proof::verify_algebraic_intersections(a, b, &c).ok()?;
+    let midpoint = |p: [f64; 2]| p[0] + (p[1] - p[0]) * 0.5;
+    Some((
+        r.events()
+            .iter()
+            .map(|p| [midpoint(p[0]), midpoint(p[1])])
+            .collect(),
+        r.singular_parameters()
+            .iter()
+            .map(|p| midpoint(*p))
+            .collect(),
+    ))
 }
-fn same(a: &Curve, b: &Curve, tolerance:f64) -> Option<bool> {
+fn same(a: &Curve, b: &Curve, tolerance: f64) -> Option<bool> {
     if a.degree == b.degree && a.weights == b.weights {
         if a.control_points == b.control_points {
             return Some(true);
@@ -59,9 +72,21 @@ fn same(a: &Curve, b: &Curve, tolerance:f64) -> Option<bool> {
         {
             return Some(!reverse);
         }
-        let endpoints=if reverse{a.control_points.first()==b.control_points.last()&&a.control_points.last()==b.control_points.first()}else{a.control_points.first()==b.control_points.first()&&a.control_points.last()==b.control_points.last()};
-        if endpoints&&super::injective(a,tolerance)&&super::injective(b,tolerance)
-            &&crate::profile_certificate::certify_curve_image_agreement(a,b,a.domain(),domain).is_ok(){return Some(!reverse);}
+        let endpoints = if reverse {
+            a.control_points.first() == b.control_points.last()
+                && a.control_points.last() == b.control_points.first()
+        } else {
+            a.control_points.first() == b.control_points.first()
+                && a.control_points.last() == b.control_points.last()
+        };
+        if endpoints
+            && super::injective(a, tolerance)
+            && super::injective(b, tolerance)
+            && crate::profile_certificate::certify_curve_image_agreement(a, b, a.domain(), domain)
+                .is_ok()
+        {
+            return Some(!reverse);
+        }
     }
     None
 }
@@ -133,7 +158,11 @@ pub fn boolean(
         super::coincidence_ops::coalesce(source, &mut cuts[index], tolerance, &mut work)?;
         selector.select_source(source, index, &side, &cuts[index])?;
     }
-    assemble(selector.selected, tolerance, op == "union" || op == "difference")
+    assemble(
+        selector.selected,
+        tolerance,
+        op == "union" || op == "difference",
+    )
 }
 
 /// Pairwise event census of the two operands' source spans.
@@ -320,12 +349,20 @@ fn coefficient_orientation(x: &Curve, y: &Curve) -> Option<bool> {
         return None;
     }
     for forward in [true, false] {
-        let yy = if forward { y.clone() } else { y.reverse().ok()? };
-        if x.control_points.iter().zip(&yy.control_points).all(|(p, q)| {
-            p.iter().zip(q).all(|(a, b)| {
-                (a - b).abs() <= OVERLAP_ROUNDOFF * f64::EPSILON * a.abs().max(b.abs()).max(1.)
+        let yy = if forward {
+            y.clone()
+        } else {
+            y.reverse().ok()?
+        };
+        if x.control_points
+            .iter()
+            .zip(&yy.control_points)
+            .all(|(p, q)| {
+                p.iter().zip(q).all(|(a, b)| {
+                    (a - b).abs() <= OVERLAP_ROUNDOFF * f64::EPSILON * a.abs().max(b.abs()).max(1.)
+                })
             })
-        }) {
+        {
             return Some(forward);
         }
     }
@@ -440,11 +477,14 @@ impl FragmentSelector<'_> {
                     (x / c.weights[0] - y / piece.weights[0]).abs()
                         <= FRAGMENT_ROUNDOFF * f64::EPSILON
                 })
-                && c.control_points.iter().zip(&piece.control_points).all(|(p, q)| {
-                    p.iter()
-                        .zip(q)
-                        .all(|(x, y)| (x - y).abs() <= control_limit(*x, *y))
-                })
+                && c.control_points
+                    .iter()
+                    .zip(&piece.control_points)
+                    .all(|(p, q)| {
+                        p.iter()
+                            .zip(q)
+                            .all(|(x, y)| (x - y).abs() <= control_limit(*x, *y))
+                    })
             {
                 return Ok(true);
             }
@@ -548,7 +588,12 @@ fn successors(
     let mut predecessor = vec![0usize; selected.len()];
     let mut order_work = 0;
     for (i, link) in links.iter().enumerate() {
-        next[i] = successor(selected, &selected[i].0, &outgoing[link[1]], &mut order_work)?;
+        next[i] = successor(
+            selected,
+            &selected[i].0,
+            &outgoing[link[1]],
+            &mut order_work,
+        )?;
         predecessor[next[i]] += 1;
     }
     if predecessor.iter().any(|n| *n != 1) {
@@ -651,7 +696,9 @@ fn split_lens(wire: &mut Vec<Curve>, tolerance: f64) -> Result<()> {
     let mut parts = original.split(a * 0.5 + b * 0.5)?;
     let (start, end) = arrangement::control_ends(&original.control_points)?;
     let endpoints = [start.clone(), end.clone()];
-    let middle = arrangement::control_ends(&parts[0].control_points)?.1.clone();
+    let middle = arrangement::control_ends(&parts[0].control_points)?
+        .1
+        .clone();
     let last = parts[1].control_points.len() - 1;
     for (part, index, p) in [
         (0, 0, endpoints[0].clone()),
@@ -668,11 +715,28 @@ fn split_lens(wire: &mut Vec<Curve>, tolerance: f64) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]mod algebraic_cuts_tests{
+#[cfg(test)]
+mod algebraic_cuts_tests {
     use super::*;
-    #[test]fn nondyadic_fallback_returns_complete_numerical_cuts(){
-        let a=Curve{degree:4,knots:[vec![0.;5],vec![1.;5]].concat(),control_points:vec![vec![0.,1.],vec![1.,-1.],vec![2.,1.],vec![3.,-1.],vec![4.,1.]],weights:vec![1.;5],periodic:false};
-        let b=crate::sketch::polygon_wire(vec![[0.,0.25],[4.,0.25],[4.,1.]]).unwrap().remove(0);
-        let r=checked_cuts(&a,&b,false).unwrap();assert_eq!(r.0.len(),2);
+    #[test]
+    fn nondyadic_fallback_returns_complete_numerical_cuts() {
+        let a = Curve {
+            degree: 4,
+            knots: [vec![0.; 5], vec![1.; 5]].concat(),
+            control_points: vec![
+                vec![0., 1.],
+                vec![1., -1.],
+                vec![2., 1.],
+                vec![3., -1.],
+                vec![4., 1.],
+            ],
+            weights: vec![1.; 5],
+            periodic: false,
+        };
+        let b = crate::sketch::polygon_wire(vec![[0., 0.25], [4., 0.25], [4., 1.]])
+            .unwrap()
+            .remove(0);
+        let r = checked_cuts(&a, &b, false).unwrap();
+        assert_eq!(r.0.len(), 2);
     }
 }

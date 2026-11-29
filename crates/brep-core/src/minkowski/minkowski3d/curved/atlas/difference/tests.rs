@@ -11,11 +11,13 @@ fn removing_a_closed_curved_region_creates_and_reproves_a_cavity() {
     assert_eq!(result.model().bodies.len(), 1);
     assert_eq!(result.model().bodies[0].inner_shells.len(), 1);
     assert_eq!(result.model().shells.len(), 2);
-    assert!(result.model().shells[1]
-        .faces
-        .iter()
-        .zip(&tool.shells[0].faces)
-        .all(|(a, b)| a.reversed != b.reversed));
+    assert!(
+        result.model().shells[1]
+            .faces
+            .iter()
+            .zip(&tool.shells[0].faces)
+            .all(|(a, b)| a.reversed != b.reversed)
+    );
     verify_enclosed_difference(&container, &tool, result.model(), result.certificate()).unwrap();
     let mut false_support = result.certificate().clone();
     false_support.convex_supports.pop();

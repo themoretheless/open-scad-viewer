@@ -8,6 +8,95 @@ pub struct Seam<'a> {
     pub normal_scale: f64,
     pub jet_tolerance: f64,
 }
+#[derive(Clone, Debug)]
+pub struct Evidence {
+    pub within_jet_budget: bool,
+    pub regularity_certified: bool,
+    pub tangential_smoothness_certified: bool,
+    pub error_upper: Option<f64>,
+    pub reason: &'static str,
+}
+pub struct Report {
+    pub all_within_jet_budget: bool,
+    pub inspected_seams: usize,
+    /// Same order as the declarations, including uninspected suffix entries.
+    pub seams: Vec<Evidence>,
+}
+pub fn inspect(patches: &[Surface], seams: &[Seam<'_>], max_seams: usize) -> Result<Report> {
+    check(
+        patches.len() <= 1024 && seams.len() <= 4096 && max_seams <= 4096,
+        "Invalid seam audit size",
+    )?;
+    for patch in patches {
+        patch.validate()?;
+    }
+    for seam in seams {
+        check(
+            seam.patches.iter().all(|i| *i < patches.len())
+                && matches!(seam.order, 1 | 2)
+                && seam.normal_scale.is_finite()
+                && seam.normal_scale > 0.
+                && seam.jet_tolerance.is_finite()
+                && seam.jet_tolerance >= 0.
+                && seam
+                    .boundaries
+                    .iter()
+                    .all(|name| matches!(*name, "uMin" | "uMax" | "vMin" | "vMax")),
+            "Invalid seam declaration",
+        )?;
+    }
+    let mut evidence = Vec::with_capacity(seams.len());
+    for (index, seam) in seams.iter().enumerate() {
+        let mut item = Evidence {
+            within_jet_budget: false,
+            regularity_certified: false,
+            tangential_smoothness_certified: false,
+            error_upper: None,
+            reason: if index >= max_seams {
+                "seam-budget-exhausted"
+            } else {
+                "seam-certificate-unresolved"
+            },
+        };
+        if index < max_seams {
+            if let Ok(report) = continuity::inspect_surface_jets_checked_report(
+                &patches[seam.patches[0]],
+                &patches[seam.patches[1]],
+                seam.boundaries[0],
+                seam.boundaries[1],
+                seam.order,
+                seam.normal_scale,
+                seam.jet_tolerance,
+            ) {
+                item.regularity_certified = report.regularity_certified();
+                if let Some(decision) = report.decision {
+                    item.within_jet_budget = decision.accepted;
+                    item.tangential_smoothness_certified = decision.tangential_smoothness_certified;
+                    item.error_upper = Some(decision.error_upper);
+                    item.reason = match decision.reason {
+                        continuity::SurfaceJetDecisionReason::Accepted => "jets-within-budget",
+                        continuity::SurfaceJetDecisionReason::UnprovenRegularity => {
+                            "seam-regularity-unproved"
+                        }
+                        continuity::SurfaceJetDecisionReason::UnprovenTangentialSmoothness => {
+                            "tangential-smoothness-unproved"
+                        }
+                        continuity::SurfaceJetDecisionReason::DeviationExceedsBudget => {
+                            "jet-deviation-exceeds-budget"
+                        }
+                    };
+                }
+            }
+        }
+        evidence.push(item);
+    }
+    Ok(Report {
+        all_within_jet_budget: evidence.iter().all(|item| item.within_jet_budget),
+        inspected_seams: seams.len().min(max_seams),
+        seams: evidence,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,92 +331,4 @@ mod tests {
         invalid["seams"][0]["normalScale"] = json!(-1.);
         assert!(crate::dispatch(invalid).is_err());
     }
-}
-#[derive(Clone, Debug)]
-pub struct Evidence {
-    pub within_jet_budget: bool,
-    pub regularity_certified: bool,
-    pub tangential_smoothness_certified: bool,
-    pub error_upper: Option<f64>,
-    pub reason: &'static str,
-}
-pub struct Report {
-    pub all_within_jet_budget: bool,
-    pub inspected_seams: usize,
-    /// Same order as the declarations, including uninspected suffix entries.
-    pub seams: Vec<Evidence>,
-}
-pub fn inspect(patches: &[Surface], seams: &[Seam<'_>], max_seams: usize) -> Result<Report> {
-    check(
-        patches.len() <= 1024 && seams.len() <= 4096 && max_seams <= 4096,
-        "Invalid seam audit size",
-    )?;
-    for patch in patches {
-        patch.validate()?;
-    }
-    for seam in seams {
-        check(
-            seam.patches.iter().all(|i| *i < patches.len())
-                && matches!(seam.order, 1 | 2)
-                && seam.normal_scale.is_finite()
-                && seam.normal_scale > 0.
-                && seam.jet_tolerance.is_finite()
-                && seam.jet_tolerance >= 0.
-                && seam
-                    .boundaries
-                    .iter()
-                    .all(|name| matches!(*name, "uMin" | "uMax" | "vMin" | "vMax")),
-            "Invalid seam declaration",
-        )?;
-    }
-    let mut evidence = Vec::with_capacity(seams.len());
-    for (index, seam) in seams.iter().enumerate() {
-        let mut item = Evidence {
-            within_jet_budget: false,
-            regularity_certified: false,
-            tangential_smoothness_certified: false,
-            error_upper: None,
-            reason: if index >= max_seams {
-                "seam-budget-exhausted"
-            } else {
-                "seam-certificate-unresolved"
-            },
-        };
-        if index < max_seams {
-            if let Ok(report) = continuity::inspect_surface_jets_checked_report(
-                &patches[seam.patches[0]],
-                &patches[seam.patches[1]],
-                seam.boundaries[0],
-                seam.boundaries[1],
-                seam.order,
-                seam.normal_scale,
-                seam.jet_tolerance,
-            ) {
-                item.regularity_certified = report.regularity_certified();
-                if let Some(decision) = report.decision {
-                    item.within_jet_budget = decision.accepted;
-                    item.tangential_smoothness_certified = decision.tangential_smoothness_certified;
-                    item.error_upper = Some(decision.error_upper);
-                    item.reason = match decision.reason {
-                        continuity::SurfaceJetDecisionReason::Accepted => "jets-within-budget",
-                        continuity::SurfaceJetDecisionReason::UnprovenRegularity => {
-                            "seam-regularity-unproved"
-                        }
-                        continuity::SurfaceJetDecisionReason::UnprovenTangentialSmoothness => {
-                            "tangential-smoothness-unproved"
-                        }
-                        continuity::SurfaceJetDecisionReason::DeviationExceedsBudget => {
-                            "jet-deviation-exceeds-budget"
-                        }
-                    };
-                }
-            }
-        }
-        evidence.push(item);
-    }
-    Ok(Report {
-        all_within_jet_budget: evidence.iter().all(|item| item.within_jet_budget),
-        inspected_seams: seams.len().min(max_seams),
-        seams: evidence,
-    })
 }

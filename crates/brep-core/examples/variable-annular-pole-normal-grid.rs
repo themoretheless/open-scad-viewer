@@ -141,7 +141,9 @@ fn main() {
                     factor_proven &= zeros && grid.is_some();
                     components.push(value_codec::json!({"axes":axes,"firstTwoRowsExactlyZero":zeros,"reason":format!("{:?}",d.reason),"work":work,"mode":mode,"bounds":grid}));
                 }
-                eprintln!("radii={radii:?} direction={direction} face={face} whole_factor_proven={factor_proven}");
+                eprintln!(
+                    "radii={radii:?} direction={direction} face={face} whole_factor_proven={factor_proven}"
+                );
                 let mut derivative_rows = Vec::new();
                 let mut rational_factor = true;
                 for coordinate in 0..3 {

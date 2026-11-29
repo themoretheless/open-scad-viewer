@@ -120,10 +120,36 @@ fn original_moving_authored_frame_and_saddle_caps_receive_a_joint_native_certifi
             .collect()),
     ];
     assert!(
-        construct(SweepSource { sweep: &sweep, loop_sizes: &[usize::MAX, 1], sections: 5, source_caps: [&source, &source] }, [&retained[0], &retained[1]], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, limits())
+        construct(
+            SweepSource {
+                sweep: &sweep,
+                loop_sizes: &[usize::MAX, 1],
+                sections: 5,
+                source_caps: [&source, &source]
+            },
+            [&retained[0], &retained[1]],
+            SweepAccuracy {
+                tolerance_uv: 1e-8,
+                error_budget: 0.01
+            },
+            limits()
+        )
         .is_err()
     );
-    let attempt = construct(SweepSource { sweep: &sweep, loop_sizes: &[4], sections: 5, source_caps: [&source, &source] }, [&retained[0], &retained[1]], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, limits())
+    let attempt = construct(
+        SweepSource {
+            sweep: &sweep,
+            loop_sizes: &[4],
+            sections: 5,
+            source_caps: [&source, &source],
+        },
+        [&retained[0], &retained[1]],
+        SweepAccuracy {
+            tolerance_uv: 1e-8,
+            error_budget: 0.01,
+        },
+        limits(),
+    )
     .unwrap();
     let body = match attempt {
         Attempt::Certified(body) => body,
@@ -152,14 +178,57 @@ fn original_moving_authored_frame_and_saddle_caps_receive_a_joint_native_certifi
     );
     assert!(body.report().boundary_error_upper.unwrap() <= 0.01);
     assert_eq!(body.report().caps.len(), 2);
-    let ideal_limits=IdealLimits {projection:[[1.,0.,0.],[0.,1.,0.],[0.,0.,1./64.]],cells:100000,exact_work:1000000};
-    let stronger=construct_with_ideal(SweepSource { sweep: &sweep, loop_sizes: &[4], sections: 5, source_caps: [&source,&source] }, [&retained[0],&retained[1]], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, limits(), ideal_limits).unwrap();
-    let Attempt::Certified(stronger)=stronger else {panic!("Original body embedding was not certified");};
-    let proof=stronger.report().ideal_volume.as_ref().unwrap();
-    assert!(proof.embedding_certified&&proof.regularity_certified&&proof.parameter_topology_preserved);
-    assert_eq!(stronger.model(),body.model());
-    let short=construct_with_ideal(SweepSource { sweep: &sweep, loop_sizes: &[4], sections: 5, source_caps: [&source,&source] }, [&retained[0],&retained[1]], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, limits(), IdealLimits {cells:proof.cells-1,..ideal_limits}).unwrap();
-    assert!(matches!(short,Attempt::Refused(_)));
+    let ideal_limits = IdealLimits {
+        projection: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1. / 64.]],
+        cells: 100000,
+        exact_work: 1000000,
+    };
+    let stronger = construct_with_ideal(
+        SweepSource {
+            sweep: &sweep,
+            loop_sizes: &[4],
+            sections: 5,
+            source_caps: [&source, &source],
+        },
+        [&retained[0], &retained[1]],
+        SweepAccuracy {
+            tolerance_uv: 1e-8,
+            error_budget: 0.01,
+        },
+        limits(),
+        ideal_limits,
+    )
+    .unwrap();
+    let Attempt::Certified(stronger) = stronger else {
+        panic!("Original body embedding was not certified");
+    };
+    let proof = stronger.report().ideal_volume.as_ref().unwrap();
+    assert!(
+        proof.embedding_certified
+            && proof.regularity_certified
+            && proof.parameter_topology_preserved
+    );
+    assert_eq!(stronger.model(), body.model());
+    let short = construct_with_ideal(
+        SweepSource {
+            sweep: &sweep,
+            loop_sizes: &[4],
+            sections: 5,
+            source_caps: [&source, &source],
+        },
+        [&retained[0], &retained[1]],
+        SweepAccuracy {
+            tolerance_uv: 1e-8,
+            error_budget: 0.01,
+        },
+        limits(),
+        IdealLimits {
+            cells: proof.cells - 1,
+            ..ideal_limits
+        },
+    )
+    .unwrap();
+    assert!(matches!(short, Attempt::Refused(_)));
 
     #[cfg(feature = "codec")]
     if let Ok(path_out) = std::env::var("OSV_GENERAL_CERTIFICATE_FIXTURE") {
@@ -196,7 +265,20 @@ fn original_moving_authored_frame_and_saddle_caps_receive_a_joint_native_certifi
     );
     let mut changed = source.clone();
     changed.surface.control_points[1][1][2] = changed.surface.control_points[1][1][2].next_up();
-    let altered = construct(SweepSource { sweep: &sweep, loop_sizes: &[4], sections: 5, source_caps: [&changed, &source] }, [&retained[0], &retained[1]], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, limits())
+    let altered = construct(
+        SweepSource {
+            sweep: &sweep,
+            loop_sizes: &[4],
+            sections: 5,
+            source_caps: [&changed, &source],
+        },
+        [&retained[0], &retained[1]],
+        SweepAccuracy {
+            tolerance_uv: 1e-8,
+            error_budget: 0.01,
+        },
+        limits(),
+    )
     .unwrap();
     assert!(matches!(altered, Attempt::Refused(_)));
     assert_eq!(
@@ -226,17 +308,43 @@ fn original_moving_authored_frame_and_saddle_caps_receive_a_joint_native_certifi
     };
     let source_nonunit = nonunit(source.clone());
     let retained_nonunit = [nonunit(retained[0].clone()), nonunit(retained[1].clone())];
-    let rebuilt = construct(SweepSource { sweep: &sweep, loop_sizes: &[4], sections: 5, source_caps: [&source_nonunit, &source_nonunit] }, [&retained_nonunit[0], &retained_nonunit[1]], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, limits())
+    let rebuilt = construct(
+        SweepSource {
+            sweep: &sweep,
+            loop_sizes: &[4],
+            sections: 5,
+            source_caps: [&source_nonunit, &source_nonunit],
+        },
+        [&retained_nonunit[0], &retained_nonunit[1]],
+        SweepAccuracy {
+            tolerance_uv: 1e-8,
+            error_budget: 0.01,
+        },
+        limits(),
+    )
     .unwrap();
     assert!(
         matches!(rebuilt, Attempt::Certified(_)),
         "Exact nonunit cap domains must be supported"
     );
     for cells in [0, 1, body.report().source_cells - 1] {
-        let limited = construct(SweepSource { sweep: &sweep, loop_sizes: &[4], sections: 5, source_caps: [&source, &source] }, [&retained[0], &retained[1]], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, Limits {
+        let limited = construct(
+            SweepSource {
+                sweep: &sweep,
+                loop_sizes: &[4],
+                sections: 5,
+                source_caps: [&source, &source],
+            },
+            [&retained[0], &retained[1]],
+            SweepAccuracy {
+                tolerance_uv: 1e-8,
+                error_budget: 0.01,
+            },
+            Limits {
                 source_cells: cells,
                 ..limits()
-            })
+            },
+        )
         .unwrap();
         let Attempt::Refused(r) = limited else {
             panic!("short source allowance accepted")
@@ -362,7 +470,20 @@ fn moving_frame_guide_affine_weights_and_station_policy_matrix() {
                     for c in &mut retained {
                         c.surface.weights = source.surface.weights.clone();
                     }
-                    let attempt = construct(SweepSource { sweep: &sweep, loop_sizes: &[4], sections: 5, source_caps: [&source, &source] }, [&retained[0], &retained[1]], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, limits())
+                    let attempt = construct(
+                        SweepSource {
+                            sweep: &sweep,
+                            loop_sizes: &[4],
+                            sections: 5,
+                            source_caps: [&source, &source],
+                        },
+                        [&retained[0], &retained[1]],
+                        SweepAccuracy {
+                            tolerance_uv: 1e-8,
+                            error_budget: 0.01,
+                        },
+                        limits(),
+                    )
                     .unwrap();
                     match attempt {
                         Attempt::Certified(body) => {
@@ -462,7 +583,20 @@ fn quadratic_filled_caps_glue_to_ruled_walls_without_degree_elevation() {
             c
         })
         .collect::<Vec<_>>();
-    let attempt = construct(SweepSource { sweep: &sweep, loop_sizes: &[4], sections: 5, source_caps: [&source, &source] }, [&caps[0], &caps[1]], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, limits())
+    let attempt = construct(
+        SweepSource {
+            sweep: &sweep,
+            loop_sizes: &[4],
+            sections: 5,
+            source_caps: [&source, &source],
+        },
+        [&caps[0], &caps[1]],
+        SweepAccuracy {
+            tolerance_uv: 1e-8,
+            error_budget: 0.01,
+        },
+        limits(),
+    )
     .unwrap();
     let body = match attempt {
         Attempt::Certified(body) => body,
@@ -489,7 +623,20 @@ fn quadratic_filled_caps_glue_to_ruled_walls_without_degree_elevation() {
     );
     let mut changed = source.clone();
     changed.surface.control_points[1][1][2] += 0.25;
-    let rejected = construct(SweepSource { sweep: &sweep, loop_sizes: &[4], sections: 5, source_caps: [&changed, &source] }, [&caps[0], &caps[1]], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, limits())
+    let rejected = construct(
+        SweepSource {
+            sweep: &sweep,
+            loop_sizes: &[4],
+            sections: 5,
+            source_caps: [&changed, &source],
+        },
+        [&caps[0], &caps[1]],
+        SweepAccuracy {
+            tolerance_uv: 1e-8,
+            error_budget: 0.01,
+        },
+        limits(),
+    )
     .unwrap();
     let Attempt::Refused(r) = rejected else {
         panic!("Unchanged cap contour hid an interior displacement");
@@ -557,7 +704,20 @@ fn spatial_bishop_transport_and_saddle_caps_work_at_six_nondyadic_stations() {
             .map(|r| r[5].control_points[0].clone())
             .collect()),
     ];
-    let attempt = construct(SweepSource { sweep: &sweep, loop_sizes: &[4], sections: 6, source_caps: [&source, &source] }, [&retained[0], &retained[1]], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, limits())
+    let attempt = construct(
+        SweepSource {
+            sweep: &sweep,
+            loop_sizes: &[4],
+            sections: 6,
+            source_caps: [&source, &source],
+        },
+        [&retained[0], &retained[1]],
+        SweepAccuracy {
+            tolerance_uv: 1e-8,
+            error_budget: 0.01,
+        },
+        limits(),
+    )
     .unwrap();
     let body = match attempt {
         Attempt::Certified(b) => b,
@@ -578,10 +738,39 @@ fn spatial_bishop_transport_and_saddle_caps_work_at_six_nondyadic_stations() {
         ),
     };
     assert!(body.report().continuous_bound && body.report().within_budget);
-    let ideal=IdealLimits{projection:[[1.,0.,0.],[0.,1.,0.],[0.,0.,1./64.]],cells:100000,exact_work:1000000};
-    let stronger=construct_with_ideal(SweepSource { sweep: &sweep, loop_sizes: &[4], sections: 6, source_caps: [&source,&source] }, [&retained[0],&retained[1]], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, limits(), ideal).unwrap();
-    let Attempt::Certified(stronger)=stronger else {panic!("Original spatial Bishop volume refused");};
-    assert!(stronger.report().ideal_volume.as_ref().unwrap().embedding_certified);assert_eq!(stronger.model(),body.model());
+    let ideal = IdealLimits {
+        projection: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1. / 64.]],
+        cells: 100000,
+        exact_work: 1000000,
+    };
+    let stronger = construct_with_ideal(
+        SweepSource {
+            sweep: &sweep,
+            loop_sizes: &[4],
+            sections: 6,
+            source_caps: [&source, &source],
+        },
+        [&retained[0], &retained[1]],
+        SweepAccuracy {
+            tolerance_uv: 1e-8,
+            error_budget: 0.01,
+        },
+        limits(),
+        ideal,
+    )
+    .unwrap();
+    let Attempt::Certified(stronger) = stronger else {
+        panic!("Original spatial Bishop volume refused");
+    };
+    assert!(
+        stronger
+            .report()
+            .ideal_volume
+            .as_ref()
+            .unwrap()
+            .embedding_certified
+    );
+    assert_eq!(stronger.model(), body.model());
 
     assert!(
         body.model()
@@ -594,54 +783,212 @@ fn spatial_bishop_transport_and_saddle_caps_work_at_six_nondyadic_stations() {
 
 #[test]
 fn original_volume_preserves_a_hole_only_after_complete_native_trim_binding() {
-    let mut source=cap(vec![vec![0.,0.,0.],vec![1.,0.,0.],vec![1.,1.,0.],vec![0.,1.,0.]]);
-    let hole=[[0.25,0.25],[0.25,0.75],[0.75,0.75],[0.75,0.25]];
-    source.trims.push((0..4).map(|i|Curve {degree:1,knots:vec![0.,0.,1.,1.],
-        control_points:vec![hole[i].to_vec(),hole[(i+1)%4].to_vec()],weights:vec![1.;2],periodic:false}).collect());
-    let profiles=source.trims.iter().flatten().map(|c| {
-        let a=&c.control_points[0];let b=&c.control_points[1];
-        nurbs_core::primitives::line([a[0],a[1],0.],[b[0],b[1],0.]).unwrap()
-    }).collect::<Vec<_>>();
-    let path=nurbs_core::primitives::line([0.;3],[0.,0.,64.]).unwrap();
-    let scale=constant_vector_law([1.,0.,0.]).unwrap();let twist=constant_vector_law([0.;3]).unwrap();
-    let sweep=MultiSweep::new(&profiles,&path,&scale,&twist,Options{normal:[1.,0.,0.],orientation:Orientation::Fixed,
-        spacing:Spacing::Parameter,initial_sections:5,max_sections:5,max_deviation:0.01}).unwrap();
-    let mut end=source.clone();for p in end.surface.control_points.iter_mut().flatten() {p[2]+=64.;}
-    let ideal=IdealLimits{projection:[[1.,0.,0.],[0.,1.,0.],[0.,0.,1./64.]],cells:100000,exact_work:1000000};
-    let attempt=construct_with_ideal(SweepSource { sweep: &sweep, loop_sizes: &[4,4], sections: 5, source_caps: [&source,&source] }, [&source,&end], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, limits(), ideal).unwrap();
-    let body=match attempt {Attempt::Certified(body)=>body,Attempt::Refused(r)=>panic!("Hollow source: {:?}",r.reason)};
-    assert!(body.report().ideal_volume.as_ref().unwrap().parameter_topology_preserved);
-    assert_eq!(body.model().bodies.len(),1);assert_eq!(body.model().faces.iter().filter(|f|!f.holes.is_empty()).count(),2);
-    let strong=construct_with_original_smooth_volume(SweepSource { sweep: &sweep, loop_sizes: &[4,4], sections: 5, source_caps: [&source,&source] }, [&source,&end], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, limits(), ideal.projection, nurbs_core::progressive_sweep::OriginalSmoothVolumeLimits {
-            order:2,cells:100000,exact_work:1000000,products:1000000,
-        }).unwrap();
-    let strong=match strong {
-        OriginalSmoothBodyAttempt::Certified(b)=>b,
-        OriginalSmoothBodyAttempt::Refused(r)=>panic!("Hollow original C2 body: {}; original={:?}",r.reason,r.original),
+    let mut source = cap(vec![
+        vec![0., 0., 0.],
+        vec![1., 0., 0.],
+        vec![1., 1., 0.],
+        vec![0., 1., 0.],
+    ]);
+    let hole = [[0.25, 0.25], [0.25, 0.75], [0.75, 0.75], [0.75, 0.25]];
+    source.trims.push(
+        (0..4)
+            .map(|i| Curve {
+                degree: 1,
+                knots: vec![0., 0., 1., 1.],
+                control_points: vec![hole[i].to_vec(), hole[(i + 1) % 4].to_vec()],
+                weights: vec![1.; 2],
+                periodic: false,
+            })
+            .collect(),
+    );
+    let profiles = source
+        .trims
+        .iter()
+        .flatten()
+        .map(|c| {
+            let a = &c.control_points[0];
+            let b = &c.control_points[1];
+            nurbs_core::primitives::line([a[0], a[1], 0.], [b[0], b[1], 0.]).unwrap()
+        })
+        .collect::<Vec<_>>();
+    let path = nurbs_core::primitives::line([0.; 3], [0., 0., 64.]).unwrap();
+    let scale = constant_vector_law([1., 0., 0.]).unwrap();
+    let twist = constant_vector_law([0.; 3]).unwrap();
+    let sweep = MultiSweep::new(
+        &profiles,
+        &path,
+        &scale,
+        &twist,
+        Options {
+            normal: [1., 0., 0.],
+            orientation: Orientation::Fixed,
+            spacing: Spacing::Parameter,
+            initial_sections: 5,
+            max_sections: 5,
+            max_deviation: 0.01,
+        },
+    )
+    .unwrap();
+    let mut end = source.clone();
+    for p in end.surface.control_points.iter_mut().flatten() {
+        p[2] += 64.;
+    }
+    let ideal = IdealLimits {
+        projection: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1. / 64.]],
+        cells: 100000,
+        exact_work: 1000000,
     };
-    assert!(strong.original().report().certified && strong.retained_report().volume.as_ref().unwrap().proven);
-    assert!(strong.original().report().volume.parameter_topology_preserved);
-    assert_eq!(strong.original().loop_sizes(),&[4,4]);
-    assert_eq!(strong.cap_wall_continuity(),"C0");
-    assert_eq!(strong.model(),body.model());
-    let boundary_limits=nurbs_core::progressive_sweep::OriginalProfileBoundaryLimits {
-        steps:100000,cells:1000000,exact_work:1000000,products:1000000,
+    let attempt = construct_with_ideal(
+        SweepSource {
+            sweep: &sweep,
+            loop_sizes: &[4, 4],
+            sections: 5,
+            source_caps: [&source, &source],
+        },
+        [&source, &end],
+        SweepAccuracy {
+            tolerance_uv: 1e-8,
+            error_budget: 0.01,
+        },
+        limits(),
+        ideal,
+    )
+    .unwrap();
+    let body = match attempt {
+        Attempt::Certified(body) => body,
+        Attempt::Refused(r) => panic!("Hollow source: {:?}", r.reason),
     };
-    let OriginalBoundaryBodyAttempt::Certified(boundary)=qualify_original_smooth_boundary(&strong,
-        &[nurbs_core::progressive_sweep::OriginalProfileClass::C0;8],boundary_limits).unwrap()
-        else {panic!("hole profile closure/class coverage refused")};
-    assert_eq!(boundary.profiles().report().inspected_joins,8);
-    assert_eq!(boundary.profiles().report().smooth_joins,0);
-    let OriginalBoundaryBodyAttempt::Refused(missing)=qualify_original_smooth_boundary(&strong,
-        &[nurbs_core::progressive_sweep::OriginalProfileClass::C0;4],boundary_limits).unwrap()
-        else {panic!("inner material boundary classes omitted")};
-    assert_eq!(missing.profiles.unwrap().uncertain_join,Some([1,0]));
+    assert!(
+        body.report()
+            .ideal_volume
+            .as_ref()
+            .unwrap()
+            .parameter_topology_preserved
+    );
+    assert_eq!(body.model().bodies.len(), 1);
+    assert_eq!(
+        body.model()
+            .faces
+            .iter()
+            .filter(|f| !f.holes.is_empty())
+            .count(),
+        2
+    );
+    let strong = construct_with_original_smooth_volume(
+        SweepSource {
+            sweep: &sweep,
+            loop_sizes: &[4, 4],
+            sections: 5,
+            source_caps: [&source, &source],
+        },
+        [&source, &end],
+        SweepAccuracy {
+            tolerance_uv: 1e-8,
+            error_budget: 0.01,
+        },
+        limits(),
+        ideal.projection,
+        nurbs_core::progressive_sweep::OriginalSmoothVolumeLimits {
+            order: 2,
+            cells: 100000,
+            exact_work: 1000000,
+            products: 1000000,
+        },
+    )
+    .unwrap();
+    let strong = match strong {
+        OriginalSmoothBodyAttempt::Certified(b) => b,
+        OriginalSmoothBodyAttempt::Refused(r) => panic!(
+            "Hollow original C2 body: {}; original={:?}",
+            r.reason, r.original
+        ),
+    };
+    assert!(
+        strong.original().report().certified
+            && strong.retained_report().volume.as_ref().unwrap().proven
+    );
+    assert!(
+        strong
+            .original()
+            .report()
+            .volume
+            .parameter_topology_preserved
+    );
+    assert_eq!(strong.original().loop_sizes(), &[4, 4]);
+    assert_eq!(strong.cap_wall_continuity(), "C0");
+    assert_eq!(strong.model(), body.model());
+    let boundary_limits = nurbs_core::progressive_sweep::OriginalProfileBoundaryLimits {
+        steps: 100000,
+        cells: 1000000,
+        exact_work: 1000000,
+        products: 1000000,
+    };
+    let OriginalBoundaryBodyAttempt::Certified(boundary) = qualify_original_smooth_boundary(
+        &strong,
+        &[nurbs_core::progressive_sweep::OriginalProfileClass::C0; 8],
+        boundary_limits,
+    )
+    .unwrap() else {
+        panic!("hole profile closure/class coverage refused")
+    };
+    assert_eq!(boundary.profiles().report().inspected_joins, 8);
+    assert_eq!(boundary.profiles().report().smooth_joins, 0);
+    let OriginalBoundaryBodyAttempt::Refused(missing) = qualify_original_smooth_boundary(
+        &strong,
+        &[nurbs_core::progressive_sweep::OriginalProfileClass::C0; 4],
+        boundary_limits,
+    )
+    .unwrap() else {
+        panic!("inner material boundary classes omitted")
+    };
+    assert_eq!(missing.profiles.unwrap().uncertain_join, Some([1, 0]));
 
-    let mut omitted=source.clone();omitted.trims.pop();
-    assert!(matches!(construct_with_ideal(SweepSource { sweep: &sweep, loop_sizes: &[4,4], sections: 5, source_caps: [&omitted,&source] }, [&source,&end], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, limits(), ideal).unwrap(),Attempt::Refused(_)));
-    assert!(matches!(construct_with_original_smooth_volume(SweepSource { sweep: &sweep, loop_sizes: &[4,4], sections: 5, source_caps: [&omitted,&source] }, [&source,&end], SweepAccuracy { tolerance_uv: 1e-8, error_budget: 0.01 }, limits(), ideal.projection, nurbs_core::progressive_sweep::OriginalSmoothVolumeLimits {
-            order:2,cells:100000,exact_work:1000000,products:1000000,
-        }).unwrap(),OriginalSmoothBodyAttempt::Refused(_)));
+    let mut omitted = source.clone();
+    omitted.trims.pop();
+    assert!(matches!(
+        construct_with_ideal(
+            SweepSource {
+                sweep: &sweep,
+                loop_sizes: &[4, 4],
+                sections: 5,
+                source_caps: [&omitted, &source]
+            },
+            [&source, &end],
+            SweepAccuracy {
+                tolerance_uv: 1e-8,
+                error_budget: 0.01
+            },
+            limits(),
+            ideal
+        )
+        .unwrap(),
+        Attempt::Refused(_)
+    ));
+    assert!(matches!(
+        construct_with_original_smooth_volume(
+            SweepSource {
+                sweep: &sweep,
+                loop_sizes: &[4, 4],
+                sections: 5,
+                source_caps: [&omitted, &source]
+            },
+            [&source, &end],
+            SweepAccuracy {
+                tolerance_uv: 1e-8,
+                error_budget: 0.01
+            },
+            limits(),
+            ideal.projection,
+            nurbs_core::progressive_sweep::OriginalSmoothVolumeLimits {
+                order: 2,
+                cells: 100000,
+                exact_work: 1000000,
+                products: 1000000,
+            }
+        )
+        .unwrap(),
+        OriginalSmoothBodyAttempt::Refused(_)
+    ));
 }
 
 mod weighted;

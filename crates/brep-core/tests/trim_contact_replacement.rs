@@ -63,13 +63,33 @@ fn trim_original_rational_supports_and_sew_one_closed_blend() {
 #[test]
 fn sewn_contacts_have_whole_original_support_g2_curvature_and_global_embedding() {
     let f = fixture::build();
-    let cuts = f.cuts.iter().map(|c| r::GraphContactCut {
-        face:c.face,endpoints:c.endpoints,segments:&c.segments,remove:c.anchor,smooth:c.smooth,
-    }).collect::<Vec<_>>();
-    let graph=r::CentralGraph {surface:f.blend.clone(),pcurves:f.cuts.iter().flat_map(|c|c.replacement.clone()).collect(),
+    let cuts = f
+        .cuts
+        .iter()
+        .map(|c| r::GraphContactCut {
+            face: c.face,
+            endpoints: c.endpoints,
+            segments: &c.segments,
+            remove: c.anchor,
+            smooth: c.smooth,
+        })
+        .collect::<Vec<_>>();
+    let graph = r::CentralGraph {
+        surface: f.blend.clone(),
+        pcurves: f.cuts.iter().flat_map(|c| c.replacement.clone()).collect(),
         // Constructor residuals cannot authorize sewing or any fresh G2 check.
-        sampled_jet_residual:[f64::NAN;6]};
-    let out=r::trim_and_replace_graph_contacts(&f.prepared,&cuts,&graph,true,1e-8,100_000,1_000_000).unwrap();
+        sampled_jet_residual: [f64::NAN; 6],
+    };
+    let out = r::trim_and_replace_graph_contacts(
+        &f.prepared,
+        &cuts,
+        &graph,
+        true,
+        1e-8,
+        100_000,
+        1_000_000,
+    )
+    .unwrap();
     let model = &out.replacement.model;
     for &edge in &out.smooth_edges {
         let mut uses = Vec::new();
@@ -88,10 +108,24 @@ fn sewn_contacts_have_whole_original_support_g2_curvature_and_global_embedding()
             }
         }
         assert_eq!(uses.len(), 2);
-        let proof = nurbs_core::surface_g2_pcurves::inspect_owned(nurbs_core::surface_g2_pcurves::PcurveSeam { curve: &model.edges[edge].curve, pcurves: [&uses[0].1, &uses[1].1], surfaces: [
-                &model.faces[uses[0].0].surface,
-                &model.faces[uses[1].0].surface,
-            ], reversed: [false; 2] }, nurbs_core::surface_g2_pcurves::G2PcurveTolerance { position: 1e-7, normal: 1e-5, curvature: 1e-4 }, 100_000, 1_000_000)
+        let proof = nurbs_core::surface_g2_pcurves::inspect_owned(
+            nurbs_core::surface_g2_pcurves::PcurveSeam {
+                curve: &model.edges[edge].curve,
+                pcurves: [&uses[0].1, &uses[1].1],
+                surfaces: [
+                    &model.faces[uses[0].0].surface,
+                    &model.faces[uses[1].0].surface,
+                ],
+                reversed: [false; 2],
+            },
+            nurbs_core::surface_g2_pcurves::G2PcurveTolerance {
+                position: 1e-7,
+                normal: 1e-5,
+                curvature: 1e-4,
+            },
+            100_000,
+            1_000_000,
+        )
         .unwrap();
         assert!(proof.report.positions.proven);
         assert_eq!(
@@ -193,13 +227,38 @@ fn contradictory_contact_or_exhausted_work_cannot_publish_partial_sectors() {
 }
 #[test]
 fn graph_sewing_refuses_missing_contacts_and_changed_skin_atomically() {
-    let f=fixture::build();let before=f.prepared.clone();
-    let cuts=f.cuts.iter().map(|c|r::GraphContactCut{face:c.face,endpoints:c.endpoints,segments:&c.segments,remove:c.anchor,smooth:c.smooth}).collect::<Vec<_>>();
-    let mut graph=r::CentralGraph{surface:f.blend.clone(),pcurves:f.cuts.iter().flat_map(|c|c.replacement.clone()).collect(),sampled_jet_residual:[0.;6]};
+    let f = fixture::build();
+    let before = f.prepared.clone();
+    let cuts = f
+        .cuts
+        .iter()
+        .map(|c| r::GraphContactCut {
+            face: c.face,
+            endpoints: c.endpoints,
+            segments: &c.segments,
+            remove: c.anchor,
+            smooth: c.smooth,
+        })
+        .collect::<Vec<_>>();
+    let mut graph = r::CentralGraph {
+        surface: f.blend.clone(),
+        pcurves: f.cuts.iter().flat_map(|c| c.replacement.clone()).collect(),
+        sampled_jet_residual: [0.; 6],
+    };
     graph.pcurves.pop();
-    assert!(r::trim_and_replace_graph_contacts(&f.prepared,&cuts,&graph,true,1e-8,100000,1000000).is_err());
-    graph.pcurves=f.cuts.iter().flat_map(|c|c.replacement.clone()).collect();
-    for row in &mut graph.surface.control_points {for p in row {p[2]+=1.;}}
-    assert!(r::trim_and_replace_graph_contacts(&f.prepared,&cuts,&graph,true,1e-8,100000,1000000).is_err());
-    assert_eq!(f.prepared,before);
+    assert!(
+        r::trim_and_replace_graph_contacts(&f.prepared, &cuts, &graph, true, 1e-8, 100000, 1000000)
+            .is_err()
+    );
+    graph.pcurves = f.cuts.iter().flat_map(|c| c.replacement.clone()).collect();
+    for row in &mut graph.surface.control_points {
+        for p in row {
+            p[2] += 1.;
+        }
+    }
+    assert!(
+        r::trim_and_replace_graph_contacts(&f.prepared, &cuts, &graph, true, 1e-8, 100000, 1000000)
+            .is_err()
+    );
+    assert_eq!(f.prepared, before);
 }

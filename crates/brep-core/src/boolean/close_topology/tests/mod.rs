@@ -235,10 +235,13 @@ fn sheet_solid_compound_transform_permutation_and_resources() {
     );
     assert_eq!(
         decode_complex("OSV-CLOSE-TOPOLOGY-STEP/1\nBOGUS\nEND", "STEP", |_| {
-            Err(nurbs_core::Error::new("TEST_PAYLOAD", "payload must not be reached"))
+            Err(nurbs_core::Error::new(
+                "TEST_PAYLOAD",
+                "payload must not be reached",
+            ))
         })
         .unwrap_err()
-            .code,
+        .code,
         "BREP_COMPLEX_INTERCHANGE_REFUSED"
     );
 }

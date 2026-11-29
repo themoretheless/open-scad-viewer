@@ -127,7 +127,7 @@ pub fn configure_job_gcode(
             }
             let absolute = options.relative_xyz
                 && values.iter().any(|(key, _)| {
-                    matches!(*key, b'X' | b'Y' | b'Z')
+                    matches!(*key, b'X'..=b'Z')
                         && !known[match key {
                             b'X' => 0,
                             b'Y' => 1,

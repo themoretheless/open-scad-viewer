@@ -139,7 +139,10 @@ pub(super) fn suppress_fillet_chain(
                     caps_of_vertex.len()
                 )));
             }
-            substitute.insert(vertex, corner_of_cap[caps_of_vertex.iter().next().expect("one cap")]);
+            substitute.insert(
+                vertex,
+                corner_of_cap[caps_of_vertex.iter().next().expect("one cap")],
+            );
         }
     }
 
@@ -171,7 +174,12 @@ pub(super) fn suppress_fillet_chain(
                 }
                 let mut points: Vec<[f64; 3]> = ids
                     .iter()
-                    .map(|&v| substitute.get(&v).copied().unwrap_or(model.vertices[v].point))
+                    .map(|&v| {
+                        substitute
+                            .get(&v)
+                            .copied()
+                            .unwrap_or(model.vertices[v].point)
+                    })
                     .collect();
                 // Collapse consecutive duplicates (both arc endpoints map to
                 // the same sharp corner), including across the wrap.
@@ -273,11 +281,7 @@ pub(super) fn suppress_by_deletion(
         if !model.loops[ring]
             .coedges
             .iter()
-            .all(|c| {
-                adjacency[c.edge]
-                    .iter()
-                    .any(|f| cluster.contains(f))
-            })
+            .all(|c| adjacency[c.edge].iter().any(|f| cluster.contains(f)))
         {
             return Err(unsupported(format!(
                 "Rim loop of face {outside} is shared with geometry outside the feature; shared rims are refused"
@@ -382,11 +386,9 @@ pub(crate) fn compact(
                     coedges: l
                         .coedges
                         .iter()
-                        .map(|c| brep_topology::Coedge::new(
-                            edges[&c.edge],
-                            c.reversed,
-                            c.pcurve.clone(),
-                        ))
+                        .map(|c| {
+                            brep_topology::Coedge::new(edges[&c.edge], c.reversed, c.pcurve.clone())
+                        })
                         .collect(),
                 })
                 .collect(),

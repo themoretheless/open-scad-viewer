@@ -176,9 +176,6 @@ impl NurbsBooleanImprintCertificate {
     }
 }
 
-
-
-
 pub fn nurbs_boolean_transverse_bicubic(
     a: &Surface,
     b: &Surface,

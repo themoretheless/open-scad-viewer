@@ -14,14 +14,7 @@ interface WorkerBootstrapData {
 }
 
 type SandboxRpcOp =
-  | 'call'
-  | 'readResource'
-  | 'search'
-  | 'stash_put'
-  | 'stash_get'
-  | 'stash_list'
-  | 'stash_delete'
-  | 'stash_clear'
+  'call' | 'readResource' | 'search' | 'stash_put' | 'stash_get' | 'stash_list' | 'stash_delete' | 'stash_clear'
 
 type HostReplyMessage =
   | { readonly kind: 'reply'; readonly callId: number; readonly ok: true; readonly value: unknown }

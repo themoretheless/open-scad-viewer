@@ -56,7 +56,11 @@ pub fn analytic_boolean(
     let report = match (class_a, class_b) {
         (AnalyticClass::FiniteCylinder, AnalyticClass::Sphere)
         | (AnalyticClass::Sphere, AnalyticClass::FiniteCylinder) => {
-            let (cyl, sph) = if class_a == AnalyticClass::FiniteCylinder { (a, b) } else { (b, a) };
+            let (cyl, sph) = if class_a == AnalyticClass::FiniteCylinder {
+                (a, b)
+            } else {
+                (b, a)
+            };
             let (co, cd, cr, ch) = cylinder_envelope(cyl)?;
             let (sc, sr) = sphere_envelope(sph)?;
             cylinder_sphere(co, cd, cr, ch, sc, sr, options)?
@@ -65,8 +69,18 @@ pub fn analytic_boolean(
         (AnalyticClass::Cone, AnalyticClass::Cone) => {
             let ((aa, ad, ar, ah), (ba, bd, br, bh)) = (cone_envelope(a)?, cone_envelope(b)?);
             cone_cone(
-                FiniteCone { apex: aa, axis: ad, radius: ar, height: ah },
-                FiniteCone { apex: ba, axis: bd, radius: br, height: bh },
+                FiniteCone {
+                    apex: aa,
+                    axis: ad,
+                    radius: ar,
+                    height: ah,
+                },
+                FiniteCone {
+                    apex: ba,
+                    axis: bd,
+                    radius: br,
+                    height: bh,
+                },
                 options,
             )?
         }
@@ -80,12 +94,24 @@ pub fn analytic_boolean(
         | (_, AnalyticClass::Torus) => {
             let ((amin, amax), (bmin, bmax)) = (model_bounds(a), model_bounds(b));
             return if (0..3).any(|i| amax[i] < bmin[i] - 1e-9 || bmax[i] < amin[i] - 1e-9) {
-                empty_algebra_pair(a, b, operation, SpatialRelation::Disjoint, vec![Coverage::Complete])
+                empty_algebra_pair(
+                    a,
+                    b,
+                    operation,
+                    SpatialRelation::Disjoint,
+                    vec![Coverage::Complete],
+                )
             } else {
-                Err(refuse("Mixed cone/torus Boolean contact is schema-frozen refuse until dedicated imprint"))
+                Err(refuse(
+                    "Mixed cone/torus Boolean contact is schema-frozen refuse until dedicated imprint",
+                ))
             };
         }
-        _ => return Err(unsupported("Analytic Boolean pair is outside the full matrix walking slice")),
+        _ => {
+            return Err(unsupported(
+                "Analytic Boolean pair is outside the full matrix walking slice",
+            ));
+        }
     };
 
     if report.coverage != Coverage::Complete {
@@ -164,8 +190,13 @@ fn try_dedicated_curved_pair(
     // separation checks and refusals below.
     if matches!(
         (class_a, class_b),
-        (AnalyticClass::Cone | AnalyticClass::Frustum, AnalyticClass::Sphere)
-            | (AnalyticClass::Sphere, AnalyticClass::Cone | AnalyticClass::Frustum)
+        (
+            AnalyticClass::Cone | AnalyticClass::Frustum,
+            AnalyticClass::Sphere
+        ) | (
+            AnalyticClass::Sphere,
+            AnalyticClass::Cone | AnalyticClass::Frustum
+        )
     ) && operation != "xor"
         && let Some(result) = cone_sphere_boolean::boolean(a, b, operation)?
     {

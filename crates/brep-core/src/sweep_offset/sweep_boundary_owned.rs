@@ -39,9 +39,9 @@ pub struct Report {
 impl Report {
     /// A generic pair census and an exact complete filled map are independent
     /// routes; an unresolved census stays unresolved in its own diagnostics.
-    pub fn solid_geometry_proven(&self)->bool {
-        self.volume.as_ref().is_some_and(|v|v.proven)
-            || self.affine_volume.as_ref().is_some_and(|v|v.certified)
+    pub fn solid_geometry_proven(&self) -> bool {
+        self.volume.as_ref().is_some_and(|v| v.proven)
+            || self.affine_volume.as_ref().is_some_and(|v| v.certified)
     }
 }
 pub struct CertifiedBody {
@@ -86,8 +86,16 @@ fn construct_impl(
     limits: Limits,
     affine: Option<(crate::AffineStationLimits, [[f64; 3]; 3])>,
 ) -> Result<Attempt> {
-    let SweepSource { sweep, loop_sizes, sections, source_caps } = source;
-    let SweepAccuracy { tolerance_uv, error_budget } = accuracy;
+    let SweepSource {
+        sweep,
+        loop_sizes,
+        sections,
+        source_caps,
+    } = source;
+    let SweepAccuracy {
+        tolerance_uv,
+        error_budget,
+    } = accuracy;
     if !error_budget.is_finite()
         || error_budget <= 0.
         || !tolerance_uv.is_finite()
@@ -149,7 +157,7 @@ fn construct_impl(
     }
     // Bind both complete original contours, including every hole, to the
     // authored cap carriers. Exact algebraic identity also checks UV inclusion.
-    let mut original_profiles=Vec::new();
+    let mut original_profiles = Vec::new();
     for endpoint in 0..2 {
         source_caps[endpoint].surface.validate()?;
         retained_caps[endpoint].surface.validate()?;
@@ -185,7 +193,9 @@ fn construct_impl(
                 out.reason = Some("source-cap-contour-count-mismatch");
                 return Ok(Attempt::Refused(Box::new(out)));
             }
-            if endpoint==0 {original_profiles.push(boundary.clone());}
+            if endpoint == 0 {
+                original_profiles.push(boundary.clone());
+            }
             for (world, uv) in boundary.iter().zip(&source_caps[endpoint].trims[ring]) {
                 let remaining = limits.source_exact_work - out.source_exact_work;
                 let proof = nurbs_core::curve_surface_agreement::verify_exact(
@@ -208,22 +218,38 @@ fn construct_impl(
             }
         }
     }
-    let mut sides=Vec::new();let mut offset=0;
+    let mut sides = Vec::new();
+    let mut offset = 0;
     for &size in loop_sizes {
-        let range=[level.profile_patch_ranges[offset][0],level.profile_patch_ranges[offset+size-1][1]];
-        let mut ring=Vec::new();
-        for patch in &level.patches[range[0]..range[1]] {ring.extend(retained_profile_domain::patches(patch)?);}
-        sides.push(ring);offset+=size;
+        let range = [
+            level.profile_patch_ranges[offset][0],
+            level.profile_patch_ranges[offset + size - 1][1],
+        ];
+        let mut ring = Vec::new();
+        for patch in &level.patches[range[0]..range[1]] {
+            ring.extend(retained_profile_domain::patches(patch)?);
+        }
+        sides.push(ring);
+        offset += size;
     }
-    let candidate=if let Some((l,_))=affine {
-        let (candidate,report)=affine_candidate::prepare(&original_profiles,&sides,source_caps,l)?;
-        let reason=report.reason;out.affine_candidate=Some(report);
-        let Some(candidate)=candidate else {
-            out.reason=Some(reason);return Ok(Attempt::Refused(Box::new(out)));
+    let candidate = if let Some((l, _)) = affine {
+        let (candidate, report) =
+            affine_candidate::prepare(&original_profiles, &sides, source_caps, l)?;
+        let reason = report.reason;
+        out.affine_candidate = Some(report);
+        let Some(candidate) = candidate else {
+            out.reason = Some(reason);
+            return Ok(Attempt::Refused(Box::new(out)));
         };
         Some(candidate)
-    } else {None};
-    let retained_caps=if let Some(c)=&candidate {[&c.caps[0],&c.caps[1]]} else {retained_caps};
+    } else {
+        None
+    };
+    let retained_caps = if let Some(c) = &candidate {
+        [&c.caps[0], &c.caps[1]]
+    } else {
+        retained_caps
+    };
     let mut caps = [0_f64; 2];
     for endpoint in 0..2 {
         let image = sweep.endpoint_surface_image(
@@ -263,13 +289,20 @@ fn construct_impl(
         out.caps.push(bound);
     }
     out.cap_errors = Some(caps);
-    let wall=out.wall.continuous_error_upper.unwrap();
-    let wall=if let Some(c)=&out.affine_candidate {
-        let Some(bound)=c.wall_displacement_upper.and_then(|d|error_upper::add(wall,d)) else {
-            out.reason=Some("affine-boundary-error-unproved");return Ok(Attempt::Refused(Box::new(out)));
-        };bound
-    } else {wall};
-    let bound=wall.max(caps[0]).max(caps[1]);
+    let wall = out.wall.continuous_error_upper.unwrap();
+    let wall = if let Some(c) = &out.affine_candidate {
+        let Some(bound) = c
+            .wall_displacement_upper
+            .and_then(|d| error_upper::add(wall, d))
+        else {
+            out.reason = Some("affine-boundary-error-unproved");
+            return Ok(Attempt::Refused(Box::new(out)));
+        };
+        bound
+    } else {
+        wall
+    };
+    let bound = wall.max(caps[0]).max(caps[1]);
     out.boundary_error_upper = Some(bound);
     out.continuous_bound = true;
     out.within_budget = bound <= error_budget;
@@ -278,17 +311,29 @@ fn construct_impl(
         return Ok(Attempt::Refused(Box::new(out)));
     }
     // All source-law and complete cap errors above concern this actual packet.
-    let model=if let Some(c)=&candidate {
-        crate::capped_loft_with_caps(&c.start,&c.end,&c.sides,retained_caps)?
+    let model = if let Some(c) = &candidate {
+        crate::capped_loft_with_caps(&c.start, &c.end, &c.sides, retained_caps)?
     } else {
-        let rows=sweep.sections_at(sections)?;
-        let mut start=Vec::new();let mut end=Vec::new();let mut offset=0;
+        let rows = sweep.sections_at(sections)?;
+        let mut start = Vec::new();
+        let mut end = Vec::new();
+        let mut offset = 0;
         for &size in loop_sizes {
-            start.push(rows[offset..offset+size].iter().map(|p|p[0].clone()).collect());
-            end.push(rows[offset..offset+size].iter().map(|p|p.last().unwrap().clone()).collect());
-            offset+=size;
+            start.push(
+                rows[offset..offset + size]
+                    .iter()
+                    .map(|p| p[0].clone())
+                    .collect(),
+            );
+            end.push(
+                rows[offset..offset + size]
+                    .iter()
+                    .map(|p| p.last().unwrap().clone())
+                    .collect(),
+            );
+            offset += size;
         }
-        crate::capped_loft_with_caps(&start,&end,&sides,retained_caps)?
+        crate::capped_loft_with_caps(&start, &end, &sides, retained_caps)?
     };
     let regular = regularity::inspect(&model, limits.regularity_cells)?;
     let regular_proven = regular.all_faces_regular_modulo_poles;
@@ -304,10 +349,17 @@ fn construct_impl(
         limits.linear_cells,
     )?;
     if !volume.proven {
-        if let (Some(candidate),Some((l,projection)))=(&candidate,affine) {
-            let spent=out.affine_candidate.as_ref().unwrap().work;
-            out.affine_volume=Some(affine_volume::qualify(&model,candidate,source_caps,
-                tolerance_uv,projection,l,spent)?);
+        if let (Some(candidate), Some((l, projection))) = (&candidate, affine) {
+            let spent = out.affine_candidate.as_ref().unwrap().work;
+            out.affine_volume = Some(affine_volume::qualify(
+                &model,
+                candidate,
+                source_caps,
+                tolerance_uv,
+                projection,
+                l,
+                spent,
+            )?);
         }
     }
     out.volume = Some(volume);
@@ -315,7 +367,10 @@ fn construct_impl(
     out.reason = if !regular_proven {
         Some("whole-boundary-regularity-unproved")
     } else if !out.certified {
-        out.affine_volume.as_ref().map(|r|r.reason).or(Some("solid-geometry-unproved"))
+        out.affine_volume
+            .as_ref()
+            .map(|r| r.reason)
+            .or(Some("solid-geometry-unproved"))
     } else {
         None
     };
@@ -365,7 +420,9 @@ fn construct_with_ideal_impl(
     ideal: IdealLimits,
     atlas: bool,
 ) -> Result<Attempt> {
-    let SweepSource { sweep, source_caps, .. } = source;
+    let SweepSource {
+        sweep, source_caps, ..
+    } = source;
     // Validate stronger limits even when an earlier geometric stage refuses.
     if ideal.cells > if atlas { 1000000 } else { 100000 }
         || ideal.exact_work > 1000000
@@ -379,17 +436,38 @@ fn construct_with_ideal_impl(
     };
     let mut trim_work = 0;
     if !common_trim_region::certify(source_caps, &mut trim_work, ideal.exact_work)? {
-        return Ok(ideal_refused(body, ideal, 0, trim_work, "ideal-body-common-trim-region-unproved"));
+        return Ok(ideal_refused(
+            body,
+            ideal,
+            0,
+            trim_work,
+            "ideal-body-common-trim-region-unproved",
+        ));
     }
     let mut profile_cells = 0;
     for profile in sweep.source_profiles() {
         if profile_cells == ideal.cells {
-            return Ok(ideal_refused(body, ideal, profile_cells, trim_work, "ideal-volume-work-limit"));
+            return Ok(ideal_refused(
+                body,
+                ideal,
+                profile_cells,
+                trim_work,
+                "ideal-volume-work-limit",
+            ));
         }
-        let regular = nurbs_core::curve_regularity::inspect(profile, (ideal.cells - profile_cells).min(100000))?;
+        let regular = nurbs_core::curve_regularity::inspect(
+            profile,
+            (ideal.cells - profile_cells).min(100000),
+        )?;
         profile_cells += regular.cells;
         if !regular.spanwise_regular {
-            return Ok(ideal_refused(body, ideal, profile_cells, trim_work, "ideal-body-original-profile-regularity-unproved"));
+            return Ok(ideal_refused(
+                body,
+                ideal,
+                profile_cells,
+                trim_work,
+                "ideal-body-original-profile-regularity-unproved",
+            ));
         }
     }
     let certify = if atlas {
@@ -462,7 +540,11 @@ pub struct SweepAccuracy {
     pub error_budget: f64,
 }
 mod smooth_original;
-pub use smooth_original::{construct_affine_with_original_smooth_volume,construct_with_original_smooth_volume,OriginalSmoothBody,OriginalSmoothBodyAttempt,OriginalSmoothBodyRefusal,OriginalSmoothBodyWork};
+pub use smooth_original::{
+    OriginalSmoothBody, OriginalSmoothBodyAttempt, OriginalSmoothBodyRefusal,
+    OriginalSmoothBodyWork, construct_affine_with_original_smooth_volume,
+    construct_with_original_smooth_volume,
+};
 
 fn ideal_refused(
     mut body: Box<CertifiedBody>,
@@ -493,8 +575,10 @@ pub mod joint;
 /// Original filled-volume proof transfer under an exact clock conjugacy.
 pub mod clock;
 mod smooth_boundary;
-pub use smooth_boundary::{qualify_original_smooth_boundary,OriginalBoundaryBody,
-    OriginalBoundaryBodyAttempt,OriginalBoundaryBodyRefusal};
+pub use smooth_boundary::{
+    OriginalBoundaryBody, OriginalBoundaryBodyAttempt, OriginalBoundaryBodyRefusal,
+    qualify_original_smooth_boundary,
+};
 
 mod retained_profile_domain;
 
@@ -504,9 +588,12 @@ pub use affine_candidate::AffineBoundaryReport;
 mod affine_volume;
 pub use affine_volume::AffineFilledVolumeReport;
 
-pub use closed::{MaterialSpanBinding, MaterialSpanBindingKind, OriginalClassifiedClosedMaterialLimits, OriginalClassifiedClosedMaterialWork,
-    OriginalClassifiedClosedMaterial, OriginalClassifiedClosedMaterialRefusal,
-    OriginalClassifiedClosedMaterialAttempt, certify_original_classified_closed_material};
+pub use closed::{
+    MaterialSpanBinding, MaterialSpanBindingKind, OriginalClassifiedClosedMaterial,
+    OriginalClassifiedClosedMaterialAttempt, OriginalClassifiedClosedMaterialLimits,
+    OriginalClassifiedClosedMaterialRefusal, OriginalClassifiedClosedMaterialWork,
+    certify_original_classified_closed_material,
+};
 
 pub use closed::{
     OriginalClassifiedCappedMaterial, OriginalClassifiedCappedMaterialAttempt,
@@ -516,10 +603,15 @@ pub use closed::{
 };
 
 mod classified_original;
-pub use classified_original::{OriginalClassifiedBody, OriginalClassifiedBodyAttempt,
-    OriginalClassifiedBodyRefusal, construct_with_original_classified_material,
-    construct_affine_with_original_classified_material};
+pub use classified_original::{
+    OriginalClassifiedBody, OriginalClassifiedBodyAttempt, OriginalClassifiedBodyRefusal,
+    construct_affine_with_original_classified_material,
+    construct_with_original_classified_material,
+};
 
-pub use closed::{ClassifiedClosedAttempt, ClassifiedClosedBody, ClassifiedClosedLimits,
-    ClassifiedClosedReport, ClassifiedClosedEdgeRole, ClassifiedClosedEdgeRoles,
-    construct_classified_closed_with_original_material, verify_classified_closed_with_original_material};
+pub use closed::{
+    ClassifiedClosedAttempt, ClassifiedClosedBody, ClassifiedClosedEdgeRole,
+    ClassifiedClosedEdgeRoles, ClassifiedClosedLimits, ClassifiedClosedReport,
+    construct_classified_closed_with_original_material,
+    verify_classified_closed_with_original_material,
+};

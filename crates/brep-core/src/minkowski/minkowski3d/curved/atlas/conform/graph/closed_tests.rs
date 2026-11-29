@@ -80,9 +80,11 @@ fn closed_nonplanar_atlas_preserves_stars_and_seams_after_an_algebraic_clock() {
     }
     let edge = bernstein::edges(&patches[0].h)[0].clone();
     let target = [Q::zero(), half, Q::new(1.into(), 64.into())];
-    assert!(nonlinear_cancel::parameter(&edge, &target, &mut work)
-        .unwrap()
-        .is_none());
+    assert!(
+        nonlinear_cancel::parameter(&edge, &target, &mut work)
+            .unwrap()
+            .is_none()
+    );
     assert!(algebraic::contains_point(&edge, &target, &mut work).unwrap());
     synchronize(&positions, &mut patches, &mut work).unwrap();
     assert_eq!(patches.len(), 6);

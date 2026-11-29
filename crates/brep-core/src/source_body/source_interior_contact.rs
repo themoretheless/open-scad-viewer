@@ -39,7 +39,7 @@ pub struct Report<E = SharedEdge> {
 }
 /// Recheck chart injectivity, the complete original plane preimage, retained
 /// region support on one side, and every possible contact's shared ownership.
-pub fn certify_with_linear_chart<E:crate::source_seam_tangency::Carrier>(
+pub fn certify_with_linear_chart<E: crate::source_seam_tangency::Carrier>(
     shell: &Shell<E>,
     faces: [usize; 2],
     max_work: u64,

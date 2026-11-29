@@ -93,13 +93,20 @@ pub fn inspect(
     if reference.faces.is_empty() {
         return Ok(out);
     }
-    let original_reference=reference;
+    let original_reference = reference;
     let transported;
-    let reference=if common_regions(reference,retained){reference}else{
-        let (proposal,products)=atlas_transport::prepare(reference,retained,limits.correspondence.products);
-        out.correspondence_products+=products;
-        let Some((view,faces))=proposal else{return Ok(out)};
-        out.uv_transport_faces=faces;transported=view;&transported
+    let reference = if common_regions(reference, retained) {
+        reference
+    } else {
+        let (proposal, products) =
+            atlas_transport::prepare(reference, retained, limits.correspondence.products);
+        out.correspondence_products += products;
+        let Some((view, faces)) = proposal else {
+            return Ok(out);
+        };
+        out.uv_transport_faces = faces;
+        transported = view;
+        &transported
     };
     let mut maximum = 0_f64;
     let mut complete = true;

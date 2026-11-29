@@ -130,7 +130,9 @@ pub(super) fn face_contains_window(
             if c.trim().is_some_and(|t| {
                 t.pcurve_parameter != c.pcurve.domain() || t.periodic_lift != [[0; 2]; 2]
             }) {
-                return Err(fail("pocket trim guard needs complete authored pcurve domains without periodic lifts"));
+                return Err(fail(
+                    "pocket trim guard needs complete authored pcurve domains without periodic lifts",
+                ));
             }
         }
     }

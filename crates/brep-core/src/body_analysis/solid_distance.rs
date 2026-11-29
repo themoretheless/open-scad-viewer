@@ -12,21 +12,21 @@ pub struct Limits {
     pub domain_cells: usize,
 }
 pub struct Pair {
-    pub shells: [usize;2],
+    pub shells: [usize; 2],
     pub relation: shell_relation::Report,
 }
 pub struct Report {
-    pub validity: [volume_validity::Report;2],
+    pub validity: [volume_validity::Report; 2],
     pub pairs: Vec<Pair>,
     pub total_pairs: usize,
     pub cells: usize,
     pub domain_cells: usize,
     /// None unless both inputs are certified volumes. Unresolved containment
     /// retains zero as the lower bound even with a positive boundary distance.
-    pub distance_interval_mm: Option<[f64;2]>,
+    pub distance_interval_mm: Option<[f64; 2]>,
     /// Intersection of closed material sets; does not imply positive overlap volume.
     pub material_overlap: Option<bool>,
-    pub contact: Option<([usize;2], nurbs_core::surface_contact::Witness)>,
+    pub contact: Option<([usize; 2], nurbs_core::surface_contact::Witness)>,
     pub contact_pairs_visited: usize,
     pub converged: bool,
     pub reason: &'static str,

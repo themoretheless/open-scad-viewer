@@ -3,13 +3,13 @@
 //! fitted back into the legacy Model's rational Curve representation.
 use super::*;
 use crate::{
-    profile_certificate::{atlas_roots as roots, ExactRatio},
     Surface,
+    profile_certificate::{ExactRatio, atlas_roots as roots},
 };
 use domains::{DomainLocation, DomainPolynomial};
 mod polynomial;
 mod topology;
-use polynomial::{at, decode, derivative, encode, guard_poly, product, scale, sum, trim, Bi};
+use polynomial::{Bi, at, decode, derivative, encode, guard_poly, product, scale, sum, trim};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AlgebraicRegionFace {
     pub carrier: u8,
@@ -383,28 +383,34 @@ mod tests;
 
 mod model_pocket;
 pub use model_pocket::{
-    certify_model_pocket, verify_model_pocket, AlgebraicModelPocket, ModelPocketCertificate,
-    PocketEdge, PocketEdgeUse, PocketFace, PocketFaceKind, PocketRegion, PocketVertex,
+    AlgebraicModelPocket, ModelPocketCertificate, PocketEdge, PocketEdgeUse, PocketFace,
+    PocketFaceKind, PocketRegion, PocketVertex, certify_model_pocket, verify_model_pocket,
 };
 
 pub use model_pocket::{
-    certify_pocket_boolean_model, certify_pocket_boolean_model_with_arcs,
-    verify_pocket_boolean_model, BoundaryArcWitness, CertifiedPocketModel, PocketModelCertificate,
+    BoundaryArcWitness, CertifiedPocketModel, PocketModelCertificate, certify_pocket_boolean_model,
+    certify_pocket_boolean_model_with_arcs, verify_pocket_boolean_model,
 };
 
 pub use model_pocket::{
+    CertifiedFramedPocketModel, CertifiedPocketModelBatch, FramedPocketModelCertificate,
+    ModelPocketRequest, PocketCoordinateFrame, PocketModelBatchCertificate,
     certify_framed_pocket_boolean_model, certify_model_pocket_batch,
     certify_oriented_pocket_boolean_model, verify_framed_pocket_boolean_model,
-    verify_model_pocket_batch, CertifiedFramedPocketModel, CertifiedPocketModelBatch,
-    FramedPocketModelCertificate, ModelPocketRequest, PocketCoordinateFrame,
-    PocketModelBatchCertificate,
+    verify_model_pocket_batch,
 };
 
-pub use model_pocket::{CertifiedGraphBoxBoolean, GraphBoxBooleanCertificate, certify_graph_box_boolean, verify_graph_box_boolean};
 pub(crate) use model_pocket::try_graph_box_boolean;
+pub use model_pocket::{
+    CertifiedGraphBoxBoolean, GraphBoxBooleanCertificate, certify_graph_box_boolean,
+    verify_graph_box_boolean,
+};
 
 mod graph_slabs;
-pub use graph_slabs::{GraphSlab,intersect_graph_slabs};
+pub use graph_slabs::{GraphSlab, intersect_graph_slabs};
 
 mod intersection_branches;
-pub use intersection_branches::{SurfaceAlgebraicBranchCertificate,CertifiedSurfaceAlgebraicBranches,certify_surface_algebraic_branches,verify_surface_algebraic_branches};
+pub use intersection_branches::{
+    CertifiedSurfaceAlgebraicBranches, SurfaceAlgebraicBranchCertificate,
+    certify_surface_algebraic_branches, verify_surface_algebraic_branches,
+};

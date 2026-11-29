@@ -85,12 +85,16 @@ pub fn body() -> brep_core::Model {
 }
 
 pub fn above_body() -> brep_core::Model {
-    brep_core::transform::affine(&warped_box(-1.), [
-        [1., 0., 0., 0.],
-        [0., 1., 0., 0.],
-        [0., 0., -1., 0.],
-        [0., 0., 0., 1.],
-    ]).unwrap()
+    brep_core::transform::affine(
+        &warped_box(-1.),
+        [
+            [1., 0., 0., 0.],
+            [0., 1., 0., 0.],
+            [0., 0., -1., 0.],
+            [0., 0., 0., 1.],
+        ],
+    )
+    .unwrap()
 }
 
 fn warped_box(sign: f64) -> brep_core::Model {

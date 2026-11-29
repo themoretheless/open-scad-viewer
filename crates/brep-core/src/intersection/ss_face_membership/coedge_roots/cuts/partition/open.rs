@@ -6,14 +6,15 @@ mod geometry;
 mod network;
 mod pair;
 pub use network::{
-    OpenSSBooleanEdgeUse, OpenSSNetworkCut, OpenSSNetworkPort, QualifiedOpenSSNetwork, assemble_exact_patch_solid, OpenSSIntersectionCompletionLimits, discover_open_ss_network,
+    OpenSSBooleanEdgeUse, OpenSSIntersectionCompletionLimits, OpenSSNetworkCut, OpenSSNetworkPort,
+    QualifiedOpenSSNetwork, assemble_exact_patch_solid, discover_open_ss_network,
     partition_open_ss_network,
 };
 pub use pair::{OpenSSPairSide, QualifiedOpenSSPair, partition_open_ss_pair};
 mod route;
 pub use apply::{OpenSSFaceLimits, QualifiedOpenSSFace, partition_open_ss_path};
-use geometry::*;
 pub use discovery::{discover_open_ss_path, discover_open_ss_paths};
+use geometry::*;
 use route::*;
 #[cfg(test)]
 mod tests;

@@ -64,13 +64,19 @@ fn full_round_builds_closed_body_on_original_polynomial_and_rational_supports() 
         let smooth = r.exact_smoothness();
         assert_eq!(smooth.wire().pieces(), exact_wire.pieces());
         assert_eq!(smooth.junctions().len(), 3);
-        assert_eq!(smooth.regular_span_count(), exact_wire.pieces().iter().map(Vec::len).sum::<usize>());
+        assert_eq!(
+            smooth.regular_span_count(),
+            exact_wire.pieces().iter().map(Vec::len).sum::<usize>()
+        );
         smooth.reverify().unwrap();
         let exact_shell = r.exact_shell();
         exact_shell.reverify().unwrap();
-        let jordan = exact_shell.qualify_profile_jordan(
-            brep_core::profile_certificate::original_restriction::wire::jordan::Limits::default(),
-        ).unwrap();
+        let jordan = exact_shell
+            .qualify_profile_jordan(
+                brep_core::profile_certificate::original_restriction::wire::jordan::Limits::default(
+                ),
+            )
+            .unwrap();
         let spans = smooth.regular_span_count();
         assert_eq!(jordan.pairs().len(), spans * (spans + 1) / 2);
         jordan.reverify().unwrap();
@@ -81,9 +87,18 @@ fn full_round_builds_closed_body_on_original_polynomial_and_rational_supports() 
         assert_eq!(solid.model().bodies.len(), 1);
         assert_eq!(solid.model().faces, exact_shell.model().faces);
         solid.reverify().unwrap();
-        assert_eq!(exact_shell.source_profiles()[0].pieces(), exact_wire.pieces());
-        assert_eq!(exact_shell.wall_sources().len(), smooth.regular_span_count());
-        assert_eq!(exact_shell.agreement().coedges, 6 * smooth.regular_span_count());
+        assert_eq!(
+            exact_shell.source_profiles()[0].pieces(),
+            exact_wire.pieces()
+        );
+        assert_eq!(
+            exact_shell.wall_sources().len(),
+            smooth.regular_span_count()
+        );
+        assert_eq!(
+            exact_shell.agreement().coedges,
+            6 * smooth.regular_span_count()
+        );
         assert!(exact_shell.model().bodies.is_empty());
         for (i, editable) in exact_wire.editable().iter().enumerate() {
             if !editable {

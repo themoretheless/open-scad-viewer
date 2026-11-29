@@ -238,28 +238,26 @@ fn geometric_g1_is_preserved_without_claiming_g2_at_a_curvature_jump() {
             &[],
             l,
         )
-            .unwrap(),
+        .unwrap(),
     );
     assert!(b.report().certified && b.report().smoothness.as_ref().unwrap().g1_certified);
     assert!(!b.report().smoothness.as_ref().unwrap().g2_certified);
     l.smoothness.order = 2;
-    let SmoothClosedAttempt::Refused(r) =
-        construct_smooth_closed_with_ideal_atlas(
-            ClosedSweepSource {
-                sweep: &sweep,
-                loop_sizes: &[4],
-                sections: 33,
-                material: &material,
-            },
-            SweepAccuracy {
-                tolerance_uv: 1e-8,
-                error_budget: 0.05,
-            },
-            &[],
-            l,
-        )
-            .unwrap()
-    else {
+    let SmoothClosedAttempt::Refused(r) = construct_smooth_closed_with_ideal_atlas(
+        ClosedSweepSource {
+            sweep: &sweep,
+            loop_sizes: &[4],
+            sections: 33,
+            material: &material,
+        },
+        SweepAccuracy {
+            tolerance_uv: 1e-8,
+            error_budget: 0.05,
+        },
+        &[],
+        l,
+    )
+    .unwrap() else {
         panic!("a genuine original curvature jump received G2 Solid credit");
     };
     assert_eq!(r.reason, Some("complete-boundary-smoothness-unproved"));

@@ -468,4 +468,3 @@ pub(super) fn external_network_candidate(
         cap_profiles,
     ))
 }
-

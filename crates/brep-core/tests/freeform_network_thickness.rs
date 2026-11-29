@@ -1,4 +1,7 @@
-use brep_core::shell_thickness::{freeform_network::thicken_with_caps, planar_network::{Limits, OffsetSettings}};
+use brep_core::shell_thickness::{
+    freeform_network::thicken_with_caps,
+    planar_network::{Limits, OffsetSettings},
+};
 use nurbs_core::surface::Surface;
 fn patch(x: f64) -> Surface {
     Surface {
@@ -307,30 +310,36 @@ fn normal_allowance_is_shared_across_patches_and_saved_model_roundtrips() {
     }
     let mut low = Limits::default();
     low.exact_work = 1;
-    assert!(thicken_with_caps(
-        &sources,
-        &caps,
-        &[false; 2],
-        OffsetSettings {
-            signed_thickness: 0.1,
-            normal_tolerance: 1e-8,
-            normal_cells: 2,
-            sewing_tolerance: 1e-7,
-        },
-        low,
-    ).is_err());
+    assert!(
+        thicken_with_caps(
+            &sources,
+            &caps,
+            &[false; 2],
+            OffsetSettings {
+                signed_thickness: 0.1,
+                normal_tolerance: 1e-8,
+                normal_cells: 2,
+                sewing_tolerance: 1e-7,
+            },
+            low,
+        )
+        .is_err()
+    );
     let mut low = Limits::default();
     low.proof.max_cells = 1;
-    assert!(thicken_with_caps(
-        &sources,
-        &caps,
-        &[false; 2],
-        OffsetSettings {
-            signed_thickness: 0.1,
-            normal_tolerance: 1e-8,
-            normal_cells: 2,
-            sewing_tolerance: 1e-7,
-        },
-        low,
-    ).is_err());
+    assert!(
+        thicken_with_caps(
+            &sources,
+            &caps,
+            &[false; 2],
+            OffsetSettings {
+                signed_thickness: 0.1,
+                normal_tolerance: 1e-8,
+                normal_cells: 2,
+                sewing_tolerance: 1e-7,
+            },
+            low,
+        )
+        .is_err()
+    );
 }

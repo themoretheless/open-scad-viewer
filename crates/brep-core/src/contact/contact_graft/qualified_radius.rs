@@ -29,8 +29,15 @@ pub fn attach_radius_qualified(
 ) -> Result<RadiusQualifiedGraft> {
     let GraftMapping { vertices, targets } = mapping;
     let RadiusLaw { center, radius } = law;
-    let RadiusBounds { uv: tolerance_uv, radius_mm: radius_tolerance_mm } = bounds;
-    let GraftWork { max_cells, max_exact, max_coefficients } = work;
+    let RadiusBounds {
+        uv: tolerance_uv,
+        radius_mm: radius_tolerance_mm,
+    } = bounds;
+    let GraftWork {
+        max_cells,
+        max_exact,
+        max_coefficients,
+    } = work;
     let graft = attach(
         source,
         patch,
@@ -102,10 +109,22 @@ pub fn attach_radius_tangent_qualified(
     tolerance: RadiusTolerance,
     work: GraftWork,
 ) -> Result<RadiusTangentGraft> {
-    let GraftTopology { vertices, targets, patch_contacts } = topology;
+    let GraftTopology {
+        vertices,
+        targets,
+        patch_contacts,
+    } = topology;
     let RadiusLaw { center, radius } = law;
-    let RadiusTolerance { uv: tolerance_uv, radius_mm: radius_tolerance_mm, normal: normal_tolerance } = tolerance;
-    let GraftWork { max_cells, max_exact, max_coefficients } = work;
+    let RadiusTolerance {
+        uv: tolerance_uv,
+        radius_mm: radius_tolerance_mm,
+        normal: normal_tolerance,
+    } = tolerance;
+    let GraftWork {
+        max_cells,
+        max_exact,
+        max_coefficients,
+    } = work;
     let unique: std::collections::BTreeSet<_> = patch_contacts.iter().copied().collect();
     if patch_contacts.is_empty()
         || unique.len() != patch_contacts.len()
@@ -115,7 +134,21 @@ pub fn attach_radius_tangent_qualified(
             "Radius/G1 gate needs a distinct explicit patch contact scope",
         ));
     }
-    let qualified = attach_radius_qualified(source, patch, GraftMapping { vertices, targets }, RadiusLaw { center, radius }, RadiusBounds { uv: tolerance_uv, radius_mm: radius_tolerance_mm }, GraftWork { max_cells, max_exact, max_coefficients })?;
+    let qualified = attach_radius_qualified(
+        source,
+        patch,
+        GraftMapping { vertices, targets },
+        RadiusLaw { center, radius },
+        RadiusBounds {
+            uv: tolerance_uv,
+            radius_mm: radius_tolerance_mm,
+        },
+        GraftWork {
+            max_cells,
+            max_exact,
+            max_coefficients,
+        },
+    )?;
     let edges = patch_contacts
         .iter()
         .map(|&i| qualified.graft.patch_edges[i])

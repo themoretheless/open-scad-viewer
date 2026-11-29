@@ -23,7 +23,11 @@ impl RootShellTrimDomain {
     pub(super) fn classify_box(&self, query: [[f64; 2]; 2]) -> Result<RootFaceRegion> {
         match self {
             Self::Lifted(domain) => Ok(domain.classify_box(query)?.region().clone()),
-            Self::Quotient { source, face, limits } => {
+            Self::Quotient {
+                source,
+                face,
+                limits,
+            } => {
                 let proof = source.qualify_periodic_face_membership_box(*face, query, *limits)?;
                 Ok(if proof.inside() {
                     RootFaceRegion::InsideSupport
@@ -74,21 +78,32 @@ impl QualifiedRootShellCharts {
                 require_distinct_trim_vertices(vertices)?;
             }
             source.audit_face_trim_arcs(index, &mut remaining)?;
-            if closure.loops().iter().any(|lift| lift.face == index && lift.winding != [0, 0]) {
+            if closure
+                .loops()
+                .iter()
+                .any(|lift| lift.face == index && lift.winding != [0, 0])
+            {
                 let periodic_axis = match (face.surface.periodic_u, face.surface.periodic_v) {
                     (true, false) => 0,
                     (false, true) => 1,
-                    _ => return Err(unproved("Quotient shell chart needs exactly one periodic axis")),
+                    _ => {
+                        return Err(unproved(
+                            "Quotient shell chart needs exactly one periodic axis",
+                        ));
+                    }
                 };
                 let report = nurbs_core::surface_injectivity::certify_periodic_extrusion(
-                    &face.surface, periodic_axis, max_spans, max_spans,
+                    &face.surface,
+                    periodic_axis,
+                    max_spans,
+                    max_spans,
                 )?;
                 if !report.proven || !report.regular_interior {
-                    return Err(unproved("Root shell quotient carrier injectivity or regularity remains unproved"));
+                    return Err(unproved(
+                        "Root shell quotient carrier injectivity or regularity remains unproved",
+                    ));
                 }
-                let cover = periodic_material::periodic_face_cover_root(
-                    &source, index, remaining,
-                )?;
+                let cover = periodic_material::periodic_face_cover_root(&source, index, remaining)?;
                 if let Some(end) = report.collapsed_end {
                     let transverse = 1 - periodic_axis;
                     let native = crate::boolean_robustness::surface_uv_domains(&face.surface);
@@ -100,7 +115,10 @@ impl QualifiedRootShellCharts {
                 trim_domains.push(RootShellTrimDomain::Quotient {
                     source: source.clone(),
                     face: index,
-                    limits: ss::OriginalSsPathLimits { geometry, ..Default::default() },
+                    limits: ss::OriginalSsPathLimits {
+                        geometry,
+                        ..Default::default()
+                    },
                 });
                 continue;
             }
@@ -113,14 +131,16 @@ impl QualifiedRootShellCharts {
                 ));
             }
             rectangles.push(bounds);
-            trim_domains.push(RootShellTrimDomain::Lifted(Arc::new(QualifiedRootPeriodicFace::qualify(
-                source.clone(),
-                index,
-                ss::OriginalSsWindingLimits {
-                    geometry,
-                    ..Default::default()
-                },
-            )?)));
+            trim_domains.push(RootShellTrimDomain::Lifted(Arc::new(
+                QualifiedRootPeriodicFace::qualify(
+                    source.clone(),
+                    index,
+                    ss::OriginalSsWindingLimits {
+                        geometry,
+                        ..Default::default()
+                    },
+                )?,
+            )));
         }
         Ok(Self {
             source,
@@ -525,13 +545,20 @@ impl QualifiedRootShellCharts {
         for (face, &domain) in self.source.topology().faces.iter().zip(&self.bounds) {
             let mut pending = vec![domain];
             while let Some(mut cell) = pending.pop() {
-                remaining = remaining.checked_sub(1)
+                remaining = remaining
+                    .checked_sub(1)
                     .ok_or_else(|| unproved("Root witness separation budget exhausted"))?;
                 let [[u0, u1], [v0, v1]] = cell;
                 let enclosure = evaluate_surface_interval(
-                    &face.surface, Interval::new(u0, u1)?, Interval::new(v0, v1)?,
+                    &face.surface,
+                    Interval::new(u0, u1)?,
+                    Interval::new(v0, v1)?,
                 )?;
-                if enclosure.iter().zip(world).any(|(v, [lo, hi])| v.hi < lo || hi < v.lo) {
+                if enclosure
+                    .iter()
+                    .zip(world)
+                    .any(|(v, [lo, hi])| v.hi < lo || hi < v.lo)
+                {
                     continue;
                 }
                 let axis = usize::from(v1 - v0 > u1 - u0);
@@ -549,7 +576,11 @@ impl QualifiedRootShellCharts {
         Ok(())
     }
 
-    pub(super) fn prove_cross_shell_separation(&self, other: &Self, max_cells: usize) -> Result<()> {
+    pub(super) fn prove_cross_shell_separation(
+        &self,
+        other: &Self,
+        max_cells: usize,
+    ) -> Result<()> {
         if !(1..=1_000_000).contains(&max_cells) || Arc::ptr_eq(&self.source, &other.source) {
             return Err(unproved("Invalid cross-shell sources or separation budget"));
         }
@@ -717,18 +748,25 @@ impl QualifiedRootShellCharts {
             let outside_trim = |window: [[f64; 2]; 4]| {
                 faces.into_iter().enumerate().any(|(side, face)| {
                     let query = [window[side * 2], window[side * 2 + 1]];
-                    self.trim_domain(face).classify_box(query).is_ok_and(|region| {
-                        matches!(
-                            region,
-                            RootFaceRegion::OutsideOuter | RootFaceRegion::ExcludedByHoles(_)
-                        )
-                    })
+                    self.trim_domain(face)
+                        .classify_box(query)
+                        .is_ok_and(|region| {
+                            matches!(
+                                region,
+                                RootFaceRegion::OutsideOuter | RootFaceRegion::ExcludedByHoles(_)
+                            )
+                        })
                 })
             };
             if !outside_trim(root)
                 && (periodic.into_iter().any(|axis| axis)
                     || !refine_contact_clock(
-                        &shared, fiber, root, &mut refinement_cells, &projected_clocks, outside_trim,
+                        &shared,
+                        fiber,
+                        root,
+                        &mut refinement_cells,
+                        &projected_clocks,
+                        outside_trim,
                     )?)
             {
                 return Err(unproved(&format!(
@@ -759,7 +797,10 @@ fn refine_contact_clock(
         return Ok(false);
     }
     let shared_clocks = projected_clocks.get_or_init(|| {
-        shared.iter().map(|edge| edge.original_inner_clock_with_projection().ok()).collect()
+        shared
+            .iter()
+            .map(|edge| edge.original_inner_clock_with_projection().ok())
+            .collect()
     });
     // Split at exact edge-clock and graph-domain boundaries before using
     // midpoints, so the covered side can be checked as a whole.
@@ -774,9 +815,11 @@ fn refine_contact_clock(
             domain[axis] = intersect_exact_clock(&domain[axis], clock);
         }
         if (0..4).any(|axis| {
-            let root = root[axis].map(|value| num_rational::BigRational::from_float(value).unwrap());
+            let root =
+                root[axis].map(|value| num_rational::BigRational::from_float(value).unwrap());
             domain[axis][0] > domain[axis][1]
-                || domain[axis][1] < root[0] || root[1] < domain[axis][0]
+                || domain[axis][1] < root[0]
+                || root[1] < domain[axis][0]
         }) {
             continue;
         }
@@ -784,7 +827,8 @@ fn refine_contact_clock(
             for bound in bounds {
                 if let Some(value) = bound.to_f64()
                     && num_rational::BigRational::from_float(value).as_ref() == Some(bound)
-                    && root[axis][0] < value && value < root[axis][1]
+                    && root[axis][0] < value
+                    && value < root[axis][1]
                 {
                     cuts[axis].push(value);
                 }
@@ -797,9 +841,13 @@ fn refine_contact_clock(
         if let Ok(Some(corners)) = ss::shared_frame_graph_contact_corners(fiber.source(), window)
             && corners.into_iter().all(|corner| {
                 covers_contact_window_with_clocks(
-                    shared, fiber.source(), free,
+                    shared,
+                    fiber.source(),
+                    free,
                     corner.map(|value| [value.clone(), value]),
-                    Vec::new(), [None; 4], Some(shared_clocks),
+                    Vec::new(),
+                    [None; 4],
+                    Some(shared_clocks),
                 )
             })
         {
@@ -822,7 +870,9 @@ fn refine_contact_clock(
                 return Ok(false);
             }
             *remaining -= 1;
-            let narrowed = fiber.source().certify_quotient(window, axis, Default::default())?;
+            let narrowed = fiber
+                .source()
+                .certify_quotient(window, axis, Default::default())?;
             let report = narrowed.report();
             if report.status == ss::FiberStatus::Excluded {
                 continue 'cells;
@@ -861,11 +911,17 @@ fn refine_contact_clock(
         });
         let [lo, hi] = window[widest];
         let midpoint = lo * 0.5 + hi * 0.5;
-        let (axis, split) = cuts.iter().enumerate().find_map(|(axis, cuts)| {
-            let [lo, hi] = window[axis];
-            cuts.iter().copied().find(|&cut| lo < cut && cut < hi)
-                .map(|cut| (axis, cut))
-        }).unwrap_or((widest, midpoint));
+        let (axis, split) = cuts
+            .iter()
+            .enumerate()
+            .find_map(|(axis, cuts)| {
+                let [lo, hi] = window[axis];
+                cuts.iter()
+                    .copied()
+                    .find(|&cut| lo < cut && cut < hi)
+                    .map(|cut| (axis, cut))
+            })
+            .unwrap_or((widest, midpoint));
         if depth == 8 || !(window[axis][0] < split && split < window[axis][1]) {
             return Ok(false);
         }
@@ -1041,10 +1097,7 @@ fn covers_contact_window_with_clocks(
             || edge.original_inner_clock().ok(),
             |clocks| clocks[index].clone(),
         );
-        let (Some(clock), Ok(mut domain)) = (
-            clock,
-            edge.curve().original_graph_domain(),
-        ) else {
+        let (Some(clock), Ok(mut domain)) = (clock, edge.curve().original_graph_domain()) else {
             continue;
         };
         // Fit the full dependent box, then clip and translate the edge clock.
@@ -1092,13 +1145,18 @@ fn covers_contact_window_with_clocks(
 }
 
 fn intersect_exact_clock(a: &ExactClock, b: &ExactClock) -> ExactClock {
-    [a[0].clone().max(b[0].clone()), a[1].clone().min(b[1].clone())]
+    [
+        a[0].clone().max(b[0].clone()),
+        a[1].clone().min(b[1].clone()),
+    ]
 }
 
 fn covers_contact_boxes(window: [ExactClock; 4], patches: &[[ExactClock; 4]]) -> bool {
     let mut pending = vec![window];
     for _ in 0..128 {
-        let Some(cell) = pending.pop() else { return true };
+        let Some(cell) = pending.pop() else {
+            return true;
+        };
         let mut split = None;
         let mut covered = false;
         for patch in patches {
@@ -1111,13 +1169,17 @@ fn covers_contact_boxes(window: [ExactClock; 4], patches: &[[ExactClock; 4]]) ->
             }
             if split.is_none() {
                 split = (0..4).find_map(|axis| {
-                    patch[axis].iter().find(|bound| cell[axis][0] < **bound && **bound < cell[axis][1])
+                    patch[axis]
+                        .iter()
+                        .find(|bound| cell[axis][0] < **bound && **bound < cell[axis][1])
                         .map(|bound| (axis, bound.clone()))
                 });
             }
         }
         if !covered {
-            let Some((axis, bound)) = split else { return false };
+            let Some((axis, bound)) = split else {
+                return false;
+            };
             let mut right = cell.clone();
             let mut left = cell;
             left[axis][1] = bound.clone();
@@ -1165,7 +1227,9 @@ impl QualifiedRootShellCharts {
         let sources = ss::FiberSources::new(&a.surface, &b.surface)?;
         let section = ss::qualify_periodic_plane_ss(&sources, Default::default())?;
         if section.kind() != ss::PeriodicPlaneSSKind::ClosedContour {
-            return Err(unproved("Incident periodic faces need a complete regular section"));
+            return Err(unproved(
+                "Incident periodic faces need a complete regular section",
+            ));
         }
         let periodic_support = section.periodic_surface();
         let axis = section.periodic_axis();
@@ -1174,7 +1238,8 @@ impl QualifiedRootShellCharts {
             .map(|value| Q::from_float(value).unwrap());
         let period = &bounds[1] - &bounds[0];
         let edges = |face: &brep_topology::Face<Surface>, support| {
-            std::iter::once(face.outer).chain(face.holes.iter().copied())
+            std::iter::once(face.outer)
+                .chain(face.holes.iter().copied())
                 .flat_map(|loop_id| &topology.loops[loop_id].coedges)
                 .filter(|coedge| coedge.pcurve.support == support)
                 .map(|coedge| coedge.edge)
@@ -1184,18 +1249,27 @@ impl QualifiedRootShellCharts {
         for &id in edges(a, 0).intersection(&edges(b, 1)) {
             let edge = &topology.edges[id].curve;
             let original = edge.curve().source();
-            if original.first() != &a.surface || original.second() != &b.surface
+            if original.first() != &a.surface
+                || original.second() != &b.surface
                 || fiber_axis_index(edge.curve().free_axis()) != 2 * periodic_support + axis
             {
-                return Err(unproved("Periodic section edge has a foreign carrier or clock"));
+                return Err(unproved(
+                    "Periodic section edge has a foreign carrier or clock",
+                ));
             }
             let [lo, hi] = edge.original_inner_clock()?;
-            let min = ((&bounds[0] - &hi) / &period).ceil().to_i32()
+            let min = ((&bounds[0] - &hi) / &period)
+                .ceil()
+                .to_i32()
                 .ok_or_else(|| unproved("Periodic section clock shift overflow"))?;
-            let max = ((&bounds[1] - &lo) / &period).floor().to_i32()
+            let max = ((&bounds[1] - &lo) / &period)
+                .floor()
+                .to_i32()
                 .ok_or_else(|| unproved("Periodic section clock shift overflow"))?;
             if i64::from(max) - i64::from(min) > 4 {
-                return Err(unproved("Periodic section edge crosses too many native periods"));
+                return Err(unproved(
+                    "Periodic section edge crosses too many native periods",
+                ));
             }
             for shift in min..=max {
                 let offset = &period * Q::from_integer(shift.into());
@@ -1203,7 +1277,9 @@ impl QualifiedRootShellCharts {
             }
         }
         if !covers_clock(clocks, bounds) {
-            return Err(unproved("Shared edges do not cover the complete periodic section"));
+            return Err(unproved(
+                "Shared edges do not cover the complete periodic section",
+            ));
         }
         Ok(())
     }
@@ -1250,7 +1326,9 @@ impl QualifiedRootShellContacts {
             }
         }
         if supplied.keys().any(|pair| !incident.contains(pair)) {
-            return Err(unproved("Shell contact census refers to a nonincident face pair"));
+            return Err(unproved(
+                "Shell contact census refers to a nonincident face pair",
+            ));
         }
         let mut section_pairs = 0;
         for pair in incident.iter().filter(|pair| !supplied.contains_key(*pair)) {
@@ -1258,10 +1336,13 @@ impl QualifiedRootShellContacts {
                 let s = &topology.faces[index].surface;
                 s.periodic_u || s.periodic_v
             }) {
-                return Err(unproved("Shell contact census must cover exactly the incident face pairs"));
+                return Err(unproved(
+                    "Shell contact census must cover exactly the incident face pairs",
+                ));
             }
             if let Err(error) = charts.qualify_periodic_section_contact(*pair) {
-                charts.qualify_periodic_section_contact([pair[1], pair[0]])
+                charts
+                    .qualify_periodic_section_contact([pair[1], pair[0]])
                     .map_err(|_| error)?;
             }
             section_pairs += 1;

@@ -1,6 +1,9 @@
 #[path = "../examples/support/corner_close_fixture.rs"]
 mod fixture;
-use brep_core::{corner_close, wall_clearance::{self, Decision}};
+use brep_core::{
+    corner_close,
+    wall_clearance::{self, Decision},
+};
 fn setup() -> (brep_core::Model, usize, Vec<usize>) {
     let (source, uses, options) = fixture::fixture_extended();
     let out = corner_close::close(
@@ -37,20 +40,19 @@ fn whole_selected_opposite_set_has_a_bounded_global_minimum_and_witness() {
     let (model, face, floor) = setup();
     assert_eq!(floor.len(), 9);
     let before = model.clone();
-    let r =
-        wall_clearance::inspect(
-            &model,
-            face,
-            &floor,
-            wall_clearance::ClearanceLimits {
-                required_mm: 2.9,
-                tolerance_mm: 1e-7,
-                tolerance_uv: 1e-8,
-                max_cells: 100000,
-                max_domain_cells: 1000000,
-            },
-        )
-        .unwrap();
+    let r = wall_clearance::inspect(
+        &model,
+        face,
+        &floor,
+        wall_clearance::ClearanceLimits {
+            required_mm: 2.9,
+            tolerance_mm: 1e-7,
+            tolerance_uv: 1e-8,
+            max_cells: 100000,
+            max_domain_cells: 1000000,
+        },
+    )
+    .unwrap();
     assert!(r.coverage_complete && r.pending_faces.is_empty());
     assert!(r.converged);
     assert_eq!(r.pairs.len(), 9);
@@ -102,20 +104,19 @@ fn thin_closed_control_is_found_with_an_original_face_witness() {
     model.rebuild_topology_ids();
     model.validate().unwrap();
     let before = model.clone();
-    let r =
-        wall_clearance::inspect(
-            &model,
-            face,
-            &floor,
-            wall_clearance::ClearanceLimits {
-                required_mm: 0.1,
-                tolerance_mm: 1e-7,
-                tolerance_uv: 1e-8,
-                max_cells: 100000,
-                max_domain_cells: 1000000,
-            },
-        )
-        .unwrap();
+    let r = wall_clearance::inspect(
+        &model,
+        face,
+        &floor,
+        wall_clearance::ClearanceLimits {
+            required_mm: 0.1,
+            tolerance_mm: 1e-7,
+            tolerance_uv: 1e-8,
+            max_cells: 100000,
+            max_domain_cells: 1000000,
+        },
+    )
+    .unwrap();
     assert_eq!(r.decision, Decision::BelowRequiredClearance);
     assert!(r.lower_bound_mm <= 0.05 && r.upper_bound_mm.unwrap() >= 0.05);
     assert!(r.converged && r.coverage_complete);
@@ -158,20 +159,19 @@ fn missing_coverage_and_exact_threshold_never_fabricate_a_pass() {
     assert!(!limited.coverage_complete);
     assert_eq!(limited.lower_bound_mm, 0.);
     assert_eq!(limited.decision, Decision::Unresolved);
-    let at_limit =
-        wall_clearance::inspect(
-            &model,
-            face,
-            &[8],
-            wall_clearance::ClearanceLimits {
-                required_mm: 3.,
-                tolerance_mm: 1e-7,
-                tolerance_uv: 1e-8,
-                max_cells: 10000,
-                max_domain_cells: 100000,
-            },
-        )
-        .unwrap();
+    let at_limit = wall_clearance::inspect(
+        &model,
+        face,
+        &[8],
+        wall_clearance::ClearanceLimits {
+            required_mm: 3.,
+            tolerance_mm: 1e-7,
+            tolerance_uv: 1e-8,
+            max_cells: 10000,
+            max_domain_cells: 100000,
+        },
+    )
+    .unwrap();
     assert_eq!(at_limit.decision, Decision::Unresolved);
     assert!(
         wall_clearance::inspect(
@@ -185,6 +185,7 @@ fn missing_coverage_and_exact_threshold_never_fabricate_a_pass() {
                 max_cells: 10000,
                 max_domain_cells: 100000,
             },
-        ).is_err()
+        )
+        .is_err()
     );
 }

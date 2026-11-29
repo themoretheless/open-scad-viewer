@@ -87,8 +87,8 @@ impl SceneTolerance {
                 "Document tolerance must be finite and positive",
             ));
         }
-        let scaled = (diagonal_mm * policy.relative_to_diagonal)
-            .clamp(policy.floor_mm, policy.ceiling_mm);
+        let scaled =
+            (diagonal_mm * policy.relative_to_diagonal).clamp(policy.floor_mm, policy.ceiling_mm);
         Ok(Self {
             diagonal_mm,
             representation_mm: diagonal_mm * REPRESENTATION_RELATIVE,
@@ -112,7 +112,10 @@ impl SceneTolerance {
             }
         }
         let diagonal = if min[0] <= max[0] {
-            (0..3).map(|i| (max[i] - min[i]).powi(2)).sum::<f64>().sqrt()
+            (0..3)
+                .map(|i| (max[i] - min[i]).powi(2))
+                .sum::<f64>()
+                .sqrt()
         } else {
             0.
         };
@@ -268,7 +271,9 @@ mod tests {
             ..p
         };
         assert_eq!(
-            SceneTolerance::from_diagonal(1., None, bad).unwrap_err().code,
+            SceneTolerance::from_diagonal(1., None, bad)
+                .unwrap_err()
+                .code,
             "BREP_TOLERANCE_HIERARCHY_INVALID"
         );
     }
@@ -277,7 +282,10 @@ mod tests {
     fn body_and_entities_inherit_and_only_widen() {
         let mut model = crate::cuboid([0.; 3], [10.; 3]).unwrap();
         let body = BodyTolerance::of(&model).unwrap();
-        assert_eq!(body.body_mm, model.tolerance_mm.max(body.scene.geometric_mm));
+        assert_eq!(
+            body.body_mm,
+            model.tolerance_mm.max(body.scene.geometric_mm)
+        );
         assert_eq!(body.vertex_mm(&model, 0), body.body_mm);
         assert_eq!(body.face_mm(&model, 0), body.body_mm);
         // Local override on a vertex widens that vertex and incident edges.

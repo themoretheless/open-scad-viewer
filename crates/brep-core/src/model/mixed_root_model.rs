@@ -23,7 +23,9 @@ pub type MixedTopology = brep_topology::Model<MixedEdge, Surface, MixedPcurve, M
 #[derive(Clone, Debug)]
 struct StorageSnapshot(Arc<()>);
 impl PartialEq for StorageSnapshot {
-    fn eq(&self,other:&Self)->bool { Arc::ptr_eq(&self.0,&other.0) }
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 impl Eq for StorageSnapshot {}
 #[derive(Clone, Debug)]
@@ -171,17 +173,32 @@ impl MixedBrep {
                 }
             }
         }
-        Ok(Self { topology, snapshot:StorageSnapshot(Arc::new(())) })
+        Ok(Self {
+            topology,
+            snapshot: StorageSnapshot(Arc::new(())),
+        })
     }
 }
 mod closed_cut;
 pub use closed_cut::{
-    PairedRootSolidAdmission, QualifiedPairedRootSolid, QualifiedRootBoolean, SeparatedRootBoolean, QualifiedRootShellForest, RootRelationKind, RootRelationLimits, RootRelationWork, QualifiedRootRelation, RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits, RootCavityCoverageWork, QualifiedRootCavitySolid, RootSurfaceMaterialLimits, QualifiedRootSurfaceMaterialBox, RootMaterialBoxLimits, RootMaterialBoxWork, QualifiedRootMaterialBox, RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport, RootBoundaryVolumeLimits, RootBoundaryVolumeReport, PairedBooleanPatches, QualifiedPairedRootBoundary, QualifiedArrangementMaterialRectangle, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, QualifiedCensusMaterialRectangle, InteriorCensusAnchor, InteriorCensusLimits, QualifiedInteriorSsCensus, qualify_interior_ss_census, InteriorLoopLimits, QualifiedInteriorSsLoop, qualify_paired_interior_loop, qualify_loop_neighborhoods, ClosedSsBooleanLimits, ClosedSsCensusLimits,
-    ClosedCutCandidate, ClosedCutLimits, CutMaterialLimits, CutRectangleLimits, CutRectangleReport,
-    QualifiedCutMaterialRectangle, split_closed_contour_candidate,
+    CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, ClosedCutCandidate,
+    ClosedCutLimits, ClosedSsBooleanLimits, ClosedSsCensusLimits, CutMaterialLimits,
+    CutRectangleLimits, CutRectangleReport, InteriorCensusAnchor, InteriorCensusLimits,
+    InteriorLoopLimits, PairedBooleanPatches, PairedRootSolidAdmission,
+    QualifiedArrangementMaterialRectangle, QualifiedCensusMaterialRectangle,
+    QualifiedCutMaterialRectangle, QualifiedInteriorSsCensus, QualifiedInteriorSsLoop,
+    QualifiedPairedRootBoundary, QualifiedPairedRootSolid, QualifiedRootBoolean,
+    QualifiedRootCavitySolid, QualifiedRootMaterialBox, QualifiedRootRelation,
+    QualifiedRootShellForest, QualifiedRootSurfaceMaterialBox, RootBoundaryVolumeLimits,
+    RootBoundaryVolumeReport, RootCavityCoverageWork, RootCavityLimits, RootDisjointBodyAssembly,
+    RootMaterialBoxLimits, RootMaterialBoxWork, RootRelationKind, RootRelationLimits,
+    RootRelationWork, RootShellSubtraction, RootSolidPointLimits, RootSolidPointReport,
+    RootSolidRayReport, RootSurfaceMaterialLimits, SeparatedRootBoolean,
+    qualify_interior_ss_census, qualify_loop_neighborhoods, qualify_paired_interior_loop,
+    split_closed_contour_candidate,
 };
 
 mod transfer;
-pub use transfer::{MixedTopologyMap,MixedTopologyTransfer};
+pub use transfer::{MixedTopologyMap, MixedTopologyTransfer};
 
 mod root_transfer;

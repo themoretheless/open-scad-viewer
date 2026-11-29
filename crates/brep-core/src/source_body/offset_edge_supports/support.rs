@@ -270,10 +270,21 @@ pub fn propose_section(
         ));
     }
     let axis = usize::from(scores[1] > scores[0]);
-    nurbs_core::offset_contact_predictor::propose(nurbs_core::offset_contact_pcurve::OffsetFaces { surfaces: [
-            &prepared.supports[0].face.face().surface,
-            &prepared.supports[1].face.face().surface,
-        ], distances: distances }, seeds, axis, numerical_tolerance_mm, max_iterations, padding_fraction, max_spans)
+    nurbs_core::offset_contact_predictor::propose(
+        nurbs_core::offset_contact_pcurve::OffsetFaces {
+            surfaces: [
+                &prepared.supports[0].face.face().surface,
+                &prepared.supports[1].face.face().surface,
+            ],
+            distances: distances,
+        },
+        seeds,
+        axis,
+        numerical_tolerance_mm,
+        max_iterations,
+        padding_fraction,
+        max_spans,
+    )
 }
 pub struct PathReport {
     pub driver: nurbs_core::curve_axis_driver::Report,
@@ -414,9 +425,9 @@ pub fn propose_trimmed_path(
     let contact = nurbs_core::offset_path_trims::certify(
         nurbs_core::offset::contact_pcurve::OffsetFaces {
             surfaces: [
-            &prepared.supports[0].face.face().surface,
-            &prepared.supports[1].face.face().surface,
-        ],
+                &prepared.supports[0].face.face().surface,
+                &prepared.supports[1].face.face().surface,
+            ],
             distances,
         },
         [&loops[0], &loops[1]],
@@ -473,9 +484,9 @@ pub fn propose_source_pcurves(
     let pcurves = nurbs_core::offset_path_pcurves::propose(
         nurbs_core::offset::contact_pcurve::OffsetFaces {
             surfaces: [
-            &prepared.supports[0].face.face().surface,
-            &prepared.supports[1].face.face().surface,
-        ],
+                &prepared.supports[0].face.face().surface,
+                &prepared.supports[1].face.face().surface,
+            ],
             distances,
         },
         [&loops[0], &loops[1]],

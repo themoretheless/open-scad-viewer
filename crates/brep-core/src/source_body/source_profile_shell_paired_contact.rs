@@ -115,11 +115,11 @@ impl<'x, 'o, 'i, 'f, 'a, 's, 'p, 'b> ExpressionShell<'x, 'o, 'i, 'f, 'a, 's, 'p,
             original_edges.push(edge);
             shared.push(pair.uses);
         }
-        if source
-            .edges()
-            .iter()
-            .any(|edge| !original_edges.iter().any(|original| original.same_definition(edge)))
-        {
+        if source.edges().iter().any(|edge| {
+            !original_edges
+                .iter()
+                .any(|original| original.same_definition(edge))
+        }) {
             out.reason = "profile-paired-complete-contact-edge-cover-unproven";
             return Ok(out);
         }

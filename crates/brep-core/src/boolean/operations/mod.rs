@@ -4,8 +4,8 @@
 //! connected bodies, including enclosed orthogonal cavities as inner shells.
 //! Chamfers and fillets accept one convex planar body. Fillets are represented
 //! by planar tangent facets; `segments` controls that declared approximation.
-use crate::*;
 use crate::model::planar_pcurve_regions::unsupported;
+use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod boolean;
@@ -16,8 +16,8 @@ pub use seam_boolean::{
     CertifiedSeamNormalizedBoolean, SeamNormalizedBooleanCertificate,
     certify_seam_normalized_boolean, verify_seam_normalized_boolean,
 };
-mod orthogonal_boundary;
 mod edge_features;
+mod orthogonal_boundary;
 mod planar_boolean;
 mod planar_edit;
 mod planar_model;

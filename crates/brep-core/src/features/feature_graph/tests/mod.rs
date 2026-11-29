@@ -48,11 +48,7 @@ fn ten_feature_graph() -> FeatureGraph {
     FeatureGraph::new(features).unwrap()
 }
 
-fn rebuild_move(
-    graph: &FeatureGraph,
-    order: &[String],
-    initial: &Model,
-) -> FeatureRebuildReport {
+fn rebuild_move(graph: &FeatureGraph, order: &[String], initial: &Model) -> FeatureRebuildReport {
     graph
         .trial_rebuild(order, initial, |context| {
             if context.feature().id != "move_top" {

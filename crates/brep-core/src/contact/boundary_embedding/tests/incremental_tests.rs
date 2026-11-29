@@ -292,48 +292,89 @@ fn oblique_chart_proof_does_not_bypass_exact_boundary_prerequisites() {
 }
 #[test]
 fn cap_cover_queries_share_the_existing_contact_budget() {
-    let model=crate::cuboid([0.;3],[1.;3]).unwrap();
-    let budget=crate::sweep_cap_contacts::Budgets {max_walls:1024,max_exact_work:1000000,
-        max_chart_cells:1000,max_trim_pairs:100000,max_trim_cells:100000,max_trim_domain_cells:1000000};
-    let full=inspect_sweep(&model,1e-8,limits(),10000,&[0,1],budget).unwrap();
+    let model = crate::cuboid([0.; 3], [1.; 3]).unwrap();
+    let budget = crate::sweep_cap_contacts::Budgets {
+        max_walls: 1024,
+        max_exact_work: 1000000,
+        max_chart_cells: 1000,
+        max_trim_pairs: 100000,
+        max_trim_cells: 100000,
+        max_trim_domain_cells: 1000000,
+    };
+    let full = inspect_sweep(&model, 1e-8, limits(), 10000, &[0, 1], budget).unwrap();
     assert!(full.proven);
-    let (_,preparation)=crate::face_contact_groups::Cover::prepare(&model,10000);
-    assert!(full.intersections.pairs.group_cells>=preparation);
-    for cells in [1,preparation-1,preparation,preparation+1] {
-        let restricted=inspect_sweep(&model,1e-8,Limits {contacts:face_contacts::Limits {cells,..limits().contacts},..limits()},10000,&[0,1],budget).unwrap();
+    let (_, preparation) = crate::face_contact_groups::Cover::prepare(&model, 10000);
+    assert!(full.intersections.pairs.group_cells >= preparation);
+    for cells in [1, preparation - 1, preparation, preparation + 1] {
+        let restricted = inspect_sweep(
+            &model,
+            1e-8,
+            Limits {
+                contacts: face_contacts::Limits {
+                    cells,
+                    ..limits().contacts
+                },
+                ..limits()
+            },
+            10000,
+            &[0, 1],
+            budget,
+        )
+        .unwrap();
         assert!(!restricted.proven);
-        assert!(restricted.intersections.pairs.cells<=cells);
-        assert!(restricted.intersections.pairs.group_cells<=cells);
+        assert!(restricted.intersections.pairs.cells <= cells);
+        assert!(restricted.intersections.pairs.group_cells <= cells);
     }
-    let mut gap=model.clone();
-    gap.edges[0].curve.control_points[0][2]+=1e-12;
-    let refused=inspect_sweep(&gap,1e-8,limits(),10000,&[0,1],budget).unwrap();
+    let mut gap = model.clone();
+    gap.edges[0].curve.control_points[0][2] += 1e-12;
+    let refused = inspect_sweep(&gap, 1e-8, limits(), 10000, &[0, 1], budget).unwrap();
     assert!(!refused.proven);
     assert!(!refused.agreement.all_equal);
 }
 #[test]
 fn cube_requires_every_stage_and_preserves_input() {
-    let m = crate::cuboid([0.;3], [1.;3]).unwrap();
+    let m = crate::cuboid([0.; 3], [1.; 3]).unwrap();
     let before = format!("{m:?}");
-    assert!(inspect(&m,1e-8,limits()).unwrap().proven);
-    for l in [Limits { exact_work: 1, ..limits() },
-        Limits { trim_pairs: 1, ..limits() }, Limits { trim_domain_cells: 1, ..limits() },
-        Limits { spans: 1, ..limits() },
-        Limits { contacts: face_contacts::Limits { pairs: 1, ..limits().contacts }, ..limits() }] {
-        let r = inspect(&m,1e-8,l).unwrap();
+    assert!(inspect(&m, 1e-8, limits()).unwrap().proven);
+    for l in [
+        Limits {
+            exact_work: 1,
+            ..limits()
+        },
+        Limits {
+            trim_pairs: 1,
+            ..limits()
+        },
+        Limits {
+            trim_domain_cells: 1,
+            ..limits()
+        },
+        Limits {
+            spans: 1,
+            ..limits()
+        },
+        Limits {
+            contacts: face_contacts::Limits {
+                pairs: 1,
+                ..limits().contacts
+            },
+            ..limits()
+        },
+    ] {
+        let r = inspect(&m, 1e-8, l).unwrap();
         assert!(!r.proven);
-        assert_eq!(r.agreement.uses.len(),24);
-        assert_eq!(r.trim.faces.len(),6);
-        assert_eq!(r.intersections.faces.faces.len(),6);
+        assert_eq!(r.agreement.uses.len(), 24);
+        assert_eq!(r.trim.faces.len(), 6);
+        assert_eq!(r.intersections.faces.faces.len(), 6);
     }
-    assert_eq!(format!("{m:?}"),before);
+    assert_eq!(format!("{m:?}"), before);
 }
 #[test]
 fn tolerance_accepted_gap_is_not_an_exact_embedded_boundary() {
-    let mut m = crate::cuboid([0.;3], [1.;3]).unwrap();
+    let mut m = crate::cuboid([0.; 3], [1.; 3]).unwrap();
     m.edges[0].curve.control_points[0][2] += 1e-12;
     m.validate().unwrap();
-    let r = inspect(&m,1e-8,limits()).unwrap();
+    let r = inspect(&m, 1e-8, limits()).unwrap();
     assert!(!r.agreement.all_equal);
     assert!(!r.proven);
 }

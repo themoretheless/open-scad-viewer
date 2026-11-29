@@ -53,4 +53,6 @@ fn main() {
 }
 
 #[cfg(not(feature = "codec"))]
-fn main() {panic!("Trimmed rational control model requires codec support")}
+fn main() {
+    panic!("Trimmed rational control model requires codec support")
+}

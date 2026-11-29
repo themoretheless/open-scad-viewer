@@ -119,7 +119,10 @@ struct FixedWorkspace<'a> {
 }
 impl<'a> FixedWorkspace<'a> {
     fn new(curve: &'a Curve) -> Self {
-        Self { curve, points: BTreeMap::new() }
+        Self {
+            curve,
+            points: BTreeMap::new(),
+        }
     }
     fn query(&mut self, t: f64, out: &mut Report) -> Result<[I; 2]> {
         if let Some(point) = self.points.get(&t.to_bits()) {
@@ -526,27 +529,31 @@ mod tests {
         // The exact source arc crosses this rectangle away from its ends.
         // Boundary overlap must stay unresolved; work reduction alone must
         // not change the contact proof coverage under a shared finite budget.
-        let crossing=classify(&loops,[[0.6,0.8],[0.6,0.8]],1e-8,10000).unwrap();
-        assert_eq!(crossing.location,Location::Unresolved);
-        assert_eq!(crossing.winding,None);
+        let crossing = classify(&loops, [[0.6, 0.8], [0.6, 0.8]], 1e-8, 10000).unwrap();
+        assert_eq!(crossing.location, Location::Unresolved);
+        assert_eq!(crossing.winding, None);
         assert!(!crossing.rectangle_proven);
-        let outside=classify(&loops,[[0.8,0.9],[0.8,0.9]],1e-8,10000).unwrap();
-        assert_eq!(outside.location,Location::Outside);
+        let outside = classify(&loops, [[0.8, 0.9], [0.8, 0.9]], 1e-8, 10000).unwrap();
+        assert_eq!(outside.location, Location::Outside);
         assert!(outside.rectangle_proven);
         let mut workspace = FixedWorkspace::new(&curves[0]);
-        let mut cached = classify(&loops, [[0.8,0.9],[0.8,0.9]], 1e-8, 10000).unwrap();
-        let mut direct = classify(&loops, [[0.8,0.9],[0.8,0.9]], 1e-8, 10000).unwrap();
+        let mut cached = classify(&loops, [[0.8, 0.9], [0.8, 0.9]], 1e-8, 10000).unwrap();
+        let mut direct = classify(&loops, [[0.8, 0.9], [0.8, 0.9]], 1e-8, 10000).unwrap();
         for t in [0., 0.25, 0.5, 0.75, 1., 0.5, 0.25, 0.75] {
             let a = workspace.query(t, &mut cached).unwrap();
             let b = fixed(&curves[0], t, &mut direct).unwrap();
-            assert_eq!(a.map(|x| [x.lo.to_bits(),x.hi.to_bits()]),
-                       b.map(|x| [x.lo.to_bits(),x.hi.to_bits()]));
+            assert_eq!(
+                a.map(|x| [x.lo.to_bits(), x.hi.to_bits()]),
+                b.map(|x| [x.lo.to_bits(), x.hi.to_bits()])
+            );
             assert_eq!(cached.endpoint_queries, direct.endpoint_queries);
         }
         assert_eq!(workspace.points.len(), 5);
         // A separate owner must not reuse the first curve's point enclosure.
         let mut shifted = curves[0].clone();
-        for point in &mut shifted.control_points { point[0] += 10.; }
+        for point in &mut shifted.control_points {
+            point[0] += 10.;
+        }
         let mut other = FixedWorkspace::new(&shifted);
         let original = workspace.query(0.5, &mut cached).unwrap();
         let displaced = other.query(0.5, &mut cached).unwrap();
@@ -563,8 +570,10 @@ mod tests {
         assert!(!workspace.points.contains_key(&t.to_bits()));
         let a = workspace.query(t, &mut cached).unwrap();
         let b = fixed(&curves[0], t, &mut direct).unwrap();
-        assert_eq!(a.map(|x| [x.lo.to_bits(),x.hi.to_bits()]),
-                   b.map(|x| [x.lo.to_bits(),x.hi.to_bits()]));
+        assert_eq!(
+            a.map(|x| [x.lo.to_bits(), x.hi.to_bits()]),
+            b.map(|x| [x.lo.to_bits(), x.hi.to_bits()])
+        );
         assert_eq!(cached.endpoint_queries, queries + 1);
         assert_eq!(workspace.points.len(), 4096);
         assert!(!workspace.points.contains_key(&t.to_bits()));
@@ -708,40 +717,62 @@ mod tests {
     fn fixed_point_cache_repeated_station_benchmark() {
         use std::{hint::black_box, time::Instant};
         let curve = Curve {
-            degree: 2, knots: vec![0.,0.,0.,1.,1.,1.],
-            control_points: vec![vec![1.,0.],vec![1.,1.],vec![0.,1.]],
-            weights: vec![1.,0.5f64.sqrt(),1.], periodic: false,
+            degree: 2,
+            knots: vec![0., 0., 0., 1., 1., 1.],
+            control_points: vec![vec![1., 0.], vec![1., 1.], vec![0., 1.]],
+            weights: vec![1., 0.5f64.sqrt(), 1.],
+            periodic: false,
         };
         let run = |cached: bool, unique: usize| {
             let mut report = Report {
-                location: Location::Unresolved, winding: None, cells: 0,
-                endpoint_queries: 0, reason: "benchmark", uncertain: None,
-                rectangle_proven: false, enclosure_queries: 0, enclosure_cache_hits: 0,
+                location: Location::Unresolved,
+                winding: None,
+                cells: 0,
+                endpoint_queries: 0,
+                reason: "benchmark",
+                uncertain: None,
+                rectangle_proven: false,
+                enclosure_queries: 0,
+                enclosure_cache_hits: 0,
             };
             let mut workspace = FixedWorkspace::new(&curve);
             let start = Instant::now();
-            let mut checksum = [0.;4];
+            let mut checksum = [0.; 4];
             for i in 0..20000 {
                 let t = black_box((i % unique) as f64 / unique as f64);
-                let point = if cached { workspace.query(t,&mut report) }
-                            else { fixed(&curve,t,&mut report) }.unwrap();
-                for k in 0..2 { checksum[2*k] += point[k].lo; checksum[2*k+1] += point[k].hi; }
+                let point = if cached {
+                    workspace.query(t, &mut report)
+                } else {
+                    fixed(&curve, t, &mut report)
+                }
+                .unwrap();
+                for k in 0..2 {
+                    checksum[2 * k] += point[k].lo;
+                    checksum[2 * k + 1] += point[k].hi;
+                }
                 black_box(point);
             }
-            let elapsed = start.elapsed().as_secs_f64()*1000.;
-            assert_eq!(report.endpoint_queries,20000);
+            let elapsed = start.elapsed().as_secs_f64() * 1000.;
+            assert_eq!(report.endpoint_queries, 20000);
             (elapsed, checksum.map(f64::to_bits))
         };
         for unique in [128, 20000] {
-            let mut direct = Vec::new(); let mut cached = Vec::new();
+            let mut direct = Vec::new();
+            let mut cached = Vec::new();
             for round in 0..5 {
-                let (a,b) = if round%2==0 { (run(false,unique),run(true,unique)) }
-                            else { let b=run(true,unique); (run(false,unique),b) };
-                assert_eq!(a.1,b.1);
-                direct.push(a.0); cached.push(b.0);
+                let (a, b) = if round % 2 == 0 {
+                    (run(false, unique), run(true, unique))
+                } else {
+                    let b = run(true, unique);
+                    (run(false, unique), b)
+                };
+                assert_eq!(a.1, b.1);
+                direct.push(a.0);
+                cached.push(b.0);
             }
-            println!("source-station benchmark: calls=20000 unique={unique} rounds=5 direct_ms={direct:?} cached_ms={cached:?}");
+            println!(
+                "source-station benchmark: calls=20000 unique={unique} rounds=5 direct_ms={direct:?} cached_ms={cached:?}"
+            );
         }
     }
-
 }

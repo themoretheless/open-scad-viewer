@@ -122,64 +122,6 @@ pub fn certify_traversal(
     Ok(out)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn law() -> Curve {
-        Curve {
-            degree: 1,
-            knots: vec![2., 2., 3., 4., 4.],
-            control_points: vec![vec![1., 2., 3.], vec![2., 3., 4.], vec![3., 4., 5.]],
-            weights: vec![1., 0.5, 2.],
-            periodic: false,
-        }
-    }
-    #[test]
-    fn shared_budget_discards_partial_axis_hulls() {
-        let law = law();
-        let positive = certify_traversal(&law, [0., 1.], 6, true).unwrap();
-        assert_eq!(positive.status, Status::Certified);
-        assert_eq!(positive.cells, 6);
-        assert!(!positive.single_span);
-        for budget in [0, 2, 5] {
-            let refused = certify_traversal(&law, [0., 1.], budget, true).unwrap();
-            assert_eq!(refused.status, Status::Unresolved);
-            assert!(refused.cells <= budget);
-            assert!(refused.value.is_none() && refused.first.is_none() && refused.second.is_none());
-        }
-        for i in 0..=20 {
-            let e = law.evaluate(2. + i as f64 / 10.).unwrap();
-            for k in 0..3 {
-                let inside = |range: [f64; 2], x: f64| range[0] <= x && x <= range[1];
-                assert!(inside(positive.value.unwrap()[k], e.point[k]));
-                if let Some(d1) = &e.d1 {
-                    assert!(inside(positive.first.unwrap()[k], d1[k]));
-                }
-                if let Some(d2) = &e.d2 {
-                    assert!(inside(positive.second.unwrap()[k], d2[k]));
-                }
-            }
-        }
-    }
-    #[test]
-    fn center_offsets_can_be_negative_but_axis_scale_cannot() {
-        let mut law = law();
-        for p in &mut law.control_points {
-            p[1] = -p[1];
-        }
-        assert_eq!(
-            certify_traversal(&law, [0., 1.], 6, false).unwrap().status,
-            Status::Certified
-        );
-        let refused = certify_traversal(&law, [0., 1.], 6, true).unwrap();
-        assert_eq!(refused.status, Status::Unresolved);
-        assert_eq!(refused.reason, Some("positive-axis-scale-unproved"));
-        assert!(refused.value.is_none());
-        assert!(certify_traversal(&law, [-0.1, 1.], 6, false).is_err());
-        assert!(certify_traversal(&law, [0., 1.], 100001, false).is_err());
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct EndpointFirstReport {
     pub cells: usize,
@@ -240,4 +182,62 @@ pub fn certify_first_point(law: &Curve, t: f64, max_cells: usize) -> Result<Poin
     }
     out.first = Some(first);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn law() -> Curve {
+        Curve {
+            degree: 1,
+            knots: vec![2., 2., 3., 4., 4.],
+            control_points: vec![vec![1., 2., 3.], vec![2., 3., 4.], vec![3., 4., 5.]],
+            weights: vec![1., 0.5, 2.],
+            periodic: false,
+        }
+    }
+    #[test]
+    fn shared_budget_discards_partial_axis_hulls() {
+        let law = law();
+        let positive = certify_traversal(&law, [0., 1.], 6, true).unwrap();
+        assert_eq!(positive.status, Status::Certified);
+        assert_eq!(positive.cells, 6);
+        assert!(!positive.single_span);
+        for budget in [0, 2, 5] {
+            let refused = certify_traversal(&law, [0., 1.], budget, true).unwrap();
+            assert_eq!(refused.status, Status::Unresolved);
+            assert!(refused.cells <= budget);
+            assert!(refused.value.is_none() && refused.first.is_none() && refused.second.is_none());
+        }
+        for i in 0..=20 {
+            let e = law.evaluate(2. + i as f64 / 10.).unwrap();
+            for k in 0..3 {
+                let inside = |range: [f64; 2], x: f64| range[0] <= x && x <= range[1];
+                assert!(inside(positive.value.unwrap()[k], e.point[k]));
+                if let Some(d1) = &e.d1 {
+                    assert!(inside(positive.first.unwrap()[k], d1[k]));
+                }
+                if let Some(d2) = &e.d2 {
+                    assert!(inside(positive.second.unwrap()[k], d2[k]));
+                }
+            }
+        }
+    }
+    #[test]
+    fn center_offsets_can_be_negative_but_axis_scale_cannot() {
+        let mut law = law();
+        for p in &mut law.control_points {
+            p[1] = -p[1];
+        }
+        assert_eq!(
+            certify_traversal(&law, [0., 1.], 6, false).unwrap().status,
+            Status::Certified
+        );
+        let refused = certify_traversal(&law, [0., 1.], 6, true).unwrap();
+        assert_eq!(refused.status, Status::Unresolved);
+        assert_eq!(refused.reason, Some("positive-axis-scale-unproved"));
+        assert!(refused.value.is_none());
+        assert!(certify_traversal(&law, [-0.1, 1.], 6, false).is_err());
+        assert!(certify_traversal(&law, [0., 1.], 100001, false).is_err());
+    }
 }

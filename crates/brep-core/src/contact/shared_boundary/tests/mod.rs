@@ -279,22 +279,35 @@ fn sheared_translated_cube_retains_twelve_shared_boundaries() {
 }
 #[test]
 fn straight_shared_edge_requires_exact_opposite_strict_sides() {
-    let edge=Curve::from_polyline(vec![vec![1.,0.,0.],vec![1.,0.,2.]]).unwrap();
-    let uv=Curve::from_polyline(vec![vec![0.,0.],vec![0.,1.]]).unwrap();
-    let make=|side:f64|Surface{degree_u:1,degree_v:1,
-        knots_u:vec![0.,0.,1.,1.],knots_v:vec![0.,0.,1.,1.],
-        control_points:vec![edge.control_points.clone(),vec![vec![2.,side,0.],vec![2.,side,2.]]],
-        weights:vec![vec![1.;2];2],periodic_u:false,periodic_v:false};
-    let a=make(1.);let b=make(-1.);
-    assert!(separates_surfaces(&a,&b,&uv,&uv,&edge).unwrap());
-    assert!(!separates_surfaces(&a,&a,&uv,&uv,&edge).unwrap());
-    let mut changed=b.clone();changed.control_points[1][1][1]=0.;
-    assert!(separates_surfaces(&a,&changed,&uv,&uv,&edge).unwrap());
+    let edge = Curve::from_polyline(vec![vec![1., 0., 0.], vec![1., 0., 2.]]).unwrap();
+    let uv = Curve::from_polyline(vec![vec![0., 0.], vec![0., 1.]]).unwrap();
+    let make = |side: f64| Surface {
+        degree_u: 1,
+        degree_v: 1,
+        knots_u: vec![0., 0., 1., 1.],
+        knots_v: vec![0., 0., 1., 1.],
+        control_points: vec![
+            edge.control_points.clone(),
+            vec![vec![2., side, 0.], vec![2., side, 2.]],
+        ],
+        weights: vec![vec![1.; 2]; 2],
+        periodic_u: false,
+        periodic_v: false,
+    };
+    let a = make(1.);
+    let b = make(-1.);
+    assert!(separates_surfaces(&a, &b, &uv, &uv, &edge).unwrap());
+    assert!(!separates_surfaces(&a, &a, &uv, &uv, &edge).unwrap());
+    let mut changed = b.clone();
+    changed.control_points[1][1][1] = 0.;
+    assert!(separates_surfaces(&a, &changed, &uv, &uv, &edge).unwrap());
     // An off-boundary pole on the shared line defeats every strict plane.
-    let mut bad=b.clone();bad.control_points[1][1]=edge.control_points[1].clone();
-    assert!(!separates_surfaces(&a,&bad,&uv,&uv,&edge).unwrap());
-    let mut shifted=b;shifted.control_points[0][0][1]=f64::EPSILON;
-    assert!(!separates_surfaces(&a,&shifted,&uv,&uv,&edge).unwrap());
+    let mut bad = b.clone();
+    bad.control_points[1][1] = edge.control_points[1].clone();
+    assert!(!separates_surfaces(&a, &bad, &uv, &uv, &edge).unwrap());
+    let mut shifted = b;
+    shifted.control_points[0][0][1] = f64::EPSILON;
+    assert!(!separates_surfaces(&a, &shifted, &uv, &uv, &edge).unwrap());
 }
 #[test]
 fn curved_faces_with_rational_curved_shared_edge_are_separated() {
@@ -336,18 +349,35 @@ fn curved_faces_with_rational_curved_shared_edge_are_separated() {
     let mut shifted = b.clone();
     shifted.weights[0][1] = 0.5;
     assert!(!separates_surfaces(&a, &shifted, &pcurve, &pcurve, &edge).unwrap());
-    let tangent = |mut s:Surface| {
-        s.degree_u=2;s.knots_u=vec![0.,0.,0.,1.,1.,1.];
-        s.control_points.insert(1,s.control_points[0].clone());
-        s.weights.insert(1,s.weights[0].clone());s
+    let tangent = |mut s: Surface| {
+        s.degree_u = 2;
+        s.knots_u = vec![0., 0., 0., 1., 1., 1.];
+        s.control_points.insert(1, s.control_points[0].clone());
+        s.weights.insert(1, s.weights[0].clone());
+        s
     };
-    let mut ta=tangent(a.clone());let mut tb=tangent(b.clone());let mut oblique=edge.clone();
-    let place=|p:&mut Vec<f64>|{p[2]+=p[0]+2.*p[1]+8.;p[0]+=16.;p[1]-=4.;};
-    for s in [&mut ta,&mut tb]{for row in &mut s.control_points{for p in row{place(p);}}}
-    for p in &mut oblique.control_points{place(p);}
-    assert!(separates_surfaces(&ta,&tb,&pcurve,&pcurve,&oblique).unwrap());
-    let mut extra=tb.clone();extra.control_points[2][0]=extra.control_points[0][0].clone();
-    assert!(!separates_surfaces(&ta,&extra,&pcurve,&pcurve,&oblique).unwrap());
+    let mut ta = tangent(a.clone());
+    let mut tb = tangent(b.clone());
+    let mut oblique = edge.clone();
+    let place = |p: &mut Vec<f64>| {
+        p[2] += p[0] + 2. * p[1] + 8.;
+        p[0] += 16.;
+        p[1] -= 4.;
+    };
+    for s in [&mut ta, &mut tb] {
+        for row in &mut s.control_points {
+            for p in row {
+                place(p);
+            }
+        }
+    }
+    for p in &mut oblique.control_points {
+        place(p);
+    }
+    assert!(separates_surfaces(&ta, &tb, &pcurve, &pcurve, &oblique).unwrap());
+    let mut extra = tb.clone();
+    extra.control_points[2][0] = extra.control_points[0][0].clone();
+    assert!(!separates_surfaces(&ta, &extra, &pcurve, &pcurve, &oblique).unwrap());
     let reversed = Curve::from_polyline(vec![vec![0., 1.], vec![0., 0.]]).unwrap();
     assert!(separates_surfaces(&a, &b, &reversed, &pcurve, &edge).unwrap());
 }
@@ -412,8 +442,7 @@ fn brep_pair_identifies_curved_edge_without_claiming_face_validity() {
                     .map(|v| {
                         let (r, t) = if axis == 0 { (u, v) } else { (v, u) };
                         if r == row {
-                            return bowed.control_points[if reverse { 2 - t } else { t }]
-                                .clone();
+                            return bowed.control_points[if reverse { 2 - t } else { t }].clone();
                         }
                         let (p, q) = if axis == 0 {
                             (&original[r][0], &original[r][1])
@@ -475,11 +504,17 @@ fn brep_pair_identifies_curved_edge_without_claiming_face_validity() {
 
 #[test]
 fn reflected_step_face_senses_preserve_exact_quarter_disk_side_ownership() {
-    let original=crate::analytic::sphere_exact(3.).unwrap();
-    let mut canonical=crate::face_senses::canonical_face_senses(&original).unwrap();
-    let before=canonical.clone();
-    for faces in [[0,4],[1,5],[2,6],[3,7]] {assert!(certify_opposite(&canonical,faces).unwrap().is_some(),"{faces:?}");}
-    assert_eq!(canonical,before);
-    canonical.faces[4].surface.control_points[1][1][2]=canonical.faces[4].surface.control_points[1][1][2].next_up();
-    assert!(certify_opposite(&canonical,[0,4]).unwrap().is_none());
+    let original = crate::analytic::sphere_exact(3.).unwrap();
+    let mut canonical = crate::face_senses::canonical_face_senses(&original).unwrap();
+    let before = canonical.clone();
+    for faces in [[0, 4], [1, 5], [2, 6], [3, 7]] {
+        assert!(
+            certify_opposite(&canonical, faces).unwrap().is_some(),
+            "{faces:?}"
+        );
+    }
+    assert_eq!(canonical, before);
+    canonical.faces[4].surface.control_points[1][1][2] =
+        canonical.faces[4].surface.control_points[1][1][2].next_up();
+    assert!(certify_opposite(&canonical, [0, 4]).unwrap().is_none());
 }

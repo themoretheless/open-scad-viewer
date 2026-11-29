@@ -156,7 +156,11 @@ pub fn open_rim_frame(model: &Model, rim: usize, setback: f64) -> Result<OpenRim
     let shell = owner.ok_or_else(|| refused("Missing rim shell"))?;
     for end in end_faces {
         let mut owners = model.shells.iter().enumerate().flat_map(|(index, shell)| {
-            shell.faces.iter().filter(move |use_| use_.face == end).map(move |_| index)
+            shell
+                .faces
+                .iter()
+                .filter(move |use_| use_.face == end)
+                .map(move |_| index)
         });
         if owners.next() != Some(shell) || owners.next().is_some() {
             return Err(refused("End face must belong uniquely to the rim shell"));
@@ -200,7 +204,8 @@ pub fn open_rim_g2_strip_with_setbacks(
     let edge = &model.edges[rim].curve;
     let varying = setbacks[0] != setbacks[1];
     let elevated;
-    let (spine, widths) = if varying && edge.weights.iter().any(|weight| *weight != edge.weights[0]) {
+    let (spine, widths) = if varying && edge.weights.iter().any(|weight| *weight != edge.weights[0])
+    {
         let (curve, widths) = rational_bezier_setbacks(edge, setbacks)?;
         elevated = curve;
         (&elevated, widths)
@@ -209,11 +214,16 @@ pub fn open_rim_g2_strip_with_setbacks(
         // scalar controls. The resulting rail offset follows the same linear
         // law as the support trim, including across nonuniform knot spans.
         let [start, end] = edge.domain();
-        let widths = (0..edge.control_points.len()).map(|i| {
-            let t = edge.knots[i + 1..=i + edge.degree].iter()
-                .map(|knot| (knot - start) / (end - start)).sum::<f64>() / edge.degree as f64;
-            (1. - t) * setbacks[0] + t * setbacks[1]
-        }).collect();
+        let widths = (0..edge.control_points.len())
+            .map(|i| {
+                let t = edge.knots[i + 1..=i + edge.degree]
+                    .iter()
+                    .map(|knot| (knot - start) / (end - start))
+                    .sum::<f64>()
+                    / edge.degree as f64;
+                (1. - t) * setbacks[0] + t * setbacks[1]
+            })
+            .collect();
         (edge, widths)
     } else {
         (edge, vec![setbacks[0]; edge.control_points.len()])
@@ -238,7 +248,11 @@ pub fn open_rim_g2_strip_with_setbacks(
         } else {
             co.pcurve.clone()
         };
-        if varying && (trace.degree != 1 || trace.control_points.len() != 2 || trace.weights[0] != trace.weights[1]) {
+        if varying
+            && (trace.degree != 1
+                || trace.control_points.len() != 2
+                || trace.weights[0] != trace.weights[1])
+        {
             return Err(refused("Variable setbacks require linear support traces"));
         }
         for (i, point) in trace.control_points.iter_mut().enumerate() {
@@ -318,38 +332,44 @@ fn rational_bezier_setbacks(
 ) -> Result<(nurbs_core::curve::Curve, Vec<f64>)> {
     let count = edge.control_points.len();
     if count != edge.degree + 1 {
-        return super::rational_taper::multispan(edge,setbacks);
+        return super::rational_taper::multispan(edge, setbacks);
     }
     if edge.degree >= 8 || edge.periodic {
-        return Err(refused("Variable rational setback requires a single clamped span of degree at most seven"));
+        return Err(refused(
+            "Variable rational setback requires a single clamped span of degree at most seven",
+        ));
     }
-    let [a,b] = edge.domain();
-    if !edge.knots[..count].iter().all(|k| *k == a) || !edge.knots[count..].iter().all(|k| *k == b) {
+    let [a, b] = edge.domain();
+    if !edge.knots[..count].iter().all(|k| *k == a) || !edge.knots[count..].iter().all(|k| *k == b)
+    {
         return Err(refused("Expected clamped rational edge ends"));
     }
     let mut curve = edge.clone();
     curve.degree += 1;
-    curve.knots.insert(0,a);
+    curve.knots.insert(0, a);
     curve.knots.push(b);
     curve.control_points.clear();
     curve.weights.clear();
-    let mut widths = Vec::with_capacity(count+1);
+    let mut widths = Vec::with_capacity(count + 1);
     for i in 0..=count {
         let prev = i.saturating_sub(1);
-        let next = i.min(count-1);
+        let next = i.min(count - 1);
         let alpha = i as f64 / count as f64;
         let left = alpha * edge.weights[prev];
         let right = (1. - alpha) * edge.weights[next];
         let weight = left + right;
-        let point = (0..3).map(|axis|
-            (left * edge.control_points[prev][axis] + right * edge.control_points[next][axis]) / weight
-        ).collect();
+        let point = (0..3)
+            .map(|axis| {
+                (left * edge.control_points[prev][axis] + right * edge.control_points[next][axis])
+                    / weight
+            })
+            .collect();
         curve.weights.push(weight);
         curve.control_points.push(point);
         widths.push((left * setbacks[1] + right * setbacks[0]) / weight);
     }
     curve.validate()?;
-    Ok((curve,widths))
+    Ok((curve, widths))
 }
 
 #[cfg(test)]
@@ -364,8 +384,10 @@ mod rational_setback_tests {
             knots: vec![2., 2., 2., 2., 6., 6., 6., 6.],
             weights: vec![1., 0.875, 1.125, 1.],
             control_points: vec![
-                vec![16., 0., 0.], vec![18., 0., 8.],
-                vec![16., 2., 16.], vec![16., 0., 24.],
+                vec![16., 0., 0.],
+                vec![18., 0., 8.],
+                vec![16., 2., 16.],
+                vec![16., 0., 24.],
             ],
             periodic: false,
         };

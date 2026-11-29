@@ -2,10 +2,8 @@
 //! native mass-analysis tolerance and budget after document reload.
 #[test]
 fn serialized_drilled_sphere_difference_fits_original_mass_budget() {
-    let model: brep_core::Model = value_codec::from_str(include_str!(
-        "fixtures/drilled_sphere_difference.json"
-    ))
-    .unwrap();
+    let model: brep_core::Model =
+        value_codec::from_str(include_str!("fixtures/drilled_sphere_difference.json")).unwrap();
     model.validate().unwrap();
     let result = brep_core::analysis::mass_properties(&model, 1e-5, 2_000_000).unwrap();
     // Independent circular-section Simpson integration (10,000 and 100,000

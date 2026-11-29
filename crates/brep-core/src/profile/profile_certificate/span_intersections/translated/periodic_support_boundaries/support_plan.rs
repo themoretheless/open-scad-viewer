@@ -143,7 +143,13 @@ pub(super) fn world_curve(
 
 /// Closed native-domain endpoint convention: right limit at the lower bound,
 /// left limit at the upper bound. Repeated zero spans do not become 0/0.
-pub(super) fn basis(degree: usize, knots: &[Q], t: &Q, work: &mut usize, max: usize) -> Result<Vec<Q>> {
+pub(super) fn basis(
+    degree: usize,
+    knots: &[Q],
+    t: &Q,
+    work: &mut usize,
+    max: usize,
+) -> Result<Vec<Q>> {
     if knots.len() < degree + 2 || knots.windows(2).any(|k| k[0] > k[1]) {
         return Err(refused("Invalid original natural boundary knot vector"));
     }

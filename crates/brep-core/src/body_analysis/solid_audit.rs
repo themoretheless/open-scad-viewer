@@ -503,7 +503,10 @@ pub(crate) fn audit_before_shell_repair(model: &Model) -> Result<SolidAuditCerti
     audit_with_material_roles(model, false)
 }
 
-fn audit_with_material_roles(model: &Model, check_material_roles: bool) -> Result<SolidAuditCertificate> {
+fn audit_with_material_roles(
+    model: &Model,
+    check_material_roles: bool,
+) -> Result<SolidAuditCertificate> {
     let mut notes = Vec::new();
     if model.bodies.len() > 8 {
         return Err(refuse("SolidSet body budget exceeded (max 8 lumps)"));
@@ -564,7 +567,9 @@ fn audit_with_material_roles(model: &Model, check_material_roles: bool) -> Resul
     for body in &model.bodies {
         let outer = shell_bounds[body.outer_shell];
         for &inner in &body.inner_shells {
-            if check_material_roles && !supported_cavity_containment(model, body.outer_shell, inner)? {
+            if check_material_roles
+                && !supported_cavity_containment(model, body.outer_shell, inner)?
+            {
                 return Err(refuse(
                     "Cavity shell lacks a strict analytic containment proof",
                 ));
@@ -701,13 +706,17 @@ mod tests {
         edge.curve.degree = 9;
         edge.curve.knots = [vec![0.; 10], vec![1.; 10]].concat();
         edge.curve.weights = vec![1.; 10];
-        edge.curve.control_points = (0..=9).map(|i| {
-            let mut point: Vec<f64> = (0..3)
-                .map(|k| a[k] + (b[k] - a[k]) * i as f64 / 9.).collect();
-            point[axis] += (0..=i)
-                .map(|k| power[k] * choose(i, k) / choose(9, k)).sum::<f64>();
-            point
-        }).collect();
+        edge.curve.control_points = (0..=9)
+            .map(|i| {
+                let mut point: Vec<f64> = (0..3)
+                    .map(|k| a[k] + (b[k] - a[k]) * i as f64 / 9.)
+                    .collect();
+                point[axis] += (0..=i)
+                    .map(|k| power[k] * choose(i, k) / choose(9, k))
+                    .sum::<f64>();
+                point
+            })
+            .collect();
         let t = 1. / 16.;
         let point = crate::curve_point(&edge.curve, t).unwrap();
         assert!((point[axis] - a[axis]).abs() > model.tolerance_mm * 10.);
@@ -717,12 +726,29 @@ mod tests {
         // never be interpreted as a complete geometric validity certificate.
         assert!(!cert.self_intersection_complete);
         assert_eq!(cert.self_intersection_pairs_checked, 0);
-        let face = model.faces.iter().find(|face| model.loops[face.outer].coedges.iter().any(|c| c.edge == 0)).unwrap();
-        let coedge = model.loops[face.outer].coedges.iter().find(|c| c.edge == 0).unwrap();
+        let face = model
+            .faces
+            .iter()
+            .find(|face| model.loops[face.outer].coedges.iter().any(|c| c.edge == 0))
+            .unwrap();
+        let coedge = model.loops[face.outer]
+            .coedges
+            .iter()
+            .find(|c| c.edge == 0)
+            .unwrap();
         let checked = nurbs_core::curve_surface_agreement::verify(
-            &model.edges[0].curve, &coedge.pcurve, &face.surface,
-            coedge.reversed, model.tolerance_mm, 10_000).unwrap();
-        assert_eq!(checked.status, nurbs_core::curve_surface_agreement::Status::Mismatch);
+            &model.edges[0].curve,
+            &coedge.pcurve,
+            &face.surface,
+            coedge.reversed,
+            model.tolerance_mm,
+            10_000,
+        )
+        .unwrap();
+        assert_eq!(
+            checked.status,
+            nurbs_core::curve_surface_agreement::Status::Mismatch
+        );
         assert!(checked.witness_distance.unwrap()[0] > model.tolerance_mm);
     }
 

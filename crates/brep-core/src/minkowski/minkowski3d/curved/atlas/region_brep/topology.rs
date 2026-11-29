@@ -79,7 +79,9 @@ fn assemble_recipe(
                         .filter(|(f, _)| !chosen.contains(f))
                         .any(|(f, _)| p.faces[*f as usize].signs[0] != -1))
             {
-                return Err(fail("selected region exposes a nonintersection or triangle boundary; independent side caps are required"));
+                return Err(fail(
+                    "selected region exposes a nonintersection or triangle boundary; independent side caps are required",
+                ));
             }
             boundary.insert(id as u32, (kept[0].0, kept[0].1));
         } else if kept.len() > 2 {

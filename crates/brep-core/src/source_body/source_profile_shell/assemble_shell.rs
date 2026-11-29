@@ -1,7 +1,7 @@
 //! source profile shell operations: assemble_shell.
 use super::*;
 impl<'o, 'i, 'f, 'a, 's, 'p, 'b> OuterEdgeAssembly<'o, 'i, 'f, 'a, 's, 'p, 'b> {
-pub fn assemble_shell<'x>(
+    pub fn assemble_shell<'x>(
         &'x self,
         max_uses: usize,
     ) -> Result<ShellAssemblyReport<'x, 'o, 'i, 'f, 'a, 's, 'p, 'b>> {
@@ -64,11 +64,13 @@ pub fn assemble_shell<'x>(
             if face == selected {
                 faces.push(ShellFace {
                     kind: ShellFaceKind::Retained(0),
-                    loops: vec![patch.retained[0]
-                        .iter()
-                        .cloned()
-                        .map(ShellUse::Source)
-                        .collect()],
+                    loops: vec![
+                        patch.retained[0]
+                            .iter()
+                            .cloned()
+                            .map(ShellUse::Source)
+                            .collect(),
+                    ],
                 });
                 continue;
             }
@@ -100,11 +102,13 @@ pub fn assemble_shell<'x>(
         }
         faces.push(ShellFace {
             kind: ShellFaceKind::Retained(1),
-            loops: vec![patch.retained[1]
-                .iter()
-                .cloned()
-                .map(ShellUse::Source)
-                .collect()],
+            loops: vec![
+                patch.retained[1]
+                    .iter()
+                    .cloned()
+                    .map(ShellUse::Source)
+                    .collect(),
+            ],
         });
         let order = if patch.rails.reverse_face {
             [3, 2, 1, 0]
@@ -362,7 +366,10 @@ pub fn assemble_shell<'x>(
             vertex_ids.insert(*address, id);
         }
         if representatives.len() != vertices {
-            return Err(Error::new("BREP_PROFILE_SHELL", "Vertex incidence accounting conflict"));
+            return Err(Error::new(
+                "BREP_PROFILE_SHELL",
+                "Vertex incidence accounting conflict",
+            ));
         }
         out.shell = Some(ExpressionShell {
             assembly: self,

@@ -3,16 +3,25 @@
 mod curvature;
 pub mod material_orientation;
 pub mod vertices;
-pub use curvature::{CurvatureLimits, CurvatureReport, CurvatureSeam, qualify_curvature, ExactCurvatureReport, qualify_curvature_exact, PolarCurvatureSeam, PolarCurvatureReport, qualify_polar_curvature, qualify_polar_curvature_exact};
+pub use curvature::{
+    CurvatureLimits, CurvatureReport, CurvatureSeam, ExactCurvatureReport, PolarCurvatureReport,
+    PolarCurvatureSeam, qualify_curvature, qualify_curvature_exact, qualify_polar_curvature,
+    qualify_polar_curvature_exact,
+};
 mod polar;
-pub use polar::{PolarSeam, PolarReport, qualify_polar_tangency};
+pub use polar::{PolarReport, PolarSeam, qualify_polar_tangency};
 mod body;
-pub use body::{qualify_boundary_with_exact_regular_curvature, qualify_boundary_with_exact_curvature, Boundary, BoundaryReport, PoleRequirement, PoleStrata, qualify_boundary, qualify_boundary_with_polar_seams, PolarBudgets, qualify_boundary_with_polar_curvature, qualify_boundary_with_exact_polar_curvature};
+pub use body::{
+    Boundary, BoundaryReport, PolarBudgets, PoleRequirement, PoleStrata, qualify_boundary,
+    qualify_boundary_with_exact_curvature, qualify_boundary_with_exact_polar_curvature,
+    qualify_boundary_with_exact_regular_curvature, qualify_boundary_with_polar_curvature,
+    qualify_boundary_with_polar_seams,
+};
 mod pole_c2;
-pub use pole_c2::{C2PoleNeighborhood, C2PoleAtlas, C2PoleReport, qualify_c2_pole_neighborhoods};
+pub use pole_c2::{C2PoleAtlas, C2PoleNeighborhood, C2PoleReport, qualify_c2_pole_neighborhoods};
 mod collection;
-pub use collection::{Class, Collection, CollectionReport, qualify_collection};
 use crate::source_shared_edge::SharedEdge;
+pub use collection::{Class, Collection, CollectionReport, qualify_collection};
 use nurbs_core::{Error, Result, interval_eval::Interval as I};
 pub struct Limits {
     pub max_sine_squared: f64,
@@ -52,33 +61,68 @@ mod sealed {
 }
 /// Only freshly qualified native shared-edge types can supply seam ownership.
 pub trait Carrier: Clone + sealed::Sealed {
-    fn world(&self)->&nurbs_core::curve::Curve;
-    fn fragment(&self,side:usize)->&crate::source_boundary_fragment::Fragment;
-    fn map_parameter(&self,side:usize,parameter:I)->Result<I>;
-    fn inverse_parameter(&self,side:usize,canonical:I)->Result<I>;
-    fn literal_endpoints(&self)->bool;
+    fn world(&self) -> &nurbs_core::curve::Curve;
+    fn fragment(&self, side: usize) -> &crate::source_boundary_fragment::Fragment;
+    fn map_parameter(&self, side: usize, parameter: I) -> Result<I>;
+    fn inverse_parameter(&self, side: usize, canonical: I) -> Result<I>;
+    fn literal_endpoints(&self) -> bool;
     /// Complete parameter correspondence from sealed original carrier data;
     /// exact natural-boundary layout still needs fresh qualification.
-    fn exact_parameter_curve(&self,_side:usize)->Option<(&nurbs_core::curve::Curve,bool,[f64;2])> {None}
+    fn exact_parameter_curve(
+        &self,
+        _side: usize,
+    ) -> Option<(&nurbs_core::curve::Curve, bool, [f64; 2])> {
+        None
+    }
 }
 impl Carrier for SharedEdge {
-    fn world(&self)->&nurbs_core::curve::Curve {SharedEdge::world(self)}
-    fn fragment(&self,side:usize)->&crate::source_boundary_fragment::Fragment {&self.uses()[side]}
-    fn map_parameter(&self,side:usize,parameter:I)->Result<I> {map(self,side,parameter)}
-    fn inverse_parameter(&self,side:usize,canonical:I)->Result<I> {inverse(self,side,canonical)}
-    fn literal_endpoints(&self)->bool {self.ranges().is_none()}
-    fn exact_parameter_curve(&self,side:usize)->Option<(&nurbs_core::curve::Curve,bool,[f64;2])> {<Self as SynchronizedCarrier>::synchronized_curve(self,side)}
+    fn world(&self) -> &nurbs_core::curve::Curve {
+        SharedEdge::world(self)
+    }
+    fn fragment(&self, side: usize) -> &crate::source_boundary_fragment::Fragment {
+        &self.uses()[side]
+    }
+    fn map_parameter(&self, side: usize, parameter: I) -> Result<I> {
+        map(self, side, parameter)
+    }
+    fn inverse_parameter(&self, side: usize, canonical: I) -> Result<I> {
+        inverse(self, side, canonical)
+    }
+    fn literal_endpoints(&self) -> bool {
+        self.ranges().is_none()
+    }
+    fn exact_parameter_curve(
+        &self,
+        side: usize,
+    ) -> Option<(&nurbs_core::curve::Curve, bool, [f64; 2])> {
+        <Self as SynchronizedCarrier>::synchronized_curve(self, side)
+    }
 }
 impl Carrier for crate::source_projective_edge::Edge {
-    fn world(&self)->&nurbs_core::curve::Curve {crate::source_projective_edge::Edge::world(self)}
-    fn fragment(&self,side:usize)->&crate::source_boundary_fragment::Fragment {self.uses()[side].fragment()}
-    fn map_parameter(&self,side:usize,parameter:I)->Result<I> {self.uses()[side].map_normalized(parameter)}
-    fn inverse_parameter(&self,side:usize,canonical:I)->Result<I> {
-        let d=self.fragment(side).curve().domain();
-        self.uses()[side].inverse_normalized_unclipped(canonical)?.intersect(d[0],d[1])
+    fn world(&self) -> &nurbs_core::curve::Curve {
+        crate::source_projective_edge::Edge::world(self)
     }
-    fn literal_endpoints(&self)->bool {false}
-    fn exact_parameter_curve(&self,side:usize)->Option<(&nurbs_core::curve::Curve,bool,[f64;2])> {<Self as SynchronizedCarrier>::synchronized_curve(self,side)}
+    fn fragment(&self, side: usize) -> &crate::source_boundary_fragment::Fragment {
+        self.uses()[side].fragment()
+    }
+    fn map_parameter(&self, side: usize, parameter: I) -> Result<I> {
+        self.uses()[side].map_normalized(parameter)
+    }
+    fn inverse_parameter(&self, side: usize, canonical: I) -> Result<I> {
+        let d = self.fragment(side).curve().domain();
+        self.uses()[side]
+            .inverse_normalized_unclipped(canonical)?
+            .intersect(d[0], d[1])
+    }
+    fn literal_endpoints(&self) -> bool {
+        false
+    }
+    fn exact_parameter_curve(
+        &self,
+        side: usize,
+    ) -> Option<(&nurbs_core::curve::Curve, bool, [f64; 2])> {
+        <Self as SynchronizedCarrier>::synchronized_curve(self, side)
+    }
 }
 pub(crate) fn ranges(edge: &SharedEdge) -> [[[f64; 2]; 2]; 2] {
     edge.ranges().unwrap_or_else(|| {
@@ -105,8 +149,8 @@ pub(crate) fn map(edge: &SharedEdge, side: usize, parameter: I) -> Result<I> {
     first.add(normalized.mul(last.sub(first)?)?)
 }
 pub(crate) fn inverse(edge: &SharedEdge, side: usize, canonical: I) -> Result<I> {
-    let d=edge.uses()[side].curve().domain();
-    inverse_unclipped(edge,side,canonical)?.intersect(d[0],d[1])
+    let d = edge.uses()[side].curve().domain();
+    inverse_unclipped(edge, side, canonical)?.intersect(d[0], d[1])
 }
 pub(crate) fn inverse_unclipped(edge: &SharedEdge, side: usize, canonical: I) -> Result<I> {
     let d = edge.uses()[side].curve().domain();
@@ -132,115 +176,224 @@ pub struct EndpointReport {
 /// Diagnose an owned literal carrier endpoint without admitting regular G1.
 /// Root-ended/mapped carriers need separate endpoint identity qualification.
 pub fn inspect_endpoint_limits(
-    edge: &SharedEdge, canonical: f64, max_sine_squared: f64, max_exact_work: u64,
+    edge: &SharedEdge,
+    canonical: f64,
+    max_sine_squared: f64,
+    max_exact_work: u64,
 ) -> Result<EndpointReport> {
-    if ![0.,1.].contains(&canonical) || !max_sine_squared.is_finite()
+    if ![0., 1.].contains(&canonical)
+        || !max_sine_squared.is_finite()
         || !(0. ..1.).contains(&max_sine_squared)
         || !(1..=100000000).contains(&max_exact_work)
     {
-        return Err(Error::new("BREP_SOURCE_SEAM_ENDPOINT", "Choose a carrier endpoint and bounded exact normal work"));
+        return Err(Error::new(
+            "BREP_SOURCE_SEAM_ENDPOINT",
+            "Choose a carrier endpoint and bounded exact normal work",
+        ));
     }
-    let mut out = EndpointReport { canonical, exact_work:0, sides:Vec::new(), reason:"source-seam-endpoint-limits-unresolved" };
+    let mut out = EndpointReport {
+        canonical,
+        exact_work: 0,
+        sides: Vec::new(),
+        reason: "source-seam-endpoint-limits-unresolved",
+    };
     if edge.ranges().is_some() {
-        out.reason="source-seam-endpoint-limits-identity-required";
+        out.reason = "source-seam-endpoint-limits-identity-required";
         return Ok(out);
     }
     for side in 0..2 {
-        let fragment=&edge.uses()[side];
-        let curve=fragment.curve();
-        let reversed=edge.reversed()[side] ^ fragment.reversed();
-        let curve_end=(canonical==1.) ^ reversed;
-        let parameter=curve.domain()[usize::from(curve_end)];
-        if !fragment.parameter_bounds().contains(&[parameter,parameter]) { continue; }
-        let endpoint_knots=if curve_end { &curve.knots[curve.control_points.len()..] }
-            else { &curve.knots[..=curve.degree] };
-        if !endpoint_knots.iter().all(|k| *k==parameter) { continue; }
-        let uv=&curve.control_points[if curve_end { curve.control_points.len()-1 } else {0}];
-        let surface=fragment.surface();
-        for end in [false,true] {
-            let u=surface.knots_u[if end {surface.control_points.len()} else {surface.degree_u}];
-            if uv[0]!=u {continue;}
-            if out.exact_work==max_exact_work {
-                out.reason="source-seam-endpoint-limits-work-limit";
+        let fragment = &edge.uses()[side];
+        let curve = fragment.curve();
+        let reversed = edge.reversed()[side] ^ fragment.reversed();
+        let curve_end = (canonical == 1.) ^ reversed;
+        let parameter = curve.domain()[usize::from(curve_end)];
+        if !fragment
+            .parameter_bounds()
+            .contains(&[parameter, parameter])
+        {
+            continue;
+        }
+        let endpoint_knots = if curve_end {
+            &curve.knots[curve.control_points.len()..]
+        } else {
+            &curve.knots[..=curve.degree]
+        };
+        if !endpoint_knots.iter().all(|k| *k == parameter) {
+            continue;
+        }
+        let uv = &curve.control_points[if curve_end {
+            curve.control_points.len() - 1
+        } else {
+            0
+        }];
+        let surface = fragment.surface();
+        for end in [false, true] {
+            let u = surface.knots_u[if end {
+                surface.control_points.len()
+            } else {
+                surface.degree_u
+            }];
+            if uv[0] != u {
+                continue;
+            }
+            if out.exact_work == max_exact_work {
+                out.reason = "source-seam-endpoint-limits-work-limit";
                 return Ok(out);
             }
             // Unsupported charts remain unresolved; no substitute sampled normal.
-            let r=match nurbs_core::factored_surface_normals::prepare(surface,end,max_exact_work-out.exact_work) {
-                Ok(r)=>r,
-                Err(_)=>{
+            let r = match nurbs_core::factored_surface_normals::prepare(
+                surface,
+                end,
+                max_exact_work - out.exact_work,
+            ) {
+                Ok(r) => r,
+                Err(_) => {
                     // Errors expose no consumed-work report: reserve the entire
                     // remaining allowance rather than spend it again elsewhere.
-                    out.exact_work=max_exact_work;
-                    out.reason="source-seam-endpoint-limits-unsupported";
+                    out.exact_work = max_exact_work;
+                    out.reason = "source-seam-endpoint-limits-unsupported";
                     return Ok(out);
                 }
             };
-            out.exact_work+=r.work;
-            if r.reason=="factored-normal-work-limit" {
-                out.reason="source-seam-endpoint-limits-work-limit";
+            out.exact_work += r.work;
+            if r.reason == "factored-normal-work-limit" {
+                out.reason = "source-seam-endpoint-limits-work-limit";
                 return Ok(out);
             }
-            if let Some(proof)=r.certificate {
-                out.sides.push(EndpointLimits {side,boundary_end:end,limits:proof.boundary_limits(max_sine_squared)?});
+            if let Some(proof) = r.certificate {
+                out.sides.push(EndpointLimits {
+                    side,
+                    boundary_end: end,
+                    limits: proof.boundary_limits(max_sine_squared)?,
+                });
             }
         }
     }
-    if out.sides.iter().any(|s|s.limits.distinct_tangent_limits) {
-        out.reason="source-seam-endpoint-distinct-tangent-limits";
+    if out.sides.iter().any(|s| s.limits.distinct_tangent_limits) {
+        out.reason = "source-seam-endpoint-distinct-tangent-limits";
     }
     Ok(out)
 }
 /// Exact common-parameter descriptions from private source composition.
-pub trait SynchronizedCarrier:Carrier {
-    fn synchronized_curve(&self,side:usize)->Option<(&nurbs_core::curve::Curve,bool,[f64;2])>;
+pub trait SynchronizedCarrier: Carrier {
+    fn synchronized_curve(
+        &self,
+        side: usize,
+    ) -> Option<(&nurbs_core::curve::Curve, bool, [f64; 2])>;
 }
 impl SynchronizedCarrier for SharedEdge {
-    fn synchronized_curve(&self,side:usize)->Option<(&nurbs_core::curve::Curve,bool,[f64;2])> {
-        if self.ranges().is_some() {return None;}
-        let f=&self.uses()[side];Some((f.curve(),self.reversed()[side]^f.reversed(),[1.,1.]))
+    fn synchronized_curve(
+        &self,
+        side: usize,
+    ) -> Option<(&nurbs_core::curve::Curve, bool, [f64; 2])> {
+        if self.ranges().is_some() {
+            return None;
+        }
+        let f = &self.uses()[side];
+        Some((f.curve(), self.reversed()[side] ^ f.reversed(), [1., 1.]))
     }
 }
 impl SynchronizedCarrier for crate::source_projective_edge::Edge {
-    fn synchronized_curve(&self,side:usize)->Option<(&nurbs_core::curve::Curve,bool,[f64;2])> {
-        let u=&self.uses()[side];let r=u.range();let weights=u.weights();
-        let endpoint=|q:[f64;2]|q[0]==0. || q[0]==q[1];
-        if !r.into_iter().all(endpoint) {return None;}
-        Some((u.fragment().curve(),u.reversed()^u.fragment().reversed(),weights))
+    fn synchronized_curve(
+        &self,
+        side: usize,
+    ) -> Option<(&nurbs_core::curve::Curve, bool, [f64; 2])> {
+        let u = &self.uses()[side];
+        let r = u.range();
+        let weights = u.weights();
+        let endpoint = |q: [f64; 2]| q[0] == 0. || q[0] == q[1];
+        if !r.into_iter().all(endpoint) {
+            return None;
+        }
+        Some((
+            u.fragment().curve(),
+            u.reversed() ^ u.fragment().reversed(),
+            weights,
+        ))
     }
 }
-pub struct SynchronizedReport<E=SharedEdge> {
-    pub report:Report<E>,
-    pub polynomial_work:usize,
-    pub synchronized_reason:&'static str,
+pub struct SynchronizedReport<E = SharedEdge> {
+    pub report: Report<E>,
+    pub polynomial_work: usize,
+    pub synchronized_reason: &'static str,
 }
 /// Fresh shared-parameter polynomial angle bound, followed by the existing
 /// conservative interval path when the supported representation is insufficient.
 /// Polynomial work has a separate explicit budget; original roots are retained.
-pub fn qualify_with_synchronized_boundaries<E:SynchronizedCarrier>(edge:&E,limits:Limits,max_work:usize)->Result<SynchronizedReport<E>> {
+pub fn qualify_with_synchronized_boundaries<E: SynchronizedCarrier>(
+    edge: &E,
+    limits: Limits,
+    max_work: usize,
+) -> Result<SynchronizedReport<E>> {
     validate_limits(&limits)?;
-    if !(1..=1000000).contains(&max_work) {return Err(Error::new("BREP_SOURCE_SEAM_TANGENCY","Bound synchronized polynomial work"));}
-    let mut work=0;let mut reason="synchronized-source-map-unsupported";
-    if let (Some((a,ar,aw)),Some((b,br,bw)))=(edge.synchronized_curve(0),edge.synchronized_curve(1)) {
-        if limits.curve_spans>=2 && limits.normal_spans>=2 {
-            let proof=nurbs_core::synchronized_boundary_normals::inspect_projective([edge.fragment(0).surface(),edge.fragment(1).surface()],[a,b],[ar,br],[aw,bw],limits.max_sine_squared,max_work)?;
-            work=proof.work;reason=proof.reason;
-            if let Some(aligned)=proof.aligned {
-                let bounds=proof.sine_squared_bounds.unwrap();
-                let report=Report{seam:aligned.then(||Seam{edge:edge.clone(),max_sine_squared:limits.max_sine_squared,bound:bounds}),
-                    cells:1,curve_spans:2,normal_spans:2,accepted_cells:usize::from(aligned),uncertain_canonical:None,
-                    reason:if aligned {"source-seam-synchronized-tangent-planes-qualified"}else{"source-seam-angular-envelope-oblique"}};
-                return Ok(SynchronizedReport{report,polynomial_work:work,synchronized_reason:reason});
+    if !(1..=1000000).contains(&max_work) {
+        return Err(Error::new(
+            "BREP_SOURCE_SEAM_TANGENCY",
+            "Bound synchronized polynomial work",
+        ));
+    }
+    let mut work = 0;
+    let mut reason = "synchronized-source-map-unsupported";
+    if let (Some((a, ar, aw)), Some((b, br, bw))) =
+        (edge.synchronized_curve(0), edge.synchronized_curve(1))
+    {
+        if limits.curve_spans >= 2 && limits.normal_spans >= 2 {
+            let proof = nurbs_core::synchronized_boundary_normals::inspect_projective(
+                [edge.fragment(0).surface(), edge.fragment(1).surface()],
+                [a, b],
+                [ar, br],
+                [aw, bw],
+                limits.max_sine_squared,
+                max_work,
+            )?;
+            work = proof.work;
+            reason = proof.reason;
+            if let Some(aligned) = proof.aligned {
+                let bounds = proof.sine_squared_bounds.unwrap();
+                let report = Report {
+                    seam: aligned.then(|| Seam {
+                        edge: edge.clone(),
+                        max_sine_squared: limits.max_sine_squared,
+                        bound: bounds,
+                    }),
+                    cells: 1,
+                    curve_spans: 2,
+                    normal_spans: 2,
+                    accepted_cells: usize::from(aligned),
+                    uncertain_canonical: None,
+                    reason: if aligned {
+                        "source-seam-synchronized-tangent-planes-qualified"
+                    } else {
+                        "source-seam-angular-envelope-oblique"
+                    },
+                };
+                return Ok(SynchronizedReport {
+                    report,
+                    polynomial_work: work,
+                    synchronized_reason: reason,
+                });
             }
         }
     }
-    Ok(SynchronizedReport{report:qualify(edge,limits)?,polynomial_work:work,synchronized_reason:reason})
+    Ok(SynchronizedReport {
+        report: qualify(edge, limits)?,
+        polynomial_work: work,
+        synchronized_reason: reason,
+    })
 }
-fn validate_limits(limits:&Limits)->Result<()> {
-    if !limits.max_sine_squared.is_finite() || !(0. ..1.).contains(&limits.max_sine_squared)
-        || !(1..=100000).contains(&limits.cells) || !(1..=100000).contains(&limits.curve_spans)
-        || !(1..=100000).contains(&limits.normal_spans) {
-        return Err(Error::new("BREP_SOURCE_SEAM_TANGENCY","Choose finite angular tolerance and bounded seam work"));
-    }Ok(())
+fn validate_limits(limits: &Limits) -> Result<()> {
+    if !limits.max_sine_squared.is_finite()
+        || !(0. ..1.).contains(&limits.max_sine_squared)
+        || !(1..=100000).contains(&limits.cells)
+        || !(1..=100000).contains(&limits.curve_spans)
+        || !(1..=100000).contains(&limits.normal_spans)
+    {
+        return Err(Error::new(
+            "BREP_SOURCE_SEAM_TANGENCY",
+            "Choose finite angular tolerance and bounded seam work",
+        ));
+    }
+    Ok(())
 }
 /// Every accepted interval bounds all corresponding normal pairs, including
 /// endpoint root enclosures and both incident original knot sides. Antiparallel
@@ -359,70 +512,189 @@ mod tests {
     use nurbs_core::{curve::Curve, surface::Surface};
     #[test]
     fn projective_rational_shared_boundary_tangency_survives_original_definition_replay() {
-        let make=|zs:[f64;2],factors:[f64;3]|Surface {
-            degree_u:1,degree_v:2,knots_u:vec![0.,0.,1.,1.],knots_v:vec![0.,0.,0.,1.,1.,1.],
-            control_points:zs.into_iter().map(|z|vec![vec![1.,0.,z],vec![1.,1.,z],vec![0.,1.,z]]).collect(),
-            weights:vec![factors.to_vec();2],periodic_u:false,periodic_v:false,
+        let make = |zs: [f64; 2], factors: [f64; 3]| Surface {
+            degree_u: 1,
+            degree_v: 2,
+            knots_u: vec![0., 0., 1., 1.],
+            knots_v: vec![0., 0., 0., 1., 1., 1.],
+            control_points: zs
+                .into_iter()
+                .map(|z| vec![vec![1., 0., z], vec![1., 1., z], vec![0., 1., z]])
+                .collect(),
+            weights: vec![factors.to_vec(); 2],
+            periodic_u: false,
+            periodic_v: false,
         };
         // Dyadic weights keep the authored projective composition exact.
         // A general rational arc is sufficient; no conic recognition is used.
-        let a=make([0.,1.],[1.,0.5,1.]);
-        let b=make([1.,2.],[1.,1.,4.]);
-        let pa=Curve::from_polyline(vec![vec![1.,0.],vec![1.,1.]]).unwrap();
-        let pb=Curve::from_polyline(vec![vec![0.,0.],vec![0.,1.]]).unwrap();
-        let world=Curve {degree:2,knots:vec![0.,0.,0.,1.,1.,1.],
-            control_points:a.control_points[1].clone(),weights:a.weights[1].clone(),periodic:false};
-        let fa=Fragment::new(&a,&pa,Endpoint::Parameter(0.),Endpoint::Parameter(1.)).unwrap();
-        let fb=Fragment::new(&b,&pb,Endpoint::Parameter(1.),Endpoint::Parameter(0.)).unwrap();
-        let ranges=[[[0.,1.],[1.,1.]];2];
-        let r=crate::source_projective_edge::qualify(EdgeSource{world:&world,fragments:[&fa,&fb],ranges,
-            weights:[[1.,1.],[1.,2.]],planes:[None;2]},
-            [[None;2];2],EdgeWork{max_work:100000000,max_driver:10000}).unwrap();
-        let edge=r.edge.expect(r.reason);
-        let definition=edge.definition();
-        let encoded=value_codec::encode_binary(&definition).unwrap();
-        let restored=crate::source_projective_edge::restore(value_codec::decode_binary(&encoded).unwrap(),10000,100000000,10000).unwrap();
-        let restored=restored.edge.expect(restored.reason);
-        assert_eq!(restored.definition(),definition);
-        for source in [&edge,&restored] {
-            let proof=qualify_with_synchronized_boundaries(source,
-                Limits{max_sine_squared:1e-10,cells:1,curve_spans:2,normal_spans:2},100000).unwrap();
-            assert_eq!(proof.report.reason,"source-seam-synchronized-tangent-planes-qualified");
-            assert!(proof.polynomial_work>0 && proof.polynomial_work<=100000);
-            let seam=proof.report.seam.unwrap();
-            assert_eq!(seam.edge().definition(),definition);
-            assert!(seam.sine_squared_bounds()[1]<=1e-10);
+        let a = make([0., 1.], [1., 0.5, 1.]);
+        let b = make([1., 2.], [1., 1., 4.]);
+        let pa = Curve::from_polyline(vec![vec![1., 0.], vec![1., 1.]]).unwrap();
+        let pb = Curve::from_polyline(vec![vec![0., 0.], vec![0., 1.]]).unwrap();
+        let world = Curve {
+            degree: 2,
+            knots: vec![0., 0., 0., 1., 1., 1.],
+            control_points: a.control_points[1].clone(),
+            weights: a.weights[1].clone(),
+            periodic: false,
+        };
+        let fa = Fragment::new(&a, &pa, Endpoint::Parameter(0.), Endpoint::Parameter(1.)).unwrap();
+        let fb = Fragment::new(&b, &pb, Endpoint::Parameter(1.), Endpoint::Parameter(0.)).unwrap();
+        let ranges = [[[0., 1.], [1., 1.]]; 2];
+        let r = crate::source_projective_edge::qualify(
+            EdgeSource {
+                world: &world,
+                fragments: [&fa, &fb],
+                ranges,
+                weights: [[1., 1.], [1., 2.]],
+                planes: [None; 2],
+            },
+            [[None; 2]; 2],
+            EdgeWork {
+                max_work: 100000000,
+                max_driver: 10000,
+            },
+        )
+        .unwrap();
+        let edge = r.edge.expect(r.reason);
+        let definition = edge.definition();
+        let encoded = value_codec::encode_binary(&definition).unwrap();
+        let restored = crate::source_projective_edge::restore(
+            value_codec::decode_binary(&encoded).unwrap(),
+            10000,
+            100000000,
+            10000,
+        )
+        .unwrap();
+        let restored = restored.edge.expect(restored.reason);
+        assert_eq!(restored.definition(), definition);
+        for source in [&edge, &restored] {
+            let proof = qualify_with_synchronized_boundaries(
+                source,
+                Limits {
+                    max_sine_squared: 1e-10,
+                    cells: 1,
+                    curve_spans: 2,
+                    normal_spans: 2,
+                },
+                100000,
+            )
+            .unwrap();
+            assert_eq!(
+                proof.report.reason,
+                "source-seam-synchronized-tangent-planes-qualified"
+            );
+            assert!(proof.polynomial_work > 0 && proof.polynomial_work <= 100000);
+            let seam = proof.report.seam.unwrap();
+            assert_eq!(seam.edge().definition(), definition);
+            assert!(seam.sine_squared_bounds()[1] <= 1e-10);
         }
-        let cutter_a=Curve::from_polyline(vec![vec![-1.,0.5],vec![2.,0.5]]).unwrap();
-        let cutter_b=Curve::from_polyline(vec![vec![-1.,0.],vec![2.,1.]]).unwrap();
-        let root_a=crate::source_contact_point::qualify(&a,&pa,&cutter_a,[[0.4,0.6],[0.6,0.75]],10000).unwrap();
-        let root_a=root_a.point.expect(root_a.reason);
-        let root_b=crate::source_contact_point::qualify(&b,&pb,&cutter_b,[[0.3,0.4],[0.3,0.4]],10000).unwrap();
-        let root_b=root_b.point.expect(root_b.reason);
-        let trimmed_a=Fragment::new(&a,&pa,Endpoint::Parameter(0.),Endpoint::Crossing{point:root_a,role:Role::Boundary}).unwrap();
-        let trimmed_b=Fragment::new(&b,&pb,Endpoint::Crossing{point:root_b,role:Role::Boundary},Endpoint::Parameter(0.)).unwrap();
+        let cutter_a = Curve::from_polyline(vec![vec![-1., 0.5], vec![2., 0.5]]).unwrap();
+        let cutter_b = Curve::from_polyline(vec![vec![-1., 0.], vec![2., 1.]]).unwrap();
+        let root_a = crate::source_contact_point::qualify(
+            &a,
+            &pa,
+            &cutter_a,
+            [[0.4, 0.6], [0.6, 0.75]],
+            10000,
+        )
+        .unwrap();
+        let root_a = root_a.point.expect(root_a.reason);
+        let root_b = crate::source_contact_point::qualify(
+            &b,
+            &pb,
+            &cutter_b,
+            [[0.3, 0.4], [0.3, 0.4]],
+            10000,
+        )
+        .unwrap();
+        let root_b = root_b.point.expect(root_b.reason);
+        let trimmed_a = Fragment::new(
+            &a,
+            &pa,
+            Endpoint::Parameter(0.),
+            Endpoint::Crossing {
+                point: root_a,
+                role: Role::Boundary,
+            },
+        )
+        .unwrap();
+        let trimmed_b = Fragment::new(
+            &b,
+            &pb,
+            Endpoint::Crossing {
+                point: root_b,
+                role: Role::Boundary,
+            },
+            Endpoint::Parameter(0.),
+        )
+        .unwrap();
         // q=1/2 lies on x=y. The second original parameter is 1/3,
         // so a rounded binary64 candidate must not identify the root.
-        let root_plane=[[0.,0.,0.],[1.,1.,0.],[0.,0.,1.]];
-        let trimmed=crate::source_projective_edge::qualify(EdgeSource{world:&world,fragments:[&trimmed_a,&trimmed_b],ranges,
-            weights:[[1.,1.],[1.,2.]],planes:[None,Some(root_plane)]},
-            [[None;2];2],EdgeWork{max_work:100000000,max_driver:10000}).unwrap();
-        let trimmed=trimmed.edge.expect(trimmed.reason);
-        let trimmed_definition=trimmed.definition();
-        let restored=crate::source_projective_edge::restore(trimmed_definition.clone(),10000,100000000,10000).unwrap();
-        let restored=restored.edge.expect(restored.reason);
-        assert_eq!(restored.definition(),trimmed_definition);
-        for source in [&trimmed,&restored] {
-            let g2=qualify_curvature(source, CurvatureLimits {normal_distance:0.01,curvature_distance:0.05,
-                cells:10000,curve_spans:40000,shape_cells:40000}).unwrap();
-            assert_eq!(g2.seam.expect(g2.reason).edge().definition(),trimmed_definition);
-            let proof=qualify_with_synchronized_boundaries(source,
-                Limits{max_sine_squared:1e-10,cells:1,curve_spans:2,normal_spans:2},100000).unwrap();
+        let root_plane = [[0., 0., 0.], [1., 1., 0.], [0., 0., 1.]];
+        let trimmed = crate::source_projective_edge::qualify(
+            EdgeSource {
+                world: &world,
+                fragments: [&trimmed_a, &trimmed_b],
+                ranges,
+                weights: [[1., 1.], [1., 2.]],
+                planes: [None, Some(root_plane)],
+            },
+            [[None; 2]; 2],
+            EdgeWork {
+                max_work: 100000000,
+                max_driver: 10000,
+            },
+        )
+        .unwrap();
+        let trimmed = trimmed.edge.expect(trimmed.reason);
+        let trimmed_definition = trimmed.definition();
+        let restored = crate::source_projective_edge::restore(
+            trimmed_definition.clone(),
+            10000,
+            100000000,
+            10000,
+        )
+        .unwrap();
+        let restored = restored.edge.expect(restored.reason);
+        assert_eq!(restored.definition(), trimmed_definition);
+        for source in [&trimmed, &restored] {
+            let g2 = qualify_curvature(
+                source,
+                CurvatureLimits {
+                    normal_distance: 0.01,
+                    curvature_distance: 0.05,
+                    cells: 10000,
+                    curve_spans: 40000,
+                    shape_cells: 40000,
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                g2.seam.expect(g2.reason).edge().definition(),
+                trimmed_definition
+            );
+            let proof = qualify_with_synchronized_boundaries(
+                source,
+                Limits {
+                    max_sine_squared: 1e-10,
+                    cells: 1,
+                    curve_spans: 2,
+                    normal_spans: 2,
+                },
+                100000,
+            )
+            .unwrap();
             assert!(proof.report.seam.is_some());
         }
-        let mut wrong=definition;
-        wrong["uses"][1]["weights"]=value_codec::json!([1.,1.]);
-        assert!(crate::source_projective_edge::restore(wrong,10000,100000000,10000).unwrap().edge.is_none());
+        let mut wrong = definition;
+        wrong["uses"][1]["weights"] = value_codec::json!([1., 1.]);
+        assert!(
+            crate::source_projective_edge::restore(wrong, 10000, 100000000, 10000)
+                .unwrap()
+                .edge
+                .is_none()
+        );
     }
 
     pub(super) fn limits() -> Limits {
@@ -435,41 +707,84 @@ mod tests {
     }
     #[test]
     fn owned_endpoint_limits_preserve_sharp_tip_and_exact_work_budget() {
-        let s=Surface {
-            degree_u:2, degree_v:2,
-            knots_u:vec![0.,0.,0.,1.,1.,1.],knots_v:vec![0.,0.,0.,1.,1.,1.],
-            control_points:vec![vec![vec![0.,0.,0.];3],vec![vec![0.5,0.,0.];3],
-                vec![vec![1.,0.,0.],vec![1.,0.5,0.],vec![1.,1.,1.]]],
-            weights:vec![vec![1.;3];3],periodic_u:false,periodic_v:false,
+        let s = Surface {
+            degree_u: 2,
+            degree_v: 2,
+            knots_u: vec![0., 0., 0., 1., 1., 1.],
+            knots_v: vec![0., 0., 0., 1., 1., 1.],
+            control_points: vec![
+                vec![vec![0., 0., 0.]; 3],
+                vec![vec![0.5, 0., 0.]; 3],
+                vec![vec![1., 0., 0.], vec![1., 0.5, 0.], vec![1., 1., 1.]],
+            ],
+            weights: vec![vec![1.; 3]; 3],
+            periodic_u: false,
+            periodic_v: false,
         };
-        let pc=Curve::from_polyline(vec![vec![0.,0.],vec![1.,0.]]).unwrap();
-        let world=Curve::from_polyline(vec![vec![0.,0.,0.],vec![1.,0.,0.]]).unwrap();
-        let a=Fragment::new(&s,&pc,Endpoint::Parameter(0.),Endpoint::Parameter(1.)).unwrap();
-        let b=Fragment::new(&s,&pc,Endpoint::Parameter(1.),Endpoint::Parameter(0.)).unwrap();
-        let edge=crate::source_shared_edge::qualify(&world,[&a,&b],[false,false],100000000).unwrap().edge.unwrap();
-        let r=inspect_endpoint_limits(&edge,0.,1e-6,100000000).unwrap();
-        assert_eq!(r.reason,"source-seam-endpoint-distinct-tangent-limits");
-        assert_eq!(r.sides.len(),2);
-        assert!(r.exact_work<=100000000);
-        assert!(r.sides.iter().all(|s|s.limits.collapsed_point==Some([0.;3]) && s.limits.distinct_tangent_limits));
-        let stopped=inspect_endpoint_limits(&edge,0.,1e-6,1).unwrap();
-        assert!(stopped.sides.is_empty());assert!(stopped.exact_work<=1);
-        assert_eq!(stopped.reason,"source-seam-endpoint-limits-work-limit");
-        assert!(qualify(&edge,limits()).unwrap().seam.is_none());
-        let opposite=inspect_endpoint_limits(&edge,1.,1e-6,100000000).unwrap();
-        assert!(opposite.sides.iter().all(|s|!s.limits.distinct_tangent_limits));
-        assert!(inspect_endpoint_limits(&edge,0.5,1e-6,100).is_err());
-        assert!(inspect_endpoint_limits(&edge,0.,1e-6,0).is_err());
-        let mut reverse_world=world.clone();reverse_world.control_points.reverse();
-        let reverse=crate::source_shared_edge::qualify(&reverse_world,[&a,&b],[true,true],100000000).unwrap().edge.unwrap();
-        assert_eq!(inspect_endpoint_limits(&reverse,1.,1e-6,100000000).unwrap().reason,
-            "source-seam-endpoint-distinct-tangent-limits");
-        let carrier=Curve::from_polyline(vec![vec![-1.,0.,0.],vec![2.,0.,0.]]).unwrap();
-        let mapped=crate::source_mapped_edge::qualify(&carrier,[&a,&b],
-            [[[1.,3.],[2.,3.]],[[1.,3.],[2.,3.]]],[None;2],100000000,0).unwrap().edge.unwrap();
-        let rejected=inspect_endpoint_limits(&mapped,0.,1e-6,100000000).unwrap();
-        assert_eq!(rejected.reason,"source-seam-endpoint-limits-identity-required");
-        assert!(rejected.sides.is_empty());assert_eq!(rejected.exact_work,0);
+        let pc = Curve::from_polyline(vec![vec![0., 0.], vec![1., 0.]]).unwrap();
+        let world = Curve::from_polyline(vec![vec![0., 0., 0.], vec![1., 0., 0.]]).unwrap();
+        let a = Fragment::new(&s, &pc, Endpoint::Parameter(0.), Endpoint::Parameter(1.)).unwrap();
+        let b = Fragment::new(&s, &pc, Endpoint::Parameter(1.), Endpoint::Parameter(0.)).unwrap();
+        let edge = crate::source_shared_edge::qualify(&world, [&a, &b], [false, false], 100000000)
+            .unwrap()
+            .edge
+            .unwrap();
+        let r = inspect_endpoint_limits(&edge, 0., 1e-6, 100000000).unwrap();
+        assert_eq!(r.reason, "source-seam-endpoint-distinct-tangent-limits");
+        assert_eq!(r.sides.len(), 2);
+        assert!(r.exact_work <= 100000000);
+        assert!(
+            r.sides
+                .iter()
+                .all(|s| s.limits.collapsed_point == Some([0.; 3])
+                    && s.limits.distinct_tangent_limits)
+        );
+        let stopped = inspect_endpoint_limits(&edge, 0., 1e-6, 1).unwrap();
+        assert!(stopped.sides.is_empty());
+        assert!(stopped.exact_work <= 1);
+        assert_eq!(stopped.reason, "source-seam-endpoint-limits-work-limit");
+        assert!(qualify(&edge, limits()).unwrap().seam.is_none());
+        let opposite = inspect_endpoint_limits(&edge, 1., 1e-6, 100000000).unwrap();
+        assert!(
+            opposite
+                .sides
+                .iter()
+                .all(|s| !s.limits.distinct_tangent_limits)
+        );
+        assert!(inspect_endpoint_limits(&edge, 0.5, 1e-6, 100).is_err());
+        assert!(inspect_endpoint_limits(&edge, 0., 1e-6, 0).is_err());
+        let mut reverse_world = world.clone();
+        reverse_world.control_points.reverse();
+        let reverse =
+            crate::source_shared_edge::qualify(&reverse_world, [&a, &b], [true, true], 100000000)
+                .unwrap()
+                .edge
+                .unwrap();
+        assert_eq!(
+            inspect_endpoint_limits(&reverse, 1., 1e-6, 100000000)
+                .unwrap()
+                .reason,
+            "source-seam-endpoint-distinct-tangent-limits"
+        );
+        let carrier = Curve::from_polyline(vec![vec![-1., 0., 0.], vec![2., 0., 0.]]).unwrap();
+        let mapped = crate::source_mapped_edge::qualify(
+            &carrier,
+            [&a, &b],
+            [[[1., 3.], [2., 3.]], [[1., 3.], [2., 3.]]],
+            [None; 2],
+            100000000,
+            0,
+        )
+        .unwrap()
+        .edge
+        .unwrap();
+        let rejected = inspect_endpoint_limits(&mapped, 0., 1e-6, 100000000).unwrap();
+        assert_eq!(
+            rejected.reason,
+            "source-seam-endpoint-limits-identity-required"
+        );
+        assert!(rejected.sides.is_empty());
+        assert_eq!(rejected.exact_work, 0);
     }
     fn patch(crease: bool) -> Surface {
         Surface {
@@ -564,34 +879,59 @@ mod tests {
         // tangent planes coincide, but the tangent plane tilts inside it.
         for amplitude in [0.1, 1., 10.] {
             let a = Surface {
-                degree_u: 2, degree_v: 1,
+                degree_u: 2,
+                degree_v: 1,
                 knots_u: vec![0., 0., 0., 1., 1., 1.],
                 knots_v: vec![0., 0., 1., 1.],
-                control_points: (0..3).map(|i| (0..2).map(|j|
-                    vec![i as f64 * 0.5, j as f64, 0.]).collect()).collect(),
+                control_points: (0..3)
+                    .map(|i| (0..2).map(|j| vec![i as f64 * 0.5, j as f64, 0.]).collect())
+                    .collect(),
                 weights: vec![vec![1.; 2]; 3],
-                periodic_u: false, periodic_v: false,
+                periodic_u: false,
+                periodic_v: false,
             };
             let mut b = a.clone();
             b.control_points[1][1][2] = amplitude;
             let pc = Curve::from_polyline(vec![vec![0., 0.], vec![1., 0.]]).unwrap();
             let carrier = Curve::from_polyline(vec![vec![0., 0., 0.], vec![1., 0., 0.]]).unwrap();
-            let fa = Fragment::new(&a, &pc, Endpoint::Parameter(0.), Endpoint::Parameter(1.)).unwrap();
-            let fb = Fragment::new(&b, &pc, Endpoint::Parameter(1.), Endpoint::Parameter(0.)).unwrap();
-            let edge = crate::source_shared_edge::qualify(&carrier, [&fa, &fb], [false, false], 100_000_000)
-                .unwrap().edge.unwrap();
+            let fa =
+                Fragment::new(&a, &pc, Endpoint::Parameter(0.), Endpoint::Parameter(1.)).unwrap();
+            let fb =
+                Fragment::new(&b, &pc, Endpoint::Parameter(1.), Endpoint::Parameter(0.)).unwrap();
+            let edge = crate::source_shared_edge::qualify(
+                &carrier,
+                [&fa, &fb],
+                [false, false],
+                100_000_000,
+            )
+            .unwrap()
+            .edge
+            .unwrap();
             for endpoint in [0., 1.] {
                 let point = [[endpoint, endpoint], [0., 0.]];
                 let aligned = nurbs_core::normal_alignment::inspect_pair(
-                    [&a, &b], [point, point], 1e-3, 1000).unwrap();
+                    [&a, &b],
+                    [point, point],
+                    1e-3,
+                    1000,
+                )
+                .unwrap();
                 assert_eq!(aligned.aligned, Some(true));
             }
             let midpoint = [[0.5, 0.5], [0., 0.]];
             let tilted = nurbs_core::normal_alignment::inspect_pair(
-                [&a, &b], [midpoint, midpoint], 1e-3, 1000).unwrap();
+                [&a, &b],
+                [midpoint, midpoint],
+                1e-3,
+                1000,
+            )
+            .unwrap();
             assert_eq!(tilted.aligned, Some(false));
             let report = qualify(&edge, limits()).unwrap();
-            assert!(report.seam.is_none(), "Interior crease admitted: {amplitude}");
+            assert!(
+                report.seam.is_none(),
+                "Interior crease admitted: {amplitude}"
+            );
             assert!(report.uncertain_canonical.is_some());
         }
     }
@@ -641,8 +981,17 @@ mod tests {
                 .edge
                 .unwrap();
         let before = [a.definition(), b.definition()];
-        let g2 = qualify_curvature(&edge, CurvatureLimits {normal_distance:1e-7,curvature_distance:1e-6,
-            cells:1000,curve_spans:4000,shape_cells:4000}).unwrap();
+        let g2 = qualify_curvature(
+            &edge,
+            CurvatureLimits {
+                normal_distance: 1e-7,
+                curvature_distance: 1e-6,
+                cells: 1000,
+                curve_spans: 4000,
+                shape_cells: 4000,
+            },
+        )
+        .unwrap();
         let g2 = g2.seam.expect(g2.reason);
         assert_eq!(g2.edge().uses()[0].definition(), before[0]);
         assert_eq!(g2.edge().uses()[1].definition(), before[1]);
@@ -693,9 +1042,21 @@ mod tests {
         .edge
         .unwrap();
         for source in [&full, &partial] {
-            let g2=qualify_curvature(source, CurvatureLimits {normal_distance:1e-7,curvature_distance:1e-6,
-                cells:1000,curve_spans:4000,shape_cells:4000}).unwrap();
-            assert_eq!(g2.seam.expect(g2.reason).edge().definition(),source.definition());
+            let g2 = qualify_curvature(
+                source,
+                CurvatureLimits {
+                    normal_distance: 1e-7,
+                    curvature_distance: 1e-6,
+                    cells: 1000,
+                    curve_spans: 4000,
+                    shape_cells: 4000,
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                g2.seam.expect(g2.reason).edge().definition(),
+                source.definition()
+            );
         }
         let report = qualify(&partial, limits()).unwrap();
         assert!(report.seam.is_some(), "{}", report.reason);
@@ -725,11 +1086,24 @@ mod tests {
                 .unwrap()
                 .edge
                 .unwrap();
-        let curvature = qualify_curvature(&edge, CurvatureLimits {
-            normal_distance:1e-7,curvature_distance:1e-6,cells:32,curve_spans:128,shape_cells:128,
-        }).unwrap();
-        assert!(curvature.seam.is_none(), "A singular closed endpoint cannot inherit regular G2");
-        assert!(curvature.cells<=32 && curvature.curve_spans<=128 && curvature.shape_cells<=128);
+        let curvature = qualify_curvature(
+            &edge,
+            CurvatureLimits {
+                normal_distance: 1e-7,
+                curvature_distance: 1e-6,
+                cells: 32,
+                curve_spans: 128,
+                shape_cells: 128,
+            },
+        )
+        .unwrap();
+        assert!(
+            curvature.seam.is_none(),
+            "A singular closed endpoint cannot inherit regular G2"
+        );
+        assert!(
+            curvature.cells <= 32 && curvature.curve_spans <= 128 && curvature.shape_cells <= 128
+        );
         let mut budget = limits();
         budget.cells = 32;
         let report = qualify(&edge, budget).unwrap();
@@ -742,13 +1116,20 @@ mod tests {
 }
 
 mod pole_c1;
-pub use pole_c1::{C1PoleNeighborhood,C1PoleAtlas,C1PoleReport,C1PoleLimits,qualify_c1_pole_neighborhoods};
+pub use pole_c1::{
+    C1PoleAtlas, C1PoleLimits, C1PoleNeighborhood, C1PoleReport, qualify_c1_pole_neighborhoods,
+};
 
 mod exact_collection;
-pub use exact_collection::{ExactCurvatureCollection, ExactCollectionLimits, ExactCollectionReport, qualify_exact_curvature_collection};
+pub use exact_collection::{
+    ExactCollectionLimits, ExactCollectionReport, ExactCurvatureCollection,
+    qualify_exact_curvature_collection,
+};
 
 mod exact_tangency;
-pub use exact_tangency::{ExactTangencySeam,ExactTangencyReport,qualify_tangency_exact};
+pub use exact_tangency::{ExactTangencyReport, ExactTangencySeam, qualify_tangency_exact};
 
 mod exact_smooth;
-pub use exact_smooth::{ExactSmoothCollection,ExactSmoothLimits,ExactSmoothReport,qualify_exact_smooth_collection};
+pub use exact_smooth::{
+    ExactSmoothCollection, ExactSmoothLimits, ExactSmoothReport, qualify_exact_smooth_collection,
+};

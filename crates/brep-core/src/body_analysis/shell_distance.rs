@@ -436,7 +436,7 @@ mod tests {
                     max_domain_cells: 1000000,
                 },
             )
-                .unwrap();
+            .unwrap();
             assert!(
                 r.converged,
                 "{expected}: {} [{}, {:?}]",
@@ -479,7 +479,7 @@ mod tests {
                         max_domain_cells: 100,
                     },
                 )
-                    .is_err()
+                .is_err()
             );
         }
         let exhausted = distance_between_face_sets(
@@ -512,19 +512,19 @@ mod tests {
         .unwrap();
         assert!(!no_witness.converged && no_witness.witness.is_none());
         assert!(no_witness.lower_bound_mm <= 13.75);
-        let same =
-            distance_between_face_sets(
-                &model,
-                &[5],
-                &model,
-                &[5],
-                DistanceLimits {
-                    tolerance_mm: 1e-5,
-                    tolerance_uv: 1e-8,
-                    max_cells: 10,
-                    max_domain_cells: 10000,
-                },
-            ).unwrap();
+        let same = distance_between_face_sets(
+            &model,
+            &[5],
+            &model,
+            &[5],
+            DistanceLimits {
+                tolerance_mm: 1e-5,
+                tolerance_uv: 1e-8,
+                max_cells: 10,
+                max_domain_cells: 10000,
+            },
+        )
+        .unwrap();
         assert!(same.converged && same.lower_bound_mm == 0. && same.upper_bound_mm.unwrap() < 1e-5);
         assert_eq!(same.faces, Some([5, 5]));
     }
@@ -570,7 +570,7 @@ mod tests {
                     max_domain_cells: 1000000,
                 },
             )
-                .unwrap();
+            .unwrap();
             assert!(
                 r.converged,
                 "{} {} {:?}",
@@ -579,19 +579,19 @@ mod tests {
             assert!(r.lower_bound_mm <= 15. && r.upper_bound_mm.unwrap() >= 15.);
             assert!(r.upper_bound_mm.unwrap() - r.lower_bound_mm <= 1e-5);
             assert_eq!(r.pairs, 36);
-            let coarse =
-                distance_between_face_sets(
-                    model,
-                    &aa,
-                    model,
-                    &bb,
-                    DistanceLimits {
-                        tolerance_mm: 1e-5,
-                        tolerance_uv: 1e-7,
-                        max_cells: 1,
-                        max_domain_cells: 1,
-                    },
-                ).unwrap();
+            let coarse = distance_between_face_sets(
+                model,
+                &aa,
+                model,
+                &bb,
+                DistanceLimits {
+                    tolerance_mm: 1e-5,
+                    tolerance_uv: 1e-7,
+                    max_cells: 1,
+                    max_domain_cells: 1,
+                },
+            )
+            .unwrap();
             assert!(coarse.lower_bound_mm > 14.99 && coarse.lower_bound_mm <= 15.);
         }
         assert_eq!(format!("{placed:?}"), before);

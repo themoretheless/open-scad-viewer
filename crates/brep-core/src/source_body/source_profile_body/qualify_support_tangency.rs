@@ -1,7 +1,7 @@
 //! source profile body operations: qualify_support_tangency.
 use super::*;
 impl<'a, 's, 'p, 'b> TransitionFace<'a, 's, 'p, 'b> {
-/// Rebuild the exact owned full-Hermite recipe; cover all four source
+    /// Rebuild the exact owned full-Hermite recipe; cover all four source
     /// support joins under a shared budget. Partial coverage cannot certify.
     pub fn qualify_support_tangency<'f>(
         &'f self,
@@ -70,7 +70,7 @@ impl<'a, 's, 'p, 'b> TransitionFace<'a, 's, 'p, 'b> {
         out.reason = "profile-transition-support-tangency-qualified";
         Ok(out)
     }
-/// Rebuild the owned whole-face recipe and correlated radius coefficients.
+    /// Rebuild the owned whole-face recipe and correlated radius coefficients.
     /// No caller-provided diagnostic bound can construct the certificate.
     pub fn qualify_radius_coefficients<'f>(
         &'f self,
@@ -80,7 +80,11 @@ impl<'a, 's, 'p, 'b> TransitionFace<'a, 's, 'p, 'b> {
         spans: usize,
         coefficient_work: usize,
     ) -> Result<TransitionCoefficientRadiusReport<'f, 'a, 's, 'p, 'b>> {
-        let RadiusLawRefs { centers, radius, law_domains } = law;
+        let RadiusLawRefs {
+            centers,
+            radius,
+            law_domains,
+        } = law;
         if !tolerance.is_finite() || tolerance <= 0. {
             return Err(Error::new(
                 "BREP_PROFILE_RADIUS",
@@ -135,7 +139,7 @@ impl<'a, 's, 'p, 'b> TransitionFace<'a, 's, 'p, 'b> {
             reason,
         })
     }
-pub fn qualify_radius<'f>(
+    pub fn qualify_radius<'f>(
         &'f self,
         centers: &nurbs_core::curve::Curve,
         radius: &nurbs_core::curve::Curve,
@@ -158,15 +162,19 @@ pub fn qualify_radius<'f>(
             spans,
         )
     }
-pub fn qualify_radius_on_domains<'f>(
-    &'f self,
-    law: RadiusLawRefs<'_>,
-    tolerance: f64,
-    controls: usize,
-    cells: usize,
-    spans: usize,
-) -> Result<TransitionRadiusReport<'f, 'a, 's, 'p, 'b>> {
-    let RadiusLawRefs { centers, radius, law_domains } = law;
+    pub fn qualify_radius_on_domains<'f>(
+        &'f self,
+        law: RadiusLawRefs<'_>,
+        tolerance: f64,
+        controls: usize,
+        cells: usize,
+        spans: usize,
+    ) -> Result<TransitionRadiusReport<'f, 'a, 's, 'p, 'b>> {
+        let RadiusLawRefs {
+            centers,
+            radius,
+            law_domains,
+        } = law;
         let root = self.boundary.rooted[0];
         let profile = root.restricted.proposal.profile(root.face).unwrap();
         let first = profile.section(root.axis, root.parameters[0])?;
@@ -204,7 +212,7 @@ pub fn qualify_radius_on_domains<'f>(
             reason,
         })
     }
-/// Fresh retained-edge admission followed by opposite directed incidence.
+    /// Fresh retained-edge admission followed by opposite directed incidence.
     pub fn qualify_rail_incidence<'f>(
         &'f self,
         work_per_rail: u64,
@@ -267,10 +275,10 @@ pub fn qualify_radius_on_domains<'f>(
         out.reason = "profile-transition-rail-incidence-qualified";
         Ok(out)
     }
-pub fn boundary(&self) -> &TransitionBoundary<'_, '_, '_> {
+    pub fn boundary(&self) -> &TransitionBoundary<'_, '_, '_> {
         self.boundary
     }
-pub fn projection(&self) -> [[f64; 3]; 2] {
+    pub fn projection(&self) -> [[f64; 3]; 2] {
         self.projection
     }
 }

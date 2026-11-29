@@ -187,7 +187,10 @@ fn rational_periodic_lattice(
     }
     let mut work = 0;
     let mut proposal = sections.to_vec();
-    for (stride_idx, stride) in [1., 3., 5., 7., 15., 21., 35., 105.].into_iter().enumerate() {
+    for (stride_idx, stride) in [1., 3., 5., 7., 15., 21., 35., 105.]
+        .into_iter()
+        .enumerate()
+    {
         let step = quantum * stride;
         if stride_idx > 0 {
             for (src_sec, dst_sec) in sections.iter().zip(proposal.iter_mut()) {
@@ -308,8 +311,8 @@ pub struct BoundaryBody {
     sharp: Vec<usize>,
     closed: bool,
     budget: f64,
-    caps_deferred:bool,
-    cap_probe_work:u64,
+    caps_deferred: bool,
+    cap_probe_work: u64,
 }
 /// Conditional reconstruction from private constructor evidence. This report
 /// does not admit material validity or transfer ownership of its certificate.
@@ -437,7 +440,12 @@ impl BoundaryBody {
 
 enum ConstructionAttempt {
     Complete(BoundaryBody),
-    Refine { levels:Vec<progressive_miter::Report>, steps:usize, work:u64, reason:&'static str },
+    Refine {
+        levels: Vec<progressive_miter::Report>,
+        steps: usize,
+        work: u64,
+        reason: &'static str,
+    },
 }
 
 pub fn construct(request: &Request<'_>, limits: &Limits) -> Result<BoundaryBody> {
@@ -652,7 +660,6 @@ pub(crate) fn cap_boundaries_exact(model: &Model, max_work: u64) -> Result<(bool
     }
     Ok((true, work))
 }
-
 
 #[cfg(test)]
 #[path = "sweep_miter_owned/tests/direct_source_regressions_integration.rs"]

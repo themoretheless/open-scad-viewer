@@ -38,7 +38,9 @@ pub fn find_bosses(model: &Model, graph: &Aag, budget: &Budget) -> Result<Vec<Bo
         return Err(boss_error("AAG node count does not match model faces"));
     }
     if !graph.stale_face_attrs(model).is_empty() {
-        return Err(boss_error("AAG face attributes missing or stale; run attach_face_attrs first"));
+        return Err(boss_error(
+            "AAG face attributes missing or stale; run attach_face_attrs first",
+        ));
     }
     let candidates = super::small::find_boss_candidates(model, graph, budget, f64::INFINITY)?;
     let linear_tol = (model.tolerance_mm * 100.).max(1e-7);
@@ -112,9 +114,18 @@ pub fn find_bosses(model: &Model, graph: &Aag, budget: &Budget) -> Result<Vec<Bo
             if edge.class != DihedralClass::Concave || edge.uses.len() != 2 {
                 continue;
             }
-            let inside = edge.uses.iter().filter(|usage| member.contains(&usage.face)).count();
+            let inside = edge
+                .uses
+                .iter()
+                .filter(|usage| member.contains(&usage.face))
+                .count();
             if inside == 1 {
-                base_faces.extend(edge.uses.iter().filter(|usage| !member.contains(&usage.face)).map(|usage| usage.face));
+                base_faces.extend(
+                    edge.uses
+                        .iter()
+                        .filter(|usage| !member.contains(&usage.face))
+                        .map(|usage| usage.face),
+                );
             }
         }
         result.push(BossFeature {
@@ -146,10 +157,16 @@ mod tests {
     }
 
     fn translated(model: &Model, delta: [f64; 3]) -> Model {
-        crate::transform::affine(model, [
-            [1., 0., 0., delta[0]], [0., 1., 0., delta[1]],
-            [0., 0., 1., delta[2]], [0., 0., 0., 1.],
-        ]).unwrap()
+        crate::transform::affine(
+            model,
+            [
+                [1., 0., 0., delta[0]],
+                [0., 1., 0., delta[1]],
+                [0., 0., 1., delta[2]],
+                [0., 0., 0., 1.],
+            ],
+        )
+        .unwrap()
     }
 
     fn cylindrical_boss() -> Model {
@@ -166,9 +183,17 @@ mod tests {
         let boss = &bosses[0];
         assert_eq!(boss.kind, BossKind::Cylindrical);
         assert!((boss.height - 6.).abs() < 1e-5, "{}", boss.height);
-        assert!((boss.top_area - 16. * std::f64::consts::PI).abs() < 1e-4, "{}", boss.top_area);
+        assert!(
+            (boss.top_area - 16. * std::f64::consts::PI).abs() < 1e-4,
+            "{}",
+            boss.top_area
+        );
         assert!(!boss.base_faces.is_empty());
-        assert!(find_pockets(&model, &graph(&model), &budget()).unwrap().is_empty());
+        assert!(
+            find_pockets(&model, &graph(&model), &budget())
+                .unwrap()
+                .is_empty()
+        );
 
         let plate = crate::cuboid([0.; 3], [30., 30., 2.]).unwrap();
         let prism = crate::cuboid([12., 12., 2.], [18., 18., 8.]).unwrap();
@@ -185,8 +210,16 @@ mod tests {
         let plate = crate::cuboid([0.; 3], [30., 30., 8.]).unwrap();
         let tool = crate::cuboid([12., 12., 2.], [18., 18., 10.]).unwrap();
         let pocket = crate::boolean(&plate, &tool, "difference").unwrap();
-        assert!(find_bosses(&pocket, &graph(&pocket), &budget()).unwrap().is_empty());
-        assert!(!find_pockets(&pocket, &graph(&pocket), &budget()).unwrap().is_empty());
+        assert!(
+            find_bosses(&pocket, &graph(&pocket), &budget())
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !find_pockets(&pocket, &graph(&pocket), &budget())
+                .unwrap()
+                .is_empty()
+        );
 
         let plain = Aag::build(&pocket, &budget()).unwrap();
         let error = find_bosses(&pocket, &plain, &budget()).unwrap_err();

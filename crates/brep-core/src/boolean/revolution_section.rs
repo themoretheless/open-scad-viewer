@@ -396,7 +396,11 @@ pub(crate) fn curves(spans: &[Span], snap: f64) -> Vec<Curve> {
     let fix = |p: P| -> Vec<f64> { vec![if p[0].abs() <= snap { 0. } else { p[0] }, p[1]] };
     // Revolution needs at least three spans per loop: a lens of two arcs, or
     // an arc closed by one segment, splits each arc at least once.
-    let quarters = |sweep: f64| (sweep.abs() / std::f64::consts::FRAC_PI_2 - 1e-9).ceil().max(1.) as usize;
+    let quarters = |sweep: f64| {
+        (sweep.abs() / std::f64::consts::FRAC_PI_2 - 1e-9)
+            .ceil()
+            .max(1.) as usize
+    };
     let natural: usize = spans
         .iter()
         .map(|s| match *s {
@@ -488,7 +492,11 @@ mod tests {
         let band = 1e-9;
         // The disk straddles the right side: half inside, half outside.
         let diff = boolean(&rect, &disk, Op::Difference, band).unwrap();
-        assert!((total(&diff) - (24. - PI / 2.)).abs() < 1e-9, "{}", total(&diff));
+        assert!(
+            (total(&diff) - (24. - PI / 2.)).abs() < 1e-9,
+            "{}",
+            total(&diff)
+        );
         let union = boolean(&rect, &disk, Op::Union, band).unwrap();
         assert!((total(&union) - (24. + PI / 2.)).abs() < 1e-9);
         let inter = boolean(&rect, &disk, Op::Intersection, band).unwrap();
@@ -544,7 +552,11 @@ mod tests {
             center: [10., 0.],
             radius: 1.,
         };
-        assert!(boolean(&a, &far, Op::Intersection, band).unwrap().is_empty());
+        assert!(
+            boolean(&a, &far, Op::Intersection, band)
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(boolean(&a, &far, Op::Union, band).unwrap().len(), 2);
     }
 

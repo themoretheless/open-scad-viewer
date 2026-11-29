@@ -75,7 +75,9 @@ impl QualifiedRootPairedChordSplit {
                     .sum(),
             )?;
             for child in split.face_children() {
-                split.output().audit_face_trim_arcs(child, &mut trim_budget)?;
+                split
+                    .output()
+                    .audit_face_trim_arcs(child, &mut trim_budget)?;
             }
             splits.push(split);
             holes.push(routed);
@@ -84,23 +86,25 @@ impl QualifiedRootPairedChordSplit {
         let splits: [RootFaceChordSplit; 2] = splits.try_into().unwrap();
         let holes: [QualifiedRootHoleAssignment; 2] = holes.try_into().unwrap();
         let boundaries: [QualifiedRootChordBoundary; 2] = boundaries.try_into().unwrap();
-        let path_selectors = |split: &RootFaceChordSplit, child: usize| -> Vec<Arc<ss::OriginalSsRootPoint>> {
-            let t = split.output().topology();
-            t.loops[t.faces[child].outer]
-                .coedges
-                .iter()
-                .filter(|c| c.edge != split.inserted_edge())
-                .map(|c| {
-                    let e = &t.edges[c.edge].curve;
-                    if c.reversed {
-                        e.end().point().clone()
-                    } else {
-                        e.start().point().clone()
-                    }
-                })
-                .collect()
-        };
-        let same_selectors = |a: &[Arc<ss::OriginalSsRootPoint>], b: &[Arc<ss::OriginalSsRootPoint>]| {
+        let path_selectors =
+            |split: &RootFaceChordSplit, child: usize| -> Vec<Arc<ss::OriginalSsRootPoint>> {
+                let t = split.output().topology();
+                t.loops[t.faces[child].outer]
+                    .coedges
+                    .iter()
+                    .filter(|c| c.edge != split.inserted_edge())
+                    .map(|c| {
+                        let e = &t.edges[c.edge].curve;
+                        if c.reversed {
+                            e.end().point().clone()
+                        } else {
+                            e.start().point().clone()
+                        }
+                    })
+                    .collect()
+            };
+        let same_selectors = |a: &[Arc<ss::OriginalSsRootPoint>],
+                              b: &[Arc<ss::OriginalSsRootPoint>]| {
             a.len() == b.len() && a.iter().all(|p| b.iter().any(|q| p.same_selector(q)))
         };
         let s0 = path_selectors(&splits[0], 0);
@@ -141,10 +145,7 @@ impl QualifiedRootPairedChordSplit {
     /// Return the matched child face index `[child_on_0, child_on_1]` in
     /// `[splits()[0].output(), splits()[1].output()]` for `side` (`false` or `true`).
     pub fn paired_children(&self, side: bool) -> [usize; 2] {
-        [
-            usize::from(side),
-            usize::from(side ^ self.child_reversed),
-        ]
+        [usize::from(side), usize::from(side ^ self.child_reversed)]
     }
     /// Retain one matched child pair (`false` or `true`) across both supports,
     /// returning `[retained_support_0, retained_support_1]` with verified UV closure.

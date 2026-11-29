@@ -4,7 +4,7 @@ use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use printer_core::{ArtifactKind, DiscoveryVendor, scrub_secrets};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::net::SocketAddr;
 use std::str::FromStr;
 use std::time::Duration;
@@ -14,13 +14,19 @@ use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 pub struct ServeOptions {
     pub port: u16,
     pub discover_timeout: Duration,
+    /// Browser origins allowed besides loopback (`http://localhost:*`, `http://127.0.0.1:*`).
+    pub allowed_origins: Vec<String>,
 }
+
+/// 64 MiB artifact limit after base64 expansion plus JSON envelope headroom.
+const MAX_REQUEST_BODY_BYTES: u64 = 96 * 1024 * 1024;
 
 impl Default for ServeOptions {
     fn default() -> Self {
         Self {
             port: 17890,
             discover_timeout: Duration::from_secs(3),
+            allowed_origins: Vec::new(),
         }
     }
 }
@@ -95,6 +101,17 @@ pub fn run_serve(opts: ServeOptions) -> Result<(), String> {
         let method = request.method().clone();
         let url = request.url().to_owned();
         let path = url.split('?').next().unwrap_or(&url);
+        let origin = header_value(&request, "Origin");
+        if let Some(origin) = origin.as_deref()
+            && !origin_allowed(origin, &opts.allowed_origins)
+        {
+            respond(request, None, Err((403, "origin not allowed".into())));
+            continue;
+        }
+        if !host_is_loopback(header_value(&request, "Host").as_deref()) {
+            respond(request, None, Err((403, "host not allowed".into())));
+            continue;
+        }
         let result = match (method, path) {
             (Method::Get, "/health") => Ok(json!({ "ok": true })),
             (Method::Get, "/discover") => handle_discover(opts.discover_timeout),
@@ -103,7 +120,7 @@ pub fn run_serve(opts: ServeOptions) -> Result<(), String> {
             (Method::Options, _) => Ok(json!({ "ok": true })),
             _ => Err((404, "not found".into())),
         };
-        respond(request, result);
+        respond(request, origin.as_deref(), result);
     }
     Ok(())
 }
@@ -177,31 +194,83 @@ fn handle_control(request: &mut Request) -> std::result::Result<serde_json::Valu
 fn read_json<T: for<'de> Deserialize<'de>>(
     request: &mut Request,
 ) -> std::result::Result<T, (u16, String)> {
+    if request
+        .body_length()
+        .is_some_and(|len| len as u64 > MAX_REQUEST_BODY_BYTES)
+    {
+        return Err((413, "request body too large".into()));
+    }
     let mut buf = Vec::new();
     request
         .as_reader()
+        .take(MAX_REQUEST_BODY_BYTES + 1)
         .read_to_end(&mut buf)
         .map_err(|e| (400, format!("read body: {e}")))?;
+    if buf.len() as u64 > MAX_REQUEST_BODY_BYTES {
+        return Err((413, "request body too large".into()));
+    }
     serde_json::from_slice(&buf).map_err(|e| (400, format!("invalid JSON: {e}")))
 }
 
-fn respond(request: Request, result: std::result::Result<serde_json::Value, (u16, String)>) {
-    let cors = Header::from_bytes("Access-Control-Allow-Origin", "*").unwrap();
-    let allow_headers = Header::from_bytes("Access-Control-Allow-Headers", "Content-Type").unwrap();
-    let allow_methods =
-        Header::from_bytes("Access-Control-Allow-Methods", "GET, POST, OPTIONS").unwrap();
+fn header_value(request: &Request, name: &'static str) -> Option<String> {
+    request
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv(name))
+        .map(|h| h.value.as_str().to_owned())
+}
+
+/// Loopback page origins (any port) plus explicitly configured ones. Any other
+/// web page must not drive LAN printers through this companion.
+fn origin_allowed(origin: &str, extra: &[String]) -> bool {
+    if extra.iter().any(|allowed| allowed == origin) {
+        return true;
+    }
+    ["http://localhost", "http://127.0.0.1", "http://[::1]"]
+        .iter()
+        .any(|base| {
+            origin
+                .strip_prefix(base)
+                .is_some_and(|rest| rest.is_empty() || is_port_suffix(rest))
+        })
+}
+
+/// Reject DNS-rebinding requests whose Host is not the loopback listener.
+fn host_is_loopback(host: Option<&str>) -> bool {
+    let Some(host) = host else { return true };
+    ["localhost", "127.0.0.1", "[::1]"].iter().any(|name| {
+        host.strip_prefix(name)
+            .is_some_and(|rest| rest.is_empty() || is_port_suffix(rest))
+    })
+}
+
+fn is_port_suffix(rest: &str) -> bool {
+    rest.strip_prefix(':')
+        .is_some_and(|port| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn respond(
+    request: Request,
+    origin: Option<&str>,
+    result: std::result::Result<serde_json::Value, (u16, String)>,
+) {
     let (status, body) = match result {
         Ok(value) => (200u16, value.to_string()),
         Err((code, message)) => (code, json!({ "error": message }).to_string()),
     };
+    let mut headers =
+        vec![Header::from_bytes("Content-Type", "application/json; charset=utf-8").unwrap()];
+    if let Some(origin) = origin.filter(|_| status != 403) {
+        headers.push(Header::from_bytes("Access-Control-Allow-Origin", origin).unwrap());
+        headers.push(Header::from_bytes("Vary", "Origin").unwrap());
+        headers.push(Header::from_bytes("Access-Control-Allow-Headers", "Content-Type").unwrap());
+        headers.push(
+            Header::from_bytes("Access-Control-Allow-Methods", "GET, POST, OPTIONS").unwrap(),
+        );
+    }
     let response = Response::new(
         StatusCode(status),
-        vec![
-            cors,
-            allow_headers,
-            allow_methods,
-            Header::from_bytes("Content-Type", "application/json; charset=utf-8").unwrap(),
-        ],
+        headers,
         Cursor::new(body.clone().into_bytes()),
         Some(body.len()),
         None,
@@ -223,5 +292,24 @@ mod tests {
         assert_eq!(args.host, "192.168.1.1");
         assert!(args.verify_start);
         assert_eq!(args.plate_gcode_path, "Metadata/plate_1.gcode");
+    }
+
+    #[test]
+    fn only_loopback_or_configured_origins_are_allowed() {
+        let extra = vec!["https://viewer.example".to_owned()];
+        for ok in ["http://localhost:5173", "http://127.0.0.1:4173", "http://[::1]:80", "http://localhost", "https://viewer.example"] {
+            assert!(origin_allowed(ok, &extra), "{ok}");
+        }
+        for bad in ["https://evil.example", "http://localhost.evil.example", "http://127.0.0.1.evil.example:80", "http://localhost:", "null", "https://localhost:5173"] {
+            assert!(!origin_allowed(bad, &extra), "{bad}");
+        }
+    }
+
+    #[test]
+    fn rebinding_hosts_are_refused() {
+        assert!(host_is_loopback(Some("127.0.0.1:17890")));
+        assert!(host_is_loopback(Some("localhost:17890")));
+        assert!(!host_is_loopback(Some("attacker.example:17890")));
+        assert!(!host_is_loopback(Some("localhost.attacker.example")));
     }
 }

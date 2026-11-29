@@ -93,8 +93,6 @@ fn support(corners: &OwnedPeriodicNativeChartCorners) -> &Arc<OwnedPeriodicSuppo
     lifts.owner().owner().rule().support()
 }
 
-
-
 impl OwnedPeriodicNativeChartShores {
     pub fn owner(&self) -> &Arc<OwnedPeriodicNativeChartCorners> {
         &self.owner

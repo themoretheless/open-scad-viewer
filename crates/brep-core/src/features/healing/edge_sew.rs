@@ -241,7 +241,10 @@ fn build(source: &Model, dropped: usize, links: &[usize]) -> Result<(Model, Sewn
     let chain_start = source.edges[links[0]].vertices[usize::from(!forward[0])];
     let chain_end = source.edges[links[count - 1]].vertices[usize::from(forward[count - 1])];
     let mut target: Vec<usize> = (0..source.vertices.len()).collect();
-    for (own_vertex, kept) in [(edge.vertices[0], chain_start), (edge.vertices[1], chain_end)] {
+    for (own_vertex, kept) in [
+        (edge.vertices[0], chain_start),
+        (edge.vertices[1], chain_end),
+    ] {
         if own_vertex == kept {
             continue;
         }
@@ -269,7 +272,11 @@ fn build(source: &Model, dropped: usize, links: &[usize]) -> Result<(Model, Sewn
         .iter()
         .map(|cut| {
             let fraction = (cut - lo) / (hi - lo);
-            let fraction = if old.reversed { 1. - fraction } else { fraction };
+            let fraction = if old.reversed {
+                1. - fraction
+            } else {
+                fraction
+            };
             p0 + fraction * (p1 - p0)
         })
         .collect();
@@ -371,7 +378,9 @@ fn build(source: &Model, dropped: usize, links: &[usize]) -> Result<(Model, Sewn
     candidate.1.lineage.push(crate::TopologyLineageRecord {
         operation: "sew".into(),
         entity_kind: "edge".into(),
-        parents: std::iter::once(dropped_id).chain(kept_ids.iter().copied()).collect(),
+        parents: std::iter::once(dropped_id)
+            .chain(kept_ids.iter().copied())
+            .collect(),
         children: kept_ids,
     });
     let mut shell = own.shell;
@@ -493,7 +502,10 @@ pub fn verify_sewn_chain(source: &Model, chain: &SewnChain, candidate: &Model) -
     // edge merges into the chain vertex only within the authorized bound.
     let total = source.vertices.len();
     let mut target: Vec<usize> = (0..total).collect();
-    for (own_vertex, kept) in [(edge.vertices[0], start(0)), (edge.vertices[1], end(count - 1))] {
+    for (own_vertex, kept) in [
+        (edge.vertices[0], start(0)),
+        (edge.vertices[1], end(count - 1)),
+    ] {
         if own_vertex == kept {
             continue;
         }
@@ -561,9 +573,12 @@ pub fn verify_sewn_chain(source: &Model, chain: &SewnChain, candidate: &Model) -
             "Sewn candidate changed faces, loop ownership or the model tolerance",
         ));
     }
-    if candidate.1.local_tolerances_mm.iter().any(|(id, local)| {
-        source.1.local_tolerances_mm.get(id) != Some(local)
-    }) {
+    if candidate
+        .1
+        .local_tolerances_mm
+        .iter()
+        .any(|(id, local)| source.1.local_tolerances_mm.get(id) != Some(local))
+    {
         return Err(refuse("Sewn candidate changed a local tolerance"));
     }
     let mut sewed = source.1.sewed_edges.clone();
@@ -595,7 +610,11 @@ pub fn verify_sewn_chain(source: &Model, chain: &SewnChain, candidate: &Model) -
             };
             let mut at = p0;
             for (order, child) in children.iter().enumerate() {
-                let index = if old.reversed { count - 1 - order } else { order };
+                let index = if old.reversed {
+                    count - 1 - order
+                } else {
+                    order
+                };
                 let link = links[index];
                 let other = table[link][0];
                 if other.wire == own.wire {
@@ -655,8 +674,7 @@ pub fn verify_sewn_chain(source: &Model, chain: &SewnChain, candidate: &Model) -
                     ));
                 }
                 let other_coedge = &source.loops[other.wire].coedges[other.slot];
-                if (reversed ^ own.face_reversed) == (other_coedge.reversed ^ other.face_reversed)
-                {
+                if (reversed ^ own.face_reversed) == (other_coedge.reversed ^ other.face_reversed) {
                     return Err(refuse(
                         "Both free uses traverse the sewn edge in the same direction; the faces are oriented against each other",
                     ));
@@ -740,7 +758,11 @@ pub fn verify_sewn_chain(source: &Model, chain: &SewnChain, candidate: &Model) -
 /// edge is authored. A shell left without boundary edges is flagged closed
 /// when the closed shell validates. Every candidate is re-proved against the
 /// source by `verify_sewn_chain`; any failure returns no model.
-pub fn sew_edge_chain(model: &Model, dropped: usize, links: &[usize]) -> Result<(Model, SewnChain)> {
+pub fn sew_edge_chain(
+    model: &Model,
+    dropped: usize,
+    links: &[usize],
+) -> Result<(Model, SewnChain)> {
     let (candidate, chain, shell) = build(model, dropped, links)?;
     if !candidate.shells[shell].closed && !has_boundary(&candidate, shell)? {
         let mut closed = candidate.clone();
@@ -788,7 +810,10 @@ fn propose(model: &Model) -> Result<Vec<Proposal>> {
             // (score, link, far vertex, interior cut when the chain continues)
             let mut best: Option<(f64, usize, usize, Option<f64>)> = None;
             for &link in &free {
-                if link == dropped || links.contains(&link) || table[link][0].wire == table[dropped][0].wire {
+                if link == dropped
+                    || links.contains(&link)
+                    || table[link][0].wire == table[dropped][0].wire
+                {
                     continue;
                 }
                 let [first, second] = model.edges[link].vertices;
@@ -817,7 +842,10 @@ fn propose(model: &Model) -> Result<Vec<Proposal>> {
                                 && inverted.parameter < hi
                         })
                         .map(|inverted| {
-                            (near_gap.max(inverted.criteria.distance), Some(inverted.parameter))
+                            (
+                                near_gap.max(inverted.criteria.distance),
+                                Some(inverted.parameter),
+                            )
                         })
                     };
                     if let Some((score, cut)) = option {

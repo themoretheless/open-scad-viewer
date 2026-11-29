@@ -73,6 +73,9 @@ enum Commands {
         port: u16,
         #[arg(long, default_value_t = 3)]
         discover_timeout_secs: u64,
+        /// Extra browser origin allowed to call the API (loopback origins are always allowed).
+        #[arg(long = "allow-origin")]
+        allow_origins: Vec<String>,
     },
 }
 
@@ -231,9 +234,11 @@ fn run(cli: Cli) -> Result<(), String> {
         Commands::Serve {
             port,
             discover_timeout_secs,
+            allow_origins,
         } => run_serve(ServeOptions {
             port,
             discover_timeout: Duration::from_secs(discover_timeout_secs),
+            allowed_origins: allow_origins,
         }),
     }
 }

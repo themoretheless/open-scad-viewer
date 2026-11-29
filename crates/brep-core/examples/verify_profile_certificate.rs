@@ -8,73 +8,201 @@ use value_codec::{Value, json};
 fn run() -> std::result::Result<Value, Box<dyn std::error::Error>> {
     let mode = std::env::args().nth(1).unwrap_or_else(|| "verify".into());
     let mut source = String::new();
-    let maximum=if mode.contains("minkowski"){8_000_000}else{2_000_000};
-    io::stdin().take(maximum+1).read_to_string(&mut source)?;
-    if source.len() as u64 > maximum { return Err("Certificate request exceeds the mode size budget".into()); }
+    let maximum = if mode.contains("minkowski") {
+        8_000_000
+    } else {
+        2_000_000
+    };
+    io::stdin().take(maximum + 1).read_to_string(&mut source)?;
+    if source.len() as u64 > maximum {
+        return Err("Certificate request exceeds the mode size budget".into());
+    }
     let v: Value = value_codec::from_str(&source)?;
-    let f32_mesh=match v.get("meshPrecision"){None=>false,Some(p)if p.as_str()==Some("f64")=>false,Some(p)if p.as_str()==Some("f32")=>true,_=>return Err("Invalid mesh precision".into())};
-    if mode=="certify-nurbs-source-atlas"||mode=="verify-nurbs-source-atlas" {
+    let f32_mesh = match v.get("meshPrecision") {
+        None => false,
+        Some(p) if p.as_str() == Some("f64") => false,
+        Some(p) if p.as_str() == Some("f32") => true,
+        _ => return Err("Invalid mesh precision".into()),
+    };
+    if mode == "certify-nurbs-source-atlas" || mode == "verify-nurbs-source-atlas" {
         use brep_core::minkowski3d::curved;
-        let m=value_codec::from_value(v["model"].clone())?;
-        let c=if mode=="certify-nurbs-source-atlas" {curved::certify_source_atlas(&m,value_codec::from_value(v["depth"].clone())?)?}
-          else {let c=value_codec::from_value(v["certificate"].clone())?;curved::verify_source_atlas(&m,&c)?;c};
+        let m = value_codec::from_value(v["model"].clone())?;
+        let c = if mode == "certify-nurbs-source-atlas" {
+            curved::certify_source_atlas(&m, value_codec::from_value(v["depth"].clone())?)?
+        } else {
+            let c = value_codec::from_value(v["certificate"].clone())?;
+            curved::verify_source_atlas(&m, &c)?;
+            c
+        };
         return Ok(json!({"status":"verified","certificate":c}));
     }
-    if mode=="certify-minkowski-nurbs"||mode=="verify-minkowski-nurbs"||(mode=="verify-minkowski-3d"&&v["certificate"]["scope"].as_str()==Some(brep_core::minkowski3d::curved::SCOPE)){
+    if mode == "certify-minkowski-nurbs"
+        || mode == "verify-minkowski-nurbs"
+        || (mode == "verify-minkowski-3d"
+            && v["certificate"]["scope"].as_str() == Some(brep_core::minkowski3d::curved::SCOPE))
+    {
         use brep_core::minkowski3d::curved;
-        let a=value_codec::from_value(v["a"].clone())?;let b=value_codec::from_value(v["b"].clone())?;
-        let r=if mode=="certify-minkowski-nurbs"{curved::certify(&a,&b,value_codec::from_value(v["maximumSourceDeviationMm"].clone())?,f32_mesh)?}else{let c=value_codec::from_value(v["certificate"].clone())?;curved::verify(&a,&b,&c,f32_mesh)?};
-        let deviation=r.maximum_set_deviation();let approximation_topology=r.approximation_topology();let source_topology=r.source_approximation_topology();return Ok(json!({"status":"verified","scope":curved::SCOPE,"certificate":r.certificate,"roundingTopology":r.nominal.rounding_topology,"nominalVolumeMm3":r.nominal.volume_mm3,"maximumSetDeviationExactMm":deviation.map(|d|d.0),"approximationTopology":approximation_topology,"sourceApproximationTopology":source_topology}));
+        let a = value_codec::from_value(v["a"].clone())?;
+        let b = value_codec::from_value(v["b"].clone())?;
+        let r = if mode == "certify-minkowski-nurbs" {
+            curved::certify(
+                &a,
+                &b,
+                value_codec::from_value(v["maximumSourceDeviationMm"].clone())?,
+                f32_mesh,
+            )?
+        } else {
+            let c = value_codec::from_value(v["certificate"].clone())?;
+            curved::verify(&a, &b, &c, f32_mesh)?
+        };
+        let deviation = r.maximum_set_deviation();
+        let approximation_topology = r.approximation_topology();
+        let source_topology = r.source_approximation_topology();
+        return Ok(
+            json!({"status":"verified","scope":curved::SCOPE,"certificate":r.certificate,"roundingTopology":r.nominal.rounding_topology,"nominalVolumeMm3":r.nominal.volume_mm3,"maximumSetDeviationExactMm":deviation.map(|d|d.0),"approximationTopology":approximation_topology,"sourceApproximationTopology":source_topology}),
+        );
     }
-    if mode=="certify-minkowski-3d"||mode=="verify-minkowski-3d" {
-        let a=value_codec::from_value(v["a"].clone())?;let b=value_codec::from_value(v["b"].clone())?;
-        let r=if mode=="verify-minkowski-3d"{let c=value_codec::from_value(v["certificate"].clone())?;if f32_mesh{brep_core::minkowski3d::verify_f32(&a,&b,&c)?}else{brep_core::minkowski3d::verify(&a,&b,&c)?}}else{if f32_mesh{brep_core::minkowski3d::certify_f32(&a,&b)?}else{brep_core::minkowski3d::certify(&a,&b)?}};
-        return Ok(json!({"status":"verified","scope":brep_core::minkowski3d::SCOPE,"certificate":r.certificate,"volumeMm3":r.volume_mm3,"exactVolumeMm3":r.exact_volume_mm3,"maximumCoordinateRoundingMm":r.maximum_coordinate_rounding_mm,"roundingTopology":r.rounding_topology}));
+    if mode == "certify-minkowski-3d" || mode == "verify-minkowski-3d" {
+        let a = value_codec::from_value(v["a"].clone())?;
+        let b = value_codec::from_value(v["b"].clone())?;
+        let r = if mode == "verify-minkowski-3d" {
+            let c = value_codec::from_value(v["certificate"].clone())?;
+            if f32_mesh {
+                brep_core::minkowski3d::verify_f32(&a, &b, &c)?
+            } else {
+                brep_core::minkowski3d::verify(&a, &b, &c)?
+            }
+        } else {
+            if f32_mesh {
+                brep_core::minkowski3d::certify_f32(&a, &b)?
+            } else {
+                brep_core::minkowski3d::certify(&a, &b)?
+            }
+        };
+        return Ok(
+            json!({"status":"verified","scope":brep_core::minkowski3d::SCOPE,"certificate":r.certificate,"volumeMm3":r.volume_mm3,"exactVolumeMm3":r.exact_volume_mm3,"maximumCoordinateRoundingMm":r.maximum_coordinate_rounding_mm,"roundingTopology":r.rounding_topology}),
+        );
     }
-    if mode=="certify-image-agreement"||mode=="verify-image-agreement"{
-        let a:Curve=value_codec::from_value(v["first"].clone())?;let b:Curve=value_codec::from_value(v["second"].clone())?;let da=value_codec::from_value(v["firstDomain"].clone())?;let db=value_codec::from_value(v["secondDomain"].clone())?;
-        if mode=="certify-image-agreement"{return Ok(value_codec::to_value(brep_core::profile_certificate::certify_curve_image_agreement(&a,&b,da,db)?)?);}
-        let c=value_codec::from_value(v["certificate"].clone())?;let r=brep_core::profile_certificate::verify_curve_image_agreement(&a,&b,da,db,&c)?;
-        return Ok(json!({"status":"verified","scope":"represented-curve-image-set-agreement","sourceCells":r.source_cells,"coverageSections":r.coverage_sections}));
+    if mode == "certify-image-agreement" || mode == "verify-image-agreement" {
+        let a: Curve = value_codec::from_value(v["first"].clone())?;
+        let b: Curve = value_codec::from_value(v["second"].clone())?;
+        let da = value_codec::from_value(v["firstDomain"].clone())?;
+        let db = value_codec::from_value(v["secondDomain"].clone())?;
+        if mode == "certify-image-agreement" {
+            return Ok(value_codec::to_value(
+                brep_core::profile_certificate::certify_curve_image_agreement(&a, &b, da, db)?,
+            )?);
+        }
+        let c = value_codec::from_value(v["certificate"].clone())?;
+        let r = brep_core::profile_certificate::verify_curve_image_agreement(&a, &b, da, db, &c)?;
+        return Ok(
+            json!({"status":"verified","scope":"represented-curve-image-set-agreement","sourceCells":r.source_cells,"coverageSections":r.coverage_sections}),
+        );
     }
-    if mode=="certify-minkowski"||mode=="certify-disk-offset"||mode=="verify-minkowski"{
-        let a:Vec<Vec<Curve>>=value_codec::from_value(v["a"].clone())?;let b:Vec<Vec<Curve>>=value_codec::from_value(v["b"].clone())?;
-        if mode=="certify-minkowski"{return Ok(value_codec::to_value(brep_core::profile_certificate::certify_minkowski_sum(&a,&b,value_codec::from_value(v["maximumSourceDeviationMm"].clone())?)?.0)?);}
-        if mode=="certify-disk-offset"{return Ok(value_codec::to_value(brep_core::profile_certificate::certify_minkowski_disk_offset(&a,value_codec::from_value(v["distanceMm"].clone())?,value_codec::from_value(v["maximumSourceDeviationMm"].clone())?)?.0)?);}
-        let c=value_codec::from_value(v["certificate"].clone())?;let r=brep_core::profile_certificate::verify_minkowski_region(&a,&b,&c)?;
-        return Ok(json!({"status":"verified","scope":"represented-filled-minkowski-region-inclusions","exactSetResult":r.exact_set_result(),"nominalExactRings":r.nominal_exact(),"innerExactRings":r.inner_exact(),"outerExactRings":r.outer_exact()}));
+    if mode == "certify-minkowski" || mode == "certify-disk-offset" || mode == "verify-minkowski" {
+        let a: Vec<Vec<Curve>> = value_codec::from_value(v["a"].clone())?;
+        let b: Vec<Vec<Curve>> = value_codec::from_value(v["b"].clone())?;
+        if mode == "certify-minkowski" {
+            return Ok(value_codec::to_value(
+                brep_core::profile_certificate::certify_minkowski_sum(
+                    &a,
+                    &b,
+                    value_codec::from_value(v["maximumSourceDeviationMm"].clone())?,
+                )?
+                .0,
+            )?);
+        }
+        if mode == "certify-disk-offset" {
+            return Ok(value_codec::to_value(
+                brep_core::profile_certificate::certify_minkowski_disk_offset(
+                    &a,
+                    value_codec::from_value(v["distanceMm"].clone())?,
+                    value_codec::from_value(v["maximumSourceDeviationMm"].clone())?,
+                )?
+                .0,
+            )?);
+        }
+        let c = value_codec::from_value(v["certificate"].clone())?;
+        let r = brep_core::profile_certificate::verify_minkowski_region(&a, &b, &c)?;
+        return Ok(
+            json!({"status":"verified","scope":"represented-filled-minkowski-region-inclusions","exactSetResult":r.exact_set_result(),"nominalExactRings":r.nominal_exact(),"innerExactRings":r.inner_exact(),"outerExactRings":r.outer_exact()}),
+        );
     }
-    if mode=="certify-span-intersections"||mode=="verify-span-intersections"{
-        let a:Curve=value_codec::from_value(v["first"].clone())?;let b:Curve=value_codec::from_value(v["second"].clone())?;
-        if mode=="certify-span-intersections"{return Ok(value_codec::to_value(brep_core::profile_certificate::certify_span_intersections(&a,&b,value_codec::from_value(v["selfPair"].clone())?,value_codec::from_value(v["maximumParameterWidth"].clone())?)?)?);}
-        let c=value_codec::from_value(v["certificate"].clone())?;let r=brep_core::profile_certificate::verify_span_intersections(&a,&b,&c)?;
-        return Ok(json!({"status":"verified","scope":"represented-multispan-curve-intersection-components","events":r.events(),"singularParameters":r.singular_parameters(),"overlaps":r.overlaps(),"algebraicLoci":r.algebraic_loci(),"stationarySpans":r.stationary_spans(),"branchDecompositions":r.branch_decompositions(),"finiteEventsExhaustive":r.algebraic_loci().is_empty()}));
+    if mode == "certify-span-intersections" || mode == "verify-span-intersections" {
+        let a: Curve = value_codec::from_value(v["first"].clone())?;
+        let b: Curve = value_codec::from_value(v["second"].clone())?;
+        if mode == "certify-span-intersections" {
+            return Ok(value_codec::to_value(
+                brep_core::profile_certificate::certify_span_intersections(
+                    &a,
+                    &b,
+                    value_codec::from_value(v["selfPair"].clone())?,
+                    value_codec::from_value(v["maximumParameterWidth"].clone())?,
+                )?,
+            )?);
+        }
+        let c = value_codec::from_value(v["certificate"].clone())?;
+        let r = brep_core::profile_certificate::verify_span_intersections(&a, &b, &c)?;
+        return Ok(
+            json!({"status":"verified","scope":"represented-multispan-curve-intersection-components","events":r.events(),"singularParameters":r.singular_parameters(),"overlaps":r.overlaps(),"algebraicLoci":r.algebraic_loci(),"stationarySpans":r.stationary_spans(),"branchDecompositions":r.branch_decompositions(),"finiteEventsExhaustive":r.algebraic_loci().is_empty()}),
+        );
     }
     if mode == "certify-algebraic-intersections" || mode == "verify-algebraic-intersections" {
-        let a:Curve=value_codec::from_value(v["first"].clone())?;
-        let b:Curve=value_codec::from_value(v["second"].clone())?;
+        let a: Curve = value_codec::from_value(v["first"].clone())?;
+        let b: Curve = value_codec::from_value(v["second"].clone())?;
         if mode == "certify-algebraic-intersections" {
-            return Ok(value_codec::to_value(brep_core::profile_certificate::certify_algebraic_intersections(&a,&b,value_codec::from_value(v["selfPair"].clone())?,value_codec::from_value(v["maximumParameterWidth"].clone())?)?)?);
+            return Ok(value_codec::to_value(
+                brep_core::profile_certificate::certify_algebraic_intersections(
+                    &a,
+                    &b,
+                    value_codec::from_value(v["selfPair"].clone())?,
+                    value_codec::from_value(v["maximumParameterWidth"].clone())?,
+                )?,
+            )?);
         }
-        let c=value_codec::from_value(v["certificate"].clone())?;
-        let r=brep_core::profile_certificate::verify_algebraic_intersections(&a,&b,&c)?;
-        return Ok(json!({"status":"verified","scope":"represented-algebraic-curve-intersection-set","events":r.events(),"singularParameters":r.singular_parameters(),"stationaryCensusComplete":r.stationary_census_complete()}));
+        let c = value_codec::from_value(v["certificate"].clone())?;
+        let r = brep_core::profile_certificate::verify_algebraic_intersections(&a, &b, &c)?;
+        return Ok(
+            json!({"status":"verified","scope":"represented-algebraic-curve-intersection-set","events":r.events(),"singularParameters":r.singular_parameters(),"stationaryCensusComplete":r.stationary_census_complete()}),
+        );
     }
     if mode == "certify-multispan-agreement" || mode == "verify-multispan-agreement" {
-        let a:Curve=value_codec::from_value(v["first"].clone())?;let b:Curve=value_codec::from_value(v["second"].clone())?;
-        let da=value_codec::from_value(v["firstDomain"].clone())?;let db=value_codec::from_value(v["secondDomain"].clone())?;
-        if mode == "certify-multispan-agreement" {return Ok(value_codec::to_value(brep_core::profile_certificate::certify_multispan_agreement(&a,&b,da,db)?)?);}
-        let c=value_codec::from_value(v["certificate"].clone())?;
-        let r=brep_core::profile_certificate::verify_multispan_agreement(&a,&b,da,db,&c)?;
-        return Ok(json!({"status":"verified","scope":"represented-multispan-curve-image-agreement","commonSpans":r.common_spans()}));
+        let a: Curve = value_codec::from_value(v["first"].clone())?;
+        let b: Curve = value_codec::from_value(v["second"].clone())?;
+        let da = value_codec::from_value(v["firstDomain"].clone())?;
+        let db = value_codec::from_value(v["secondDomain"].clone())?;
+        if mode == "certify-multispan-agreement" {
+            return Ok(value_codec::to_value(
+                brep_core::profile_certificate::certify_multispan_agreement(&a, &b, da, db)?,
+            )?);
+        }
+        let c = value_codec::from_value(v["certificate"].clone())?;
+        let r = brep_core::profile_certificate::verify_multispan_agreement(&a, &b, da, db, &c)?;
+        return Ok(
+            json!({"status":"verified","scope":"represented-multispan-curve-image-agreement","commonSpans":r.common_spans()}),
+        );
     }
     if mode == "certify-offset-regions" || mode == "verify-offset-regions" {
-        let loops:Vec<Vec<Curve>>=value_codec::from_value(v["loops"].clone())?;
-        let d=value_codec::from_value(v["distanceMm"].clone())?;let e=value_codec::from_value(v["maximumDeviationMm"].clone())?;let l=value_codec::from_value(v["miterLimitMm"].clone())?;
-        if mode == "certify-offset-regions" {return Ok(value_codec::to_value(brep_core::profile_certificate::certify_offset_regions(&loops,d,e,v["joinStyle"].as_str().ok_or("Missing join style")?,l)?)?);}
-        let c=value_codec::from_value(v["certificate"].clone())?;
-        let r=brep_core::profile_certificate::verify_offset_regions(&loops,d,e,l,&c)?;
-        return Ok(json!({"status":"verified","scope":"represented-offset-positive-region-regularization","components":r.components().len(),"rings":r.components().iter().map(Vec::len).sum::<usize>()}));
+        let loops: Vec<Vec<Curve>> = value_codec::from_value(v["loops"].clone())?;
+        let d = value_codec::from_value(v["distanceMm"].clone())?;
+        let e = value_codec::from_value(v["maximumDeviationMm"].clone())?;
+        let l = value_codec::from_value(v["miterLimitMm"].clone())?;
+        if mode == "certify-offset-regions" {
+            return Ok(value_codec::to_value(
+                brep_core::profile_certificate::certify_offset_regions(
+                    &loops,
+                    d,
+                    e,
+                    v["joinStyle"].as_str().ok_or("Missing join style")?,
+                    l,
+                )?,
+            )?);
+        }
+        let c = value_codec::from_value(v["certificate"].clone())?;
+        let r = brep_core::profile_certificate::verify_offset_regions(&loops, d, e, l, &c)?;
+        return Ok(
+            json!({"status":"verified","scope":"represented-offset-positive-region-regularization","components":r.components().len(),"rings":r.components().iter().map(Vec::len).sum::<usize>()}),
+        );
     }
     if mode == "certify-nonlinear-agreement" || mode == "verify-nonlinear-agreement" {
         let a: Curve = value_codec::from_value(v["first"].clone())?;

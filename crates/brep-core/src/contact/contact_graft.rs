@@ -11,9 +11,8 @@ use nurbs_core::{
 mod boundary_census;
 mod qualified_radius;
 pub use qualified_radius::{
-    RadiusQualifiedGraft, RadiusTangentGraft, attach_radius_qualified,
-    GraftMapping, GraftTopology, GraftWork, RadiusBounds, RadiusLaw, RadiusTolerance,
-    attach_radius_tangent_qualified,
+    GraftMapping, GraftTopology, GraftWork, RadiusBounds, RadiusLaw, RadiusQualifiedGraft,
+    RadiusTangentGraft, RadiusTolerance, attach_radius_qualified, attach_radius_tangent_qualified,
 };
 mod fit_boundaries;
 pub use fit_boundaries::{
@@ -213,17 +212,25 @@ pub fn attach(
 /// All saved-endpoint edits, whole original lifts, membership and closure checks
 /// are repeated; caller evidence never grants admission.
 pub fn attach_with_charts(
-    source:&Model,
-    patch:&Model,
-    vertices:&[usize],
-    targets:&[Target],
-    charts:&[Option<Curve>],
+    source: &Model,
+    patch: &Model,
+    vertices: &[usize],
+    targets: &[Target],
+    charts: &[Option<Curve>],
     work: ContactWork,
-)->Result<Graft> {
-    let ContactWork { tolerance_uv, max_cells, max_exact } = work;
+) -> Result<Graft> {
+    let ContactWork {
+        tolerance_uv,
+        max_cells,
+        max_exact,
+    } = work;
     source.validate()?;
     patch.validate()?;
-    if !charts.is_empty() && charts.len()!=patch.edges.len() {return Err(invalid("Need one optional source chart per transition edge"));}
+    if !charts.is_empty() && charts.len() != patch.edges.len() {
+        return Err(invalid(
+            "Need one optional source chart per transition edge",
+        ));
+    }
     if !source.persistent_naming_complete()
         || !patch.persistent_naming_complete()
         || source.tolerance_mm != patch.tolerance_mm
@@ -426,16 +433,23 @@ pub fn attach_with_charts(
         }
         let domain = FaceDomain::new(source, target.face, tolerance_uv)?;
         if let Err(e) = inside(&pc, &domain, &mut cells, max_cells) {
-            let census = boundary_census::inside(&pc, &original, &domain, &mut cells, &mut exact_work, max_cells, max_exact)?;
+            let census = boundary_census::inside(
+                &pc,
+                &original,
+                &domain,
+                &mut cells,
+                &mut exact_work,
+                max_cells,
+                max_exact,
+            )?;
             if !census.inside {
-                return Err(unproven(&format!("Transition edge {edge}, original face {}: {}; boundary census: {} {:?}, phase={:?}; exact work={exact_work}", target.face, e.message, census.reason, census.boundary, census.phase)));
+                return Err(unproven(&format!(
+                    "Transition edge {edge}, original face {}: {}; boundary census: {} {:?}, phase={:?}; exact work={exact_work}",
+                    target.face, e.message, census.reason, census.boundary, census.phase
+                )));
             }
         }
-        let use_ = Coedge::new(
-            edge_start + edge,
-            side == 1,
-            pc,
-        );
+        let use_ = Coedge::new(edge_start + edge, side == 1, pc);
         let source_reversed = source.shells[shell]
             .faces
             .iter()
@@ -463,11 +477,7 @@ pub fn attach_with_charts(
         coedges: patch.loops[patch.faces[0].outer]
             .coedges
             .iter()
-            .map(|c| Coedge::new(
-                edge_start + c.edge,
-                c.reversed,
-                c.pcurve.clone(),
-            ))
+            .map(|c| Coedge::new(edge_start + c.edge, c.reversed, c.pcurve.clone()))
             .collect(),
     });
     let patch_face = model.faces.len();

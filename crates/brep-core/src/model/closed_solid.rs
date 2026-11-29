@@ -69,7 +69,10 @@ impl QualifiedClosedSolid {
             max_domain_cells,
         )?;
         let starts_inside = report.parity.ok_or_else(|| {
-            Error::new("BREP_RAY_UNRESOLVED", "Material ray contains unresolved crossings")
+            Error::new(
+                "BREP_RAY_UNRESOLVED",
+                "Material ray contains unresolved crossings",
+            )
         })?;
         let mut crossings = report.crossings.into_iter().map(|root| root.parameter);
         let mut intervals = Vec::new();
@@ -81,7 +84,10 @@ impl QualifiedClosedSolid {
         }
         while let Some(entry) = crossings.next() {
             let exit = crossings.next().ok_or_else(|| {
-                Error::new("BREP_RAY_UNRESOLVED", "Material ray has an unmatched entry crossing")
+                Error::new(
+                    "BREP_RAY_UNRESOLVED",
+                    "Material ray has an unmatched entry crossing",
+                )
             })?;
             intervals.push([entry, exit]);
         }
@@ -99,9 +105,13 @@ impl QualifiedClosedSolid {
         max_domain_cells: usize,
     ) -> Result<[f64; 2]> {
         if !max_parameter.is_finite() || max_parameter < 0. {
-            return Err(Error::new("BREP_INVALID_INPUT", "Ray segment requires a finite nonnegative end parameter"));
+            return Err(Error::new(
+                "BREP_INVALID_INPUT",
+                "Ray segment requires a finite nonnegative end parameter",
+            ));
         }
-        let intervals = self.ray_material_intervals(origin, direction, max_cells, max_domain_cells)?;
+        let intervals =
+            self.ray_material_intervals(origin, direction, max_cells, max_domain_cells)?;
         let (mut lower, mut upper) = (0_f64, 0_f64);
         for [entry, exit] in intervals {
             let latest_entry = entry[1].min(max_parameter);
@@ -109,7 +119,9 @@ impl QualifiedClosedSolid {
             let earliest_exit = exit[0].min(max_parameter);
             let latest_exit = exit[1].min(max_parameter);
             if latest_exit > earliest_entry {
-                lower = (lower + (earliest_exit - latest_entry).next_down().max(0.)).next_down().max(0.);
+                lower = (lower + (earliest_exit - latest_entry).next_down().max(0.))
+                    .next_down()
+                    .max(0.);
                 upper = (upper + (latest_exit - earliest_entry).next_up()).next_up();
             }
         }
@@ -125,13 +137,20 @@ impl QualifiedClosedSolid {
             let ratio = value / scale;
             let ratio_lo = ratio.next_down().max(0.);
             let ratio_hi = ratio.next_up();
-            norm2[0] = (norm2[0] + (ratio_lo * ratio_lo).next_down().max(0.)).next_down().max(0.);
+            norm2[0] = (norm2[0] + (ratio_lo * ratio_lo).next_down().max(0.))
+                .next_down()
+                .max(0.);
             norm2[1] = (norm2[1] + (ratio_hi * ratio_hi).next_up()).next_up();
         }
-        let lo = ((lower * scale).next_down().max(0.) * norm2[0].sqrt().next_down()).next_down().max(0.);
+        let lo = ((lower * scale).next_down().max(0.) * norm2[0].sqrt().next_down())
+            .next_down()
+            .max(0.);
         let hi = ((upper * scale).next_up() * norm2[1].sqrt().next_up()).next_up();
         if !hi.is_finite() {
-            return Err(Error::new("BREP_RAY_UNRESOLVED", "Material ray length exceeds finite millimetres"));
+            return Err(Error::new(
+                "BREP_RAY_UNRESOLVED",
+                "Material ray length exceeds finite millimetres",
+            ));
         }
         Ok([lo, hi])
     }
@@ -196,8 +215,8 @@ pub use material_seed::{
 };
 mod boolean_material;
 pub use boolean_material::{
-    BooleanFace, BooleanFaceDisposition, BooleanFaceSeedLimits, BooleanMaterialOp, BooleanSourceSide,
-    QualifiedBooleanFaceSeed, qualify_boolean_face_seed,
+    BooleanFace, BooleanFaceDisposition, BooleanFaceSeedLimits, BooleanMaterialOp,
+    BooleanSourceSide, QualifiedBooleanFaceSeed, qualify_boolean_face_seed,
 };
 mod volume;
 pub use volume::{VolumeLimits, VolumeReport};

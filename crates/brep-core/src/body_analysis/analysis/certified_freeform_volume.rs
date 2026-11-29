@@ -25,8 +25,14 @@ fn refuse(message: impl Into<String>) -> Error {
 
 fn surface_domain(surface: &Surface) -> [[f64; 2]; 2] {
     [
-        [surface.knots_u[surface.degree_u], surface.knots_u[surface.control_points.len()]],
-        [surface.knots_v[surface.degree_v], surface.knots_v[surface.control_points[0].len()]],
+        [
+            surface.knots_u[surface.degree_u],
+            surface.knots_u[surface.control_points.len()],
+        ],
+        [
+            surface.knots_v[surface.degree_v],
+            surface.knots_v[surface.control_points[0].len()],
+        ],
     ]
 }
 
@@ -47,7 +53,8 @@ fn full_chart(model: &Model, face: &Face) -> bool {
             return false;
         }
         let (a, b) = (&c.control_points[0], &c.control_points[1]);
-        if !(a[0] == b[0] && (a[0] == u0 || a[0] == u1) || a[1] == b[1] && (a[1] == v0 || a[1] == v1))
+        if !(a[0] == b[0] && (a[0] == u0 || a[0] == u1)
+            || a[1] == b[1] && (a[1] == v0 || a[1] == v1))
             || !on_boundary(a)
             || !on_boundary(b)
         {
@@ -69,7 +76,11 @@ fn unit(v: [f64; 3]) -> Option<[f64; 3]> {
 }
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -138,7 +149,11 @@ fn field_axis(planar: &[PlanarFace]) -> Result<Option<[f64; 3]>> {
         Some(e) => e,
         None => {
             // Every normal is parallel: any orthogonal direction works.
-            let helper = if first[0].abs() < HELPER_AXIS_LIMIT { [1., 0., 0.] } else { [0., 1., 0.] };
+            let helper = if first[0].abs() < HELPER_AXIS_LIMIT {
+                [1., 0., 0.]
+            } else {
+                [0., 1., 0.]
+            };
             unit(cross(first, helper)).ok_or_else(|| refuse("No field axis"))?
         }
     }))
@@ -177,7 +192,8 @@ fn planar_residual(model: &Model, planar: &[PlanarFace], e: [f64; 3]) -> Result<
         let diagonal = point_norm(point_sub(max, min));
         let reach = (0..8)
             .map(|bits| {
-                let corner = std::array::from_fn(|k| if bits >> k & 1 == 1 { max[k] } else { min[k] });
+                let corner =
+                    std::array::from_fn(|k| if bits >> k & 1 == 1 { max[k] } else { min[k] });
                 dot(corner, e).abs()
             })
             .fold(0f64, f64::max);
@@ -228,13 +244,14 @@ fn volume_impl(
     model.validate()?;
     let audit = audit_solid(model)?;
     if model.bodies.is_empty() || !model.shells.iter().all(|shell| shell.closed) {
-        return Err(refuse("Certified freeform volume requires closed solid bodies"));
+        return Err(refuse(
+            "Certified freeform volume requires closed solid bodies",
+        ));
     }
     let (patches, planar) = classify_faces(model)?;
     if patches.is_empty() {
         let solid = qualified.ok_or_else(|| refuse("No full-chart face carries flux"))?;
         return qualified_planar_volume(solid, tolerance_mm3, max_cells, audit);
-
     }
     let axis = field_axis(&planar)?;
     let residual = match axis {
@@ -261,7 +278,9 @@ fn volume_impl(
         upper: next_up(report.bounds[1] + residual),
     };
     if !(volume.lower > 0. && volume.upper.is_finite()) {
-        return Err(refuse("Certified volume enclosure is not positive; orientation is inconsistent"));
+        return Err(refuse(
+            "Certified volume enclosure is not positive; orientation is inconsistent",
+        ));
     }
     Ok(CertifiedFreeformVolume {
         capability: CERTIFIED_FREEFORM_VOLUME_CAPABILITY,
@@ -284,19 +303,33 @@ fn qualified_planar_volume(
     use num_rational::BigRational;
     use num_traits::ToPrimitive;
     let exact = exact_polyhedral_volume(solid, max_work as u64)?;
-    let value = exact.volume_mm3.to_f64().filter(|v| v.is_finite())
+    let value = exact
+        .volume_mm3
+        .to_f64()
+        .filter(|v| v.is_finite())
         .ok_or_else(|| refuse("Polyhedral volume exceeds the output range"))?;
     let rounded = BigRational::from_float(value).ok_or_else(|| refuse("Invalid rounded volume"))?;
-    let lower = if rounded > exact.volume_mm3 { value.next_down() } else { value };
-    let upper = if rounded < exact.volume_mm3 { value.next_up() } else { value };
+    let lower = if rounded > exact.volume_mm3 {
+        value.next_down()
+    } else {
+        value
+    };
+    let upper = if rounded < exact.volume_mm3 {
+        value.next_up()
+    } else {
+        value
+    };
     if !(lower > 0. && upper.is_finite() && upper - lower <= tolerance_mm3)
         || BigRational::from_float(lower).is_none_or(|x| x > exact.volume_mm3)
-        || BigRational::from_float(upper).is_none_or(|x| x < exact.volume_mm3) {
-        return Err(refuse("Requested tolerance cannot enclose the positive exact polyhedral volume"));
+        || BigRational::from_float(upper).is_none_or(|x| x < exact.volume_mm3)
+    {
+        return Err(refuse(
+            "Requested tolerance cannot enclose the positive exact polyhedral volume",
+        ));
     }
     Ok(CertifiedFreeformVolume {
         capability: "qualified-exact-polyhedral-volume/1",
-        volume_mm3: CertifiedInterval {lower, upper},
+        volume_mm3: CertifiedInterval { lower, upper },
         field_axis: None,
         integrated_faces: solid.model().faces.len(),
         orthogonal_planar_faces: 0,

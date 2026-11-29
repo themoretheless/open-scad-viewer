@@ -58,13 +58,23 @@ pub(super) fn affine_planar_lift(
     let nu = surface.control_points.len();
     let nv = surface.control_points[0].len();
     let weight = surface.weights[0][0];
-    if surface.periodic_u || surface.periodic_v
-        || nu != surface.degree_u + 1 || nv != surface.degree_v + 1
+    if surface.periodic_u
+        || surface.periodic_v
+        || nu != surface.degree_u + 1
+        || nv != surface.degree_v + 1
         || surface.weights.iter().flatten().any(|w| *w != weight)
-        || !surface.knots_u[..=surface.degree_u].iter().all(|k| *k == surface.knots_u[surface.degree_u])
-        || !surface.knots_u[nu..].iter().all(|k| *k == surface.knots_u[nu])
-        || !surface.knots_v[..=surface.degree_v].iter().all(|k| *k == surface.knots_v[surface.degree_v])
-        || !surface.knots_v[nv..].iter().all(|k| *k == surface.knots_v[nv])
+        || !surface.knots_u[..=surface.degree_u]
+            .iter()
+            .all(|k| *k == surface.knots_u[surface.degree_u])
+        || !surface.knots_u[nu..]
+            .iter()
+            .all(|k| *k == surface.knots_u[nu])
+        || !surface.knots_v[..=surface.degree_v]
+            .iter()
+            .all(|k| *k == surface.knots_v[surface.degree_v])
+        || !surface.knots_v[nv..]
+            .iter()
+            .all(|k| *k == surface.knots_v[nv])
     {
         return Ok(None);
     }
@@ -203,12 +213,18 @@ pub fn prove_curve_pcurve_correspondence(
         // Qualification must bound the actual original surface composition
         // over the entire parameter interval within the model tolerance.
         let agreement = nurbs_core::curve_surface_agreement::verify(
-            curve, pcurve, surface, orientation == ParameterOrientation::Reversed,
-            context.spatial_bounds().on_mm, 10000,
+            curve,
+            pcurve,
+            surface,
+            orientation == ParameterOrientation::Reversed,
+            context.spatial_bounds().on_mm,
+            10000,
         )?;
         if agreement.status != nurbs_core::curve_surface_agreement::Status::WithinTolerance {
-            return Err(refuse("BREP_SEW_CURVE_MISMATCH",
-                "Affine support correspondence is not qualified over the full source interval"));
+            return Err(refuse(
+                "BREP_SEW_CURVE_MISMATCH",
+                "Affine support correspondence is not qualified over the full source interval",
+            ));
         }
     }
     let pcurve_definition = RationalCurveDefinition::from_curve(pcurve)?;
@@ -528,27 +544,43 @@ pub fn exact_sew_correspondences(
         };
         if key.a == key.b {
             let CurveAuthority::Rational(d) = &proof.authority else {
-                return Err(refuse("BREP_SEW_INVALID", "Closed sew key needs complete rational authority"));
+                return Err(refuse(
+                    "BREP_SEW_INVALID",
+                    "Closed sew key needs complete rational authority",
+                ));
             };
             let c = Curve {
                 degree: d.degree,
                 knots: d.knots.iter().map(|v| f64::from_bits(*v)).collect(),
-                control_points: d.control_points.iter().map(|p| p.iter().map(|v| f64::from_bits(*v)).collect()).collect(),
+                control_points: d
+                    .control_points
+                    .iter()
+                    .map(|p| p.iter().map(|v| f64::from_bits(*v)).collect())
+                    .collect(),
                 weights: d.weights.iter().map(|v| f64::from_bits(*v)).collect(),
                 periodic: d.periodic,
             };
             closed_edge::verify(&c)?;
             if proof.parameter_domain_bits != c.domain().map(f64::to_bits) {
-                return Err(refuse("BREP_SEW_PARAMETERIZATION", "Closed curve clock does not match actual authority"));
+                return Err(refuse(
+                    "BREP_SEW_PARAMETERIZATION",
+                    "Closed curve clock does not match actual authority",
+                ));
             }
             // Public record fields cannot borrow stale endpoint/context evidence.
-            prove_boundary_correspondence(context, BoundaryCorrespondenceInput {
-                curve_a: &c, curve_b: &c,
-                endpoints_a: proof.endpoints_bits[0].map(|p| p.map(f64::from_bits)),
-                endpoints_b: proof.endpoints_bits[1].map(|p| p.map(f64::from_bits)),
-                orientation: proof.orientation, seam_shift: proof.seam_shift,
-                shell: proof.shell, uses: proof.uses.clone(),
-            })?;
+            prove_boundary_correspondence(
+                context,
+                BoundaryCorrespondenceInput {
+                    curve_a: &c,
+                    curve_b: &c,
+                    endpoints_a: proof.endpoints_bits[0].map(|p| p.map(f64::from_bits)),
+                    endpoints_b: proof.endpoints_bits[1].map(|p| p.map(f64::from_bits)),
+                    orientation: proof.orientation,
+                    seam_shift: proof.seam_shift,
+                    shell: proof.shell,
+                    uses: proof.uses.clone(),
+                },
+            )?;
         }
         let authority_key = authority_key(&proof.authority);
         if key.definition.as_deref() != Some(authority_key.as_str()) {

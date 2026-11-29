@@ -571,18 +571,17 @@ pub struct RootSeamReplayLimits {
     pub seam_spans: usize,
 }
 
-
 #[path = "source_profile_shell.rs"]
 mod assembled_shell;
 pub use assembled_shell::{
-    BisectionWork, FluxLimits, LineRootLimits, ShellScanLimits, TrimmedPairLimits,
-    AuditedContactPair, ContactAuditLimits, ExpressionShell, OriginalAdditionalContact,
-    OriginalAdditionalProof, OriginalAdditionalReport, OriginalContactReport, OriginalFiberContact,
-    OriginalFiberProof, OriginalFiberReport, OriginalPlanarContact, PairContactProof,
-    ShellAssemblyReport, ShellContactAudit, ShellFace, ShellFaceKind, ShellPair, ShellPairKind,
-    ShellSupportPair, ShellSupportReport, ShellUse, SupportPairReport, SupportProduct,
-    TransitionNeighborTangency, TransitionNeighborTangencyReport, TransitionPlaneContact,
-    TransitionPlaneReport,
+    AuditedContactPair, BisectionWork, ContactAuditLimits, ExpressionShell, FluxLimits,
+    LineRootLimits, OriginalAdditionalContact, OriginalAdditionalProof, OriginalAdditionalReport,
+    OriginalContactReport, OriginalFiberContact, OriginalFiberProof, OriginalFiberReport,
+    OriginalPlanarContact, PairContactProof, ShellAssemblyReport, ShellContactAudit, ShellFace,
+    ShellFaceKind, ShellPair, ShellPairKind, ShellScanLimits, ShellSupportPair, ShellSupportReport,
+    ShellUse, SupportPairReport, SupportProduct, TransitionNeighborTangency,
+    TransitionNeighborTangencyReport, TransitionPlaneContact, TransitionPlaneReport,
+    TrimmedPairLimits,
 };
 pub use assembled_shell::{
     ExpressionAlignedChordMinimum, ExpressionWallCell, ExpressionWallPendingReason,
@@ -662,16 +661,16 @@ pub use serialization::{
     restore_section_bridge, with_restored_transition_boundary,
 };
 
-#[path="source_profile_body/restricted.rs"]
-mod restricted;
-#[path="source_profile_body/definition.rs"]
+#[path = "source_profile_body/definition.rs"]
 mod definition;
-#[path="source_profile_body/qualify_join.rs"]
-mod qualify_join;
-#[path="source_profile_body/qualify_face.rs"]
+#[path = "source_profile_body/qualify_face.rs"]
 mod qualify_face;
-#[path="source_profile_body/qualify_support_tangency.rs"]
+#[path = "source_profile_body/qualify_join.rs"]
+mod qualify_join;
+#[path = "source_profile_body/qualify_support_tangency.rs"]
 mod qualify_support_tangency;
+#[path = "source_profile_body/restricted.rs"]
+mod restricted;
 /// A prescribed radius law: the rolling-center curve, the radius curve and
 /// the original law domain of each.
 #[derive(Clone, Copy)]
@@ -680,18 +679,18 @@ pub struct RadiusLawRefs<'a> {
     pub radius: &'a nurbs_core::curve::Curve,
     pub law_domains: [[f64; 2]; 2],
 }
-#[path="source_profile_body/face.rs"]
-mod face;
-#[path="source_profile_body/qualify_transported_neighbor.rs"]
-mod qualify_transported_neighbor;
-#[path="source_profile_body/split_source_use.rs"]
-mod split_source_use;
-#[path="source_profile_body/span_work.rs"]
-mod span_work;
-#[path="source_profile_body/cut_endpoint.rs"]
+#[path = "source_profile_body/cut_endpoint.rs"]
 mod cut_endpoint;
-#[path="source_profile_body/inspect_curved_edge_interval_policy.rs"]
+#[path = "source_profile_body/face.rs"]
+mod face;
+#[path = "source_profile_body/inspect_curved_edge_interval_policy.rs"]
 mod inspect_curved_edge_interval_policy;
+#[path = "source_profile_body/qualify_transported_neighbor.rs"]
+mod qualify_transported_neighbor;
+#[path = "source_profile_body/span_work.rs"]
+mod span_work;
+#[path = "source_profile_body/split_source_use.rs"]
+mod split_source_use;
 /// One owned edge between `face` and `neighbor`, inspected over its
 /// `canonical` parameter interval.
 #[derive(Clone, Copy)]
@@ -701,9 +700,9 @@ pub(crate) struct EdgeInterval {
     pub index: usize,
     pub canonical: [f64; 2],
 }
-#[path="source_profile_body/algorithm_propose_cut_contours.rs"]
+#[path = "source_profile_body/algorithm_propose_cut_contours.rs"]
 mod algorithm_propose_cut_contours;
 pub use algorithm_propose_cut_contours::propose_cut_contours;
-#[path="source_profile_body/algorithm_prepare.rs"]
+#[path = "source_profile_body/algorithm_prepare.rs"]
 mod algorithm_prepare;
 pub use algorithm_prepare::prepare;

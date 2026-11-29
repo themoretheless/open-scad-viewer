@@ -31,7 +31,9 @@ pub fn prepare<E: ExchangeCarrier>(
         return Err(invalid("Choose bounded positive trim work"));
     }
     let shell = body.geometry().shell();
-    shell.regions().ok_or_else(|| invalid("Original source regions required"))?;
+    shell
+        .regions()
+        .ok_or_else(|| invalid("Original source regions required"))?;
     let report = endpoints::prepare(body, tolerance_mm, limits)?;
     let Some(points) = report.prepared else {
         return Ok(None);
@@ -51,8 +53,20 @@ pub fn prepare<E: ExchangeCarrier>(
         .flat_map(|e| e.error_upper().into_iter().flatten())
         .chain(points.vertices().iter().map(|v| v.error_upper))
         .fold(0., f64::max);
-    let vertices = points.vertices().iter().map(|v| v.source_id).collect::<BTreeSet<_>>().len();
+    let vertices = points
+        .vertices()
+        .iter()
+        .map(|v| v.source_id)
+        .collect::<BTreeSet<_>>()
+        .len();
     let edges = points.restrictions().len() + shell.poles().len();
     let faces = shell.faces().len();
-    Ok(Some(Plan { points, trims, vertices, edges, faces, endpoint_error_upper }))
+    Ok(Some(Plan {
+        points,
+        trims,
+        vertices,
+        edges,
+        faces,
+        endpoint_error_upper,
+    }))
 }

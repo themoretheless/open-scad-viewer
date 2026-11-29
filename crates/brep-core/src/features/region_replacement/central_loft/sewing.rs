@@ -2,12 +2,12 @@
 //! Closed metadata never grants embedding, material-volume or Solid authority.
 use super::*;
 use crate::Model;
-#[path="sewing/network_body.rs"]
+#[path = "sewing/network_body.rs"]
 mod network_body;
 pub use network_body::SewnCornerNetworkCandidate;
-#[path="sewing/network_shell.rs"]
+#[path = "sewing/network_shell.rs"]
 mod network_shell;
-pub use network_shell::{OpenCornerNetwork,NetworkSupportBinding};
+pub use network_shell::{NetworkSupportBinding, OpenCornerNetwork};
 #[path = "sewing/build.rs"]
 mod build;
 #[path = "sewing/planar.rs"]

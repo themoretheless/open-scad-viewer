@@ -7,8 +7,8 @@ use nurbs_core::{
     surface::{Axis, Surface},
 };
 
-fn line(a: &[f64], b: &[f64]) -> Curve {
-    Curve::from_polyline(vec![a.to_vec(), b.to_vec()]).unwrap()
+fn line(a: &[f64], b: &[f64]) -> Result<Curve> {
+    Curve::from_polyline(vec![a.to_vec(), b.to_vec()])
 }
 
 fn planar_trace(surface: &Surface, curve: &Curve) -> Result<Curve> {
@@ -108,7 +108,7 @@ pub fn sew_open_rim_g2(source: &Model, rim: usize, setbacks: [f64; 2]) -> Result
         let side = old
             .iter()
             .position(|v| *v == original.vertices[end])
-            .unwrap();
+            .ok_or_else(|| refused("Missing incident setback vertex"))?;
         let is_cap = source.loops[cap_wire].coedges.iter().any(|c| c.edge == ei);
         let e = &mut m.0.edges[ei];
         if is_cap {
@@ -119,7 +119,7 @@ pub fn sew_open_rim_g2(source: &Model, rim: usize, setbacks: [f64; 2]) -> Result
         let b = source.vertices[original.vertices[1 - end]].point;
         let axis = (0..3)
             .max_by(|&i, &j| (a[i] - b[i]).abs().total_cmp(&(a[j] - b[j]).abs()))
-            .unwrap();
+            .ok_or_else(|| refused("Missing incident edge axis"))?;
         let fraction = (new_point[axis] - a[axis]) / (b[axis] - a[axis]);
         if !(fraction > 0. && fraction < 1.) {
             return Err(refused("Setback falls outside the incident edge"));
@@ -149,7 +149,7 @@ pub fn sew_open_rim_g2(source: &Model, rim: usize, setbacks: [f64; 2]) -> Result
             .coedges
             .iter_mut()
             .find(|c| c.edge == rim)
-            .unwrap();
+            .ok_or_else(|| refused("Missing rim coedge"))?;
         if face == cap {
             co.edge = cap_rim;
         }
@@ -229,8 +229,8 @@ pub fn sew_open_rim_g2(source: &Model, rim: usize, setbacks: [f64; 2]) -> Result
         coedges: sides
             .into_iter()
             .enumerate()
-            .map(|(i, (e, r))| Coedge::new(e, r, line(&uv[i], &uv[(i + 1) % 4])))
-            .collect(),
+            .map(|(i, (e, r))| Ok(Coedge::new(e, r, line(&uv[i], &uv[(i + 1) % 4])?)))
+            .collect::<Result<_>>()?,
     });
     let face = m.0.faces.len();
     m.0.faces.push(Face {
@@ -283,7 +283,7 @@ mod tests {
             periodic_u: false,
             periodic_v: false,
         };
-        let curve = line(&[6., 0.39471659530431524, 0.], &[7., 1., 0.]);
+        let curve = line(&[6., 0.39471659530431524, 0.], &[7., 1., 0.]).unwrap();
         let trace = planar_trace(&plane, &curve).unwrap();
         for (uv, xyz) in trace.control_points.iter().zip(curve.control_points) {
             assert_eq!([uv[1] + 1., uv[0]], [xyz[0], xyz[1]]);

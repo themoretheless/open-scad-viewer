@@ -6,8 +6,8 @@ use super::*;
 use crate::Model;
 #[cfg(feature = "codec")]
 use value_codec::{Deserialize, Serialize, Value, error, json};
-mod identity;
 mod atlas;
+mod identity;
 pub use atlas::algebraic::{
     AtlasAlgebraicParameters, AtlasAlgebraicRoot, certify_algebraic_knot_parameters,
     certify_algebraic_seam_parameters, verify_algebraic_knot_parameters,
@@ -696,19 +696,21 @@ pub use atlas::boolean::{
     verify_nonintersecting_nurbs_boolean,
 };
 
-pub use atlas::region_brep::{CertifiedGraphBoxBoolean, GraphBoxBooleanCertificate, certify_graph_box_boolean, verify_graph_box_boolean};
 pub(crate) use atlas::region_brep::try_graph_box_boolean;
+pub use atlas::region_brep::{
+    CertifiedGraphBoxBoolean, GraphBoxBooleanCertificate, certify_graph_box_boolean,
+    verify_graph_box_boolean,
+};
 
 mod same_carrier;
+#[allow(unused_imports)]
+pub(crate) use same_carrier::seam_model_id;
 pub use same_carrier::{
     BoundedCarrierMergeCertificate, BoundedCarrierProof, CertifiedBoundedCarrierMerge,
     CertifiedSameCarrierMerge, SameCarrierMergeCertificate, bounded_component,
     certify_bounded_same_carrier_merge, certify_same_carrier_merge,
     verify_bounded_same_carrier_merge, verify_same_carrier_merge,
 };
-#[allow(unused_imports)]
-
-pub(crate) use same_carrier::seam_model_id;
 
 mod intersection_graph;
 pub use intersection_graph::{
@@ -718,22 +720,33 @@ pub use intersection_graph::{
     certify_nurbs_intersection_graph, verify_nurbs_intersection_graph,
 };
 
-mod retained_boolean;
 mod boundary_only;
-pub use boundary_only::{BoundaryOnlyNurbsBooleanCertificate,CertifiedBoundaryOnlyNurbsBoolean,certify_nurbs_boundary_only_boolean,verify_nurbs_boundary_only_boolean};
+mod retained_boolean;
+pub use atlas::point_material::{
+    NurbsShellForestCertificate, certify_nurbs_shell_forest, verify_nurbs_shell_forest,
+};
 pub(crate) use boundary_only::try_nurbs_boundary_only_boolean;
-pub use atlas::point_material::{NurbsShellForestCertificate,certify_nurbs_shell_forest,verify_nurbs_shell_forest};
-pub use retained_boolean::{
-    CertifiedRetainedNurbsBoolean, NurbsFacePartition, RegionEdgeOrigin, RetainedXorDecomposition,
-    RetainedNurbsBooleanCertificate, RetainedRegionMaterial,
-    certify_retained_nurbs_boolean, verify_retained_nurbs_boolean, author_retained_nurbs_boolean,
+pub use boundary_only::{
+    BoundaryOnlyNurbsBooleanCertificate, CertifiedBoundaryOnlyNurbsBoolean,
+    certify_nurbs_boundary_only_boolean, verify_nurbs_boundary_only_boolean,
 };
 pub(crate) use retained_boolean::try_retained_nurbs_boolean;
+pub use retained_boolean::{
+    CertifiedRetainedNurbsBoolean, NurbsFacePartition, RegionEdgeOrigin,
+    RetainedNurbsBooleanCertificate, RetainedRegionMaterial, RetainedXorDecomposition,
+    author_retained_nurbs_boolean, certify_retained_nurbs_boolean, verify_retained_nurbs_boolean,
+};
 
 mod graph_order_boolean;
-pub use graph_order_boolean::{GraphOrderBooleanCertificate,CertifiedGraphOrderBoolean,certify_graph_order_boolean,verify_graph_order_boolean};
 pub(crate) use graph_order_boolean::try_graph_order_boolean;
+pub use graph_order_boolean::{
+    CertifiedGraphOrderBoolean, GraphOrderBooleanCertificate, certify_graph_order_boolean,
+    verify_graph_order_boolean,
+};
 
-pub use atlas::region_brep::{GraphSlab,intersect_graph_slabs};
+pub use atlas::region_brep::{GraphSlab, intersect_graph_slabs};
 
-pub use atlas::region_brep::{SurfaceAlgebraicBranchCertificate,CertifiedSurfaceAlgebraicBranches,certify_surface_algebraic_branches,verify_surface_algebraic_branches};
+pub use atlas::region_brep::{
+    CertifiedSurfaceAlgebraicBranches, SurfaceAlgebraicBranchCertificate,
+    certify_surface_algebraic_branches, verify_surface_algebraic_branches,
+};

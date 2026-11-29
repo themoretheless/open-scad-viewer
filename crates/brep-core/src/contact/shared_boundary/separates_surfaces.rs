@@ -292,16 +292,28 @@ pub(crate) fn certify_opposite(
     for ca in uses(a) {
         if let Some(others) = by_edge.get(&ca.edge) {
             for cb in others {
-                if opposite_axis_sides(&a.surface,&b.surface,&ca.pcurve,&cb.pcurve,&model.edges[ca.edge].curve) || opposite_disk_sides(model,faces,ca,cb)? || monotone_coordinate::separates(
-                    &a.surface, &b.surface, &ca.pcurve, &cb.pcurve,
-                    &model.edges[ca.edge].curve,
-                ) || separates_surfaces(
+                if opposite_axis_sides(
                     &a.surface,
                     &b.surface,
                     &ca.pcurve,
                     &cb.pcurve,
                     &model.edges[ca.edge].curve,
-                )? {
+                ) || opposite_disk_sides(model, faces, ca, cb)?
+                    || monotone_coordinate::separates(
+                        &a.surface,
+                        &b.surface,
+                        &ca.pcurve,
+                        &cb.pcurve,
+                        &model.edges[ca.edge].curve,
+                    )
+                    || separates_surfaces(
+                        &a.surface,
+                        &b.surface,
+                        &ca.pcurve,
+                        &cb.pcurve,
+                        &model.edges[ca.edge].curve,
+                    )?
+                {
                     return Ok(Some(OppositeSidesCertificate {
                         edge: ca.edge,
                         faces,
@@ -383,7 +395,11 @@ fn strict_side(plane: [&[f64]; 3], surface: &Surface, bound: (usize, usize)) -> 
         surface.control_points.len(),
         surface.control_points.first()?.len(),
     ][bound.0];
-    let opposite = if bound.1 == 0 { size.checked_sub(1)? } else { 0 };
+    let opposite = if bound.1 == 0 {
+        size.checked_sub(1)?
+    } else {
+        0
+    };
     let mut zeros = false;
     for (u, row) in surface.control_points.iter().enumerate() {
         for (v, p) in row.iter().enumerate() {

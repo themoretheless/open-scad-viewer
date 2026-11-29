@@ -105,8 +105,12 @@ pub fn inspect(loops: &[Vec<Curve>], tolerance: f64, material_left: bool) -> Res
                     if cells >= 100000 || pairs >= 100000 {
                         return Err(failure(i, "loop separation work limit"));
                     }
-                    let distance =
-                        curve_distance::prove_separation(a, b, tolerance, (100000 - cells).min(4096))?;
+                    let distance = curve_distance::prove_separation(
+                        a,
+                        b,
+                        tolerance,
+                        (100000 - cells).min(4096),
+                    )?;
                     cells += distance.cells;
                     pairs += 1;
                     if distance.distance_interval_mm[0] <= 0. {
@@ -278,11 +282,16 @@ mod tests {
             [[-3., 0.], [-3., -3.], [0., -3.]],
             [[0., -3.], [3., -3.], [3., 0.]],
         ];
-        let wire = controls.into_iter().map(|points| Curve {
-            degree: 2, knots: vec![0., 0., 0., 1., 1., 1.],
-            control_points: points.into_iter().map(|p| p.to_vec()).collect(),
-            weights: vec![1.; 3], periodic: false,
-        }).collect::<Vec<_>>();
+        let wire = controls
+            .into_iter()
+            .map(|points| Curve {
+                degree: 2,
+                knots: vec![0., 0., 0., 1., 1., 1.],
+                control_points: points.into_iter().map(|p| p.to_vec()).collect(),
+                weights: vec![1.; 3],
+                periodic: false,
+            })
+            .collect::<Vec<_>>();
         let report = inspect(&[wire.clone()], 1e-8, true).unwrap();
         assert!(report.areas_mm2[0][0] <= 30. && report.areas_mm2[0][1] >= 30.);
         let model = crate::prism::extrude(&[wire], -2., 3.).unwrap();

@@ -1,6 +1,6 @@
 //! Portable frozen-source reconstruction, not deserialization of a success bit.
 use super::*;
-use value_codec::{json, Value};
+use value_codec::{Value, json};
 pub const FORMAT: &str = "admitted-full-round/1";
 const MAX_BYTES: usize = 4 << 20;
 fn field<T: for<'a> value_codec::Deserialize<'a>>(v: &Value, key: &str) -> Result<T> {

@@ -33,6 +33,9 @@ pub(super) fn simple(wire: &[Vec<[Q; 3]>]) -> bool {
             .iter()
             .map(|p| [&p[0] / &p[2], &p[1] / &p[2]])
             .collect();
+        let Some(last) = points.last() else {
+            return false;
+        };
         if !vertices.insert(points[0].clone()) {
             return false;
         }
@@ -41,7 +44,7 @@ pub(super) fn simple(wire: &[Vec<[Q; 3]>]) -> bool {
         // monotone coordinate (the derivative numerator is a positive sum of
         // weighted pairwise differences). Distinct ends make it strict.
         let monotone = (0..2).any(|k| {
-            let order = points[0][k].cmp(&points.last().unwrap()[k]);
+            let order = points[0][k].cmp(&last[k]);
             !order.is_eq()
                 && points
                     .windows(2)
@@ -53,8 +56,8 @@ pub(super) fn simple(wire: &[Vec<[Q; 3]>]) -> bool {
         let bounds: Bounds = std::array::from_fn(|k| {
             let values = points.iter().map(|p| &p[k]);
             (
-                values.clone().min().unwrap().clone(),
-                values.max().unwrap().clone(),
+                values.clone().fold(&last[k], Ord::min).clone(),
+                values.fold(&last[k], Ord::max).clone(),
             )
         });
         if boxes
@@ -177,7 +180,9 @@ impl<'a> RunoutCapFace<'a> {
     pub fn runout(&self) -> &'a super::QualifiedEndRunout {
         self.runout
     }
-    pub(super) fn plane(&self) -> &[Q; 4] { &self.plane }
+    pub(super) fn plane(&self) -> &[Q; 4] {
+        &self.plane
+    }
     pub fn end(&self) -> usize {
         self.end
     }
@@ -272,11 +277,11 @@ impl<'a> RunoutCapFace<'a> {
         if !u_domain.contains(&u) || v[0] == v[1] || !v.iter().all(|t| v_domain.contains(t)) {
             return Ok(false);
         }
-        let source = super::bezier_u_section(support, u);
-        let q = |x| Q::from_float(x).expect("finite validated support");
-        let first = q(support.knots_v[1]);
-        let width = q(support.knots_v[2]) - &first;
-        let interval = v.map(|t| (q(t) - &first) / &width);
+        let source = super::bezier_u_section(support, u)?;
+        let q = |x| Q::from_float(x).ok_or_else(|| super::refused("Unrepresentable support data"));
+        let first = q(support.knots_v[1])?;
+        let width = q(support.knots_v[2])? - &first;
+        let interval = [(q(v[0])? - &first) / &width, (q(v[1])? - &first) / &width];
         let zero = Q::from_integer(0.into());
         let one = Q::from_integer(1.into());
         for t in [zero, Q::new(1.into(), 2.into()), one] {

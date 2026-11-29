@@ -39,9 +39,7 @@ fn map_trim_parameter(
     } else {
         source_domain[0] + t * (source_domain[1] - source_domain[0])
     };
-    (mapped.is_finite()
-        && mapped >= source_domain[0]
-        && mapped <= source_domain[1])
+    (mapped.is_finite() && mapped >= source_domain[0] && mapped <= source_domain[1])
         .then_some(mapped)
 }
 

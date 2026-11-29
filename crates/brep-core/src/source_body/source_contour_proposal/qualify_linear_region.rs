@@ -119,7 +119,11 @@ impl HalfplaneProver<'_> {
             let r = crate::source_halfplane_side::prove(
                 fragment,
                 self.contact,
-                if self.reversed { -self.winding } else { self.winding },
+                if self.reversed {
+                    -self.winding
+                } else {
+                    self.winding
+                },
                 kept,
                 self.max_driver_cells - self.driver_cells,
             )?;
@@ -139,7 +143,10 @@ impl HalfplaneProver<'_> {
         Ok(accept(self.side([image[0], image[1]])?))
     }
 
-    fn classify_holes(&mut self, loops: &[Vec<Fragment>]) -> Result<(bool, Vec<usize>, Vec<usize>)> {
+    fn classify_holes(
+        &mut self,
+        loops: &[Vec<Fragment>],
+    ) -> Result<(bool, Vec<usize>, Vec<usize>)> {
         let mut holes = true;
         let mut retained = vec![0];
         let mut removed_holes = vec![];
@@ -185,9 +192,21 @@ pub fn qualify_linear_region(
     budget: RegionBudget,
     max_controls: usize,
 ) -> Result<LinearRegion> {
-    let RegionSource { surface, wires, contact, address } = source;
-    let RegionAddress { loop_index, start_edge, end_edge } = address;
-    let RegionTarget { width: target_width, driver_axis } = target;
+    let RegionSource {
+        surface,
+        wires,
+        contact,
+        address,
+    } = source;
+    let RegionAddress {
+        loop_index,
+        start_edge,
+        end_edge,
+    } = address;
+    let RegionTarget {
+        width: target_width,
+        driver_axis,
+    } = target;
     let max_driver_cells = budget.driver_cells;
     use nurbs_core::interval_eval::Interval as I;
     if !(1..=100000).contains(&max_controls) {
@@ -267,20 +286,31 @@ pub fn qualify_linear_region(
     let removed0 = Fragment::new(
         surface,
         head,
-        Endpoint::Crossing { point: p0, role: Role::Boundary },
+        Endpoint::Crossing {
+            point: p0,
+            role: Role::Boundary,
+        },
         Endpoint::Parameter(head.domain()[1]),
     )?;
     let removed1 = Fragment::new(
         surface,
         tail,
         Endpoint::Parameter(tail.domain()[0]),
-        Endpoint::Crossing { point: p1, role: Role::Boundary },
+        Endpoint::Crossing {
+            point: p1,
+            role: Role::Boundary,
+        },
     )?;
     let mut removed = prover.prove(&removed0, false)? && prover.prove(&removed1, false)?;
     let mut i = (start_edge + 1) % original.len();
     while i != end_edge && removed {
         let c = &original[i].pcurve;
-        let full = Fragment::new(surface, c, Endpoint::Parameter(c.domain()[0]), Endpoint::Parameter(c.domain()[1]))?;
+        let full = Fragment::new(
+            surface,
+            c,
+            Endpoint::Parameter(c.domain()[0]),
+            Endpoint::Parameter(c.domain()[1]),
+        )?;
         removed &= prover.prove(&full, false)?;
         i = (i + 1) % original.len();
     }
@@ -294,7 +324,10 @@ pub fn qualify_linear_region(
     out.work_stopped = prover.work_stopped;
     if kept && removed && holes {
         out.interior.region_subset_proven = true;
-        let qualified = retained.iter().map(|&i| loops[i].clone()).collect::<Vec<_>>();
+        let qualified = retained
+            .iter()
+            .map(|&i| loops[i].clone())
+            .collect::<Vec<_>>();
         out.region = Some(SourceRegion {
             recipe: Recipe::Cut {
                 original: Original::new(context, surface, wires, tolerance_uv),
@@ -347,9 +380,21 @@ pub fn qualify_curved_region(
     budget: RegionBudget,
     max_winding_cells: usize,
 ) -> Result<CurvedRegion> {
-    let RegionSource { surface, wires, contact, address } = source;
-    let RegionAddress { loop_index, start_edge, end_edge } = address;
-    let RegionTarget { width: target_width, driver_axis } = target;
+    let RegionSource {
+        surface,
+        wires,
+        contact,
+        address,
+    } = source;
+    let RegionAddress {
+        loop_index,
+        start_edge,
+        end_edge,
+    } = address;
+    let RegionTarget {
+        width: target_width,
+        driver_axis,
+    } = target;
     use nurbs_core::{
         interval_eval::{self, Interval as I},
         trim_domain::Location,

@@ -13,7 +13,11 @@ pub(super) fn assemble(
 pub(super) fn assemble_models(
     original: MixedBrep,
     inner: &MixedBrep,
-) -> Result<(MixedBrep, [crate::mixed_root_model::MixedTopologyMap; 2], MixedBrep)> {
+) -> Result<(
+    MixedBrep,
+    [crate::mixed_root_model::MixedTopologyMap; 2],
+    MixedBrep,
+)> {
     let (joined, mut lineage) = original.concatenate(inner)?.into_parts();
     let mut t = joined.topology().clone();
     let source = inner.topology();

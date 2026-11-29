@@ -365,7 +365,10 @@ pub(super) fn conditioned_curve_breaks(curve: &Curve, budget: &mut Budget) -> Re
     breaks.dedup();
     Ok(breaks)
 }
-pub(super) fn conditioned_surface_grid(surface: &Surface, budget: &mut Budget) -> Result<[Vec<f64>; 2]> {
+pub(super) fn conditioned_surface_grid(
+    surface: &Surface,
+    budget: &mut Budget,
+) -> Result<[Vec<f64>; 2]> {
     let mut result: [Vec<f64>; 2] = [vec![], vec![]];
     for (axis, output) in result.iter_mut().enumerate() {
         let (knots, degree, periodic) = if axis == 0 {
@@ -417,7 +420,12 @@ impl KnotCrossings<'_> {
     /// Linear UV spans have an algebraic inverse. Keep their own knot
     /// endpoints, including C0 derivative breaks, in the schedule.
     fn is_linear(&self) -> bool {
-        self.curve.degree == 1 && self.curve.weights.iter().all(|w| *w == self.curve.weights[0])
+        self.curve.degree == 1
+            && self
+                .curve
+                .weights
+                .iter()
+                .all(|w| *w == self.curve.weights[0])
     }
 
     fn linear(
@@ -455,7 +463,11 @@ impl KnotCrossings<'_> {
             .fold(0., f64::max);
         let mut numerator_delta: f64 = 0.;
         let mut weight_delta: f64 = 0.;
-        for (points, weights) in curve.control_points.windows(2).zip(curve.weights.windows(2)) {
+        for (points, weights) in curve
+            .control_points
+            .windows(2)
+            .zip(curve.weights.windows(2))
+        {
             numerator_delta = numerator_delta.max(
                 ((points[1][axis] - knot) * weights[1] - (points[0][axis] - knot) * weights[0])
                     .abs(),

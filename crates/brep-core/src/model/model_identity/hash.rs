@@ -1,7 +1,7 @@
 //! model identity operations: hash.
 use super::*;
 impl Model {
-pub(super) fn hash(parts: impl IntoIterator<Item = String>) -> String {
+    pub(super) fn hash(parts: impl IntoIterator<Item = String>) -> String {
         let mut hash = 0xcbf29ce484222325u64;
         for byte in parts
             .into_iter()
@@ -12,7 +12,7 @@ pub(super) fn hash(parts: impl IntoIterator<Item = String>) -> String {
         }
         format!("{hash:016x}")
     }
-pub(super) fn authored_id(kind: TopoKind, role: &str, signature: &str) -> TopoId {
+    pub(super) fn authored_id(kind: TopoKind, role: &str, signature: &str) -> TopoId {
         TopoId::derive(
             kind,
             "authored-geometry",
@@ -21,7 +21,7 @@ pub(super) fn authored_id(kind: TopoKind, role: &str, signature: &str) -> TopoId
             signature.as_bytes(),
         )
     }
-pub(crate) fn identity_groups(&self) -> [(TopoKind, &[TopoId]); 6] {
+    pub(crate) fn identity_groups(&self) -> [(TopoKind, &[TopoId]); 6] {
         [
             (TopoKind::Vertex, &self.1.vertices),
             (TopoKind::Edge, &self.1.edges),
@@ -31,7 +31,7 @@ pub(crate) fn identity_groups(&self) -> [(TopoKind, &[TopoId]); 6] {
             (TopoKind::Body, &self.1.bodies),
         ]
     }
-/// Complete naming evidence requires a valid ChangeSet node and an
+    /// Complete naming evidence requires a valid ChangeSet node and an
     /// authored/generated or lineage-producing change for every current
     /// topology entity. This is derived, never trusted from a wire boolean.
     pub fn persistent_naming_complete(&self) -> bool {
@@ -48,7 +48,7 @@ pub(crate) fn identity_groups(&self) -> [(TopoKind, &[TopoId]); 6] {
                 })
             })
     }
-pub(crate) fn refresh_change_set(&mut self, sources: &[&Model]) {
+    pub(crate) fn refresh_change_set(&mut self, sources: &[&Model]) {
         let mut change_set = ChangeSet::default();
         for source in sources {
             change_set.nodes.extend(
@@ -157,25 +157,25 @@ pub(crate) fn refresh_change_set(&mut self, sources: &[&Model]) {
         }
         self.1.change_set = change_set;
     }
-pub(super) fn vector_sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    pub(super) fn vector_sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
         std::array::from_fn(|axis| a[axis] - b[axis])
     }
-pub(super) fn vector_cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    pub(super) fn vector_cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
         [
             a[1] * b[2] - a[2] * b[1],
             a[2] * b[0] - a[0] * b[2],
             a[0] * b[1] - a[1] * b[0],
         ]
     }
-pub(super) fn number_key(value: f64) -> String {
+    pub(super) fn number_key(value: f64) -> String {
         // -0 and +0 are the same geometric coordinate. No tolerance rounding:
         // nearby authored entities must never acquire the same identity.
         format!("{:016x}", if value == 0. { 0 } else { value.to_bits() })
     }
-pub(super) fn point_key(&self, point: [f64; 3]) -> String {
+    pub(super) fn point_key(&self, point: [f64; 3]) -> String {
         point.map(Self::number_key).join(",")
     }
-pub(super) fn directed_curve_key(curve: &Curve, reversed: bool) -> String {
+    pub(super) fn directed_curve_key(curve: &Curve, reversed: bool) -> String {
         let points: Vec<_> = if reversed {
             curve.control_points.iter().rev().collect()
         } else {
@@ -232,10 +232,10 @@ pub(super) fn directed_curve_key(curve: &Curve, reversed: bool) -> String {
             weights.join(",")
         )
     }
-pub(super) fn curve_key(curve: &Curve) -> String {
+    pub(super) fn curve_key(curve: &Curve) -> String {
         Self::directed_curve_key(curve, false).min(Self::directed_curve_key(curve, true))
     }
-pub(super) fn cyclic_key(parts: &[String]) -> String {
+    pub(super) fn cyclic_key(parts: &[String]) -> String {
         let Some(start) = (0..parts.len()).min_by(|&a, &b| {
             (0..parts.len())
                 .map(|offset| &parts[(a + offset) % parts.len()])
@@ -253,7 +253,7 @@ pub(super) fn cyclic_key(parts: &[String]) -> String {
             .collect::<Vec<_>>()
             .join("|")
     }
-pub(super) fn loop_key(&self, wire: &Loop) -> String {
+    pub(super) fn loop_key(&self, wire: &Loop) -> String {
         Self::cyclic_key(
             &wire
                 .coedges
@@ -264,7 +264,7 @@ pub(super) fn loop_key(&self, wire: &Loop) -> String {
                 .collect::<Vec<_>>(),
         )
     }
-pub(super) fn axis_plane(surface: &Surface) -> Option<(usize, f64, bool)> {
+    pub(super) fn axis_plane(surface: &Surface) -> Option<(usize, f64, bool)> {
         // An affine axis-aligned patch has an unambiguous support plane even
         // when an operation changes its UV bounding rectangle. Other surfaces
         // retain their full definition; do not infer sameness from a sample.
@@ -293,7 +293,7 @@ pub(super) fn axis_plane(surface: &Surface) -> Option<(usize, f64, bool)> {
                 .then_some((axis, coordinate, normal[axis] > 0.))
         })
     }
-pub(super) fn surface_key(surface: &Surface) -> String {
+    pub(super) fn surface_key(surface: &Surface) -> String {
         if let Some((axis, offset, positive)) = Self::axis_plane(surface) {
             return format!("plane:{axis}:{}:{positive}", Self::number_key(offset));
         }
@@ -301,7 +301,7 @@ pub(super) fn surface_key(surface: &Surface) -> String {
         // part of the support identity. A shared boundary is insufficient.
         rational_identity::surface_signature(surface)
     }
-pub(super) fn face_key(&self, face: &Face) -> String {
+    pub(super) fn face_key(&self, face: &Face) -> String {
         let mut holes = face
             .holes
             .iter()
@@ -336,7 +336,7 @@ pub(super) fn face_key(&self, face: &Face) -> String {
         }
         Self::hash(parts)
     }
-pub fn rebuild_topology_ids(&mut self) {
+    pub fn rebuild_topology_ids(&mut self) {
         let mut vertices: Vec<_> = self
             .vertices
             .iter()
@@ -482,7 +482,7 @@ pub fn rebuild_topology_ids(&mut self) {
         };
         self.refresh_change_set(&[]);
     }
-pub(super) fn edge_overlap(&self, target: &Edge, source: &Model, candidate: &Edge) -> bool {
+    pub(super) fn edge_overlap(&self, target: &Edge, source: &Model, candidate: &Edge) -> bool {
         // Endpoint chords do not establish overlap between rational curves.
         if [&target.curve, &candidate.curve].iter().any(|curve| {
             curve.degree != 1
@@ -507,7 +507,7 @@ pub(super) fn edge_overlap(&self, target: &Edge, source: &Model, candidate: &Edg
         a[axis].max(b[axis]).min(c[axis].max(d[axis]))
             > a[axis].min(b[axis]).max(c[axis].min(d[axis]))
     }
-pub(super) fn face_region(
+    pub(super) fn face_region(
         &self,
         face: &Face,
         axis: usize,
@@ -537,7 +537,7 @@ pub(super) fn face_region(
             .collect::<Option<Vec<_>>>()?;
         planar_geometry::triangulation::triangulate_profile(&outer, &holes).ok()
     }
-pub(super) fn triangles_overlap(a: [[f64; 2]; 3], b: [[f64; 2]; 3]) -> bool {
+    pub(super) fn triangles_overlap(a: [[f64; 2]; 3], b: [[f64; 2]; 3]) -> bool {
         // Strict separating-axis test: only positive-area material overlap
         // establishes a face relation. Shared edges/vertices are not merges.
         for triangle in [a, b] {

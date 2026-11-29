@@ -280,8 +280,12 @@ pub fn own_original_unified_sides_automatically(
         // Only proposes a scale. The unchanged full transverse and winding
         // proof below remains the sole authority, including center ownership.
         let mut radius = arithmetic::carrier_sides::radius::suggest(
-            &sources.nets, selected, &local, limits.max_refinements,
-        ).unwrap_or_else(|_| Q::one());
+            &sources.nets,
+            selected,
+            &local,
+            limits.max_refinements,
+        )
+        .unwrap_or_else(|_| Q::one());
         let mut proved = None;
         for step in 0..=radius_halvings {
             if let Ok(side) = own_original_unified_sides(

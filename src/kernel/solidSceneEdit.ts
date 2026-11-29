@@ -1,3 +1,4 @@
+import { moveSceneGroup, validateNewGroup } from '../forma/paletteKernel.mjs'
 import type { SolidInstanceBatchCache } from './solidInstanceBatchCache'
 import { DirectInputError } from '../i18n/kernelErrors'
 import { transformSketch } from '../app/directSketchGeometry'
@@ -180,15 +181,10 @@ export function applySolidSceneEdit(
       if (typeof p.group !== 'string' || p.group.length > 100 || (p.operation === 'group-create' && !p.group.length))
         throw Error('Invalid object group.')
       if (p.operation === 'group-create') {
-        if (d.groups?.some(g => g.name === p.group)) throw Error('Group already exists.')
+        validateNewGroup(p.group, d.groups?.some(g => g.name === p.group) ?? false)
         d.groups = [...(d.groups ?? []), { name: p.group, source: '' }]
       } else {
-        const ids = new Set(p.ids)
-        for (const object of [...d.bodies, ...d.sketches, ...(d.curves ?? []), ...(d.surfaces ?? [])])
-          if (ids.has(object.id)) {
-            if (p.group) object.group = p.group
-            else delete object.group
-          }
+        moveSceneGroup([...d.bodies, ...d.sketches, ...(d.curves ?? []), ...(d.surfaces ?? [])], p.ids, p.group)
       }
       return d
     }

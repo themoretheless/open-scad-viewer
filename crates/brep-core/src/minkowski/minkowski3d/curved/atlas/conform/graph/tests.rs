@@ -65,9 +65,11 @@ fn polynomial_and_rational_nonplanar_graphs_eliminate_algebraic_clocks_exactly()
     for rational in [false, true] {
         let h = bernstein::compose_triangle(&graph(rational), &uv(), &mut Work::default()).unwrap();
         let p = patch(h);
-        assert!(planar::canonical(&p, &mut Work::default())
-            .unwrap()
-            .is_none());
+        assert!(
+            planar::canonical(&p, &mut Work::default())
+                .unwrap()
+                .is_none()
+        );
         let canonical = canonical(&p, &mut Work::default()).unwrap().unwrap();
         assert_eq!(bernstein::corners(&canonical), bernstein::corners(&p.h));
         let point = value(
@@ -99,13 +101,15 @@ fn polynomial_and_rational_nonplanar_graphs_eliminate_algebraic_clocks_exactly()
                 .is_none()
         );
         assert!(algebraic::contains_point(&edge, &target, &mut Work::default()).unwrap());
-        assert!(nonlinear_cancel::parameter(
-            &bernstein::edges(&canonical)[0],
-            &target,
-            &mut Work::default()
-        )
-        .unwrap()
-        .is_some());
+        assert!(
+            nonlinear_cancel::parameter(
+                &bernstein::edges(&canonical)[0],
+                &target,
+                &mut Work::default()
+            )
+            .unwrap()
+            .is_some()
+        );
     }
 }
 #[test]

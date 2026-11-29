@@ -617,7 +617,10 @@ impl Serialize for HealingStageReport {
 
 impl<'de> Deserialize<'de> for HealingStageReport {
     fn from_value(value: Value) -> value_codec::Result<Self> {
-        require_keys(&value, &["stage", "fixed", "skipped", "remaining", "skippedDetails"])?;
+        require_keys(
+            &value,
+            &["stage", "fixed", "skipped", "remaining", "skippedDetails"],
+        )?;
         Ok(Self {
             stage: decode(&value, "stage")?,
             fixed: decode(&value, "fixed")?,
@@ -648,8 +651,6 @@ pub struct HealingReport {
     /// Per-stage fix/skip/residual metrics for compound healing pipelines.
     pub stages: Vec<HealingStageReport>,
 }
-
-
 
 mod codec;
 
@@ -707,14 +708,12 @@ pub(crate) fn auto_repair_tolerant(
     )
 }
 
-
-
 #[cfg(test)]
 #[path = "healing_report/tests/mod.rs"]
 mod tests;
 
-#[path="healing_report/validate.rs"]
-mod validate;
-#[path="healing_report/algorithm_auto_repair_impl.rs"]
+#[path = "healing_report/algorithm_auto_repair_impl.rs"]
 mod algorithm_auto_repair_impl;
+#[path = "healing_report/validate.rs"]
+mod validate;
 use algorithm_auto_repair_impl::auto_repair_impl;

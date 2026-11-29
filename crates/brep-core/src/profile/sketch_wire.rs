@@ -40,12 +40,7 @@ pub fn polygon_wire(mut ring: Vec<[f64; 2]>) -> Result<Vec<Curve>> {
         return Err(invalid("Profile ring requires 3..512 points"));
     }
     (0..ring.len())
-        .map(|i| {
-            Curve::from_polyline(vec![
-                ring[i].to_vec(),
-                ring[(i + 1) % ring.len()].to_vec(),
-            ])
-        })
+        .map(|i| Curve::from_polyline(vec![ring[i].to_vec(), ring[(i + 1) % ring.len()].to_vec()]))
         .collect()
 }
 

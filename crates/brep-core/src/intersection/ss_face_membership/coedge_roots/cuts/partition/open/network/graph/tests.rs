@@ -169,5 +169,8 @@ fn one_model_retains_both_general_bridge_graphs_and_matches_the_exchange_fixture
     assert_eq!(r.models()[0].faces.len(), 4);
     assert_eq!(r.models()[0].shells[0].faces.len(), 2);
     assert_eq!(r.models()[0].shells[1].faces.len(), 2);
-    crate::exchange_fixtures::assert_matches("ss_open_network_graph", value_codec::json!({"model": value_codec::to_value(&r.models()[0]).unwrap()}));
+    crate::exchange_fixtures::assert_matches(
+        "ss_open_network_graph",
+        value_codec::json!({"model": value_codec::to_value(&r.models()[0]).unwrap()}),
+    );
 }

@@ -47,19 +47,18 @@ fn general_planar_cap_retains_cubic_boundary_and_proves_trim_region() {
     assert_eq!(report.trim.winding, vec![Some(1)]);
     assert_eq!(report.cap.unwrap().boundaries, vec![wire.clone()]);
     assert!(report.agreement_cells <= 10000);
-    let sheet =
-        planar_cap::build_sheet_general(
-            &[wire.clone()],
-            2.,
-            1e-8,
-            planar_cap::GeneralCapLimits {
-                max_trim_pairs: 1000,
-                max_trim_cells: 10000,
-                max_domain_cells: 100000,
-                max_agreement_cells: 10000,
-            },
-        )
-            .unwrap();
+    let sheet = planar_cap::build_sheet_general(
+        &[wire.clone()],
+        2.,
+        1e-8,
+        planar_cap::GeneralCapLimits {
+            max_trim_pairs: 1000,
+            max_trim_cells: 10000,
+            max_domain_cells: 100000,
+            max_agreement_cells: 10000,
+        },
+    )
+    .unwrap();
     let model = sheet.model.unwrap();
     model.validate().unwrap();
     assert_eq!(model.faces.len(), 1);
@@ -81,9 +80,9 @@ fn general_planar_cap_retains_cubic_boundary_and_proves_trim_region() {
                 max_agreement_cells: 10000,
             },
         )
-            .unwrap()
-            .model
-            .is_none()
+        .unwrap()
+        .model
+        .is_none()
     );
     let reversed = wire.iter().rev().map(|c| c.reverse().unwrap()).collect();
     assert!(
@@ -98,9 +97,9 @@ fn general_planar_cap_retains_cubic_boundary_and_proves_trim_region() {
                 max_agreement_cells: 10000,
             },
         )
-            .unwrap()
-            .cap
-            .is_none()
+        .unwrap()
+        .cap
+        .is_none()
     );
     let unresolved = planar_cap::build_general(
         &[wire],
@@ -327,19 +326,18 @@ fn general_curved_cap_qualifies_holes_and_refuses_outside_hole() {
     }
 
     let outside = bowed_rectangle([5., 6., 1., 2.], true);
-    let rejected =
-        planar_cap::build_sheet_general(
-            &[outer, outside],
-            2.,
-            1e-8,
-            planar_cap::GeneralCapLimits {
-                max_trim_pairs: 10000,
-                max_trim_cells: 100000,
-                max_domain_cells: 1000000,
-                max_agreement_cells: 10000,
-            },
-        )
-            .unwrap();
+    let rejected = planar_cap::build_sheet_general(
+        &[outer, outside],
+        2.,
+        1e-8,
+        planar_cap::GeneralCapLimits {
+            max_trim_pairs: 10000,
+            max_trim_cells: 100000,
+            max_domain_cells: 1000000,
+            max_agreement_cells: 10000,
+        },
+    )
+    .unwrap();
     assert_eq!(rejected.trim.valid, Some(false));
     assert!(rejected.model.is_none());
 }

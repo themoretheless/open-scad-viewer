@@ -1,7 +1,7 @@
 //! source shell incidence operations: inspect_face_charts.
 use super::*;
 impl<E> Shell<E> {
-/// Prove whole original charts injective, hence any retained source subset.
+    /// Prove whole original charts injective, hence any retained source subset.
     /// Does not classify contacts between different faces or certify a volume.
     pub fn inspect_face_charts(
         &self,

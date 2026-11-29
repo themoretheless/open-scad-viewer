@@ -160,8 +160,17 @@ pub fn replace_g2_candidate(
         }
         let budget = ((max_cells - cells) / (count - seams.len() + 1)).max(1);
         let proof = nurbs_core::surface_g2_pcurves::inspect(
-            nurbs_core::surface_g2_pcurves::PcurveSeam { curve: &source.edges[pc.edge].curve, pcurves: [&old.pcurve, &pc.pcurve], surfaces: [&source.faces[f].surface, surface], reversed: [old.reversed, pc.reversed] },
-            nurbs_core::surface_g2_pcurves::G2PcurveTolerance { position: tolerances[0], normal: tolerances[1], curvature: tolerances[2] },
+            nurbs_core::surface_g2_pcurves::PcurveSeam {
+                curve: &source.edges[pc.edge].curve,
+                pcurves: [&old.pcurve, &pc.pcurve],
+                surfaces: [&source.faces[f].surface, surface],
+                reversed: [old.reversed, pc.reversed],
+            },
+            nurbs_core::surface_g2_pcurves::G2PcurveTolerance {
+                position: tolerances[0],
+                normal: tolerances[1],
+                curvature: tolerances[2],
+            },
             budget,
             max_exact - exact_work,
         )?;
@@ -212,7 +221,13 @@ pub fn replace_g2(
     options: nurbs_core::corner_blend::Options,
     qualification: G2Qualification,
 ) -> Result<SmoothReplacement> {
-    replace_g2_sides(source, selected, supports.map(|u| vec![u]), options, qualification)
+    replace_g2_sides(
+        source,
+        selected,
+        supports.map(|u| vec![u]),
+        options,
+        qualification,
+    )
 }
 /// Each of the four sides may consist of several root-bound original edges in
 /// one support chart. Gaps, overlaps and nonidentical shared vertices refuse.
@@ -573,7 +588,10 @@ pub use trihedral_setbacks::{EdgeSetback, FacePort, TrihedralSetbacks, plan_trih
 #[path = "region_replacement/trihedral_skins.rs"]
 mod trihedral_skins;
 pub use trihedral_skins::{
-    StripLimits, StripPatch, StripSeparation, TrihedralCorner, TrihedralStrips, build_trihedral_strips, build_trihedral_strips_with_profile, build_trihedral_strips_with_bounded_profile, build_trihedral_strips_with_matched_profile, build_trihedral_strips_with_quartic_profile,
+    StripLimits, StripPatch, StripSeparation, TrihedralCorner, TrihedralStrips,
+    build_trihedral_strips, build_trihedral_strips_with_bounded_profile,
+    build_trihedral_strips_with_matched_profile, build_trihedral_strips_with_profile,
+    build_trihedral_strips_with_quartic_profile,
 };
 
 #[path = "region_replacement/trihedral_rim.rs"]
@@ -592,39 +610,43 @@ pub use trihedral_collars::{CollarWork, CornerCollar, CornerCollars, prepare_tri
 
 #[path = "region_replacement/central_loft.rs"]
 mod central_loft;
-pub use central_loft::{SewnCornerNetworkCandidate,OpenCornerNetwork,NetworkSupportBinding,
-    CornerInternalG2Audit, CornerInternalJoin, QualifiedCornerInternalG2,
+pub use central_loft::{
     CentralLoftCandidate, CentralLoftOptions, ContactReport, CornerAuditLimits, CornerBodyAudit,
-    CornerSewLimits, FluxLimits, FluxReport, MaterialReport, ProjectionDiskReport,
-    QualifiedSewnCorner, QualifiedG2SewnCorner, CornerCurvatureAudit, CornerCurvatureFace,
-    SEWN_CORNER_CURVATURE_LIMIT, SewnCornerCandidate, StripFitReport, propose_trihedral_center, propose_trihedral_center_at_rim,
+    CornerCurvatureAudit, CornerCurvatureFace, CornerInternalG2Audit, CornerInternalJoin,
+    CornerSewLimits, FluxLimits, FluxReport, MaterialReport, NetworkSupportBinding,
+    OpenCornerNetwork, ProjectionDiskReport, QualifiedCornerInternalG2, QualifiedG2SewnCorner,
+    QualifiedSewnCorner, SEWN_CORNER_CURVATURE_LIMIT, SewnCornerCandidate,
+    SewnCornerNetworkCandidate, StripFitReport, propose_trihedral_center,
+    propose_trihedral_center_at_rim,
 };
 #[path = "region_replacement/central_graph.rs"]
 mod central_graph;
 #[path = "region_replacement/trihedral_graft.rs"]
 mod trihedral_graft;
-pub use trihedral_graft::{TrihedralGraftCandidate,propose_trihedral_graft};
 pub use central_graph::{
-    CentralGraph, CentralGraphInspection, GraphOptions, GraphGuide, inspect_central_graph, propose_central_graph,
-    propose_central_graph_guided,
-    propose_central_graph_fair,
-    propose_central_graph_refined,
-    propose_central_graph_constrained, propose_central_graph_junction_constrained, GraphHessianAnchor,
-    inspect_central_graph_correlated,
-    trim_central_graph,
+    CentralGraph, CentralGraphInspection, GraphGuide, GraphHessianAnchor, GraphOptions,
+    inspect_central_graph, inspect_central_graph_correlated, propose_central_graph,
+    propose_central_graph_constrained, propose_central_graph_fair, propose_central_graph_guided,
+    propose_central_graph_junction_constrained, propose_central_graph_refined, trim_central_graph,
 };
+pub use trihedral_graft::{TrihedralGraftCandidate, propose_trihedral_graft};
 
 mod interior_lift;
 pub use interior_lift::{InteriorLift, InteriorLiftProposal, propose_interior_lift};
 
 mod interior_tile;
-pub use interior_tile::{InteriorTile, InteriorTileLimits, InteriorTileProposal, propose_interior_tile, propose_curvature_limited_tile, certify_tile_rectangle_inside};
+pub use interior_tile::{
+    InteriorTile, InteriorTileLimits, InteriorTileProposal, certify_tile_rectangle_inside,
+    propose_curvature_limited_tile, propose_interior_tile,
+};
 
 mod corner_patch_network;
-pub use corner_patch_network::{CornerPatchNetwork,propose_corner_patch_network,propose_binary_corner_patch_network};
+pub use corner_patch_network::{
+    CornerPatchNetwork, propose_binary_corner_patch_network, propose_corner_patch_network,
+};
 
 mod corner_patch_body;
-pub use corner_patch_body::{CornerPatchBody,propose_corner_patch_body};
+pub use corner_patch_body::{CornerPatchBody, propose_corner_patch_body};
 
 mod nurbs_edge_transition;
 pub use nurbs_edge_transition::{NurbsEdgeTransition, propose_nurbs_edge_transition};
@@ -637,31 +659,43 @@ pub use four_edge_corner::{FourEdgeCorner, four_edge_corner_stock, propose_four_
 
 #[path = "region_replacement/graph_contacts.rs"]
 mod graph_contacts;
-pub use graph_contacts::{GraphContactCut, trim_and_replace_graph_contacts, trim_and_replace_graph_contacts_g2};
+pub use graph_contacts::{
+    GraphContactCut, trim_and_replace_graph_contacts, trim_and_replace_graph_contacts_g2,
+};
 
 #[path = "region_replacement/six_edge_corner.rs"]
 mod six_edge_corner;
-pub use six_edge_corner::{SixEdgeCorner,six_edge_corner_stock,propose_six_edge_corner};
-pub use six_edge_corner::{SixEdgeGraphProof,inspect_six_edge_graph};
+pub use six_edge_corner::{SixEdgeCorner, propose_six_edge_corner, six_edge_corner_stock};
+pub use six_edge_corner::{SixEdgeGraphProof, inspect_six_edge_graph};
 
 pub use six_edge_corner::propose_six_edge_corner_radii;
-pub use six_edge_corner::{QualifiedSixEdgeBody,build_six_edge_corner_radii};
+pub use six_edge_corner::{QualifiedSixEdgeBody, build_six_edge_corner_radii};
 
 mod qualified_contacts;
-pub use qualified_contacts::{ContactQualificationLimits, QualifiedContactBody, trim_and_replace_contacts_g2};
+pub use qualified_contacts::{
+    ContactQualificationLimits, QualifiedContactBody, trim_and_replace_contacts_g2,
+};
 mod end_runout;
-pub use end_runout::{CappedRunoutShell, QualifiedEndRunout, RunoutCapFace, cap_normal_path_lower_mm, build_g2_end_runout};
+pub use end_runout::{
+    CappedRunoutShell, QualifiedEndRunout, RunoutCapFace, build_g2_end_runout,
+    cap_normal_path_lower_mm,
+};
 mod patch_set;
+pub use end_runout::{RunoutPanelField, RunoutPanelFields, inspect_runout_panels};
 pub use patch_set::{
     PatchReplacement, SewPatch, SewnPatchSet, sew_g2_patch_set, sew_g2_patch_set_with_graph_work,
 };
-pub use end_runout::{RunoutPanelField, RunoutPanelFields, inspect_runout_panels};
 
 mod retained_patch_set;
-pub use retained_patch_set::{OwnedSewPatch, OwnedPatchSet, RetainedPatchBody, trim_and_sew_g2_patch_set};
+pub use retained_patch_set::{
+    OwnedPatchSet, OwnedSewPatch, RetainedPatchBody, trim_and_sew_g2_patch_set,
+};
 
 mod embedded_patch_set;
-pub use embedded_patch_set::{EmbeddedPatchLimits, EmbeddedPatchBody, EmbeddedPatchFailure, GlobalPatchDiagnostic, trim_and_sew_embedded_g2_patch_set};
+pub use embedded_patch_set::{
+    EmbeddedPatchBody, EmbeddedPatchFailure, EmbeddedPatchLimits, GlobalPatchDiagnostic,
+    trim_and_sew_embedded_g2_patch_set,
+};
 
 #[path = "region_replacement/contact_patch_body.rs"]
 mod contact_patch_body;
@@ -669,17 +703,21 @@ pub use contact_patch_body::{ContactPatchBody, ContactPatchFailure, sew_contact_
 
 #[path = "region_replacement/contact_end_normals.rs"]
 mod contact_end_normals;
-pub use contact_end_normals::{ContactEndNormals, EndNormalDiagnostic, EndNormalDecision, inspect_contact_end_normals};
+pub use contact_end_normals::{
+    ContactEndNormals, EndNormalDecision, EndNormalDiagnostic, inspect_contact_end_normals,
+};
 
 mod open_rim_frame;
 mod rational_taper;
-pub use open_rim_frame::{OpenRimFrame, RimSupport, open_rim_frame, open_rim_g2_strip, open_rim_g2_strip_with_setbacks};
+pub use open_rim_frame::{
+    OpenRimFrame, RimSupport, open_rim_frame, open_rim_g2_strip, open_rim_g2_strip_with_setbacks,
+};
 
 #[path = "region_replacement/open_rim_body.rs"]
 mod open_rim_body;
 pub use open_rim_body::sew_open_rim_g2;
 
 mod rounded_rim;
-mod rounded_rim_support;
 mod rounded_rim_meridian;
+mod rounded_rim_support;
 pub use rounded_rim::rounded_rim_g2_candidate;

@@ -65,8 +65,22 @@ pub(super) struct Build {
     edges: BTreeMap<(usize, usize), usize>,
 }
 impl Build {
-    pub(super) fn empty(tolerance_mm:f64)->Self {
-        Self {m:Model(brep_topology::Model {vertices:vec![],edges:vec![],loops:vec![],faces:vec![],shells:vec![],bodies:vec![],tolerance_mm},Default::default()),edges:BTreeMap::new()}
+    pub(super) fn empty(tolerance_mm: f64) -> Self {
+        Self {
+            m: Model(
+                brep_topology::Model {
+                    vertices: vec![],
+                    edges: vec![],
+                    loops: vec![],
+                    faces: vec![],
+                    shells: vec![],
+                    bodies: vec![],
+                    tolerance_mm,
+                },
+                Default::default(),
+            ),
+            edges: BTreeMap::new(),
+        }
     }
     pub(super) fn node(&mut self, p: [f64; 3]) -> usize {
         let i = self.m.vertices.len();
@@ -118,7 +132,11 @@ impl Build {
             ])
         }
     }
-    pub(super) fn face(&mut self, s: Surface, segments: Vec<(usize, usize, Curve, Curve)>) -> Result<usize> {
+    pub(super) fn face(
+        &mut self,
+        s: Surface,
+        segments: Vec<(usize, usize, Curve, Curve)>,
+    ) -> Result<usize> {
         let mut coedges = Vec::new();
         for (a, b, c, p) in segments {
             let e = self.edge(a, b, c)?;

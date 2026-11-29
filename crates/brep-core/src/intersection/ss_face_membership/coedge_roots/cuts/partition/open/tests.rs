@@ -12,8 +12,13 @@ fn finite_open_discovery_accepts_exterior_events_hidden_by_the_other_hole() {
         model(original.source().second(), Some(small)),
     ];
     let roots = roots(&c, &m);
-    assert!(roots.records.iter().flat_map(|record| &record.events)
-        .any(|event| event.other_face_location == Location::Outside));
+    assert!(
+        roots
+            .records
+            .iter()
+            .flat_map(|record| &record.events)
+            .any(|event| event.other_face_location == Location::Outside)
+    );
     let reps = qualify_cut_representatives(&roots, Default::default()).unwrap();
     assert_eq!(reps.nodes().len(), 2);
     let input = partition_cut_representatives(&reps, Default::default()).unwrap();
@@ -93,9 +98,18 @@ fn original_ellipse_roots_author_a_real_same_hole_face_contour() {
     reversed_nodes.reverse();
     let reversed = discover_open_ss_path(&input, 0, reversed_nodes, Default::default()).unwrap();
     assert_eq!(reversed.request(), &request(&input, true));
-    assert!(discover_open_ss_path(&input, 0, nodes, OpenSSPathLimits {
-        operations: 1, ..Default::default()
-    }).is_err());
+    assert!(
+        discover_open_ss_path(
+            &input,
+            0,
+            nodes,
+            OpenSSPathLimits {
+                operations: 1,
+                ..Default::default()
+            }
+        )
+        .is_err()
+    );
     assert_eq!(path.segments().len(), 4);
     for guard in path.guards() {
         assert!(guard.world_error_upper <= path.world_tolerance());
@@ -248,7 +262,8 @@ fn original_graph_vertex_ports_support_open_line_branches() {
         r.side,
         [r.start_node, r.end_node],
         Default::default(),
-    ).unwrap();
+    )
+    .unwrap();
     assert_eq!(path.request(), &r);
     assert!(path.guards().iter().all(|g| g.clock[0] == g.clock[1]));
     let result = partition_open_ss_path(&path, Default::default()).unwrap();

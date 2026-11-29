@@ -48,7 +48,6 @@ fn exact(x: f64) -> Result<Q> {
     Q::from_float(x).ok_or_else(|| refused("Natural boundary source has a nonfinite coefficient"))
 }
 
-
 fn scalar_bits(a: &[f64], b: &[f64]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits())
 }

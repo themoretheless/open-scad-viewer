@@ -14,8 +14,8 @@ use crate::healing_report::{
     HealingConversion, HealingGapSummary, HealingReport, HealingRun, HealingStageReport,
     HealingStageSkip, HealingStatus, model_hash,
 };
-use nurbs_core::analysis::analytic_recognition::{AnalyticPrimitive, certify_primitive};
 use crate::{Coedge, Model};
+use nurbs_core::analysis::analytic_recognition::{AnalyticPrimitive, certify_primitive};
 use nurbs_core::analysis::ransac_primitives::{
     PrimitiveKind, PrimitiveParams, RansacOptions, detect_primitives,
 };
@@ -404,16 +404,27 @@ fn certify_rotational(
     class: &SurfaceClassification,
     tolerance_mm: f64,
 ) -> Result<Option<(AnalyticPrimitive, f64)>> {
-    let Some(axis) = class.axis else { return Ok(None) };
+    let Some(axis) = class.axis else {
+        return Ok(None);
+    };
     let primitive = match class.class {
         SurfaceClass::Cylinder => {
-            let Some(radius) = class.radius else { return Ok(None) };
-            AnalyticPrimitive::Cylinder { point: axis.point, axis: axis.direction, radius }
+            let Some(radius) = class.radius else {
+                return Ok(None);
+            };
+            AnalyticPrimitive::Cylinder {
+                point: axis.point,
+                axis: axis.direction,
+                radius,
+            }
         }
         SurfaceClass::Cone => {
             let mut e = axis.direction;
             let (p, q) = (surface.degree_u, surface.degree_v);
-            let (n, m) = (surface.control_points.len(), surface.control_points[0].len());
+            let (n, m) = (
+                surface.control_points.len(),
+                surface.control_points[0].len(),
+            );
             let (u0, u1) = (surface.knots_u[p], surface.knots_u[n]);
             let (v0, v1) = (surface.knots_v[q], surface.knots_v[m]);
             let mut rows = Vec::new();
@@ -431,9 +442,9 @@ fn certify_rotational(
             let k = rows.len() as f64;
             let (sh, sr) = rows.iter().fold((0., 0.), |a, r| (a.0 + r.0, a.1 + r.1));
             let (mh, mr) = (sh / k, sr / k);
-            let (sxy, sxx) = rows
-                .iter()
-                .fold((0., 0.), |a, r| (a.0 + (r.0 - mh) * (r.1 - mr), a.1 + (r.0 - mh).powi(2)));
+            let (sxy, sxx) = rows.iter().fold((0., 0.), |a, r| {
+                (a.0 + (r.0 - mh) * (r.1 - mr), a.1 + (r.0 - mh).powi(2))
+            });
             if !(sxx > 0.) {
                 return Ok(None);
             }
@@ -447,11 +458,17 @@ fn certify_rotational(
                 e = mul(e, -1.);
                 slope = -slope;
             }
-            AnalyticPrimitive::Cone { apex, axis: e, half_angle: slope.atan() }
+            AnalyticPrimitive::Cone {
+                apex,
+                axis: e,
+                half_angle: slope.atan(),
+            }
         }
         _ => return Ok(None),
     };
-    let Ok(Some(bound)) = certify_primitive(surface, &primitive) else { return Ok(None) };
+    let Ok(Some(bound)) = certify_primitive(surface, &primitive) else {
+        return Ok(None);
+    };
     Ok((bound <= tolerance_mm).then_some((primitive, bound)))
 }
 

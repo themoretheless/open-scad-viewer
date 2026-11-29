@@ -462,17 +462,36 @@ fn prepare_closed_source(
     error_budget: f64,
     limits: OriginalClosedLimits,
 ) -> Result<PreparedAttempt> {
-    let accuracy=SweepAccuracy{tolerance_uv,error_budget};
-    prepare_closed_source_with_binding(sweep,loop_sizes,sections,material,accuracy,limits,MaterialBinding::NormalizedMap)
+    let accuracy = SweepAccuracy {
+        tolerance_uv,
+        error_budget,
+    };
+    prepare_closed_source_with_binding(
+        sweep,
+        loop_sizes,
+        sections,
+        material,
+        accuracy,
+        limits,
+        MaterialBinding::NormalizedMap,
+    )
 }
 // Closed reference carriers need oriented image ownership. Unlike two distinct
 // open caps, there is no Cartesian cap interpolation on a moving boundary that
 // could require equal normalized UV/profile clocks. Legacy routes stay strict.
 fn prepare_closed_source_with_binding(
-    sweep:&MultiSweep<'_>,loop_sizes:&[usize],sections:usize,material:&LoftCap,
-    accuracy:SweepAccuracy,limits:OriginalClosedLimits,binding:MaterialBinding,
-)->Result<PreparedAttempt>{
-    let SweepAccuracy{tolerance_uv,error_budget}=accuracy;
+    sweep: &MultiSweep<'_>,
+    loop_sizes: &[usize],
+    sections: usize,
+    material: &LoftCap,
+    accuracy: SweepAccuracy,
+    limits: OriginalClosedLimits,
+    binding: MaterialBinding,
+) -> Result<PreparedAttempt> {
+    let SweepAccuracy {
+        tolerance_uv,
+        error_budget,
+    } = accuracy;
     if !(4..=1025).contains(&sections) || !error_budget.is_finite() || error_budget <= 0. {
         return Err(fail("Invalid closed material sweep limits"));
     }
@@ -482,8 +501,12 @@ fn prepare_closed_source_with_binding(
         material: bound_material,
         ..
     } = match match binding {
-        MaterialBinding::NormalizedMap=>prepare_closed_material(sweep,loop_sizes,material,tolerance_uv,limits),
-        MaterialBinding::OrientedImages=>prepare_classified_closed_material(sweep,loop_sizes,material,tolerance_uv,limits),
+        MaterialBinding::NormalizedMap => {
+            prepare_closed_material(sweep, loop_sizes, material, tolerance_uv, limits)
+        }
+        MaterialBinding::OrientedImages => {
+            prepare_classified_closed_material(sweep, loop_sizes, material, tolerance_uv, limits)
+        }
     }? {
         PreparedMaterialAttempt::Ready(p) => *p,
         PreparedMaterialAttempt::Refused(r) => return Ok(PreparedAttempt::Refused(r)),
@@ -690,14 +713,25 @@ pub fn construct_closed_with_ideal_atlas(
     #[cfg(all(test, feature = "codec"))]
     if !proven {
         if let Ok(directory) = std::env::var("OSV_SWEEP_DIAGNOSTICS_DIR") {
-            let name = std::thread::current().name().unwrap_or("unnamed").replace(':', "_");
+            let name = std::thread::current()
+                .name()
+                .unwrap_or("unnamed")
+                .replace(':', "_");
             let directory = std::path::PathBuf::from(directory).join(name);
             std::fs::create_dir_all(&directory).unwrap();
-            std::fs::write(directory.join("candidate.json"), value_codec::to_string(&value_codec::to_value(&model).unwrap()).unwrap()).unwrap();
+            std::fs::write(
+                directory.join("candidate.json"),
+                value_codec::to_string(&value_codec::to_value(&model).unwrap()).unwrap(),
+            )
+            .unwrap();
             let pairs = &volume.boundary.intersections.pairs;
             let data = value_codec::json!({"proven":false,"cells":pairs.cells,"domainCells":pairs.domain_cells,"nextPair":pairs.next_pair,
                 "pairs":pairs.pairs.iter().filter(|p|p.reason=="pair-unresolved").map(|p|value_codec::json!({"faces":p.faces,"cells":p.boundary_cells,"charts":p.source_chart_cells,"hull":p.hull_cells,"reason":p.reason})).collect::<Vec<_>>()});
-            std::fs::write(directory.join("diagnostic.json"),value_codec::to_string(&data).unwrap()).unwrap();
+            std::fs::write(
+                directory.join("diagnostic.json"),
+                value_codec::to_string(&data).unwrap(),
+            )
+            .unwrap();
         }
     }
     out.volume = Some(volume);
@@ -744,6 +778,9 @@ pub use capped_material::{
 };
 
 mod classified;
-pub use classified::{ClassifiedClosedAttempt, ClassifiedClosedBody, ClassifiedClosedLimits,
-    ClassifiedClosedReport, EdgeRole as ClassifiedClosedEdgeRole, EdgeRoles as ClassifiedClosedEdgeRoles,
-    construct_classified_closed_with_original_material, verify_classified_closed_with_original_material};
+pub use classified::{
+    ClassifiedClosedAttempt, ClassifiedClosedBody, ClassifiedClosedLimits, ClassifiedClosedReport,
+    EdgeRole as ClassifiedClosedEdgeRole, EdgeRoles as ClassifiedClosedEdgeRoles,
+    construct_classified_closed_with_original_material,
+    verify_classified_closed_with_original_material,
+};

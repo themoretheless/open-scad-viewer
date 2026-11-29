@@ -92,7 +92,11 @@ fn missing_inherited_face_on_a_later_source_refuses_the_entire_regeneration() {
     // Changing an unselected face identity is valid for the existing selection,
     // but the edited earlier selection must not guess its replacement.
     later.1.faces[2] = brep_core::TopoId::parse("f:ffffffffffffffffffffffffffffffff").unwrap();
-    later.1.change_set.nodes.insert(later.1.faces[2], later.1.faces[2].kind());
+    later
+        .1
+        .change_set
+        .nodes
+        .insert(later.1.faces[2], later.1.faces[2].kind());
     later.validate().unwrap();
     h.rebase_source(&later).unwrap();
     let before = codec::export(&h).unwrap();

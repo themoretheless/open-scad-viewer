@@ -57,10 +57,10 @@ fn check(model: &Model, expected: f64) {
     }
     #[cfg(feature = "codec")]
     {
-    let json = value_codec::to_string(model).unwrap();
-    let decoded: Model = value_codec::from_str(&json).unwrap();
-    decoded.validate().unwrap();
-    assert_eq!(json, value_codec::to_string(&decoded).unwrap());
+        let json = value_codec::to_string(model).unwrap();
+        let decoded: Model = value_codec::from_str(&json).unwrap();
+        decoded.validate().unwrap();
+        assert_eq!(json, value_codec::to_string(&decoded).unwrap());
     }
 }
 fn cap_area_at(model: &Model, z: f64) -> f64 {
@@ -159,7 +159,6 @@ fn unequal_footprints_meeting_on_a_cap_regularize_without_an_internal_face() {
     check(&boolean(&a, &b, "difference").unwrap(), 18. * PI);
 }
 #[test]
-
 #[cfg(feature = "codec")]
 fn transverse_step_reuses_with_a_different_footprint_after_roundtrip() {
     let a = cylinder(3., 0., 5., 0.);
@@ -172,7 +171,6 @@ fn transverse_step_reuses_with_a_different_footprint_after_roundtrip() {
     check(&trimmed, 45. * PI - 2. * (6. * PI - 4.5 * 3f64.sqrt()));
 }
 #[test]
-
 #[cfg(feature = "codec")]
 fn blind_circular_pocket_has_real_step_caps_and_reuses_after_roundtrip() {
     let a = cylinder(3., 0., 10., 0.);
@@ -230,7 +228,6 @@ fn circle_line_steps_preserve_analytic_carrier_and_regularized_empty() {
 }
 
 #[test]
-
 #[cfg(feature = "codec")]
 fn unresolved_slabs_and_nonprismatic_curves_refuse_without_changing_operands() {
     let a = cylinder(3., 0., 5., 0.);
@@ -239,7 +236,11 @@ fn unresolved_slabs_and_nonprismatic_curves_refuse_without_changing_operands() {
     let failure = boolean(&a, &near, "union").unwrap_err();
     // The prismatic refusal survives inside the final unproved verdict
     // after the remaining Boolean routes also refuse.
-    assert_eq!(failure.code, "BREP_NURBS_BOOLEAN_UNPROVED", "{}", failure.message);
+    assert_eq!(
+        failure.code, "BREP_NURBS_BOOLEAN_UNPROVED",
+        "{}",
+        failure.message
+    );
     assert!(failure.message.contains("Z slab"));
     assert_eq!(original, value_codec::to_string(&a).unwrap());
     // A coaxial frustum inside the cylinder is a supported revolution pair:
@@ -249,7 +250,6 @@ fn unresolved_slabs_and_nonprismatic_curves_refuse_without_changing_operands() {
 }
 
 #[test]
-
 #[cfg(feature = "codec")]
 fn reversed_outer_inner_shell_roles_are_refused_on_reuse() {
     let mut invalid = boolean(
@@ -267,7 +267,11 @@ fn reversed_outer_inner_shell_roles_are_refused_on_reuse() {
     let error = boolean(&invalid, &cylinder(1., 0., 5., 2.), "difference").unwrap_err();
     // The prismatic refusal survives inside the final unproved verdict
     // after the remaining Boolean routes also refuse.
-    assert_eq!(error.code, "BREP_NURBS_BOOLEAN_UNPROVED", "{}", error.message);
+    assert_eq!(
+        error.code, "BREP_NURBS_BOOLEAN_UNPROVED",
+        "{}",
+        error.message
+    );
     assert!(error.message.contains("shell role"));
     assert_eq!(before, value_codec::to_string(&invalid).unwrap());
 }

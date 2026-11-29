@@ -344,7 +344,11 @@ fn apply_branches(
         source,
         input.face,
         endpoints,
-        super::CapCurves { uv: vec![], world: None, fitting: vec![] },
+        super::CapCurves {
+            uv: vec![],
+            world: None,
+            fitting: vec![],
+        },
         post,
         super::CutPartition {
             model: r.model,

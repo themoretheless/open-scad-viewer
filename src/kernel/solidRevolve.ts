@@ -1,3 +1,4 @@
+import { revolveSide, radialProfile } from '../forma/paletteKernel.mjs'
 import { sketchProfile, requirePolylineSketch } from '../app/retainedSketchProfile'
 import { DirectInputError } from '../i18n/kernelErrors'
 import { applyDirectRevolve, type DirectRevolveOptions } from '../app/directProfileTools'
@@ -30,31 +31,15 @@ function authoredRevolve(sketch: DirectSketch, options: SolidRevolveOptions) {
     offset = options.offset
   const sourcePoints =
     sketch.retainedProfile?.loops.flatMap(loop => loop.flatMap(curve => curve.controlPoints)) ?? sketch.points
-  const signed = sourcePoints.map(point => (axis === 'y' ? point[0]! - offset : point[1]! - offset))
-  if (
-    signed.some(
-      value => Math.abs(value) > 1e-7 && Math.sign(value) !== Math.sign(signed.find(v => Math.abs(v) > 1e-7)!),
-    )
-  )
+  const sign = revolveSide(sourcePoints, axis, offset)
+  if (!sign)
     throw new DirectInputError(
       'DIRECT_REVOLVE_AXIS',
       'The revolve profile must stay on one side of its axis.',
       'revolveOffset',
       [sketch.id],
     )
-  const sign = Math.sign(signed.find(value => Math.abs(value) > 1e-7) ?? 1)
-  let profile = sketch.points.map(
-    point =>
-      [Math.abs(axis === 'y' ? point[0] - offset : point[1] - offset), axis === 'y' ? point[1] : point[0]] as [
-        number,
-        number,
-      ],
-  )
-  const area = profile.reduce((sum, p, i) => {
-    const q = profile[(i + 1) % profile.length]!
-    return sum + p[0] * q[1] - q[0] * p[1]
-  }, 0)
-  if (area < 0) profile = profile.reverse()
+  const profile = radialProfile(sketch.points, axis, offset)
   let local: NurbsBrep
   if (sketch.retainedProfile) {
     if (options.geometry !== 'exact') throw Error('Retained profile revolution requires exact geometry.')

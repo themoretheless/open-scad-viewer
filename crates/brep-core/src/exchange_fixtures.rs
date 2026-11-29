@@ -13,8 +13,9 @@ pub(crate) fn assert_matches(name: &str, actual: Value) {
         std::fs::write(&path, value_codec::to_string(&actual).unwrap()).unwrap();
         return;
     }
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{path}: {e}; run with BREP_UPDATE_EXCHANGE_FIXTURES=1 to create it"));
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!("{path}: {e}; run with BREP_UPDATE_EXCHANGE_FIXTURES=1 to create it")
+    });
     let expected: Value = value_codec::from_str(&text).unwrap();
     assert_close(&expected, &actual, name);
 }
@@ -23,7 +24,10 @@ fn assert_close(expected: &Value, actual: &Value, at: &str) {
     match (expected, actual) {
         (Value::Number(a), Value::Number(b)) => {
             let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
-            assert!((a - b).abs() <= 1e-9 * a.abs().max(1.), "{at}: fixture {a}, actual {b}");
+            assert!(
+                (a - b).abs() <= 1e-9 * a.abs().max(1.),
+                "{at}: fixture {a}, actual {b}"
+            );
         }
         (Value::Array(a), Value::Array(b)) => {
             assert_eq!(a.len(), b.len(), "{at}: array length");
@@ -32,7 +36,11 @@ fn assert_close(expected: &Value, actual: &Value, at: &str) {
             }
         }
         (Value::Object(a), Value::Object(b)) => {
-            assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>(), "{at}: keys");
+            assert_eq!(
+                a.keys().collect::<Vec<_>>(),
+                b.keys().collect::<Vec<_>>(),
+                "{at}: keys"
+            );
             for (k, x) in a {
                 assert_close(x, &b[k], &format!("{at}.{k}"));
             }

@@ -126,7 +126,6 @@ fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 mod fitting;
 use fitting::*;
 
-
 #[derive(Clone, Copy)]
 struct Sample {
     point: [f64; 3],
@@ -135,10 +134,7 @@ struct Sample {
 
 /// Sample a regular interior grid of points and unit normals. Pole/singular
 /// samples (no unit normal) are skipped; budget ticks once per evaluation.
-fn sample_surface(
-    sampler: &SurfaceRefSampler<'_>,
-    guard: &mut BudgetGuard,
-) -> Result<Vec<Sample>> {
+fn sample_surface(sampler: &SurfaceRefSampler<'_>, guard: &mut BudgetGuard) -> Result<Vec<Sample>> {
     let surface = sampler.definition();
     let domain_u = [
         surface.knots_u[surface.degree_u],
@@ -228,10 +224,7 @@ fn try_sphere(samples: &[Sample], tol: f64) -> Option<([f64; 3], f64, f64)> {
 /// covariance is the axis for any patch extent.
 fn normal_axis(samples: &[Sample]) -> Option<([f64; 3], f64, f64)> {
     let n = samples.len() as f64;
-    let mean = scale(
-        samples.iter().map(|s| s.normal).fold([0.; 3], add),
-        1. / n,
-    );
+    let mean = scale(samples.iter().map(|s| s.normal).fold([0.; 3], add), 1. / n);
     let mut cov = [[0.; 3]; 3];
     for s in samples {
         let d = sub(s.normal, mean);
@@ -264,10 +257,7 @@ fn normal_axis(samples: &[Sample]) -> Option<([f64; 3], f64, f64)> {
 /// fit of axis-projected points. Returns (axis, radius, max radial deviation).
 fn fit_axis_and_radius(samples: &[Sample], direction: [f64; 3]) -> Option<(Axis, f64, f64)> {
     let n = samples.len() as f64;
-    let centroid = scale(
-        samples.iter().map(|s| s.point).fold([0.; 3], add),
-        1. / n,
-    );
+    let centroid = scale(samples.iter().map(|s| s.point).fold([0.; 3], add), 1. / n);
     // Project points into the plane ⊥ direction through the centroid and fit
     // a circle in an orthonormal 2D frame.
     let reference = if direction[0].abs() < 0.9 {
@@ -534,7 +524,11 @@ fn rotational_axis_search(
         // Pattern search on the sphere with a shrinking angular step.
         let mut step = 0.5f64;
         while step > 1e-9 {
-            let reference = if d[0].abs() < 0.9 { [1., 0., 0.] } else { [0., 1., 0.] };
+            let reference = if d[0].abs() < 0.9 {
+                [1., 0., 0.]
+            } else {
+                [0., 1., 0.]
+            };
             let t1_raw = cross(d, reference);
             let t1 = scale(t1_raw, 1. / norm(t1_raw));
             let t2 = cross(d, t1);
@@ -570,17 +564,18 @@ fn try_torus(
     // Inertia eigenvectors are extra seeds; the concurrency search below
     // finds the axis even for narrow tiles where inertia is ambiguous.
     let n = samples.len() as f64;
-    let centroid = scale(
-        samples.iter().map(|s| s.point).fold([0.; 3], add),
-        1. / n,
-    );
+    let centroid = scale(samples.iter().map(|s| s.point).fold([0.; 3], add), 1. / n);
     let mut inertia = [[0.; 3]; 3];
     for s in samples {
         let d = sub(s.point, centroid);
         let r2 = dot(d, d);
         for i in 0..3 {
             for j in 0..3 {
-                inertia[i][j] += if i == j { r2 - d[i] * d[j] } else { -d[i] * d[j] };
+                inertia[i][j] += if i == j {
+                    r2 - d[i] * d[j]
+                } else {
+                    -d[i] * d[j]
+                };
             }
         }
     }

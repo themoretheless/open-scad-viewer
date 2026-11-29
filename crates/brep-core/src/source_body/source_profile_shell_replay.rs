@@ -127,7 +127,8 @@ where
                 if joined.join.is_none() {
                     return Ok(pending(joined.reason));
                 }
-                let report = section.qualify_exterior(limits.controls, limits.join.exterior_drivers)?;
+                let report =
+                    section.qualify_exterior(limits.controls, limits.join.exterior_drivers)?;
                 let Some(exterior) = report.region else {
                     return Ok(pending(report.reason));
                 };

@@ -1,4 +1,4 @@
-use brep_core::{face_cut, minkowski3d::curved, operations, Model};
+use brep_core::{Model, face_cut, minkowski3d::curved, operations};
 use nurbs_core::curve::Curve;
 #[path = "support/seam_graph.rs"]
 mod fixture;
@@ -243,21 +243,25 @@ fn bounded_same_parameterization_merge_replays_and_preserves_untouched_identity(
     }
     let before = source.clone();
     let result = curved::certify_bounded_same_carrier_merge(&source, &faces, 0).unwrap();
-    assert!(result
-        .certificate()
-        .carriers
-        .iter()
-        .any(|(_, proof)| matches!(
-            proof,
-            curved::BoundedCarrierProof::SameParameterization { max_pole_deviation_mm }
-                if *max_pole_deviation_mm <= source.tolerance_mm
-        )));
+    assert!(
+        result
+            .certificate()
+            .carriers
+            .iter()
+            .any(|(_, proof)| matches!(
+                proof,
+                curved::BoundedCarrierProof::SameParameterization { max_pole_deviation_mm }
+                    if *max_pole_deviation_mm <= source.tolerance_mm
+            ))
+    );
     curved::verify_bounded_same_carrier_merge(&source, result.model(), result.certificate())
         .unwrap();
     result.model().validate_continuous(32768).unwrap();
-    assert!(untouched
-        .iter()
-        .all(|id| result.model().1.faces.contains(id)));
+    assert!(
+        untouched
+            .iter()
+            .all(|id| result.model().1.faces.contains(id))
+    );
     assert_eq!(source, before);
     assert_eq!(original.faces.len(), source.faces.len());
 

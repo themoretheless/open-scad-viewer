@@ -1,6 +1,11 @@
 //! Natural retained-wall seam extraction from actual B-rep coedge ownership.
 use crate::{Model, Result};
-use nurbs_core::{curve::Curve, surface::Surface, sweep_cap_wall::{self, Boundary}, sweep_seam_set::Seam};
+use nurbs_core::{
+    curve::Curve,
+    surface::Surface,
+    sweep_cap_wall::{self, Boundary},
+    sweep_seam_set::Seam,
+};
 use std::collections::{BTreeSet, HashMap};
 
 pub struct Extraction {
@@ -180,23 +185,53 @@ pub fn inspect(model: &Model, caps: &[usize], max_work: u64, station: bool) -> R
     let mut extraction = extract(model, caps, station)?;
     let patches: Vec<_> = model.faces.iter().map(|f| f.surface.clone()).collect();
     let mut g2 = nurbs_core::sweep_seam_set::inspect(&patches, &extraction.seams, max_work, true)?;
-    if !extraction.complete() {g2.certified = false; g2.order = None;}
-    let g1 = if g2.certified {None} else {
-        for seam in &mut extraction.seams {seam.order = 1;}
-        let mut report = nurbs_core::sweep_seam_set::inspect(&patches, &extraction.seams, max_work - g2.work, true)?;
-        if !extraction.complete() {report.certified = false; report.order = None;}
+    if !extraction.complete() {
+        g2.certified = false;
+        g2.order = None;
+    }
+    let g1 = if g2.certified {
+        None
+    } else {
+        for seam in &mut extraction.seams {
+            seam.order = 1;
+        }
+        let mut report = nurbs_core::sweep_seam_set::inspect(
+            &patches,
+            &extraction.seams,
+            max_work - g2.work,
+            true,
+        )?;
+        if !extraction.complete() {
+            report.certified = false;
+            report.order = None;
+        }
         Some(report)
     };
-    let g1_certified = extraction.complete() && (g2.certified || g1.as_ref().is_some_and(|r| r.certified));
+    let g1_certified =
+        extraction.complete() && (g2.certified || g1.as_ref().is_some_and(|r| r.certified));
     let work = g2.work + g1.as_ref().map_or(0, |r| r.work);
-    Ok(Smoothness {extraction, g2, g1, g1_certified, work})
+    Ok(Smoothness {
+        extraction,
+        g2,
+        g1,
+        g1_certified,
+        work,
+    })
 }
-pub struct ProfileReport {pub profile: Smoothness, pub station: Smoothness, pub total_work: u64}
+pub struct ProfileReport {
+    pub profile: Smoothness,
+    pub station: Smoothness,
+    pub total_work: u64,
+}
 pub fn inspect_profile(model: &Model, caps: &[usize], max_work: u64) -> Result<ProfileReport> {
     let profile = inspect(model, caps, max_work, false)?;
     let station = inspect(model, caps, max_work - profile.work, true)?;
     let total_work = profile.work + station.work;
-    Ok(ProfileReport {profile, station, total_work})
+    Ok(ProfileReport {
+        profile,
+        station,
+        total_work,
+    })
 }
 
 #[cfg(test)]
@@ -268,16 +303,44 @@ pub struct Charts {
 }
 pub fn inspect_charts(model: &Model, caps: &[usize], max_cells: usize) -> Result<Charts> {
     let selected: BTreeSet<_> = caps.iter().copied().collect();
-    if max_cells > 100_000 || model.faces.len() > 1024 || caps.len() > 16 || selected.len() != caps.len() || caps.iter().any(|&i| i >= model.faces.len()) {
-        return Err(nurbs_core::Error::new("NURBS_INPUT", "Invalid retained wall chart selection or budget"));
+    if max_cells > 100_000
+        || model.faces.len() > 1024
+        || caps.len() > 16
+        || selected.len() != caps.len()
+        || caps.iter().any(|&i| i >= model.faces.len())
+    {
+        return Err(nurbs_core::Error::new(
+            "NURBS_INPUT",
+            "Invalid retained wall chart selection or budget",
+        ));
     }
-    let mut charts = Vec::new(); let mut cells = 0;
+    let mut charts = Vec::new();
+    let mut cells = 0;
     for (face, value) in model.faces.iter().enumerate() {
-        if selected.contains(&face) {continue;}
-        let audit = nurbs_core::surface_linear_monotonicity::inspect_candidate(&value.surface,max_cells-cells)?;
-        if audit.cells > max_cells-cells {return Err(nurbs_core::Error::new("NURBS_INPUT", "Invalid native chart work accounting"));}
-        cells += audit.cells; charts.push((face,audit));
+        if selected.contains(&face) {
+            continue;
+        }
+        let audit = nurbs_core::surface_linear_monotonicity::inspect_candidate(
+            &value.surface,
+            max_cells - cells,
+        )?;
+        if audit.cells > max_cells - cells {
+            return Err(nurbs_core::Error::new(
+                "NURBS_INPUT",
+                "Invalid native chart work accounting",
+            ));
+        }
+        cells += audit.cells;
+        charts.push((face, audit));
     }
-    let unresolved: Vec<_> = charts.iter().filter_map(|(f,r)| (!r.certified).then_some(*f)).collect();
-    Ok(Charts {certified: !charts.is_empty() && unresolved.is_empty(),cells,charts,unresolved})
+    let unresolved: Vec<_> = charts
+        .iter()
+        .filter_map(|(f, r)| (!r.certified).then_some(*f))
+        .collect();
+    Ok(Charts {
+        certified: !charts.is_empty() && unresolved.is_empty(),
+        cells,
+        charts,
+        unresolved,
+    })
 }

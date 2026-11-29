@@ -2,8 +2,12 @@
 //! outward orientation are deliberately separate requirements for solid volume.
 pub mod regularity;
 mod retained_rectangles;
-pub use retained_rectangles::{RectangleRestriction, RetainedRectangleReport, inspect_retained_rectangles};
-use crate::{Error, Model, Result, boundary_agreement, face_contacts, face_domain, self_intersection};
+use crate::{
+    Error, Model, Result, boundary_agreement, face_contacts, face_domain, self_intersection,
+};
+pub use retained_rectangles::{
+    RectangleRestriction, RetainedRectangleReport, inspect_retained_rectangles,
+};
 
 #[derive(Clone, Copy)]
 pub struct Limits {
@@ -25,7 +29,15 @@ pub struct Report {
 /// Every component retains its unresolved entries. Budgets are explicit per
 /// stage; callers must not interpret one successful stage as the whole result.
 pub fn inspect(model: &Model, tolerance_uv: f64, limits: Limits) -> Result<Report> {
-    inspect_impl(model, tolerance_uv, limits, 0, EmbeddingMode::Plain { compatibility: true })
+    inspect_impl(
+        model,
+        tolerance_uv,
+        limits,
+        0,
+        EmbeddingMode::Plain {
+            compatibility: true,
+        },
+    )
 }
 /// Optional independent shared whole-chart oblique injectivity cell budget.
 pub fn inspect_with_linear(
@@ -104,7 +116,10 @@ fn qualify_periodic_charts(
     trim: &face_domain::TrimAudit,
     faces: &mut crate::face_injectivity::Report,
     max_cells: usize,
-) -> (Vec<crate::boundary_hull_contact::Certificate>, Vec<[usize; 2]>) {
+) -> (
+    Vec<crate::boundary_hull_contact::Certificate>,
+    Vec<[usize; 2]>,
+) {
     let mut contacts = Vec::new();
     let mut disjoint = Vec::new();
     if !agreement.all_equal || !agreement.all_joins_exact || !trim.all_valid {
@@ -128,8 +143,13 @@ fn qualify_periodic_charts(
         if full_intervals && remaining > 0 && pairs < max_cells {
             report.periodic_quotient =
                 crate::feature_ops::region_pattern::qualification::periodic_charts::verify_active(
-                    model, report.face, &mut remaining, &mut pairs, max_cells,
-                ).unwrap_or(false);
+                    model,
+                    report.face,
+                    &mut remaining,
+                    &mut pairs,
+                    max_cells,
+                )
+                .unwrap_or(false);
         }
     }
     for shell in &model.shells {
@@ -140,7 +160,11 @@ fn qualify_periodic_charts(
             continue;
         }
         let shell_faces = shell.faces.iter().map(|f| f.face).collect::<Vec<_>>();
-        if shell_faces.iter().any(|&i| !trim.faces[i].as_ref().is_some_and(|r| r.winding.first() == Some(&Some(1)))) {
+        if shell_faces.iter().any(|&i| {
+            !trim.faces[i]
+                .as_ref()
+                .is_some_and(|r| r.winding.first() == Some(&Some(1)))
+        }) {
             continue;
         }
         if let Ok(Some(cycle)) = crate::feature_ops::region_pattern::qualification::periodic_charts::radial_incidence::certify_cycle_contacts(
@@ -195,7 +219,8 @@ fn inspect_impl(
             proposals,
         )?
     };
-    let (mut hull_contacts, radial_disjoint) = qualify_periodic_charts(model, &agreement, &trim, &mut faces, max_linear_cells);
+    let (mut hull_contacts, radial_disjoint) =
+        qualify_periodic_charts(model, &agreement, &trim, &mut faces, max_linear_cells);
     let winding = trim.faces.iter().all(|r| {
         r.as_ref()
             .is_some_and(|r| r.winding.first() == Some(&Some(1)))
@@ -250,12 +275,17 @@ fn inspect_impl(
         }
     }
     let pairs = face_contacts::inspect_with_radial_certificates(
-        model, tolerance_uv, limits.contacts, &hull_contacts, &allowed_caps,
+        model,
+        tolerance_uv,
+        limits.contacts,
+        &hull_contacts,
+        &allowed_caps,
         face_contacts::ContactModes {
             sweep_hulls: sweep_hulls || !allowed_caps.is_empty(),
             joint_exact_domain: exact_domain,
             prepared: None,
-        }, radial_disjoint,
+        },
+        radial_disjoint,
     )?;
     if sweep_hulls {
         // Contacts are recomputed for the actual scalar traversal. Group gaps
@@ -413,8 +443,11 @@ impl Inspector {
             let sweep_hulls = self.sweep_hulls;
             let faces = self.faces.as_mut().unwrap();
             let (mut hull_contacts, radial_disjoint) = qualify_periodic_charts(
-                model, self.agreement.as_ref().unwrap(), self.trim.as_ref().unwrap(),
-                faces, self.max_linear_cells,
+                model,
+                self.agreement.as_ref().unwrap(),
+                self.trim.as_ref().unwrap(),
+                faces,
+                self.max_linear_cells,
             );
             let winding = self.trim.as_ref().unwrap().faces.iter().all(|r| {
                 r.as_ref()
@@ -506,8 +539,23 @@ impl Inspector {
             }
         }
         if self.contact_work.is_none() {
-            self.contact_work = Some(face_contacts::Inspector::new(self.model.clone(), self.tolerance_uv, self.limits.contacts, self.hull_contacts.clone(), std::mem::take(&mut self.allowed_caps), crate::face_contacts::ContactModes { sweep_hulls: self.sweep_hulls, joint_exact_domain: self.exact_domain, prepared: self.sweep_hulls
-                    .then(|| (self.cover.take(), self.cover_cells)) })?.with_radial_separation(std::mem::take(&mut self.radial_disjoint)));
+            self.contact_work = Some(
+                face_contacts::Inspector::new(
+                    self.model.clone(),
+                    self.tolerance_uv,
+                    self.limits.contacts,
+                    self.hull_contacts.clone(),
+                    std::mem::take(&mut self.allowed_caps),
+                    crate::face_contacts::ContactModes {
+                        sweep_hulls: self.sweep_hulls,
+                        joint_exact_domain: self.exact_domain,
+                        prepared: self
+                            .sweep_hulls
+                            .then(|| (self.cover.take(), self.cover_cells)),
+                    },
+                )?
+                .with_radial_separation(std::mem::take(&mut self.radial_disjoint)),
+            );
             return Ok(1);
         }
         let work = self.contact_work.as_mut().unwrap();
@@ -599,7 +647,8 @@ fn frozen_inspect_impl(
         max_linear_cells,
         proposals,
     )?;
-    let (mut hull_contacts, radial_disjoint) = qualify_periodic_charts(model, &agreement, &trim, &mut faces, max_linear_cells);
+    let (mut hull_contacts, radial_disjoint) =
+        qualify_periodic_charts(model, &agreement, &trim, &mut faces, max_linear_cells);
     let winding = trim.faces.iter().all(|r| {
         r.as_ref()
             .is_some_and(|r| r.winding.first() == Some(&Some(1)))
@@ -672,12 +721,17 @@ fn frozen_inspect_impl(
         }
     }
     let pairs = face_contacts::inspect_with_radial_certificates(
-        model, tolerance_uv, limits.contacts, &hull_contacts, &allowed_caps,
+        model,
+        tolerance_uv,
+        limits.contacts,
+        &hull_contacts,
+        &allowed_caps,
         face_contacts::ContactModes {
             sweep_hulls: sweep_hulls || !allowed_caps.is_empty(),
             joint_exact_domain: exact_domain,
             prepared: sweep_hulls.then_some((cover, cover_cells)),
-        }, radial_disjoint,
+        },
+        radial_disjoint,
     )?;
     if sweep_hulls {
         // Contacts are recomputed for the actual scalar traversal. Group gaps
@@ -712,5 +766,5 @@ fn frozen_inspect_impl(
 }
 
 #[cfg(test)]
-#[path="boundary_embedding/tests/incremental_tests.rs"]
+#[path = "boundary_embedding/tests/incremental_tests.rs"]
 mod incremental_tests;

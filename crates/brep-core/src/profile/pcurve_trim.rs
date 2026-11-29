@@ -106,12 +106,16 @@ pub(crate) fn restrict_pcurve(curve: &Curve, [a, b]: [Q; 2]) -> Result<Vec<Curve
     let [lo, hi] = [(&a).min(&b).clone(), (&a).max(&b).clone()];
     let [start, end] = curve.domain().map(|v| Q::from_float(v).unwrap());
     if lo < start || hi > end || lo == hi {
-        return Err(unsupported("Exact pcurve restriction needs a nonempty native interval"));
+        return Err(unsupported(
+            "Exact pcurve restriction needs a nonempty native interval",
+        ));
     }
     let native;
     let curve = if curve.periodic {
         if !nurbs_core::curve_partition_agreement::verify_periodic_source_closure(curve)? {
-            return Err(unsupported("Exact periodic pcurve restriction needs a closed native period"));
+            return Err(unsupported(
+                "Exact periodic pcurve restriction needs a closed native period",
+            ));
         }
         // Within the native period, ordinary B-spline evaluation uses the
         // same active poles. Exact closure identifies the endpoint limits.
@@ -170,9 +174,11 @@ mod tests {
         assert!(forward.iter().all(|piece| !piece.periodic));
         assert_eq!(forward[0].control_points[0], vec![0.5, 0.]);
         assert_eq!(forward[3].control_points[1], vec![0., 0.]);
-        assert!(forward.windows(2).all(|pair| {
-            pair[0].control_points.last() == pair[1].control_points.first()
-        }));
+        assert!(
+            forward
+                .windows(2)
+                .all(|pair| { pair[0].control_points.last() == pair[1].control_points.first() })
+        );
         let reverse = restrict_pcurve(&curve, range([1., 0.125])).unwrap();
         assert_eq!(reverse[0].control_points[0], vec![0., 0.]);
         assert_eq!(reverse[3].control_points[1], vec![0.5, 0.]);

@@ -2,8 +2,8 @@
 //! Face jets, material-side exact seams and angular degree retain ONE source body.
 mod corner;
 mod fan;
-pub mod material_boundary;
 mod material;
+pub mod material_boundary;
 mod poles;
 use super::{Carrier, Class, material_orientation::OrientedCollection};
 use crate::source_volume::regularity::stratified::PoleEvidence;

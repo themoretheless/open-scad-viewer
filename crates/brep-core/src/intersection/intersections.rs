@@ -26,14 +26,16 @@ pub use sphere_cylinder::{CanonicalCylinder, recognize_cylinder};
 pub use sphere_sphere::recognize as recognize_sphere;
 
 /// Shared query vocabulary; `nurbs-intersect` owns these types (ADR 0011).
-pub use nurbs_intersect::{Contact, Coverage, CurvePoint, Options, Plane, Report, Unresolved, UnresolvedReason};
+pub use nurbs_intersect::{
+    Contact, Coverage, CurvePoint, Options, Plane, Report, Unresolved, UnresolvedReason,
+};
 /// The query engine (curve and surface queries against planes, curves and surfaces) is owned
 /// by `nurbs-intersect` (ADR 0011).
 pub use nurbs_intersect::{
     CurveCurveComponent, CurvePlaneComponent, CurveRuledSurfaceComponent, CurveSegmentComponent,
     CurveSurfaceComponent, OverlapCorrespondence, OverlapCorrespondenceKind, SurfacePlaneComponent,
-    SurfacePoint, SurfaceSurfaceComponent, SurfaceTrace, curve_curve, curve_plane, curve_ruled_surface,
-    curve_segment, curve_surface, surface_plane, surface_surface,
+    SurfacePoint, SurfaceSurfaceComponent, SurfaceTrace, curve_curve, curve_plane,
+    curve_ruled_surface, curve_segment, curve_surface, surface_plane, surface_surface,
 };
 pub(crate) use nurbs_intersect::{cross, dot, point3, sub};
 

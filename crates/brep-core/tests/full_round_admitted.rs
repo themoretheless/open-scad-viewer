@@ -1,4 +1,4 @@
-use brep_core::{feature_ops::full_round_exact, Model};
+use brep_core::{Model, feature_ops::full_round_exact};
 use nurbs_core::curve::Curve;
 fn source(weight: f64) -> (Model, [usize; 3]) {
     let curve = |points: [[f64; 2]; 3]| Curve {
@@ -22,13 +22,11 @@ fn source(weight: f64) -> (Model, [usize; 3]) {
             .iter()
             .position(|f| {
                 f.surface.degree_u == 2
-                    && f.surface.control_points.iter().flatten().all(|p| {
-                        if left {
-                            p[0] <= 0.
-                        } else {
-                            p[0] >= 4.
-                        }
-                    })
+                    && f.surface
+                        .control_points
+                        .iter()
+                        .flatten()
+                        .all(|p| if left { p[0] <= 0. } else { p[0] >= 4. })
             })
             .unwrap()
     };
@@ -66,11 +64,13 @@ fn public_exact_entry_returns_the_material_owned_rational_topology() {
         admitted.material().result().model()
     ));
     assert_eq!(admitted.model().bodies.len(), 1);
-    assert!(admitted
-        .material()
-        .certificate()
-        .relation()
-        .result_is_subset());
+    assert!(
+        admitted
+            .material()
+            .certificate()
+            .relation()
+            .result_is_subset()
+    );
     admitted.reverify().unwrap();
     let lineage = admitted.lineage().unwrap();
     lineage.change_set.validate().unwrap();
@@ -110,11 +110,13 @@ fn exact_entry_preserves_a_through_hole_in_the_admitted_material() {
         admitted.material().result().nesting().containment().len(),
         2
     );
-    assert!(admitted
-        .material()
-        .certificate()
-        .relation()
-        .result_is_subset());
+    assert!(
+        admitted
+            .material()
+            .certificate()
+            .relation()
+            .result_is_subset()
+    );
     assert_eq!(
         admitted
             .model()

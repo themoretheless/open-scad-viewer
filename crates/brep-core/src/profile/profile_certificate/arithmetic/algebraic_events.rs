@@ -339,9 +339,7 @@ fn classify(
 fn projection_roots(f: &Poly, k: u8) -> Result<usize> {
     let lo = Q::zero();
     let hi = Q::from_integer((k as i64 + 1).into());
-    Ok(count(f, &lo, &hi)?
-        + usize::from(at(f, &lo).is_zero())
-        + usize::from(at(f, &hi).is_zero()))
+    Ok(count(f, &lo, &hi)? + usize::from(at(f, &lo).is_zero()) + usize::from(at(f, &hi).is_zero()))
 }
 pub(in super::super) fn produce(
     a: &[[Q; 3]],
@@ -700,18 +698,29 @@ pub(in super::super) fn verify_stationary(
 // Exact translated/overlap admissions reuse the current complete arbitrary-system engine.
 #[cfg(test)]
 pub(in super::super) fn produce_translated(
-    a: &[[Q; 3]], b: &[[Q; 3]], offsets: &[[Q; 2]; 2],
-    self_pair: bool, width: &Q,
+    a: &[[Q; 3]],
+    b: &[[Q; 3]],
+    offsets: &[[Q; 2]; 2],
+    self_pair: bool,
+    width: &Q,
 ) -> Result<(u8, Vec<Factor>)> {
     if self_pair && (a != b || offsets[0] != offsets[1]) {
-        return Err(refused("Translated self-pair diagonal has distinct source expressions"));
+        return Err(refused(
+            "Translated self-pair diagonal has distinct source expressions",
+        ));
     }
     let a = shore_events::translated_net(a, &offsets[0])?;
     let b = shore_events::translated_net(b, &offsets[1])?;
     let equations = intersection_polynomials(&a, &b, self_pair)?;
     produce_equations(&equations, self_pair, width)
 }
-pub(super) fn produce_equations(equations:&[Bi;2],self_pair:bool,width:&Q)->Result<(u8,Vec<Factor>)>{produce_system(equations,self_pair,width)}
+pub(super) fn produce_equations(
+    equations: &[Bi; 2],
+    self_pair: bool,
+    width: &Q,
+) -> Result<(u8, Vec<Factor>)> {
+    produce_system(equations, self_pair, width)
+}
 pub(in super::super) fn coordinate_boundary(
     a: &[[Q; 3]],
     b: &[[Q; 3]],
@@ -743,11 +752,18 @@ pub(in super::super) fn coordinate_boundary(
 }
 #[cfg(test)]
 pub(in super::super) fn verify_translated(
-    a: &[[Q; 3]], b: &[[Q; 3]], offsets: &[[Q; 2]; 2],
-    self_pair: bool, width: &Q, k: u8, factors: &[Factor],
+    a: &[[Q; 3]],
+    b: &[[Q; 3]],
+    offsets: &[[Q; 2]; 2],
+    self_pair: bool,
+    width: &Q,
+    k: u8,
+    factors: &[Factor],
 ) -> Result<Vec<Event>> {
     if self_pair && (a != b || offsets[0] != offsets[1]) {
-        return Err(refused("Translated self-pair verifier has distinct source expressions"));
+        return Err(refused(
+            "Translated self-pair verifier has distinct source expressions",
+        ));
     }
     let a = shore_events::translated_net(a, &offsets[0])?;
     let b = shore_events::translated_net(b, &offsets[1])?;
@@ -755,7 +771,15 @@ pub(in super::super) fn verify_translated(
     verify_equations(&equations, self_pair, width, k, factors)
 }
 #[cfg(test)]
-fn verify_equations(equations:&[Bi;2],self_pair:bool,width:&Q,k:u8,factors:&[Factor])->Result<Vec<Event>>{verify_system(equations,self_pair,width,k,factors)}
+fn verify_equations(
+    equations: &[Bi; 2],
+    self_pair: bool,
+    width: &Q,
+    k: u8,
+    factors: &[Factor],
+) -> Result<Vec<Event>> {
+    verify_system(equations, self_pair, width, k, factors)
+}
 #[cfg(test)]
 mod overlap_boundary_tests;
 
@@ -765,20 +789,22 @@ mod translated_tests {
     #[test]
     fn translated_pair_keeps_both_original_clocks_and_rejects_stale_proof() {
         let q = |n: i64| Q::from_integer(n.into());
-        let a = [[q(0),q(0),q(1)],[q(1),q(0),q(1)]];
-        let b = [[q(0),q(-1),q(1)],[q(0),q(1),q(1)]];
-        let third = Q::new(1.into(),3.into());
-        let offsets = [[q(0),q(0)],[third.clone(),q(0)]];
-        let width = Q::new(1.into(),4096.into());
-        let (k,f) = produce_translated(&a,&b,&offsets,false,&width).unwrap();
-        let events = verify_translated(&a,&b,&offsets,false,&width,k,&f).unwrap();
-        assert_eq!(events.len(),1);
+        let a = [[q(0), q(0), q(1)], [q(1), q(0), q(1)]];
+        let b = [[q(0), q(-1), q(1)], [q(0), q(1), q(1)]];
+        let third = Q::new(1.into(), 3.into());
+        let offsets = [[q(0), q(0)], [third.clone(), q(0)]];
+        let width = Q::new(1.into(), 4096.into());
+        let (k, f) = produce_translated(&a, &b, &offsets, false, &width).unwrap();
+        let events = verify_translated(&a, &b, &offsets, false, &width, k, &f).unwrap();
+        assert_eq!(events.len(), 1);
         assert!(events[0].first[0] <= third && events[0].first[1] >= third);
-        let half = Q::new(1.into(),2.into());
+        let half = Q::new(1.into(), 2.into());
         assert!(events[0].second[0] <= half && events[0].second[1] >= half);
-        assert!(verify_translated(&a,&b,&offsets,false,&width,k,&[]).is_err());
-        assert!(verify_translated(&a,&b,&[[q(0),q(0)],[q(2),q(0)]],false,&width,k,&f).is_err());
-        assert!(produce_translated(&a,&a,&offsets,true,&width).is_err());
-        assert!(verify_translated(&a,&a,&offsets,true,&width,k,&f).is_err());
+        assert!(verify_translated(&a, &b, &offsets, false, &width, k, &[]).is_err());
+        assert!(
+            verify_translated(&a, &b, &[[q(0), q(0)], [q(2), q(0)]], false, &width, k, &f).is_err()
+        );
+        assert!(produce_translated(&a, &a, &offsets, true, &width).is_err());
+        assert!(verify_translated(&a, &a, &offsets, true, &width, k, &f).is_err());
     }
 }

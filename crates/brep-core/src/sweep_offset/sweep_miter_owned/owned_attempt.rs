@@ -112,7 +112,8 @@ pub(super) fn construct_attempt(
         return Err(invalid(format!(
             "Progressive miter wall error bound could not be proved: {}",
             report
-                .error.certificate_reason
+                .error
+                .certificate_reason
                 .unwrap_or("unresolved certificate")
         )));
     };
@@ -224,14 +225,24 @@ pub(super) fn construct_attempt(
     };
     if !direct && !options.closed && request.caps.is_none() {
         if let Some(mut repair) = automatic_cap_correction(
-            &model, retained, request.points, request.frames.map(|(a, _)| a),
-            options.max_deviation, limits.cap_regions.max_exact_work,
+            &model,
+            retained,
+            request.points,
+            request.frames.map(|(a, _)| a),
+            options.max_deviation,
+            limits.cap_regions.max_exact_work,
         )? {
-            let before = correction.as_ref().and_then(|c| c.wall_displacement_upper).unwrap_or(0.);
-            repair.wall_displacement_upper = repair.wall_displacement_upper
+            let before = correction
+                .as_ref()
+                .and_then(|c| c.wall_displacement_upper)
+                .unwrap_or(0.);
+            repair.wall_displacement_upper = repair
+                .wall_displacement_upper
                 .and_then(|x| error_upper::add(before, x));
             if repair.wall_displacement_upper.is_none() {
-                return Err(invalid("Automatic cap correction displacement bound unproved"));
+                return Err(invalid(
+                    "Automatic cap correction displacement bound unproved",
+                ));
             }
             repair.work += correction.as_ref().map_or(0, |c| c.work);
             sections = sweep_miter_layout::partition(repair.sections.as_deref().unwrap(), &rings)?;

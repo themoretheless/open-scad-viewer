@@ -544,18 +544,8 @@ impl OwnedOriginalPeriodicPieces {
             .pieces
             .get(piece)
             .ok_or_else(|| refused("Unknown original periodic piece"))?;
-        let originals = self
-            .sources
-            .iter()
-            .map(cells)
-            .collect::<Result<Vec<_>>>()?;
-        endpoint(
-            &originals,
-            &self.cuts,
-            p,
-            side,
-            self.limits.max_refinements,
-        )
+        let originals = self.sources.iter().map(cells).collect::<Result<Vec<_>>>()?;
+        endpoint(&originals, &self.cuts, p, side, self.limits.max_refinements)
     }
     pub fn reverify_source(&self) -> Result<()> {
         let (e, c, k, p, t) = derive(self)?;

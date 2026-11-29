@@ -33,7 +33,9 @@ pub(super) fn qualify(
     }
     analyze(&inside)
 }
-pub(in super::super::super) fn analyze(inside: &[Vec<bool>]) -> Result<(Vec<Option<usize>>, Vec<usize>)> {
+pub(in super::super::super) fn analyze(
+    inside: &[Vec<bool>],
+) -> Result<(Vec<Option<usize>>, Vec<usize>)> {
     let n = inside.len();
     if !(1..=64).contains(&n) || inside.iter().any(|r| r.len() != n) || (0..n).any(|i| inside[i][i])
     {
@@ -75,7 +77,9 @@ pub(in super::super::super) fn analyze(inside: &[Vec<bool>]) -> Result<(Vec<Opti
             current = parents[p];
         }
         if ancestors != inside[i] {
-            return Err(unproved("Root containment has an incomplete ancestor chain"));
+            return Err(unproved(
+                "Root containment has an incomplete ancestor chain",
+            ));
         }
     }
     Ok((parents, depths))

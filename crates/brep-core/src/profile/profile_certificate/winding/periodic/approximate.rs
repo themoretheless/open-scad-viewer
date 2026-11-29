@@ -146,9 +146,9 @@ mod tests {
                 admission_work: 30000,
             },
         )
-            .unwrap()
-            .partition
-            .unwrap();
+        .unwrap()
+        .partition
+        .unwrap();
         let limits = ApproximateChartLimits {
             isotopy: periodic::IsotopyLimits {
                 tolerance_uv: 0.01,

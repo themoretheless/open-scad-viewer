@@ -24,14 +24,24 @@ impl<'a> CappedRunoutShell<'a> {
 
     /// Canonically oriented homogeneous 3D Bezier controls for a shared shell
     /// edge. Keep rational trim endpoints exact until the exchange boundary.
-    pub fn spatial_edge_controls(&self, edge: usize) -> Result<Vec<[num_rational::BigRational; 4]>> {
+    pub fn spatial_edge_controls(
+        &self,
+        edge: usize,
+    ) -> Result<Vec<[num_rational::BigRational; 4]>> {
         use num_rational::BigRational as Q;
         if edge < 10 {
             let end = edge / 5;
-            let (slot, &(_, reversed)) = self.faces[5 + end].iter().enumerate()
-                .find(|(_, entry)| entry.0 == edge).ok_or_else(|| refused("Missing cap edge"))?;
-            let mut controls = self.caps[end].spatial_edge(slot).ok_or_else(|| refused("Missing cap section"))?;
-            if reversed { controls.reverse(); }
+            let (slot, &(_, reversed)) = self.faces[5 + end]
+                .iter()
+                .enumerate()
+                .find(|(_, entry)| entry.0 == edge)
+                .ok_or_else(|| refused("Missing cap edge"))?;
+            let mut controls = self.caps[end]
+                .spatial_edge(slot)
+                .ok_or_else(|| refused("Missing cap section"))?;
+            if reversed {
+                controls.reverse();
+            }
             return Ok(controls);
         }
         let r = self.caps[0].runout();
@@ -44,29 +54,48 @@ impl<'a> CappedRunoutShell<'a> {
             _ => return Err(refused("Unknown shell edge")),
         };
         // Assembly admitted a single clamped span in U and a linear V chart.
-        let q = |x| Q::from_float(x).expect("validated finite surface");
-        let v0 = q(s.knots_v[1]);
-        let t = (q(v) - &v0) / (q(s.knots_v[2]) - v0);
-        let net: Vec<[Q; 4]> = s.control_points.iter().zip(&s.weights).map(|(points, weights)| {
-            std::array::from_fn(|k| {
-                let h = |j: usize| if k == 3 { q(weights[j]) } else { q(points[j][k]) * q(weights[j]) };
-                let a = h(0);
-                &a + &t * (h(1) - &a)
+        let q = |x| Q::from_float(x).ok_or_else(|| refused("Unrepresentable surface data"));
+        let v0 = q(s.knots_v[1])?;
+        let t = (q(v)? - &v0) / (q(s.knots_v[2])? - v0);
+        let net: Vec<[Q; 4]> = s
+            .control_points
+            .iter()
+            .zip(&s.weights)
+            .map(|(points, weights)| {
+                let lerp = |k: usize| -> Result<Q> {
+                    let h = |j: usize| -> Result<Q> {
+                        Ok(if k == 3 {
+                            q(weights[j])?
+                        } else {
+                            q(points[j][k])? * q(weights[j])?
+                        })
+                    };
+                    let a = h(0)?;
+                    Ok(&a + &t * (h(1)? - &a))
+                };
+                Ok([lerp(0)?, lerp(1)?, lerp(2)?, lerp(3)?])
             })
-        }).collect();
-        let u0 = q(s.knots_u[s.degree_u]);
-        let span = q(s.knots_u[net.len()]) - &u0;
-        let [lo, hi] = r.traces[0].along.map(|u| (q(u) - &u0) / &span);
-        Ok((0..net.len()).map(|j| {
-            let mut column = net.clone();
-            for step in 0..s.degree_u {
-                let u = if step < s.degree_u - j { &lo } else { &hi };
-                for i in 0..s.degree_u - step {
-                    column[i] = std::array::from_fn(|k| &column[i][k] + u * (&column[i+1][k] - &column[i][k]));
+            .collect::<Result<_>>()?;
+        let u0 = q(s.knots_u[s.degree_u])?;
+        let span = q(s.knots_u[net.len()])? - &u0;
+        let [lo, hi] = [
+            (q(r.traces[0].along[0])? - &u0) / &span,
+            (q(r.traces[0].along[1])? - &u0) / &span,
+        ];
+        Ok((0..net.len())
+            .map(|j| {
+                let mut column = net.clone();
+                for step in 0..s.degree_u {
+                    let u = if step < s.degree_u - j { &lo } else { &hi };
+                    for i in 0..s.degree_u - step {
+                        column[i] = std::array::from_fn(|k| {
+                            &column[i][k] + u * (&column[i + 1][k] - &column[i][k])
+                        });
+                    }
                 }
-            }
-            column.swap_remove(0)
-        }).collect())
+                column.swap_remove(0)
+            })
+            .collect())
     }
 
     /// Full-chart injectivity in the face order of the assembled shell. A
@@ -283,16 +312,21 @@ impl<'a> CappedRunoutShell<'a> {
             {
                 return false;
             }
-            let project = |p: &[f64]| -> Q {
+            let project = |p: &[f64]| -> Option<Q> {
                 p.iter()
                     .zip(&normal[..3])
-                    .map(|(x, n)| Q::from_float(*x).expect("validated finite surface control") * n)
+                    .map(|(x, n)| Q::from_float(*x).map(|x| x * n))
                     .sum()
             };
             let mut rows = Vec::with_capacity(count);
             for row in &surface.control_points {
-                let height = project(&row[0]);
-                if row[1..].iter().any(|p| project(p) != height) {
+                let Some(height) = project(&row[0]) else {
+                    return false;
+                };
+                if row[1..]
+                    .iter()
+                    .any(|p| project(p).as_ref() != Some(&height))
+                {
                     return false;
                 }
                 rows.push(height);
@@ -339,28 +373,40 @@ impl<'a> CappedRunoutShell<'a> {
         use num_rational::BigRational as Q;
         for wall in &walls {
             wall.validate()?;
-            if wall.control_points.len() != wall.degree_u + 1 || wall.degree_v != 1
+            if wall.control_points.len() != wall.degree_u + 1
+                || wall.degree_v != 1
                 || wall.control_points[0][0].len() != 3
             {
-                return Err(refused("Axial cap construction requires single-span 3D walls linear in V"));
+                return Err(refused(
+                    "Axial cap construction requires single-span 3D walls linear in V",
+                ));
             }
         }
         let cap = |end: usize| -> Result<_> {
             let panel = runout.exact_end_controls(end)?;
             let x = &panel[0][0] / &panel[0][3];
             let project = |controls: Vec<[Q; 4]>| -> Result<Vec<[Q; 3]>> {
-                controls.into_iter().map(|[px, y, z, w]| {
-                    if px != &x * &w {
-                        return Err(refused("Section leaves the axial cap plane"));
-                    }
-                    Ok([y, z, w])
-                }).collect()
+                controls
+                    .into_iter()
+                    .map(|[px, y, z, w]| {
+                        if px != &x * &w {
+                            return Err(refused("Section leaves the axial cap plane"));
+                        }
+                        Ok([y, z, w])
+                    })
+                    .collect()
             };
             let panel = project(panel)?;
             let u = runout.traces[0].along[end];
-            let first = project(super::bezier_u_section(&walls[0], u))?;
-            let second = project(super::bezier_u_section(&walls[1], u))?;
-            let connector = vec![panel.last().unwrap().clone(), first[0].clone()];
+            let first = project(super::bezier_u_section(&walls[0], u)?)?;
+            let second = project(super::bezier_u_section(&walls[1], u)?)?;
+            let connector = vec![
+                panel
+                    .last()
+                    .ok_or_else(|| refused("Empty cap panel section"))?
+                    .clone(),
+                first[0].clone(),
+            ];
             let closing = vec![second[1].clone(), panel[0].clone()];
             let mut wire = vec![panel, connector, first, second, closing];
             if end == 1 {

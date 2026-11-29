@@ -1,3 +1,4 @@
+import primitives from '../../forma-studio/project/nurbs-primitives.json'
 import { matchSolidCurve } from './solidCurveMatching'
 import { matchSolidSurface } from './solidSurfaceMatching'
 import type { DirectDocument, DirectSketch, Point2 } from '../app/directModeling'
@@ -87,40 +88,11 @@ export function nurbsCurveToSketch(item: SolidNurbsCurve): DirectSketch {
 }
 
 export function createSolidNurbsCurve(id = crypto.randomUUID()): SolidNurbsCurve {
-  return {
-    id,
-    name: 'NURBS curve',
-    curve: {
-      degree: 3,
-      knots: [0, 0, 0, 0, 1, 1, 1, 1],
-      controlPoints: [
-        [-20, 0, 0],
-        [-8, 18, 0],
-        [8, -18, 0],
-        [20, 0, 0],
-      ],
-      weights: [1, 1, 1, 1],
-    },
-  }
+  return { id, ...structuredClone(primitives.curve) }
 }
 
 export function createSolidNurbsSurface(id = crypto.randomUUID()): SolidNurbsSurface {
-  return {
-    id,
-    name: 'NURBS surface',
-    surface: {
-      degreeU: 2,
-      degreeV: 2,
-      knotsU: [0, 0, 0, 1, 1, 1],
-      knotsV: [0, 0, 0, 1, 1, 1],
-      controlPoints: Array.from({ length: 3 }, (_, u) =>
-        Array.from({ length: 3 }, (_, v) => [(u - 1) * 20, (v - 1) * 20, u === 1 && v === 1 ? 10 : 0]),
-      ),
-      weights: Array.from({ length: 3 }, () => [1, 1, 1]),
-    },
-    segmentsU: 16,
-    segmentsV: 16,
-  }
+  return { id, ...structuredClone(primitives.surface) }
 }
 
 export function updateSolidNurbsControlPoint(

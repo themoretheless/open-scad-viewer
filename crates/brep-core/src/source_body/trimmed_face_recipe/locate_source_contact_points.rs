@@ -19,7 +19,11 @@ pub fn locate_source_contact_points(
     budget: SearchBudget,
 ) -> Result<SourcePointSearch> {
     let FaceBoundary { surface, wires } = face;
-    let SearchBudget { cells: max_cells, point_checks: max_point_checks, mapping_cells: max_mapping_cells } = budget;
+    let SearchBudget {
+        cells: max_cells,
+        point_checks: max_point_checks,
+        mapping_cells: max_mapping_cells,
+    } = budget;
     if !(1..=100000).contains(&max_point_checks) || !(1..=100000).contains(&max_mapping_cells) {
         return Err(Error::new(
             "BREP_SOURCE_POINT_WORK",

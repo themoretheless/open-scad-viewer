@@ -27,11 +27,7 @@ fn l1_upper(p: &[f64], q: &[f64]) -> f64 {
 
 /// Roundoff budget for endpoint and jet conformance of one control net.
 fn jet_roundoff_limit(points: &[Vec<f64>], tolerance: f64) -> f64 {
-    let scale = points
-        .iter()
-        .flatten()
-        .map(|v| v.abs())
-        .fold(1., f64::max);
+    let scale = points.iter().flatten().map(|v| v.abs()).fold(1., f64::max);
     (JET_ROUNDOFF * f64::EPSILON * scale).min(tolerance * arrangement::ROUNDOFF_TOLERANCE_FRACTION)
 }
 
@@ -181,17 +177,19 @@ fn stationary_cuts(c: &Curve, tolerance: f64, cuts: &mut Vec<f64>) -> Result<()>
         .max_by(|&a, &b| delta(a).total_cmp(&delta(b)));
     let axes = injective_axis.map_or_else(|| vec![0, 1], |k| vec![k]);
     for k in axes {
-        cuts.extend(match nurbs_core::intersection::planar_scalar::stationary(c, k)? {
-            Some(roots) => roots,
-            None if c.degree > 3 && crate::profile_certificate::nonstationary_span(c, k)? => {
-                Vec::new()
-            }
-            None => {
-                return Err(refused(
-                    "Authored stationary parameter completeness is unresolved",
-                ));
-            }
-        });
+        cuts.extend(
+            match nurbs_core::intersection::planar_scalar::stationary(c, k)? {
+                Some(roots) => roots,
+                None if c.degree > 3 && crate::profile_certificate::nonstationary_span(c, k)? => {
+                    Vec::new()
+                }
+                None => {
+                    return Err(refused(
+                        "Authored stationary parameter completeness is unresolved",
+                    ));
+                }
+            },
+        );
     }
     Ok(())
 }
@@ -561,7 +559,8 @@ impl NormalProbe {
     fn new(source: &Curve, tolerance: f64) -> Result<Self> {
         let interval = source.domain();
         let e = source.evaluate(interval[0] * 0.5 + interval[1] * 0.5)?;
-        let raw = e.d1.ok_or_else(|| refused("Normalization tangent is unresolved"))?;
+        let raw =
+            e.d1.ok_or_else(|| refused("Normalization tangent is unresolved"))?;
         let span = interval[1] - interval[0];
         let d = [raw[0] * span, raw[1] * span];
         let length = d[0].hypot(d[1]);
@@ -633,9 +632,8 @@ fn material_sides(
         }
         decision = Some((left, right));
     }
-    decision.ok_or_else(|| {
-        refused("Normalization side probes do not resolve the material boundary")
-    })
+    decision
+        .ok_or_else(|| refused("Normalization side probes do not resolve the material boundary"))
 }
 
 /// Count intersections with the actual represented finite probe. This uses

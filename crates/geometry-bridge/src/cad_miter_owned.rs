@@ -473,30 +473,27 @@ pub fn reconstruct(v: Value) -> Result<Value> {
             ));
         }
     }
-    if let Some(expected) = optional_field::<brep_core::Model>(&v, "expectedSourceModel")? {
-        if &expected != body.model() {
+    if let Some(expected) = optional_field::<brep_core::Model>(&v, "expectedSourceModel")?
+        && &expected != body.model() {
             return Err(nurbs_core::Error::new(
                 "NURBS_INVALID_INPUT",
                 "Reconstruction source differs from original replay",
             ));
         }
-    }
-    if let Some(expected) = optional_field::<Vec<Vec<Vec<Curve>>>>(&v, "expectedSections")? {
-        if expected != body.sections() {
+    if let Some(expected) = optional_field::<Vec<Vec<Vec<Curve>>>>(&v, "expectedSections")?
+        && expected != body.sections() {
             return Err(nurbs_core::Error::new(
                 "NURBS_INVALID_INPUT",
                 "Reconstruction sections do not reproduce original replay",
             ));
         }
-    }
-    if let Some(expected) = optional_field::<Vec<usize>>(&v, "expectedSharp")? {
-        if expected != body.sharp_stations() {
+    if let Some(expected) = optional_field::<Vec<usize>>(&v, "expectedSharp")?
+        && expected != body.sharp_stations() {
             return Err(nurbs_core::Error::new(
                 "NURBS_INVALID_INPUT",
                 "Reconstruction sharp stations differ from original replay",
             ));
         }
-    }
     let report = body.reconstruct_stations(
         field(&v, "quantum")?,
         field(&v, "tolerance")?,
@@ -508,8 +505,8 @@ pub fn reconstruct(v: Value) -> Result<Value> {
     let mut charts = None;
     let mut volume = None;
     let mut solid_certified = false;
-    if require_solid {
-        if let Some(model) = reconstruction.and_then(|r| r.model.as_ref()) {
+    if require_solid
+        && let Some(model) = reconstruction.and_then(|r| r.model.as_ref()) {
             let caps = if body.closed() {
                 vec![]
             } else {
@@ -533,7 +530,6 @@ pub fn reconstruct(v: Value) -> Result<Value> {
             solid_certified = regular && field::<bool>(&proof, "solidGeometryCertified")?;
             volume = Some(proof);
         }
-    }
     let boundary = report.boundary.as_ref().map(|b| {
         json!({
             "method":"retained-sweep-boundary-union","scope":"boundary-set-hausdorff",
@@ -567,14 +563,13 @@ fn bind_affine_source(
     budget: Option<f64>,
     closed: bool,
 ) -> Result<()> {
-    if let Some(expected) = optional_field::<brep_core::Model>(v, "expectedSourceModel")? {
-        if expected != *model {
+    if let Some(expected) = optional_field::<brep_core::Model>(v, "expectedSourceModel")?
+        && expected != *model {
             return Err(nurbs_core::Error::new(
                 "NURBS_INVALID_INPUT",
                 "Affine placement requires unchanged constructor-owned replay model",
             ));
         }
-    }
     if let Some(expected) = optional_field::<Value>(v, "expectedSourceCertificate")? {
         let actual = json!({"method":"retained-sweep-boundary-union","scope":"boundary-set-hausdorff",
             "continuousBound":bound.continuous_bound,"withinBudget":bound.within_budget,
@@ -704,8 +699,8 @@ pub fn place(v: Value) -> Result<Value> {
         )?;
     }
     let mut result_model_bound = false;
-    if let Some(expected) = optional_field::<brep_core::Model>(&v, "expectedResultModel")? {
-        if let Some(actual) = report.placement.as_ref().and_then(|p| p.model.as_ref()) {
+    if let Some(expected) = optional_field::<brep_core::Model>(&v, "expectedResultModel")?
+        && let Some(actual) = report.placement.as_ref().and_then(|p| p.model.as_ref()) {
             if expected != *actual {
                 return Err(nurbs_core::Error::new(
                     "NURBS_INVALID_INPUT",
@@ -714,7 +709,6 @@ pub fn place(v: Value) -> Result<Value> {
             }
             result_model_bound = true;
         }
-    }
     let mut proposals = vec![None; body.model().faces.len()];
     for (face, chart) in &body.wall_charts().charts {
         if chart.certified {
@@ -737,8 +731,8 @@ pub fn place(v: Value) -> Result<Value> {
     let mut volume = None;
     let require_solid = optional_field::<bool>(&v, "requireSolid")?.unwrap_or(false);
     let mut certified = false;
-    if require_solid {
-        if let Some(model) = report.placement.as_ref().and_then(|p| p.model.as_ref()) {
+    if require_solid
+        && let Some(model) = report.placement.as_ref().and_then(|p| p.model.as_ref()) {
             let caps = if body.closed() {
                 vec![]
             } else {
@@ -772,7 +766,6 @@ pub fn place(v: Value) -> Result<Value> {
                 report.reason = "affine-solid-geometry-unproved";
             }
         }
-    }
     let mut result =
         super::cad_miter_layout::affine_report_value(report, final_budget, body.closed());
     result["retainedWallCharts"] = json!(charts);

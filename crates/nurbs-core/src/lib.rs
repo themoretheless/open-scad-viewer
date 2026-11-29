@@ -8,6 +8,7 @@
 
 /// Task-oriented API views; existing flat module paths remain supported.
 pub mod domains;
+pub mod practical_operations;
 pub mod numerics;
 pub use crate::editing::constrained_surface;
 pub use crate::editing::polyhedral_spline;

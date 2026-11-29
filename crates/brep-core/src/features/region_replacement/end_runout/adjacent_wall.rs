@@ -154,7 +154,9 @@ impl CappedRunoutShell<'_> {
                 };
                 let seam_domain = if domains[i] == domains[j] {
                     [uv[0][0][0].min(uv[1][0][0]), uv[0][0][1].max(uv[1][0][1])]
-                } else { domains[i] };
+                } else {
+                    domains[i]
+                };
                 if exclude_product(surfaces, uv, seam, sine, double, seam_domain)? {
                     continue;
                 }

@@ -180,7 +180,12 @@ pub fn thicken_from_windows(
     offset: crate::shell_thickness::planar_network::OffsetSettings,
     limits: Limits,
 ) -> Result<Thickness> {
-    let crate::shell_thickness::planar_network::OffsetSettings { signed_thickness, normal_tolerance, normal_cells, sewing_tolerance } = offset;
+    let crate::shell_thickness::planar_network::OffsetSettings {
+        signed_thickness,
+        normal_tolerance,
+        normal_cells,
+        sewing_tolerance,
+    } = offset;
     super::freeform_network::validate(
         sources,
         sources,
@@ -254,7 +259,11 @@ fn corners(s: &Surface) -> [(usize, usize); 4] {
     let v = s.control_points[0].len() - 1;
     [(0, 0), (u, 0), (u, v), (0, v)]
 }
-pub(super) fn couple_corners(sources: &[Surface], caps: &mut [Surface], tolerance: f64) -> Result<()> {
+pub(super) fn couple_corners(
+    sources: &[Surface],
+    caps: &mut [Surface],
+    tolerance: f64,
+) -> Result<()> {
     use nurbs_core::interval_eval::Interval as I;
     let mut vertices = std::collections::BTreeMap::<[u64; 3], Vec<f64>>::new();
     for (s, cap) in sources.iter().zip(caps) {

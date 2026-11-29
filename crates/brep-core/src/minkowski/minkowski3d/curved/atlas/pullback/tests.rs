@@ -57,27 +57,30 @@ fn nonlinear_tangent_pullback_retains_even_multiplicity_and_irrational_boundary_
     verify_algebraic_surface_pullback(&s, 2, &q(0, 1), &cert).unwrap();
     assert!(cert.slab_sides.iter().any(|s| !s.is_empty()));
     assert!(cert.slab_sides.iter().flatten().all(|s| *s == [1, 1]));
-    assert!(cert
-        .branches
-        .cuts
-        .iter()
-        .any(|cut| cut.parameter[0] != cut.parameter[1]));
-    assert!(cert
-        .branches
-        .cuts
-        .iter()
-        .any(|cut| cut.excluded_nodes.iter().any(|x| *x)));
+    assert!(
+        cert.branches
+            .cuts
+            .iter()
+            .any(|cut| cut.parameter[0] != cut.parameter[1])
+    );
+    assert!(
+        cert.branches
+            .cuts
+            .iter()
+            .any(|cut| cut.excluded_nodes.iter().any(|x| *x))
+    );
 }
 #[test]
 fn crossing_components_and_two_dimensional_coincidence_are_explicit() {
     let s = surface(2, 2, |i, j| (i as f64 / 2. - 0.5) * (j as f64 / 2. - 0.5));
     let cert = certify_algebraic_surface_pullback(&s, 2, &q(0, 1)).unwrap();
     verify_algebraic_surface_pullback(&s, 2, &q(0, 1), &cert).unwrap();
-    assert!(cert
-        .branches
-        .cuts
-        .iter()
-        .any(|cut| cut.vertical && !cut.vertical_arcs.is_empty()));
+    assert!(
+        cert.branches
+            .cuts
+            .iter()
+            .any(|cut| cut.vertical && !cut.vertical_arcs.is_empty())
+    );
     let flat = surface(1, 1, |_, _| 0.);
     let cert = certify_algebraic_surface_pullback(&flat, 2, &q(0, 1)).unwrap();
     assert_eq!(cert.branches.dimension, 2);

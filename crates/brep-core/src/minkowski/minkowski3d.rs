@@ -10,8 +10,8 @@ use nurbs_core::{Error, Result};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 pub mod curved;
-mod poly;
 pub mod difference;
+mod poly;
 mod rounding;
 mod rounding_legacy;
 mod surface_bounds;
@@ -154,12 +154,12 @@ fn input(m: &SourceMesh) -> Result<Input> {
     input_points(&pts, &m.indices)
 }
 fn input_points(pts: &[P], indices: &[u32]) -> Result<Input> {
-    input_chain(pts,indices,true)
+    input_chain(pts, indices, true)
 }
 /// Oriented authored fan chains can overlap with opposite multiplicities (a
 /// holed face is an outer disk minus inner disks). Only their total winding
 /// represents material. Every abstract edge must still cancel exactly.
-fn input_chain(pts:&[P],indices:&[u32],manifold_edges:bool)->Result<Input>{
+fn input_chain(pts: &[P], indices: &[u32], manifold_edges: bool) -> Result<Input> {
     if pts.len() > 1024 || indices.len() > 6144 || indices.len() % 3 != 0 || indices.is_empty() {
         return Err(fail("exact nominal source mesh budget exceeded"));
     }
@@ -198,7 +198,10 @@ fn input_chain(pts:&[P],indices:&[u32],manifold_edges:bool)->Result<Input>{
         planes.insert(normalized(&plane(&f), false));
         faces.push(f);
     }
-    if edges.values().any(|e| e.1!=0||(manifold_edges&&e.0!=2)) {
+    if edges
+        .values()
+        .any(|e| e.1 != 0 || (manifold_edges && e.0 != 2))
+    {
         return Err(fail(
             "source must be closed and consistently oriented after exact-coordinate welding",
         ));

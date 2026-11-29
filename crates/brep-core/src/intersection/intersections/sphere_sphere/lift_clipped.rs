@@ -15,7 +15,7 @@ pub fn lift_clipped(
     point_at: impl Fn(f64) -> [f64; 3],
 ) -> Vec<SpherePatchCircle> {
     if sphere.pole_surfaces.is_some() {
-        return pole_charts::clipped(sphere,normal,middle,arcs,point_at);
+        return pole_charts::clipped(sphere, normal, middle, arcs, point_at);
     }
     let mut lifted = Vec::new();
     for (patch, section) in patch_sections(sphere, normal, middle) {
@@ -98,7 +98,11 @@ pub fn lift_clipped(
             }
         }
         if !out.is_empty() {
-            lifted.push(SpherePatchCircle { patch, arcs: out, implicit:None });
+            lifted.push(SpherePatchCircle {
+                patch,
+                arcs: out,
+                implicit: None,
+            });
         }
     }
     lifted

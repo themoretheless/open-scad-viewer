@@ -88,7 +88,9 @@ fn derive(
     Ok((winding, retained, successor, boundaries))
 }
 impl OwnedOriginalFilledBoundaries {
-    pub(super) fn side_witnesses(&self)->&[OwnedOriginalCarrierSides]{&self.sides}
+    pub(super) fn side_witnesses(&self) -> &[OwnedOriginalCarrierSides] {
+        &self.sides
+    }
     pub fn cycles(&self) -> &Arc<OwnedOriginalCarrierCycles> {
         &self.cycles
     }

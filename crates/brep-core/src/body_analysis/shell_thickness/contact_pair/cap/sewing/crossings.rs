@@ -298,8 +298,17 @@ fn imprint(
     crossing: Crossing,
     l: Limits,
 ) -> Result<Event> {
-    let SewingState { sheets, piece_roots, splits } = state;
-    let Crossing { pair_index, origin, parameters, proposal } = crossing;
+    let SewingState {
+        sheets,
+        piece_roots,
+        splits,
+    } = state;
+    let Crossing {
+        pair_index,
+        origin,
+        parameters,
+        proposal,
+    } = crossing;
     let owners = pair.sources.map(|s| sources[s].sheet);
     let places = [
         locate(
@@ -553,8 +562,17 @@ pub fn build(mut sheets: Vec<Sheet>, l: Limits) -> Result<Imprinted> {
                     "Interior crossing candidate allowance exhausted",
                 )?;
                 attempted += 1;
-                let state = SewingState { sheets: &mut sheets, piece_roots: &mut piece_roots, splits: &mut splits };
-                let crossing = Crossing { pair_index: pairs.len(), origin, parameters: t, proposal: p };
+                let state = SewingState {
+                    sheets: &mut sheets,
+                    piece_roots: &mut piece_roots,
+                    splits: &mut splits,
+                };
+                let crossing = Crossing {
+                    pair_index: pairs.len(),
+                    origin,
+                    parameters: t,
+                    proposal: p,
+                };
                 match imprint(state, &sources, &pair, crossing, l) {
                     Ok(e) => events.push(e),
                     Err(e) => refusals.push(Refusal {

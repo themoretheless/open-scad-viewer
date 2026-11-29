@@ -2,7 +2,7 @@
 //! Global embedding, volume, radius and wall admission remain separate.
 #[path = "source_profile_shell_tangency.rs"]
 mod tangency;
-pub use tangency::{TransitionNeighborTangency,TransitionNeighborTangencyReport};
+pub use tangency::{TransitionNeighborTangency, TransitionNeighborTangencyReport};
 #[path = "source_profile_shell_geometry.rs"]
 mod geometry;
 pub use geometry::EmbeddedExpressionGeometry;
@@ -233,7 +233,6 @@ impl Union {
     }
 }
 
-
 #[cfg(test)]
 #[path = "source_profile_shell/tests/mod.rs"]
 mod tests;
@@ -261,9 +260,7 @@ pub use transition_contact::{TransitionPlaneContact, TransitionPlaneReport};
 
 #[path = "source_profile_shell_ruled_contact.rs"]
 mod ruled_contact;
-pub use ruled_contact::{
-    ProfileRuledContact, TransitionRuledContact, TransitionRuledReport,
-};
+pub use ruled_contact::{ProfileRuledContact, TransitionRuledContact, TransitionRuledReport};
 
 #[path = "source_profile_shell_section_contact.rs"]
 mod section_contact;
@@ -370,7 +367,7 @@ impl TriangleRefinementReport {
 mod bisect_edges;
 pub use bisect_edges::{AdaptiveInteriorLimits, BisectionWork, InteriorBisectionReport};
 
-#[path="source_profile_shell/enclose_support_flux.rs"]
-mod enclose_support_flux;
-#[path="source_profile_shell/assemble_shell.rs"]
+#[path = "source_profile_shell/assemble_shell.rs"]
 mod assemble_shell;
+#[path = "source_profile_shell/enclose_support_flux.rs"]
+mod enclose_support_flux;

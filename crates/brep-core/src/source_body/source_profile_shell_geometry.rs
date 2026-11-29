@@ -36,6 +36,9 @@ impl<'x, 'o, 'i, 'f, 'a, 's, 'p, 'b> ExpressionShell<'x, 'o, 'i, 'f, 'a, 's, 'p,
                 }
             }
         }
-        Some(EmbeddedExpressionGeometry { shell: self, contacts })
+        Some(EmbeddedExpressionGeometry {
+            shell: self,
+            contacts,
+        })
     }
 }

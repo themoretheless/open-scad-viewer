@@ -2,7 +2,7 @@
 // Pins live in `architecture-baseline.json` under `eslint` and `prettier`; `--update` lowers them.
 // Only tracked files are checked, so local untracked files never change the result.
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { auditClippy, lowerPins } from './audit-clippy.mjs'
@@ -30,7 +30,7 @@ async function observe(root) {
   const prettier = await import('prettier')
   const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 })
     .split('\0')
-    .filter(file => LINT_EXTENSIONS.test(file))
+    .filter(file => LINT_EXTENSIONS.test(file) && existsSync(resolve(root, file)))
   const eslint = new ESLint({ cwd: root })
   const lintable = []
   for (const file of tracked) if (!(await eslint.isPathIgnored(file))) lintable.push(file)

@@ -15,7 +15,6 @@ fn mix_pt(a: &[f64], b: &[f64], t: f64) -> Vec<f64> {
         .collect()
 }
 
-
 pub fn is_uniform_bicubic_positive(surface: &Surface) -> bool {
     surface.degree_u == 3
         && surface.degree_v == 3

@@ -88,11 +88,7 @@ pub(super) fn loft_curve_loops(
                     false,
                     crate::line(vec![1., 0.], vec![1., 1.]),
                 ),
-                Coedge::new(
-                    top_edges[i],
-                    true,
-                    crate::line(vec![1., 1.], vec![0., 1.]),
-                ),
+                Coedge::new(top_edges[i], true, crate::line(vec![1., 1.], vec![0., 1.])),
                 Coedge::new(
                     vertical_edges[i],
                     true,
@@ -181,11 +177,7 @@ pub(super) fn loft_curve_loops(
                             .collect(),
                         ..curve
                     };
-                    Coedge::new(
-                        *edge,
-                        false,
-                        pcurve,
-                    )
+                    Coedge::new(*edge, false, pcurve)
                 })
                 .collect(),
         });
@@ -355,7 +347,6 @@ pub(crate) fn independent_radius_cuboid_vertical_edges(
         &[source],
     )
 }
-
 
 /// Equal-radius valence-3 blend at the axis-aligned cuboid max corner:
 
