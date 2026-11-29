@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { tsImport } from 'tsx/esm/api'
 import path from 'node:path'
 import { readFile, access, mkdir, copyFile } from 'node:fs/promises'
 
@@ -21,13 +22,8 @@ export async function checkWorkbenchAndViewport({
   expectFocus,
 }) {
   await step('workbench layout at 1440×900 in both themes', async () => {
-    const table = await readFile('src/ui/selectionStates.ts', 'utf8')
-    const expected = Object.fromEntries(
-      [...table.matchAll(/(\w+): \{.*?color: \{ light: '(#[0-9a-f]{6})', dark: '(#[0-9a-f]{6})' \}/g)].map(m => [
-        m[1],
-        { light: m[2], dark: m[3] },
-      ]),
-    )
+    const { SELECTION_STATES } = await tsImport('../src/ui/selectionStates.ts', import.meta.url)
+    const expected = Object.fromEntries(Object.entries(SELECTION_STATES).map(([state, cue]) => [state, cue.color]))
     assert.equal(Object.keys(expected).length, 6, 'six selection states in the table')
     const hex = rgb =>
       '#' +
@@ -35,6 +31,9 @@ export async function checkWorkbenchAndViewport({
         .slice(0, 3)
         .map(n => Number(n).toString(16).padStart(2, '0'))
         .join('')
+    const solid = page.getByRole('region', { name: 'Solid — CAD-лепка', exact: true })
+    await solid.getByRole('tab', { name: 'Сцена', exact: true }).click()
+    await page.locator('.object-row .sel-state-mark').first().waitFor({ state: 'attached' })
     const layout = {}
     for (const scheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme: scheme })
@@ -42,14 +41,21 @@ export async function checkWorkbenchAndViewport({
       await page.evaluate(() => document.fonts.ready)
       const file = path.join(directory, `workbench-1440x900-${scheme}.png`)
       await page.screenshot({ path: file, animations: 'disabled', caret: 'hide' })
-      const metrics = await page.evaluate(() => {
+      const metrics = await page.evaluate(states => {
         const region = document.querySelector('[aria-label="Solid — CAD-лепка"]').getBoundingClientRect()
-        const chips = Object.fromEntries(
-          [...document.querySelectorAll('.state-legend [data-sel-state]')].map(chip => [
-            chip.dataset.selState,
-            getComputedStyle(chip.querySelector('.sel-state-mark')).color,
-          ]),
-        )
+        // The single-row toolbar presents state cues on scene rows.
+        // Probe the actual row styles in each state without changing the selection.
+        const row = document.querySelector('.object-row .sel-state-mark').closest('.object-row')
+        const chips = Object.fromEntries(states.map(state => {
+          const probe = row.cloneNode(true)
+          probe.dataset.selState = state
+          row.after(probe)
+          try {
+            return [state, getComputedStyle(probe.querySelector('.sel-state-mark')).color]
+          } finally {
+            probe.remove()
+          }
+        }))
         const offscreen = [
           ...document.querySelectorAll(
             '[aria-label="Solid — CAD-лепка"] button, [aria-label="Solid — CAD-лепка"] summary',
@@ -85,7 +91,7 @@ export async function checkWorkbenchAndViewport({
           offscreen,
           background: getComputedStyle(document.body).backgroundColor,
         }
-      })
+      }, Object.keys(expected))
       assert.ok(metrics.scrollWidth <= 1440, `no horizontal page overflow (${metrics.scrollWidth})`)
       assert.ok(metrics.scrollHeight <= 900, `no vertical page overflow (${metrics.scrollHeight})`)
       assert.equal(metrics.offscreen, 0, 'no visible Solid control is clipped horizontally')
@@ -95,7 +101,7 @@ export async function checkWorkbenchAndViewport({
         `Solid region fills the viewport: ${metrics.region}`,
       )
       for (const [state, colors] of Object.entries(expected))
-        assert.equal(hex(metrics.chips[state] ?? ''), colors[scheme], `${scheme} ${state} legend colour`)
+        assert.equal(hex(metrics.chips[state] ?? ''), colors[scheme], `${scheme} ${state} scene row colour`)
       layout[scheme] = { ...metrics, screenshot: path.basename(file) }
     }
     assert.notEqual(layout.light.background, layout.dark.background, 'the page background follows the theme')

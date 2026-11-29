@@ -35,11 +35,7 @@ export async function checkSolidPersistenceAndFillet({
       await ready()
     }
     await waitBodies('count === value', bodiesNow)
-    await solid.locator('.save-status:not(.error)').waitFor()
-    await page.waitForFunction(
-      () => !document.querySelector('[aria-label="Solid — CAD-лепка"] .save-status')?.textContent?.includes('…'),
-    )
-    await page.waitForTimeout(500)
+    await page.locator('#solid-topbar-slot').getByRole('status', { name: 'Сохранено в браузере', exact: true }).waitFor()
     await page.reload()
     await solid.waitFor({ timeout: 20000 })
     await ready()
