@@ -1,9 +1,8 @@
-import type { SweepViewportEvidence } from './sweepViewportEvidence'
+import { readRetainedProfileViewportEvidence } from './retainedProfileEvidence'
 export { readSweepViewportEvidence, type SweepViewportEvidence } from './sweepViewportEvidence'
 import { readNativeGeometryData, type ProbedJson } from '../../nativeGeometrySnapshot'
 import { readAnnularG2Evidence } from '../../annularG2Evidence'
 import type { NativeGeometryArtifact } from '../../../core/nativeGeometry'
-import { MAX_SWEEP_SEAM_WORK } from '../../nurbsSweepAudit'
 /** Presentation of native constructor-owned body error; no Solid admission. */
 export function readSweepBodyBoundaryViewportEvidence(artifact: NativeGeometryArtifact | undefined) {
   if (!artifact || artifact.kind !== 'brep') return null
@@ -186,6 +185,32 @@ function readRetainedDecompositionProof(decomposition: ProbedJson, order: 1 | 2)
 }
 
 /** Scoped original-transport patch error; never a body, mesh or embedding proof. */
+function closedFrameCertified(closed: ProbedJson, order: 1 | 2) {
+  return closed === undefined
+    ? null
+    : ((closed?.method === 'exact-original-authored-endpoint-jets-and-frame-cover' &&
+        closed.scope === 'closed-original-authored-frame-only') ||
+        (closed?.method === 'exact-original-path-twist-endpoint-jets-and-frame-cover' &&
+          closed.scope === 'closed-original-path-frame-only') ||
+        (closed?.method === 'exact-original-guided-endpoint-jets-and-joint-frame-cover' &&
+          closed.scope === 'closed-original-guided-frame-only')) &&
+        closed.requestedOrder === order &&
+        closed.closedSourceFrameSmoothnessCertified === true &&
+        closed.reason === null &&
+        closed.pathSeamCertified === false &&
+        closed.retainedSeamsCertified === false &&
+        closed.profileJoinsCertified === false &&
+        closed.capJoinsCertified === false &&
+        closed.continuousBound === false &&
+        closed.solidCertified === false &&
+        Number.isSafeInteger(closed.cells) &&
+        closed.cells > 0 &&
+        closed.cells <= 10000 &&
+        Number.isSafeInteger(closed.exactWork) &&
+        closed.exactWork > 0 &&
+        closed.exactWork <= 1000000
+}
+
 export function readSweepPatchViewportEvidence(artifact: NativeGeometryArtifact | undefined) {
   if (!artifact || artifact.kind !== 'patches') return null
   try {
@@ -265,56 +290,8 @@ export function readSweepPatchViewportEvidence(artifact: NativeGeometryArtifact 
           Number.isSafeInteger(smoothness.exactWork) &&
           smoothness.exactWork >= 0 &&
           smoothness.exactWork <= 1000000
-    const closed = report.closedSourceFrameSmoothness
-    const closedSourceFrameC2Certified =
-      closed === undefined
-        ? null
-        : ((closed?.method === 'exact-original-authored-endpoint-jets-and-frame-cover' &&
-            closed.scope === 'closed-original-authored-frame-only') ||
-            (closed?.method === 'exact-original-path-twist-endpoint-jets-and-frame-cover' &&
-              closed.scope === 'closed-original-path-frame-only') ||
-            (closed?.method === 'exact-original-guided-endpoint-jets-and-joint-frame-cover' &&
-              closed.scope === 'closed-original-guided-frame-only')) &&
-          closed.requestedOrder === 2 &&
-          closed.closedSourceFrameSmoothnessCertified === true &&
-          closed.reason === null &&
-          closed.pathSeamCertified === false &&
-          closed.retainedSeamsCertified === false &&
-          closed.profileJoinsCertified === false &&
-          closed.capJoinsCertified === false &&
-          closed.continuousBound === false &&
-          closed.solidCertified === false &&
-          Number.isSafeInteger(closed.cells) &&
-          closed.cells > 0 &&
-          closed.cells <= 10000 &&
-          Number.isSafeInteger(closed.exactWork) &&
-          closed.exactWork > 0 &&
-          closed.exactWork <= 1000000
-    const closedC1 = report.closedSourceFrameSmoothnessC1
-    const closedSourceFrameC1Certified =
-      closedC1 === undefined
-        ? null
-        : ((closedC1?.method === 'exact-original-authored-endpoint-jets-and-frame-cover' &&
-            closedC1.scope === 'closed-original-authored-frame-only') ||
-            (closedC1?.method === 'exact-original-path-twist-endpoint-jets-and-frame-cover' &&
-              closedC1.scope === 'closed-original-path-frame-only') ||
-            (closedC1?.method === 'exact-original-guided-endpoint-jets-and-joint-frame-cover' &&
-              closedC1.scope === 'closed-original-guided-frame-only')) &&
-          closedC1.requestedOrder === 1 &&
-          closedC1.closedSourceFrameSmoothnessCertified === true &&
-          closedC1.reason === null &&
-          closedC1.pathSeamCertified === false &&
-          closedC1.retainedSeamsCertified === false &&
-          closedC1.profileJoinsCertified === false &&
-          closedC1.capJoinsCertified === false &&
-          closedC1.continuousBound === false &&
-          closedC1.solidCertified === false &&
-          Number.isSafeInteger(closedC1.cells) &&
-          closedC1.cells > 0 &&
-          closedC1.cells <= 10000 &&
-          Number.isSafeInteger(closedC1.exactWork) &&
-          closedC1.exactWork > 0 &&
-          closedC1.exactWork <= 1000000
+    const closedSourceFrameC1Certified = closedFrameCertified(report.closedSourceFrameSmoothnessC1, 1)
+    const closedSourceFrameC2Certified = closedFrameCertified(report.closedSourceFrameSmoothness, 2)
     const decomposition = readRetainedDecompositionProof(report.retainedDecompositionSmoothness, 2)
     const decompositionG2Certified = decomposition.certified
     const decompositionJoinCount = decomposition.count
@@ -368,153 +345,4 @@ export function readSweepPatchViewportEvidence(artifact: NativeGeometryArtifact 
   } catch {
     return null
   }
-}
-
-function hasUniqueNonNegativeSafeIntegers(arr: unknown[]): boolean {
-  const seen = new Set<number>()
-  for (let i = 0; i < arr.length; i++) {
-    const v = arr[i]
-    if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0 || seen.has(v)) return false
-    seen.add(v)
-  }
-  return true
-}
-
-function readRetainedProfileViewportEvidence(
-  smooth: ProbedJson,
-): Pick<
-  SweepViewportEvidence,
-  | 'profileG2Certified'
-  | 'profileG1Certified'
-  | 'profileSeamCount'
-  | 'stationG1Certified'
-  | 'stationG2Certified'
-  | 'stationSeamCount'
-  | 'stationContinuity'
-  | 'capContinuity'
-> {
-  const profile = smooth?.profile
-  const smoothnessDeclared =
-    smooth?.method === 'retained-miter-profile-joins' &&
-    smooth.scope === 'wall-profile-seams' &&
-    Array.isArray(smooth.edgeIds) &&
-    Array.isArray(profile?.seams)
-  const completeExtraction =
-    smoothnessDeclared &&
-    smooth.extractionComplete === true &&
-    Array.isArray(smooth.unclassifiedFaces) &&
-    smooth.unclassifiedFaces.length === 0 &&
-    Array.isArray(smooth.unpairedEdges) &&
-    smooth.unpairedEdges.length === 0 &&
-    smooth.edgeIds.length > 0 &&
-    hasUniqueNonNegativeSafeIntegers(smooth.edgeIds)
-  const auditCertified = (audit: ProbedJson, order: 1 | 2, availableWork: number) =>
-    completeExtraction &&
-    audit?.method === 'constant-projective-strip-jets' &&
-    audit.exactG1G2Certified === true &&
-    audit.certifiedOrder === order &&
-    Array.isArray(audit.seams) &&
-    smooth.edgeIds.length === audit.seams.length &&
-    Number.isSafeInteger(audit.exactWork) &&
-    audit.exactWork >= 0 &&
-    audit.exactWork <= availableWork &&
-    audit.seams.every(
-      (seam: ProbedJson) =>
-        seam &&
-        seam.certified === true &&
-        seam.exactIdentity === true &&
-        seam.regularityCertified === true &&
-        (seam.certifiedOrder === order || (order === 1 && seam.certifiedOrder === 2)),
-    ) &&
-    Array.isArray(audit.unresolvedSeams) &&
-    audit.unresolvedSeams.length === 0
-  const smoothnessBudget = smooth?.maxWork === undefined ? 1000000 : smooth.maxWork
-  const validSmoothnessBudget =
-    Number.isSafeInteger(smoothnessBudget) && smoothnessBudget >= 0 && smoothnessBudget <= MAX_SWEEP_SEAM_WORK
-  const profileG2Certified = validSmoothnessBudget && auditCertified(profile, 2, smoothnessBudget)
-  const profileG1Certified =
-    profileG2Certified ||
-    (validSmoothnessBudget &&
-      smoothnessDeclared &&
-      smooth.profileG1Certified === true &&
-      smooth.g1Method === 'exact-projective-audit' &&
-      Number.isSafeInteger(profile.exactWork) &&
-      profile.exactWork >= 0 &&
-      profile.exactWork <= smoothnessBudget &&
-      smooth.exactWork === profile.exactWork + smooth.g1Audit?.exactWork &&
-      auditCertified(smooth.g1Audit, 1, smoothnessBudget - profile.exactWork))
-  const station = smooth?.station
-  const stationEdges = station?.edgeIds
-  const stationDeclared =
-    station?.method === 'retained-miter-station-joins' &&
-    station.scope === 'wall-station-seams' &&
-    Array.isArray(stationEdges)
-  const stationComplete =
-    stationDeclared &&
-    station.extractionComplete === true &&
-    Array.isArray(station.unclassifiedFaces) &&
-    station.unclassifiedFaces.length === 0 &&
-    Array.isArray(station.unpairedEdges) &&
-    station.unpairedEdges.length === 0 &&
-    stationEdges.length > 0 &&
-    hasUniqueNonNegativeSafeIntegers(stationEdges)
-  const stationBudgetValid =
-    stationDeclared &&
-    validSmoothnessBudget &&
-    Number.isSafeInteger(smooth.exactWork) &&
-    smooth.exactWork >= 0 &&
-    (!smooth.g1Audit || (Number.isSafeInteger(smooth.g1Audit.exactWork) && smooth.g1Audit.exactWork >= 0)) &&
-    smooth.exactWork === profile?.exactWork + (smooth.g1Audit?.exactWork ?? 0) &&
-    smooth.exactWork <= smoothnessBudget &&
-    station?.maxWork === smoothnessBudget - smooth.exactWork &&
-    Number.isSafeInteger(station?.exactWork) &&
-    station.exactWork >= 0 &&
-    Number.isSafeInteger(station.g2?.exactWork) &&
-    station.g2.exactWork >= 0 &&
-    (!station.g1Audit || (Number.isSafeInteger(station.g1Audit.exactWork) && station.g1Audit.exactWork >= 0)) &&
-    station.exactWork === station.g2?.exactWork + (station.g1Audit?.exactWork ?? 0) &&
-    station.exactWork <= station.maxWork &&
-    smooth.totalExactWork === smooth.exactWork + station.exactWork
-  const stationAuditCertified = (audit: ProbedJson, order: 1 | 2, available: number) =>
-    stationComplete &&
-    audit?.method === 'constant-projective-strip-jets' &&
-    audit.exactG1G2Certified === true &&
-    audit.certifiedOrder === order &&
-    Number.isSafeInteger(audit.exactWork) &&
-    audit.exactWork >= 0 &&
-    audit.exactWork <= available &&
-    Array.isArray(audit.seams) &&
-    audit.seams.length === stationEdges.length &&
-    audit.seams.every(
-      (seam: ProbedJson) =>
-        seam?.certified === true &&
-        seam.exactIdentity === true &&
-        seam.regularityCertified === true &&
-        seam.certifiedOrder === order,
-    ) &&
-    Array.isArray(audit.unresolvedSeams) &&
-    audit.unresolvedSeams.length === 0
-  const stationG2Certified = stationBudgetValid && stationAuditCertified(station.g2, 2, station.maxWork)
-  const stationG1Certified =
-    stationG2Certified ||
-    (stationBudgetValid &&
-      station.stationG1Certified === true &&
-      stationAuditCertified(station.g1Audit, 1, station.maxWork - station.g2.exactWork))
-  const stationContinuity = stationG2Certified
-    ? ('G2' as const)
-    : stationG1Certified
-      ? ('G1' as const)
-      : ('C0' as const)
-  return smoothnessDeclared
-    ? {
-        profileG2Certified,
-        profileG1Certified,
-        profileSeamCount: profile.seams.length,
-        stationContinuity,
-        ...(stationDeclared ? { stationG1Certified, stationG2Certified, stationSeamCount: stationEdges.length } : {}),
-        ...(smooth.capContinuity === 'C0' || smooth.capContinuity === 'absent'
-          ? { capContinuity: smooth.capContinuity }
-          : {}),
-      }
-    : {}
 }
