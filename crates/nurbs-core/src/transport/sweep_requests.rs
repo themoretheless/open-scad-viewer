@@ -1,40 +1,10 @@
 use super::*;
 
 pub(super) fn dispatch(v: Value, op: String) -> Result<Value> {
-if matches!(op.as_str(), "sweep_error_upper_compose") {
-    if op=="sweep_error_upper_compose" {
-        let kind=field::<String>(&v,"kind")?;
-        let a=optional_field::<f64>(&v,"a")?;
-        let b=optional_field::<f64>(&v,"b")?;
-        let upper=match kind.as_str() {
-            "add"=>a.zip(b).and_then(|(a,b)|sweep_support::error_upper::add(a,b)),
-            "multiply"=>a.zip(b).and_then(|(a,b)|sweep_support::error_upper::multiply(a,b)),
-            "sqrt-two"=>a.and_then(sweep_support::error_upper::sqrt_two),
-            _=>return Err(input("Unknown error composition operation")),
-        };
-        return Ok(json!({"errorUpper":upper}));
-    }
-    }
-if matches!(op.as_str(), "sweep_exact_seam_set_audit" | "sweep_projective_seam_set_audit") {
-    if op == "sweep_projective_seam_set_audit" || op == "sweep_exact_seam_set_audit" {
-        let owned: Vec<Value> = field(&v, "seams")?;
-        let declarations: Vec<_> = owned.iter().map(|s| Ok(sweep_seam_set::Seam {
-            patches: field(s, "patches")?, boundaries: field(s, "boundaries")?,
-            order: field(s, "order")?, normal_scale: field(s, "normalScale")?,
-        })).collect::<Result<_>>()?;
-        let projective = op == "sweep_projective_seam_set_audit";
-        let report = sweep_seam_set::inspect(&field::<Vec<surface::Surface>>(&v, "patches")?, &declarations, field(&v, "maxWork")?, projective)?;
-        let results: Vec<_> = report.seams.iter().zip(&declarations).map(|(r, s)| {
-            let mut value = json!({"certified":r.certified,"exactIdentity":r.exact_identity,
-                "regularityCertified":r.regularity_certified,"work":r.work,"reason":r.reason});
-            if projective {value["method"] = json!("constant-projective-strip-jets"); value["certifiedOrder"] = json!(if r.certified {Some(s.order)} else {None});}
-            value
-        }).collect();
-        let mut value = json!({"exactG1G2Certified":report.certified,"certifiedOrder":report.order,
-            "exactWork":report.work,"unresolvedSeams":report.unresolved,"seams":results});
-        if projective {value["method"] = json!("constant-projective-strip-jets");}
-        return Ok(value);
-    }
+    match op.as_str() {
+        "sweep_error_upper_compose" => return compose_error(v),
+        "sweep_exact_seam_set_audit" | "sweep_projective_seam_set_audit" => return inspect_seams(v, &op),
+        _ => {}
     }
 if op == "surface_progressive_sweep_spatial_rmf_error" || op == "surface_progressive_sweep" || op == "surface_progressive_sweep_profiles" || op=="surface_progressive_sweep_level" || op=="surface_progressive_sweep_cap_domains" || op=="surface_progressive_sweep_cap_projection" || op=="surface_progressive_sweep_station_seams" || op=="surface_progressive_sweep_profile_join" || op=="surface_progressive_sweep_decomposition_joins" || op=="surface_progressive_sweep_decomposition_smoothness" || op=="surface_progressive_sweep_frame_smoothness" || op=="surface_progressive_sweep_closed_frame_smoothness" || op=="surface_progressive_sweep_closed_path_frame_smoothness" || op=="surface_progressive_sweep_closed_guided_frame_smoothness" {
         use progressive_sweep::{Options, Orientation, Spacing};
@@ -397,4 +367,37 @@ fn dispatch_miter_ops(op: &str, v: &Value) -> Result<Option<Value>> {
         return Ok(Some(json!({"sections":r.sections,"wallDisplacementUpper":r.wall_displacement_upper,"exactPlanarSections":r.exact_planar_sections,"work":r.work,"reason":r.reason})));
     }
     Ok(None)
+}
+
+fn compose_error(v: Value) -> Result<Value> {
+    let kind=field::<String>(&v,"kind")?;
+    let a=optional_field::<f64>(&v,"a")?;
+    let b=optional_field::<f64>(&v,"b")?;
+    let upper=match kind.as_str() {
+        "add"=>a.zip(b).and_then(|(a,b)|sweep_support::error_upper::add(a,b)),
+        "multiply"=>a.zip(b).and_then(|(a,b)|sweep_support::error_upper::multiply(a,b)),
+        "sqrt-two"=>a.and_then(sweep_support::error_upper::sqrt_two),
+        _=>return Err(input("Unknown error composition operation")),
+    };
+    Ok(json!({"errorUpper":upper}))
+}
+
+fn inspect_seams(v: Value, op: &str) -> Result<Value> {
+    let owned: Vec<Value> = field(&v, "seams")?;
+    let declarations: Vec<_> = owned.iter().map(|s| Ok(sweep_seam_set::Seam {
+        patches: field(s, "patches")?, boundaries: field(s, "boundaries")?,
+        order: field(s, "order")?, normal_scale: field(s, "normalScale")?,
+    })).collect::<Result<_>>()?;
+    let projective = op == "sweep_projective_seam_set_audit";
+    let report = sweep_seam_set::inspect(&field::<Vec<surface::Surface>>(&v, "patches")?, &declarations, field(&v, "maxWork")?, projective)?;
+    let results: Vec<_> = report.seams.iter().zip(&declarations).map(|(r, s)| {
+        let mut value = json!({"certified":r.certified,"exactIdentity":r.exact_identity,
+            "regularityCertified":r.regularity_certified,"work":r.work,"reason":r.reason});
+        if projective {value["method"] = json!("constant-projective-strip-jets"); value["certifiedOrder"] = json!(if r.certified {Some(s.order)} else {None});}
+        value
+    }).collect();
+    let mut value = json!({"exactG1G2Certified":report.certified,"certifiedOrder":report.order,
+        "exactWork":report.work,"unresolvedSeams":report.unresolved,"seams":results});
+    if projective {value["method"] = json!("constant-projective-strip-jets");}
+    Ok(value)
 }

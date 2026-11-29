@@ -1,150 +1,11 @@
 use super::*;
 
 pub(super) fn dispatch(v: Value, op: String) -> Result<Value> {
-if matches!(op.as_str(), "surface_auto_guided_loft" | "surface_auto_guided_loft_cartesian") {
-    if op == "surface_auto_guided_loft" || op == "surface_auto_guided_loft_cartesian" {
-        let curves = field::<Vec<curve::Curve>>(&v,"curves")?;
-        let mappings = optional_field::<Vec<Option<Value>>>(&v,"section_mappings")?;
-        let mapped = mappings.as_ref().map(|m| loft_reparameterization::prepare_with_budget(&curves,m,
-            field(&v,"budget")?,optional_field(&v,"maxCells")?.unwrap_or(50_000),
-            optional_field(&v,"maxMapEvaluations")?.unwrap_or(200_000))).transpose()?;
-        let sections = mapped.as_ref().map_or(curves.as_slice(), |m| m.curves.as_slice());
-        let parameters=field::<Vec<f64>>(&v,"parameters")?;
-        let guides=field::<Vec<curve::Curve>>(&v,"guides")?;
-        let budget=field::<f64>(&v,"budget")?;
-        let parameter_tolerance=optional_field::<f64>(&v,"parameter_tolerance")?.unwrap_or(1e-8);
-        let mut result=if op=="surface_auto_guided_loft_cartesian" {
-            if let Some(controls)=control_tangents(&v)? {
-                loft_alignment::interpolate_cartesian_with_control_tangents(
-                    sections,
-                    &parameters,
-                    &guides,
-                    &controls,
-                    loft_alignment::AlignmentLimits {
-                        budget,
-                        parameter_tolerance,
-                        max_cells: field(&v,"maxCells")?,
-                        max_map_evaluations: field(&v,"maxMapEvaluations")?,
-                    },
-                )?
-            } else if let Some(targets)=optional_field::<[curve::Curve;2]>(&v,"boundary_tangents")? {
-                loft_alignment::interpolate_cartesian_with_tangents(
-                    sections,
-                    &parameters,
-                    &guides,
-                    &targets,
-                    loft_alignment::AlignmentLimits {
-                        budget,
-                        parameter_tolerance,
-                        max_cells: field(&v,"maxCells")?,
-                        max_map_evaluations: field(&v,"maxMapEvaluations")?,
-                    },
-                )?
-            } else {
-                loft_alignment::interpolate_cartesian_with_parameter_tolerance(
-                    sections,
-                    &parameters,
-                    &guides,
-                    loft_alignment::AlignmentLimits {
-                        budget,
-                        parameter_tolerance,
-                        max_cells: field(&v,"maxCells")?,
-                        max_map_evaluations: field(&v,"maxMapEvaluations")?,
-                    },
-                )?
-            }
-        } else {
-            loft_alignment::interpolate_with_parameter_tolerance(sections,&parameters,&guides,budget,parameter_tolerance)?
-        };
-        let original_section_certificates = if let Some(mappings) = mappings.as_ref() {
-            let certificates = loft_reparameterization::certify_final_sections(&result.surface,
-                &curves,&parameters,mappings,budget,
-                optional_field(&v,"maxCells")?.unwrap_or(50_000),
-                optional_field(&v,"maxMapEvaluations")?.unwrap_or(200_000))?;
-            result.section_error_upper = certificates.iter().map(|c| c["errorUpper"].as_f64().unwrap()).collect();
-            certificates
-        } else {Vec::new()};
-        let mut output = json!({"surface":result.surface,"guides":result.guides,"guide_parameters":result.guide_parameters,"guide_order":result.guide_order,"reversed":result.reversed,"section_error_upper":result.section_error_upper,"guide_error_upper":result.guide_error_upper});
-        if op=="surface_auto_guided_loft_cartesian" {
-            output["certificate"]=json!({"operation":"cartesian-auto-guided-loft","exact":false,
-                "fittedToExactPromotion":false,"curves":result.curve_certificates,"tangents":result.tangent_certificates});
-        }
-        if !original_section_certificates.is_empty() {
-            output["original_section_certificates"] = Value::Array(original_section_certificates);
-        }
-        if let Some(mapped) = mapped {
-            output["sections"] = value_codec::to_value(mapped.curves).map_err(|e| input(e.to_string()))?;
-            output["section_mapping_certificates"] = Value::Array(mapped.certificates);
-        }
-        return Ok(output);
+    if matches!(op.as_str(), "surface_auto_guided_loft" | "surface_auto_guided_loft_cartesian") {
+        return auto_guided(v, &op);
     }
-    }
-if matches!(op.as_str(), "surface_guided_loft_cartesian") {
-    if op == "surface_guided_loft_cartesian" {
-        let originals=field::<Vec<curve::Curve>>(&v,"curves")?;
-        let mappings=optional_field::<Vec<Option<Value>>>(&v,"section_mappings")?;
-        let mapped=mappings.as_ref().map(|m|loft_reparameterization::prepare_with_budget(&originals,m,
-            field(&v,"errorBudget")?,field(&v,"maxCells")?,field(&v,"maxMapEvaluations")?)).transpose()?;
-        let sections=mapped.as_ref().map_or(originals.as_slice(),|m|m.curves.as_slice());
-        let parameters=field::<Vec<f64>>(&v,"parameters")?;
-        let guides=field::<Vec<curve::Curve>>(&v,"guides")?;
-        let guide_parameters=field::<Vec<f64>>(&v,"guide_parameters")?;
-        let tolerance=field(&v,"errorBudget")?;
-        let max_cells=field(&v,"maxCells")?;
-        let max_map_evaluations=field(&v,"maxMapEvaluations")?;
-        let (surface,curves,tangents)=if let Some(controls)=control_tangents(&v)? {
-            guided_loft::interpolate_cartesian_with_control_tangents(
-                sections,
-                &parameters,
-                &guides,
-                &guide_parameters,
-                &controls,
-                crate::construct::surfaces::gordon::CurveAudit {
-                    tolerance,
-                    max_cells,
-                    max_map_evaluations,
-                },
-            )?
-        } else if let Some(targets)=optional_field::<[curve::Curve;2]>(&v,"boundary_tangents")? {
-            guided_loft::interpolate_cartesian_with_tangents(
-                sections,
-                &parameters,
-                &guides,
-                &guide_parameters,
-                &targets,
-                crate::construct::surfaces::gordon::CurveAudit {
-                    tolerance,
-                    max_cells,
-                    max_map_evaluations,
-                },
-            )?
-        } else {
-            let (surface,curves)=guided_loft::interpolate_cartesian(
-                sections,
-                &parameters,
-                &guides,
-                &guide_parameters,
-                crate::construct::surfaces::gordon::CurveAudit {
-                    tolerance,
-                    max_cells,
-                    max_map_evaluations,
-                },
-            )?;
-            (surface,curves,Vec::new())
-        };
-        let original_sections=if let Some(mappings)=mappings.as_ref() {
-            loft_reparameterization::certify_final_sections(&surface,&originals,&parameters,mappings,
-                tolerance,max_cells,max_map_evaluations)?
-        } else {Vec::new()};
-        let mut output=json!({"surface":surface,"certificate":{"operation":"cartesian-guided-loft",
-            "exact":false,"fittedToExactPromotion":false,"curves":curves,"tangents":tangents}});
-        if let Some(mapped)=mapped {
-            output["sections"]=encode(mapped.curves)?;
-            output["section_mapping_certificates"]=Value::Array(mapped.certificates);
-            output["original_section_certificates"]=Value::Array(original_sections);
-        }
-        return Ok(output);
-    }
+    if matches!(op.as_str(), "surface_guided_loft_cartesian") {
+        return guided_cartesian(v);
     }
 if matches!(op.as_str(), "surface_natural_loft_checked") {
     if op == "surface_natural_loft_checked" {
@@ -256,4 +117,147 @@ if op == "loft" {
         return encode(surface::loft(&field::<Vec<curve::Curve>>(&v, "curves")?)?);
     }
 Err(input("Unknown NURBS operation"))
+}
+
+fn auto_guided(v: Value, op: &str) -> Result<Value> {
+    let curves = field::<Vec<curve::Curve>>(&v,"curves")?;
+    let mappings = optional_field::<Vec<Option<Value>>>(&v,"section_mappings")?;
+    let mapped = mappings.as_ref().map(|m| loft_reparameterization::prepare_with_budget(&curves,m,
+        field(&v,"budget")?,optional_field(&v,"maxCells")?.unwrap_or(50_000),
+        optional_field(&v,"maxMapEvaluations")?.unwrap_or(200_000))).transpose()?;
+    let sections = mapped.as_ref().map_or(curves.as_slice(), |m| m.curves.as_slice());
+    let parameters=field::<Vec<f64>>(&v,"parameters")?;
+    let guides=field::<Vec<curve::Curve>>(&v,"guides")?;
+    let budget=field::<f64>(&v,"budget")?;
+    let parameter_tolerance=optional_field::<f64>(&v,"parameter_tolerance")?.unwrap_or(1e-8);
+    let mut result=if op=="surface_auto_guided_loft_cartesian" {
+        if let Some(controls)=control_tangents(&v)? {
+            loft_alignment::interpolate_cartesian_with_control_tangents(
+                sections,
+                &parameters,
+                &guides,
+                &controls,
+                loft_alignment::AlignmentLimits {
+                    budget,
+                    parameter_tolerance,
+                    max_cells: field(&v,"maxCells")?,
+                    max_map_evaluations: field(&v,"maxMapEvaluations")?,
+                },
+            )?
+        } else if let Some(targets)=optional_field::<[curve::Curve;2]>(&v,"boundary_tangents")? {
+            loft_alignment::interpolate_cartesian_with_tangents(
+                sections,
+                &parameters,
+                &guides,
+                &targets,
+                loft_alignment::AlignmentLimits {
+                    budget,
+                    parameter_tolerance,
+                    max_cells: field(&v,"maxCells")?,
+                    max_map_evaluations: field(&v,"maxMapEvaluations")?,
+                },
+            )?
+        } else {
+            loft_alignment::interpolate_cartesian_with_parameter_tolerance(
+                sections,
+                &parameters,
+                &guides,
+                loft_alignment::AlignmentLimits {
+                    budget,
+                    parameter_tolerance,
+                    max_cells: field(&v,"maxCells")?,
+                    max_map_evaluations: field(&v,"maxMapEvaluations")?,
+                },
+            )?
+        }
+    } else {
+        loft_alignment::interpolate_with_parameter_tolerance(sections,&parameters,&guides,budget,parameter_tolerance)?
+    };
+    let original_section_certificates = if let Some(mappings) = mappings.as_ref() {
+        let certificates = loft_reparameterization::certify_final_sections(&result.surface,
+            &curves,&parameters,mappings,budget,
+            optional_field(&v,"maxCells")?.unwrap_or(50_000),
+            optional_field(&v,"maxMapEvaluations")?.unwrap_or(200_000))?;
+        result.section_error_upper = certificates.iter().map(|c| c["errorUpper"].as_f64().unwrap()).collect();
+        certificates
+    } else {Vec::new()};
+    let mut output = json!({"surface":result.surface,"guides":result.guides,"guide_parameters":result.guide_parameters,"guide_order":result.guide_order,"reversed":result.reversed,"section_error_upper":result.section_error_upper,"guide_error_upper":result.guide_error_upper});
+    if op=="surface_auto_guided_loft_cartesian" {
+        output["certificate"]=json!({"operation":"cartesian-auto-guided-loft","exact":false,
+            "fittedToExactPromotion":false,"curves":result.curve_certificates,"tangents":result.tangent_certificates});
+    }
+    if !original_section_certificates.is_empty() {
+        output["original_section_certificates"] = Value::Array(original_section_certificates);
+    }
+    if let Some(mapped) = mapped {
+        output["sections"] = value_codec::to_value(mapped.curves).map_err(|e| input(e.to_string()))?;
+        output["section_mapping_certificates"] = Value::Array(mapped.certificates);
+    }
+    Ok(output)
+}
+
+fn guided_cartesian(v: Value) -> Result<Value> {
+    let originals=field::<Vec<curve::Curve>>(&v,"curves")?;
+    let mappings=optional_field::<Vec<Option<Value>>>(&v,"section_mappings")?;
+    let mapped=mappings.as_ref().map(|m|loft_reparameterization::prepare_with_budget(&originals,m,
+        field(&v,"errorBudget")?,field(&v,"maxCells")?,field(&v,"maxMapEvaluations")?)).transpose()?;
+    let sections=mapped.as_ref().map_or(originals.as_slice(),|m|m.curves.as_slice());
+    let parameters=field::<Vec<f64>>(&v,"parameters")?;
+    let guides=field::<Vec<curve::Curve>>(&v,"guides")?;
+    let guide_parameters=field::<Vec<f64>>(&v,"guide_parameters")?;
+    let tolerance=field(&v,"errorBudget")?;
+    let max_cells=field(&v,"maxCells")?;
+    let max_map_evaluations=field(&v,"maxMapEvaluations")?;
+    let (surface,curves,tangents)=if let Some(controls)=control_tangents(&v)? {
+        guided_loft::interpolate_cartesian_with_control_tangents(
+            sections,
+            &parameters,
+            &guides,
+            &guide_parameters,
+            &controls,
+            crate::construct::surfaces::gordon::CurveAudit {
+                tolerance,
+                max_cells,
+                max_map_evaluations,
+            },
+        )?
+    } else if let Some(targets)=optional_field::<[curve::Curve;2]>(&v,"boundary_tangents")? {
+        guided_loft::interpolate_cartesian_with_tangents(
+            sections,
+            &parameters,
+            &guides,
+            &guide_parameters,
+            &targets,
+            crate::construct::surfaces::gordon::CurveAudit {
+                tolerance,
+                max_cells,
+                max_map_evaluations,
+            },
+        )?
+    } else {
+        let (surface,curves)=guided_loft::interpolate_cartesian(
+            sections,
+            &parameters,
+            &guides,
+            &guide_parameters,
+            crate::construct::surfaces::gordon::CurveAudit {
+                tolerance,
+                max_cells,
+                max_map_evaluations,
+            },
+        )?;
+        (surface,curves,Vec::new())
+    };
+    let original_sections=if let Some(mappings)=mappings.as_ref() {
+        loft_reparameterization::certify_final_sections(&surface,&originals,&parameters,mappings,
+            tolerance,max_cells,max_map_evaluations)?
+    } else {Vec::new()};
+    let mut output=json!({"surface":surface,"certificate":{"operation":"cartesian-guided-loft",
+        "exact":false,"fittedToExactPromotion":false,"curves":curves,"tangents":tangents}});
+    if let Some(mapped)=mapped {
+        output["sections"]=encode(mapped.curves)?;
+        output["section_mapping_certificates"]=Value::Array(mapped.certificates);
+        output["original_section_certificates"]=Value::Array(original_sections);
+    }
+    Ok(output)
 }

@@ -1,5 +1,8 @@
 //! Affine transforms, parametric curves/surfaces, splines, formulas, patches, and primitives.
 use super::*;
+mod polynomials_and_quadrics;
+mod splines_and_section_repairs;
+mod spirals_and_helices;
 
 #[path = "trimmed_plane_sections.rs"]
 mod trimmed_plane_sections;
@@ -125,47 +128,7 @@ mod pcurve_seam_requests;
 mod pcurve_agreement_requests;
 
 pub(super) fn try_dispatch(v: &Value, op: &str) -> Option<Result<Value>> {
-    if matches!(op,"store_section_edge" | "optimize_section_edge" | "store_section_edges" | "build_material_segments" | "material_segment_curve" | "classify_section_gaps" | "assemble_section_material" | "measure_section_material" | "partition_face_events" | "enclose_face_events" | "match_quadratic_contacts" | "shared_boundary_spans" | "shared_boundary_contacts" | "refine_boundary_section" | "resolve_boundary_section" | "bound_boundary_section" | "classify_face_section" | "clip_plane_section" | "build_plane_section_segments") {return Some(trimmed_plane_sections::apply(v,op));}
-    if op=="intersect_support_planes" {return Some(planar_chart_requests::support_line(v));}
-    if matches!(op,"exact_wire_area" | "bound_wire_moments" | "exact_wire_mass" | "exact_wire_inertia") {return Some(wire_moment_requests::apply(v,op));}
-    if matches!(op,"bound_world_face_mass" | "bound_principal_face_moments" | "bound_principal_face_directions" | "world_face_mass" | "principal_face_moments" | "principal_face_directions") {return Some(world_mass_requests::apply(v,op));}
-    if matches!(op,"signed_planar_face_area" | "coplanar_ray_contacts" | "coplanar_ray_partition" | "cast_trimmed_face_ray" | "planar_face_perimeter" | "planar_boundary_distance" | "planar_material_distance") {return Some(planar_wire_requests::measure_face(v,op));}
-    if matches!(op,"project_planar_wire" | "lift_planar_wire") {return Some(planar_wire_requests::apply(v,op));}
-    if matches!(op,"active_surface_hull" | "project_plane_chart" | "lift_plane_chart" | "shared_plane_chart") {return Some(planar_chart_requests::apply(v,op));}
-    if matches!(op,"bounded_surface_partial_field" | "surface_partial_field" | "bounded_surface_area_normal_field" | "surface_area_normal_field" | "bounded_surface_gaussian_field" | "bounded_surface_mean_squared_field" | "bounded_surface_principal_gap_squared_field" | "bounded_surface_metric_field" | "surface_gaussian_field" | "surface_mean_squared_field" | "surface_principal_gap_squared_field" | "surface_metric_field" | "bounded_surface_mixed_partial_field" | "surface_mixed_partial_field") { return Some(exact_field_requests::surface_field(v,op)); }
-    if matches!(op,"bounded_curve_derivative_field" | "curve_derivative_field" | "bounded_curve_torsion_field" | "bounded_curve_speed_squared_field" | "curve_torsion_field" | "curve_speed_squared_field" | "bounded_curve_binormal_field" | "curve_binormal_field" | "bounded_curve_curvature_squared_field" | "curve_curvature_squared_field") { return Some(exact_field_requests::curve_field(v,op)); }
-    if matches!(op,"affine_clock_curve" | "piecewise_clock_curve" | "relayout_clock_curve" | "affine_clock_surface" | "piecewise_clock_surface" | "relayout_clock_surface" | "mobius_bezier_curve" | "mobius_spline_curve" | "fit_mobius_curve" | "mobius_bezier_surface" | "mobius_spline_surface" | "fit_mobius_surface") { return Some(mobius_clock_requests::apply(v,op)); }
-    if matches!(op,"relayout_trim_surface" | "relayout_trim_piece" | "affine_trim_surface" | "transpose_trim_surface" | "remap_trim_surface" | "reclock_trim_surface" | "affine_trim_piece" | "transpose_trim_piece" | "remap_trim_piece" | "reclock_trim_piece" | "certify_uv_chart") { return Some(mobius_clock_requests::trim(v,op)); }
-    if matches!(op,"classify_uv_seam" | "isolate_uv_line" | "isolate_uv_seam" | "split_uv_seam") { return Some(pcurve_seam_requests::apply(v,op)); }
-    if matches!(op,"check_seam_gap" | "check_seam_angle" | "isolate_seam_gap" | "isolate_seam_angle" | "verify_uv_edge" | "compare_seam_orientations" | "compare_uv_traces" | "compare_uv_tangents") { return Some(pcurve_agreement_requests::apply(v,op)); }
-    if op == "lift_uv_edge" { return Some(mobius_clock_requests::lift(v)); }
-    if matches!(op,"transfer_uv_grid_piece" | "pullback_uv_clock") { return Some(mobius_clock_requests::pullback(v,op)); }
-    if op == "projective_curve_exact" {
-        return Some((|| {
-            let report = crate::editing::exact_projective::curve(&field(v,"source")?,field(v,"coefficients")?,field(v,"max_work")?)?;
-            let geometry = report.geometry.ok_or_else(|| input(format!("Exact projective transformation refused: {:?}",report.refusal)))?;
-            Ok(json!({"curve":geometry,"workUsed":report.work_used,"finiteChart":true}))
-        })());
-    }
-    if op == "projective_surface_exact" {
-        return Some((|| {
-            let report = crate::editing::exact_projective::surface(&field(v,"source")?,field(v,"coefficients")?,field(v,"max_work")?)?;
-            let geometry = report.geometry.ok_or_else(|| input(format!("Exact projective transformation refused: {:?}",report.refusal)))?;
-            Ok(json!({"surface":geometry,"workUsed":report.work_used,"finiteChart":true}))
-        })());
-    }
-    if matches!(op,"surface_cell_interpolation_error" | "surface_triangle_interpolation_error" | "surface_grid_interpolation_error") { return Some(interpolation_error_requests::inspect(v,op)); }
-    if op == "signed_shell_volume" { return Some(oriented_volume_request::volume(v)); }
-    if matches!(op,"surface_umbilic_cells" | "surface_umbilic_regions" | "surface_gap_comparison" | "surface_gap_ranges" | "surface_gap_regions") { return Some(umbilic_requests::inspect(v,op)); }
-    if matches!(op,"surface_gap_edge_roots" | "surface_gap_contour_graph" | "surface_gap_contour_samples" | "surface_gap_world_polyline" | "surface_gap_world_length" | "surface_gap_pair_distance" | "surface_gap_plane_section" | "surface_gap_world_distance" | "surface_gap_world_bounds" | "surface_gap_uv_polyline" | "surface_gap_adaptive_polyline" | "surface_gap_second_derivative" | "surface_gap_second_order_polyline" | "surface_gap_contour_slope") { return Some(curvature_contour_requests::inspect(v,op)); }
-    if op == "surface_quadric_support" {
-        return Some((|| {
-            let r = crate::analysis::implicit_quadric::inspect(&field(v,"surface")?,field(v,"quadric")?,field(v,"max_work")?,field(v,"max_cells")?)?;
-            Ok(json!({"exactMembership":r.exact_membership,"gradientNonzero":r.gradient_nonzero,
-                "regularImplicitSupport":r.regular_implicit_support,"exactWork":r.exact_work,"cells":r.cells,
-                "gradientLower":r.gradient_lower,"reason":r.reason}))
-        })());
-    }
+    if let Some(result) = dispatch_surface_analysis(v, op) { return Some(result); }
     if circular_sectors::OPS.contains(&op) { return Some(circular_sectors::apply(v,op)); }
     if matches!(op,"routed_tube_pair"|"routed_tube_bundle") { return Some(routed_tubes::apply(v,op)); }
     if op == "blend_surface_boundaries" { return Some(blend_offset_requests::blend(v)); }
@@ -291,13 +254,58 @@ pub(super) fn try_dispatch(v: &Value, op: &str) -> Option<Result<Value>> {
     if let Some(res) = try_dispatch_affine_pipes_and_helicoids(v, op) {
         return Some(res);
     }
-    if let Some(res) = try_dispatch_spirals_and_helices(v, op) {
+    if let Some(res) = spirals_and_helices::dispatch(v, op) {
         return Some(res);
     }
-    if let Some(res) = try_dispatch_splines_and_section_repairs(v, op) {
+    if let Some(res) = splines_and_section_repairs::dispatch(v, op) {
         return Some(res);
     }
-    try_dispatch_polynomials_and_quadrics(v, op)
+    polynomials_and_quadrics::dispatch(v, op)
+}
+
+fn dispatch_surface_analysis(v: &Value, op: &str) -> Option<Result<Value>> {
+    if matches!(op,"store_section_edge" | "optimize_section_edge" | "store_section_edges" | "build_material_segments" | "material_segment_curve" | "classify_section_gaps" | "assemble_section_material" | "measure_section_material" | "partition_face_events" | "enclose_face_events" | "match_quadratic_contacts" | "shared_boundary_spans" | "shared_boundary_contacts" | "refine_boundary_section" | "resolve_boundary_section" | "bound_boundary_section" | "classify_face_section" | "clip_plane_section" | "build_plane_section_segments") {return Some(trimmed_plane_sections::apply(v,op));}
+    if op=="intersect_support_planes" {return Some(planar_chart_requests::support_line(v));}
+    if matches!(op,"exact_wire_area" | "bound_wire_moments" | "exact_wire_mass" | "exact_wire_inertia") {return Some(wire_moment_requests::apply(v,op));}
+    if matches!(op,"bound_world_face_mass" | "bound_principal_face_moments" | "bound_principal_face_directions" | "world_face_mass" | "principal_face_moments" | "principal_face_directions") {return Some(world_mass_requests::apply(v,op));}
+    if matches!(op,"signed_planar_face_area" | "coplanar_ray_contacts" | "coplanar_ray_partition" | "cast_trimmed_face_ray" | "planar_face_perimeter" | "planar_boundary_distance" | "planar_material_distance") {return Some(planar_wire_requests::measure_face(v,op));}
+    if matches!(op,"project_planar_wire" | "lift_planar_wire") {return Some(planar_wire_requests::apply(v,op));}
+    if matches!(op,"active_surface_hull" | "project_plane_chart" | "lift_plane_chart" | "shared_plane_chart") {return Some(planar_chart_requests::apply(v,op));}
+    if matches!(op,"bounded_surface_partial_field" | "surface_partial_field" | "bounded_surface_area_normal_field" | "surface_area_normal_field" | "bounded_surface_gaussian_field" | "bounded_surface_mean_squared_field" | "bounded_surface_principal_gap_squared_field" | "bounded_surface_metric_field" | "surface_gaussian_field" | "surface_mean_squared_field" | "surface_principal_gap_squared_field" | "surface_metric_field" | "bounded_surface_mixed_partial_field" | "surface_mixed_partial_field") { return Some(exact_field_requests::surface_field(v,op)); }
+    if matches!(op,"bounded_curve_derivative_field" | "curve_derivative_field" | "bounded_curve_torsion_field" | "bounded_curve_speed_squared_field" | "curve_torsion_field" | "curve_speed_squared_field" | "bounded_curve_binormal_field" | "curve_binormal_field" | "bounded_curve_curvature_squared_field" | "curve_curvature_squared_field") { return Some(exact_field_requests::curve_field(v,op)); }
+    if matches!(op,"affine_clock_curve" | "piecewise_clock_curve" | "relayout_clock_curve" | "affine_clock_surface" | "piecewise_clock_surface" | "relayout_clock_surface" | "mobius_bezier_curve" | "mobius_spline_curve" | "fit_mobius_curve" | "mobius_bezier_surface" | "mobius_spline_surface" | "fit_mobius_surface") { return Some(mobius_clock_requests::apply(v,op)); }
+    if matches!(op,"relayout_trim_surface" | "relayout_trim_piece" | "affine_trim_surface" | "transpose_trim_surface" | "remap_trim_surface" | "reclock_trim_surface" | "affine_trim_piece" | "transpose_trim_piece" | "remap_trim_piece" | "reclock_trim_piece" | "certify_uv_chart") { return Some(mobius_clock_requests::trim(v,op)); }
+    if matches!(op,"classify_uv_seam" | "isolate_uv_line" | "isolate_uv_seam" | "split_uv_seam") { return Some(pcurve_seam_requests::apply(v,op)); }
+    if matches!(op,"check_seam_gap" | "check_seam_angle" | "isolate_seam_gap" | "isolate_seam_angle" | "verify_uv_edge" | "compare_seam_orientations" | "compare_uv_traces" | "compare_uv_tangents") { return Some(pcurve_agreement_requests::apply(v,op)); }
+    if op == "lift_uv_edge" { return Some(mobius_clock_requests::lift(v)); }
+    if matches!(op,"transfer_uv_grid_piece" | "pullback_uv_clock") { return Some(mobius_clock_requests::pullback(v,op)); }
+    if op == "projective_curve_exact" {
+        return Some((|| {
+            let report = crate::editing::exact_projective::curve(&field(v,"source")?,field(v,"coefficients")?,field(v,"max_work")?)?;
+            let geometry = report.geometry.ok_or_else(|| input(format!("Exact projective transformation refused: {:?}",report.refusal)))?;
+            Ok(json!({"curve":geometry,"workUsed":report.work_used,"finiteChart":true}))
+        })());
+    }
+    if op == "projective_surface_exact" {
+        return Some((|| {
+            let report = crate::editing::exact_projective::surface(&field(v,"source")?,field(v,"coefficients")?,field(v,"max_work")?)?;
+            let geometry = report.geometry.ok_or_else(|| input(format!("Exact projective transformation refused: {:?}",report.refusal)))?;
+            Ok(json!({"surface":geometry,"workUsed":report.work_used,"finiteChart":true}))
+        })());
+    }
+    if matches!(op,"surface_cell_interpolation_error" | "surface_triangle_interpolation_error" | "surface_grid_interpolation_error") { return Some(interpolation_error_requests::inspect(v,op)); }
+    if op == "signed_shell_volume" { return Some(oriented_volume_request::volume(v)); }
+    if matches!(op,"surface_umbilic_cells" | "surface_umbilic_regions" | "surface_gap_comparison" | "surface_gap_ranges" | "surface_gap_regions") { return Some(umbilic_requests::inspect(v,op)); }
+    if matches!(op,"surface_gap_edge_roots" | "surface_gap_contour_graph" | "surface_gap_contour_samples" | "surface_gap_world_polyline" | "surface_gap_world_length" | "surface_gap_pair_distance" | "surface_gap_plane_section" | "surface_gap_world_distance" | "surface_gap_world_bounds" | "surface_gap_uv_polyline" | "surface_gap_adaptive_polyline" | "surface_gap_second_derivative" | "surface_gap_second_order_polyline" | "surface_gap_contour_slope") { return Some(curvature_contour_requests::inspect(v,op)); }
+    if op == "surface_quadric_support" {
+        return Some((|| {
+            let r = crate::analysis::implicit_quadric::inspect(&field(v,"surface")?,field(v,"quadric")?,field(v,"max_work")?,field(v,"max_cells")?)?;
+            Ok(json!({"exactMembership":r.exact_membership,"gradientNonzero":r.gradient_nonzero,
+                "regularImplicitSupport":r.regular_implicit_support,"exactWork":r.exact_work,"cells":r.cells,
+                "gradientLower":r.gradient_lower,"reason":r.reason}))
+        })());
+    }
+    None
 }
 
 fn engineering_profile(v: &Value, op: &str) -> Option<Result<Value>> {
@@ -423,6 +431,13 @@ fn try_dispatch_affine_pipes_and_helicoids(v: &Value, op: &str) -> Option<Result
                 field(v, "max_deviation")?,
             )?)
         })(),
+        _ => return try_dispatch_helicoids(v, op),
+    };
+    Some(res)
+}
+
+fn try_dispatch_helicoids(v: &Value, op: &str) -> Option<Result<Value>> {
+    let res = match op {
         "surface_helicoid_patches" => (|| {
             encode(helicoid::approximate_patches(
                 field(v, "center")?,
@@ -509,437 +524,6 @@ fn try_dispatch_affine_pipes_and_helicoids(v: &Value, op: &str) -> Option<Result
                 field(v, "start_z")?,
                 field(v, "end_z")?,
                 field(v, "max_deviation")?,
-            )?)
-        })(),
-        _ => return None,
-    };
-    Some(res)
-}
-
-fn try_dispatch_spirals_and_helices(v: &Value, op: &str) -> Option<Result<Value>> {
-    let res = match op {
-        "curve_catenary" => (|| {
-            encode(catenary::approximate(
-                field(v, "center")?,
-                field(v, "scale")?,
-                field(v, "start_x")?,
-                field(v, "end_x")?,
-                field(v, "max_deviation")?,
-            )?)
-        })(),
-        "curve_archimedean_spiral" => (|| {
-            encode(archimedean_spiral::approximate(
-                field(v, "center")?,
-                field(v, "start_radius")?,
-                field(v, "end_radius")?,
-                field(v, "start_degrees")?,
-                field(v, "end_degrees")?,
-                field(v, "max_deviation")?,
-            )?)
-        })(),
-        "curve_epicycloid" => (|| {
-            encode(circular_rolling::approximate_epicycloid(
-                field(v, "center")?,
-                field(v, "fixed_radius")?,
-                field(v, "rolling_radius")?,
-                field(v, "start_radians")?,
-                field(v, "end_radians")?,
-                field(v, "max_deviation")?,
-            )?)
-        })(),
-        "curve_hypocycloid" => (|| {
-            encode(circular_rolling::approximate_hypocycloid(
-                field(v, "center")?,
-                field(v, "fixed_radius")?,
-                field(v, "rolling_radius")?,
-                field(v, "start_radians")?,
-                field(v, "end_radians")?,
-                field(v, "max_deviation")?,
-            )?)
-        })(),
-        "curve_trochoid" => (|| {
-            encode(trochoid::approximate(
-                field(v, "center")?,
-                field(v, "rolling_radius")?,
-                field(v, "tracing_radius")?,
-                field(v, "start_radians")?,
-                field(v, "end_radians")?,
-                field(v, "max_deviation")?,
-            )?)
-        })(),
-        "curve_cycloid" => (|| {
-            encode(trochoid::approximate_cycloid(
-                field(v, "center")?,
-                field(v, "radius")?,
-                field(v, "start_radians")?,
-                field(v, "end_radians")?,
-                field(v, "max_deviation")?,
-            )?)
-        })(),
-        "curve_lissajous" => (|| {
-            encode(lissajous::approximate(
-                field(v, "center")?,
-                field(v, "amplitudes")?,
-                field(v, "frequencies")?,
-                field(v, "phases_degrees")?,
-                field(v, "max_deviation")?,
-            )?)
-        })(),
-        "curve_logarithmic_spiral" => (|| {
-            encode(logarithmic_spiral::approximate(
-                field(v, "center")?,
-                field(v, "radius")?,
-                field(v, "growth")?,
-                field(v, "start_radians")?,
-                field(v, "end_radians")?,
-                field(v, "max_deviation")?,
-            )?)
-        })(),
-        "curve_involute" => (|| {
-            encode(involute::approximate(
-                field(v, "center")?,
-                field(v, "radius")?,
-                field(v, "start_radians")?,
-                field(v, "end_radians")?,
-                field(v, "max_deviation")?,
-            )?)
-        })(),
-        "curve_variable_pitch_helix" => (|| {
-            encode(helix::approximate_variable_pitch(
-                field(v, "center")?,
-                field(v, "radius")?,
-                field(v, "height")?,
-                field(v, "turns")?,
-                [field(v, "start_pitch")?, field(v, "end_pitch")?],
-                field(v, "phase_degrees")?,
-                field(v, "max_deviation")?,
-            )?)
-        })(),
-        "curve_elliptic_helix" => (|| {
-            encode(helix::approximate_elliptic(
-                field(v, "center")?,
-                field(v, "radius_x")?,
-                field(v, "radius_y")?,
-                field(v, "height")?,
-                field(v, "turns")?,
-                field(v, "phase_degrees")?,
-                field(v, "max_deviation")?,
-            )?)
-        })(),
-        "curve_conical_helix" => (|| {
-            encode(helix::approximate_conical(
-                field(v, "center")?,
-                field(v, "start_radius")?,
-                field(v, "end_radius")?,
-                field(v, "height")?,
-                field(v, "turns")?,
-                field(v, "phase_degrees")?,
-                field(v, "max_deviation")?,
-            )?)
-        })(),
-        "curve_helix" => (|| {
-            encode(helix::approximate(
-                field(v, "center")?,
-                field(v, "radius")?,
-                field(v, "height")?,
-                field(v, "turns")?,
-                field(v, "phase_degrees")?,
-                field(v, "max_deviation")?,
-            )?)
-        })(),
-        _ => return None,
-    };
-    Some(res)
-}
-
-fn try_dispatch_splines_and_section_repairs(v: &Value, op: &str) -> Option<Result<Value>> {
-    let res = match op {
-        "surface_boundary_fill" => (|| {
-            encode(boundary_fill::fan(
-                &field::<Vec<curve::Curve>>(v, "boundaries")?,
-                field(v, "center")?,
-            )?)
-        })(),
-        "surface_triangular_patch" => (|| {
-            encode(triangular_patch::patch(
-                &field(v, "base")?,
-                &field(v, "side_a")?,
-                &field(v, "side_b")?,
-            )?)
-        })(),
-        "surface_grid_spline" => (|| {
-            encode(grid_spline::interpolate(
-                &field::<Vec<Vec<[f64; 3]>>>(v, "points")?,
-                &field::<Vec<f64>>(v, "parameters_u")?,
-                &field::<Vec<f64>>(v, "parameters_v")?,
-            )?)
-        })(),
-        "surface_hermite_patch" => (|| {
-            encode(hermite_patch::patch(
-                field(v, "corners")?,
-                field(v, "tangent_u")?,
-                field(v, "tangent_v")?,
-                field(v, "twist")?,
-            )?)
-        })(),
-        "curve_closed_spline" => (|| {
-            encode(closed_spline::interpolate(
-                &field::<Vec<[f64; 3]>>(v, "points")?,
-                &field::<Vec<f64>>(v, "parameters")?,
-            )?)
-        })(),
-        "curve_clamped_spline" => (|| {
-            encode(natural_spline::clamped(
-                &field::<Vec<[f64; 3]>>(v, "points")?,
-                &field::<Vec<f64>>(v, "parameters")?,
-                field(v, "start_tangent")?,
-                field(v, "end_tangent")?,
-            )?)
-        })(),
-        "curve_natural_spline" => (|| {
-            encode(natural_spline::interpolate(
-                &field::<Vec<[f64; 3]>>(v, "points")?,
-                &field::<Vec<f64>>(v, "parameters")?,
-            )?)
-        })(),
-        "curve_hermite" => (|| {
-            encode(hermite::interpolate(
-                &field::<Vec<[f64; 3]>>(v, "points")?,
-                &field::<Vec<[f64; 3]>>(v, "tangents")?,
-                &field::<Vec<f64>>(v, "parameters")?,
-            )?)
-        })(),
-        "surface_formula" => (|| {
-            encode(formula::surface(
-                field(v, "domain")?,
-                &formula::tokens(&field::<Vec<Value>>(v, "expressions")?, true)?,
-            )?)
-        })(),
-        "curve_formula" => (|| {
-            encode(formula::curve(
-                field(v, "domain")?,
-                &formula::tokens(&field::<Vec<Value>>(v, "expressions")?, false)?,
-            )?)
-        })(),
-        "surface_sphere" => (|| encode(primitives::sphere(field(v, "center")?, field(v, "radius")?)?))(),
-        "surface_cylinder" => (|| {
-            encode(primitives::cylinder(
-                field(v, "center")?,
-                field(v, "radius")?,
-                field(v, "height")?,
-            )?)
-        })(),
-        "surface_cone" => (|| {
-            encode(primitives::cone(
-                field(v, "center")?,
-                field(v, "radius")?,
-                field(v, "height")?,
-            )?)
-        })(),
-        "surface_bezier" => (|| encode(patches::bezier(field(v, "points")?, optional_field(v, "weights")?)?))(),
-        "surface_bilinear" => (|| encode(patches::bilinear(field(v, "corners")?)?))(),
-        "surface_plane" => (|| {
-            encode(patches::plane(
-                field(v, "origin")?,
-                field(v, "axisU")?,
-                field(v, "axisV")?,
-            )?)
-        })(),
-        "curve_bezier" => (|| encode(paths::bezier(field(v, "points")?, optional_field(v, "weights")?)?))(),
-        "curve_repair_circle_section" => (|| {
-            let r = crate::section_circle_repair::repair(
-                &field::<Vec<curve::Curve>>(v, "curves")?,
-                field(v, "quantum")?,
-                field(v, "tolerance")?,
-                field(v, "maxWork")?,
-            )?;
-            Ok(json!({
-                "curves": r.curves,
-                "displacementUpper": r.displacement_upper,
-                "work": r.work,
-                "reason": r.reason
-            }))
-        })(),
-        "curve_project_section_authored_axis" => (|| {
-            let r = crate::section_projection::project_authored_axis(
-                &field::<Vec<curve::Curve>>(v, "curves")?,
-                &field::<curve::Curve>(v, "frameAxis")?,
-                field(v, "traversal")?,
-                field(v, "quantum")?,
-                field(v, "tolerance")?,
-                field(v, "maxWork")?,
-            )?;
-            Ok(json!({
-                "curves": r.curves,
-                "displacementUpper": r.displacement_upper,
-                "exactPlanar": r.exact_planar,
-                "work": r.work,
-                "reason": r.reason
-            }))
-        })(),
-        "curve_project_section" => (|| {
-            let r = crate::section_projection::project(
-                &field::<Vec<curve::Curve>>(v, "curves")?,
-                field(v, "axis")?,
-                field(v, "coefficients")?,
-                field(v, "offset")?,
-                field(v, "quantum")?,
-                field(v, "tolerance")?,
-                field(v, "maxWork")?,
-            )?;
-            Ok(json!({
-                "curves": r.curves,
-                "displacementUpper": r.displacement_upper,
-                "exactPlanar": r.exact_planar,
-                "work": r.work,
-                "reason": r.reason
-            }))
-        })(),
-        _ => return None,
-    };
-    Some(res)
-}
-
-fn try_dispatch_polynomials_and_quadrics(v: &Value, op: &str) -> Option<Result<Value>> {
-    let res = match op {
-        "curve_transition_polyline" => (|| {
-            let closed = optional_field::<bool>(v, "closed")?.unwrap_or(false);
-            let f = if closed { paths::closed_transition_polyline } else { paths::transition_polyline };
-            encode(f(&field::<Vec<[f64; 3]>>(v, "points")?, field(v, "setback")?)?)
-        })(),
-        "curve_round_polyline" => (|| {
-            let closed = optional_field::<bool>(v, "closed")?.unwrap_or(false);
-            let f = if closed { paths::closed_round_polyline } else { paths::round_polyline };
-            encode(f(&field::<Vec<[f64; 3]>>(v, "points")?, field(v, "radius")?)?)
-        })(),
-        "curve_compose" => (|| encode(paths::compose(&field::<Vec<curve::Curve>>(v, "curves")?)?))(),
-        "curve_line" => (|| encode(primitives::line(field(v, "start")?, field(v, "end")?)?))(),
-        "curve_polyline" => (|| {
-            encode(primitives::polyline(
-                &field::<Vec<[f64; 3]>>(v, "points")?,
-                optional_field(v, "closed")?.unwrap_or(false),
-            )?)
-        })(),
-        "curve_circle" => (|| {
-            encode(primitives::circle(
-                field(v, "center")?,
-                field(v, "normal")?,
-                field(v, "radius")?,
-            )?)
-        })(),
-        "curve_circle_arc" => (|| {
-            encode(primitives::circle_arc(
-                field(v, "center")?,
-                field(v, "normal")?,
-                field(v, "radius")?,
-                field(v, "startDegrees")?,
-                field(v, "sweepDegrees")?,
-            )?)
-        })(),
-        "curve_rational_polynomial" => (|| {
-            encode(polynomial::rational_curve(
-                field(v, "domain")?,
-                &field::<Vec<[f64; 4]>>(v, "coefficients")?,
-            )?)
-        })(),
-        "surface_rational_polynomial" => (|| {
-            encode(polynomial::rational_surface(
-                field(v, "domain")?,
-                &field::<Vec<Vec<[f64; 4]>>>(v, "coefficients")?,
-            )?)
-        })(),
-        "curve_polynomial_parametric" => (|| {
-            encode(polynomial::parametric_curve(
-                field(v, "domain")?,
-                &field::<Vec<[f64; 3]>>(v, "coefficients")?,
-            )?)
-        })(),
-        "surface_polynomial_parametric" => (|| {
-            encode(polynomial::parametric_surface(
-                field(v, "domain")?,
-                &field::<Vec<Vec<[f64; 3]>>>(v, "coefficients")?,
-            )?)
-        })(),
-        "surface_polynomial_graph" => (|| {
-            encode(polynomial::graph(
-                field(v, "bounds")?,
-                &field::<Vec<Vec<f64>>>(v, "coefficients")?,
-            )?)
-        })(),
-        "surface_hyperboloid_one_sheet" => (|| {
-            encode(primitives::hyperboloid_one_sheet(
-                field(v, "center")?,
-                field(v, "radii")?,
-                field(v, "start")?,
-                field(v, "end")?,
-            )?)
-        })(),
-        "surface_hyperboloid_two_sheet" => (|| {
-            encode(primitives::hyperboloid_two_sheet(
-                field(v, "center")?,
-                field(v, "radii")?,
-                field(v, "start")?,
-                field(v, "end")?,
-                optional_field(v, "lower")?.unwrap_or(false),
-            )?)
-        })(),
-        "surface_quadratic_patch" => (|| {
-            encode(primitives::quadratic_patch(
-                field(v, "bounds")?,
-                field(v, "coefficients")?,
-            )?)
-        })(),
-        "curve_parabola" | "curve_hyperbola" => (|| {
-            let constructor = if op == "curve_parabola" {
-                primitives::parabola
-            } else {
-                primitives::hyperbola
-            };
-            encode(constructor(
-                field(v, "center")?,
-                field(v, "axisU")?,
-                field(v, "axisV")?,
-                field(v, "start")?,
-                field(v, "end")?,
-            )?)
-        })(),
-        "surface_elliptic_cylinder" => (|| {
-            encode(primitives::elliptic_cylinder(
-                field(v, "center")?,
-                field(v, "radiusX")?,
-                field(v, "radiusY")?,
-                field(v, "height")?,
-            )?)
-        })(),
-        "surface_cone_frustum" => (|| {
-            encode(primitives::cone_frustum(
-                field(v, "center")?,
-                field(v, "bottomRadius")?,
-                field(v, "topRadius")?,
-                field(v, "height")?,
-            )?)
-        })(),
-        "curve_ellipse_arc" => (|| {
-            encode(primitives::ellipse_arc(
-                field(v, "center")?,
-                field(v, "axisU")?,
-                field(v, "axisV")?,
-                field(v, "startDegrees")?,
-                field(v, "sweepDegrees")?,
-            )?)
-        })(),
-        "surface_ellipsoid" => (|| {
-            encode(primitives::ellipsoid(
-                field(v, "center")?,
-                field(v, "radii")?,
-            )?)
-        })(),
-        "surface_torus" => (|| {
-            encode(primitives::torus(
-                field(v, "center")?,
-                field(v, "majorRadius")?,
-                field(v, "radialRadius")?,
-                field(v, "axialRadius")?,
             )?)
         })(),
         _ => return None,
