@@ -157,7 +157,6 @@ function createReferenceGrid(surface: GpuNurbsSurface, samplesU: number, samples
 
   const isRational = Boolean(surface.weights && surface.weights.length > 0)
   const cp = surface.controlPoints
-  const isFlatCp = cp instanceof Float32Array
   const weights = surface.weights
 
   const evaluateBasis = createBasisEvaluator(Math.max(p, q))
@@ -181,7 +180,6 @@ function createReferenceGrid(surface: GpuNurbsSurface, samplesU: number, samples
     vMax,
     isRational,
     cp,
-    isFlatCp,
     weights,
     evaluateBasis,
     buBasis,
@@ -210,7 +208,6 @@ function evaluateRow(grid: ReferenceGrid, iv: number) {
     vMax,
     isRational,
     cp,
-    isFlatCp,
     weights,
     evaluateBasis,
     buBasis,
@@ -259,7 +256,7 @@ function evaluateRow(grid: ReferenceGrid, iv: number) {
         let cx = 0,
           cy = 0,
           cz = 0
-        if (isFlatCp) {
+        if (cp instanceof Float32Array) {
           const base = idx * 3
           cx = cp[base] ?? 0
           cy = cp[base + 1] ?? 0
