@@ -6,6 +6,7 @@ use nurbs_core::{
     normal_alignment,
 };
 
+mod projection_cover;
 mod refinement;
 
 fn border(surface: &Surface, label: &str) -> (Curve, [[f64; 2]; 2]) {
@@ -71,50 +72,45 @@ fn inspect(
         return Ok((false, 0));
     }
     let [(a, ua), (b, ub)] = std::array::from_fn(|i| border(surfaces[i], boundaries[i]));
-    let (na, first) = normal_alignment::normal_bounds(surfaces[0], ua, 1)?;
-    let (nb, second) = normal_alignment::normal_bounds(surfaces[1], ub, 1)?;
-    let mut used = (first + second) as u64;
-    let (Some(na), Some(nb)) = (na, nb) else {
+    let (axes, mut used) = projection_cover::cover(surfaces, [ua, ub], boundaries, work)?;
+    let Some(axes) = axes else {
         return Ok((false, used));
     };
-    let [left, right] = boundaries.map(inward_sign);
-    let opposite = |a: [f64; 2], b: [f64; 2]| {
-        let positive = |bounds: [f64; 2], sign: f64| {
-            if sign > 0. {
-                bounds[0] > 0.
-            } else {
-                bounds[1] < 0.
-            }
+    for axis in 0..3 {
+        if !axes[axis] {
+            continue;
+        }
+        let budget = work - used;
+        if budget == 0 {
+            return Ok((false, used));
+        }
+        let (certified, proof_work) = if order == 1 {
+            let proof = prepare_exact_meridian_tangency(
+                surfaces,
+                [&a, &b],
+                [false; 2],
+                [[1.; 2]; 2],
+                axis,
+                budget,
+            )?;
+            (proof.certificate.is_some(), proof.work)
+        } else {
+            let proof = prepare_exact_meridian_jets(
+                surfaces,
+                [&a, &b],
+                [false; 2],
+                [[1.; 2]; 2],
+                axis,
+                budget,
+            )?;
+            (proof.certificate.is_some(), proof.work)
         };
-        (positive(a, left) && positive(b, -right)) || (positive(a, -left) && positive(b, right))
-    };
-    let Some(axis) = (0..3).find(|&i| opposite(na[i], nb[i])) else {
-        return Ok((false, used));
-    };
-    let budget = work - used;
-    let (certified, proof_work) = if order == 1 {
-        let proof = prepare_exact_meridian_tangency(
-            surfaces,
-            [&a, &b],
-            [false; 2],
-            [[1.; 2]; 2],
-            axis,
-            budget,
-        )?;
-        (proof.certificate.is_some(), proof.work)
-    } else {
-        let proof = prepare_exact_meridian_jets(
-            surfaces,
-            [&a, &b],
-            [false; 2],
-            [[1.; 2]; 2],
-            axis,
-            budget,
-        )?;
-        (proof.certificate.is_some(), proof.work)
-    };
-    used += proof_work;
-    Ok((certified, used))
+        used += proof_work;
+        if !certified {
+            return Ok((false, used));
+        }
+    }
+    Ok((true, used))
 }
 
 // Complete source-side incidence is a separate obligation of the caller.

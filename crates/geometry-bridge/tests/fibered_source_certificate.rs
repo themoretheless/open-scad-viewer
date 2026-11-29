@@ -95,3 +95,29 @@ fn original_c1_motion_knot_and_inner_wall_cusp_keep_their_real_continuity() {
         );
     }
 }
+
+#[test]
+fn closed_body_accepts_proven_order_with_reversing_height_controls() {
+    let mut request = support::request();
+    let controls = |heights: [f64; 8]| {
+        [1., 1.25, 1.5, 1.5, 1.5, 1.5, 1.25, 1.]
+            .into_iter()
+            .zip(heights)
+            .map(|(r, z)| [[r, 0., 0.], [0., r, 0.], [0.; 3], [0., 0., z]])
+            .collect::<Vec<_>>()
+    };
+    request["source"]["motion"][0]["controls"] =
+        json!(controls([0., 0., 0., 1., 0.5, 1.5, 1.5, 1.5]));
+    request["source"]["motion"][0]["weights"] = json!(vec![1.; 8]);
+    let result = dispatch(request.clone()).unwrap();
+    support::full(&result);
+    let mut audit = request.clone();
+    audit["op"] = json!("brep_fibered_source_audit");
+    audit["model"] = result["model"].clone();
+    support::full(&dispatch(audit).unwrap());
+    request["source"]["motion"][0]["controls"] =
+        json!(controls([0., 0., 0., 1., -4., 1.5, 1.5, 1.5]));
+    let refused = dispatch(request).unwrap();
+    assert_eq!(refused["certified"], false);
+    assert!(refused["model"].is_null());
+}
