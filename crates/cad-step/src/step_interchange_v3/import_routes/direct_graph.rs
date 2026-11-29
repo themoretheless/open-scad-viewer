@@ -1,0 +1,499 @@
+use super::*;
+
+impl DirectImportRoute<'_> {
+    fn is_v9_or_later(&self) -> bool {
+        matches!(self.capability, STEP_INTERCHANGE_V9_CAPABILITY | STEP_INTERCHANGE_V10_CAPABILITY)
+    }
+
+    fn whole_domain_proofs(&self) -> bool {
+        matches!(
+            self.capability,
+            STEP_INTERCHANGE_V7_CAPABILITY
+                | STEP_INTERCHANGE_V8_CAPABILITY
+                | STEP_INTERCHANGE_V9_CAPABILITY
+                | STEP_INTERCHANGE_V10_CAPABILITY
+        )
+    }
+
+    fn allow_open_shells(&self) -> bool {
+        self.is_v9_or_later()
+    }
+
+    fn skips_non_uniform_operators(&self) -> bool {
+        self.allow_degenerate && self.capability != STEP_INTERCHANGE_V8_CAPABILITY
+    }
+
+    fn is_type(&self, id: usize, ty: &str) -> bool {
+        call(self.entities, id).is_ok_and(|(found, _)| found == ty)
+    }
+
+    pub(super) fn build_options(&self, ap242_composition: bool) -> DirectBuildOptions {
+        DirectBuildOptions {
+            analytic_surfaces: self.analytic_surfaces,
+            ap242_composition,
+            allow_degenerate: self.allow_degenerate,
+            whole_domain_proofs: self.whole_domain_proofs(),
+            interior_point_selectors: self.is_v9_or_later(),
+            allow_open_shells: self.allow_open_shells(),
+            preserve_authored_charts: self.capability == STEP_INTERCHANGE_V6_CAPABILITY,
+            repair_pcurves: self.capability == STEP_INTERCHANGE_V10_CAPABILITY,
+        }
+    }
+
+    pub(super) fn select_representations(&self, auxiliary: &mut BTreeSet<usize>) -> Result<Vec<usize>> {
+        if !self.ap242_composition {
+            return Ok(self
+                .entities
+                .keys()
+                .copied()
+                .filter(|id| self.is_type(*id, EXACT_BREP_REPRESENTATION))
+                .collect());
+        }
+        let selected = self.shape_definition_selections(auxiliary)?;
+        if self.capability != STEP_INTERCHANGE_V10_CAPABILITY {
+            self.check_admitted_products(&selected)?;
+            return Ok(selected);
+        }
+        if assembly_occurrences::single_product_assembly(self.entities, &selected)? {
+            self.check_admitted_products(&selected)?;
+            return Ok(selected);
+        }
+        self.select_exact_root(selected, auxiliary)
+    }
+
+    fn shape_definition_selections(&self, auxiliary: &mut BTreeSet<usize>) -> Result<Vec<usize>> {
+        let style_contexts: BTreeSet<_> = self.entities.values().filter_map(|entity| {
+            if let Value::Call(kind, args) = &entity.value
+                && kind == "PRESENTATION_STYLE_BY_CONTEXT"
+                && let [_, Value::Ref(context)] = args.as_slice() {
+                return Some(*context);
+            }
+            None
+        }).collect();
+        let mut selected = Vec::<usize>::new();
+        for entity in self.entities.values() {
+            if let Value::Call(name, args) = &entity.value
+                && name == "SHAPE_DEFINITION_REPRESENTATION"
+                && let [_, representation] = args.as_slice()
+            {
+                let rep = one_ref(representation, "selected shape representation")?;
+                if style_contexts.contains(&rep)
+                    && let ("SHAPE_REPRESENTATION", [_, Value::List(items), _]) = call(self.entities, rep)?
+                    && let [Value::Ref(frame)] = items.as_slice()
+                    && self.is_type(*frame, "AXIS2_PLACEMENT_3D")
+                    && let ("PRODUCT_DEFINITION_SHAPE", [_, _, Value::Ref(usage)]) =
+                        call(self.entities, one_ref(&args[0], "occurrence style shape")?)?
+                    && self.is_type(*usage, "NEXT_ASSEMBLY_USAGE_OCCURRENCE")
+                {
+                    auxiliary.insert(rep);
+                    continue;
+                }
+                selected.push(rep);
+            }
+        }
+        selected.sort_unstable();
+        selected.dedup();
+        if selected.is_empty() {
+            return Err(refuse("AP242 import requires SHAPE_DEFINITION_REPRESENTATION selection"));
+        }
+        Ok(selected)
+    }
+
+    fn check_admitted_products(&self, selected: &[usize]) -> Result<()> {
+        let allow_open_shells = self.allow_open_shells();
+        for id in selected {
+            let (ty, _) = call(self.entities, *id)?;
+            if ty != EXACT_BREP_REPRESENTATION
+                && !(allow_open_shells && ty == "SHAPE_REPRESENTATION")
+                && !(allow_open_shells && ty == "MANIFOLD_SURFACE_SHAPE_REPRESENTATION")
+            {
+                return Err(refuse("Selected representation is outside the admitted direct B-rep products"));
+            }
+        }
+        Ok(())
+    }
+
+    fn holds_direct_exact_body(&self, id: usize) -> bool {
+        call(self.entities, id).is_ok_and(|(ty, args)| {
+            ty == "SHAPE_REPRESENTATION"
+                && args.get(1).is_some_and(|items| {
+                    list(items, "exact representation items").is_ok_and(|items| {
+                        items.iter().any(|item| {
+                            one_ref(item, "exact representation item").is_ok_and(|item| {
+                                call(self.entities, item)
+                                    .is_ok_and(|(ty, _)| matches!(ty, "MANIFOLD_SOLID_BREP" | "BREP_WITH_VOIDS"))
+                            })
+                        })
+                    })
+                })
+        })
+    }
+
+    /// Representation relationships without a transformation operator.
+    fn untransformed_edges(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.entities.keys().filter_map(|relationship| {
+            relationship_components(self.entities, *relationship)
+                .ok()
+                .flatten()
+                .and_then(|(from, to, operator)| (operator == 0).then_some((from, to)))
+        })
+    }
+
+    fn links_exact_representation(&self, id: usize) -> bool {
+        self.untransformed_edges().any(|(from, to)| {
+            (from == id || to == id) && self.is_type(if from == id { to } else { from }, EXACT_BREP_REPRESENTATION)
+        })
+    }
+
+    fn select_exact_root(&self, selected: Vec<usize>, auxiliary: &mut BTreeSet<usize>) -> Result<Vec<usize>> {
+        let exact = selected
+            .iter()
+            .copied()
+            .filter(|id| self.is_type(*id, EXACT_BREP_REPRESENTATION))
+            .collect::<Vec<_>>();
+        let direct_exact = selected.iter().copied().filter(|id| self.holds_direct_exact_body(*id)).collect::<Vec<_>>();
+        let containers = selected
+            .iter()
+            .copied()
+            .filter(|id| !exact.contains(id) && !direct_exact.contains(id))
+            .filter(|id| self.is_type(*id, "SHAPE_REPRESENTATION"))
+            .filter(|id| self.links_exact_representation(*id))
+            .collect::<Vec<_>>();
+        if !exact.is_empty() || !containers.is_empty() {
+            let root = self.container_root(&exact, &containers, auxiliary)?;
+            auxiliary.extend(containers.iter().copied());
+            auxiliary.extend(selected.iter().copied().filter(|id| *id != root));
+            return Ok(vec![root]);
+        }
+        if let Some(&root) = direct_exact.first() {
+            if direct_exact.len() != 1 {
+                return Err(refuse(AMBIGUOUS_EXACT_ROOTS));
+            }
+            auxiliary.extend(selected.iter().copied().filter(|id| *id != root));
+            return Ok(direct_exact);
+        }
+        self.check_admitted_products(&selected)?;
+        Ok(selected)
+    }
+
+    fn container_root(&self, exact: &[usize], containers: &[usize], auxiliary: &mut BTreeSet<usize>) -> Result<usize> {
+        if containers.len() > 1 || containers.is_empty() && exact.len() != 1 || containers.len() == 1 && exact.len() > 1 {
+            return Err(refuse(AMBIGUOUS_EXACT_ROOTS));
+        }
+        let Some(mut root) = containers.first().or_else(|| exact.first()).copied() else {
+            return Err(refuse(AMBIGUOUS_EXACT_ROOTS));
+        };
+        if containers.is_empty() {
+            return Ok(root);
+        }
+        let unlinked = |candidate: usize| {
+            !self
+                .untransformed_edges()
+                .any(|(from, to)| from == root && to == candidate || from == candidate && to == root)
+        };
+        if exact.iter().any(|candidate| unlinked(*candidate)) {
+            return Err(refuse(AMBIGUOUS_EXACT_ROOTS));
+        }
+        let incoming = self
+            .untransformed_edges()
+            .filter_map(|(from, to)| (to == root && self.is_type(from, EXACT_BREP_REPRESENTATION)).then_some(from))
+            .collect::<Vec<_>>();
+        if incoming.len() > 1 {
+            return Err(refuse(AMBIGUOUS_EXACT_ROOTS));
+        }
+        if let Some(exact) = incoming.first() {
+            auxiliary.insert(root);
+            root = *exact;
+        }
+        Ok(root)
+    }
+
+    pub(super) fn all_bodies(&self) -> Vec<usize> {
+        let allow_open_shells = self.allow_open_shells();
+        self.entities
+            .keys()
+            .copied()
+            .filter(|id| {
+                call(self.entities, *id).is_ok_and(|(ty, _)| {
+                    matches!(ty, "MANIFOLD_SOLID_BREP" | "BREP_WITH_VOIDS")
+                        || allow_open_shells && ty == "SHELL_BASED_SURFACE_MODEL"
+                })
+            })
+            .collect()
+    }
+
+    pub(super) fn occurrences(&self, representations: &[usize]) -> Result<Vec<RepresentationOccurrence>> {
+        if !self.ap242_composition {
+            return Ok(Vec::new());
+        }
+        representation_occurrences(
+            self.entities,
+            representations,
+            self.skips_non_uniform_operators(),
+            self.is_v9_or_later(),
+            self.allow_open_shells(),
+        )
+    }
+
+    pub(super) fn occurrence_identities(&self, occurrences: &[RepresentationOccurrence]) -> Result<(Vec<String>, Vec<String>)> {
+        let mut definition_identities = Vec::new();
+        let mut occurrence_identities = Vec::new();
+        if !self.allow_degenerate {
+            return Ok((definition_identities, occurrence_identities));
+        }
+        let mut repeats = BTreeMap::new();
+        for occurrence in occurrences {
+            let definition = format!("representation:{}", entity_digest(self.entities, occurrence.representation)?);
+            if !definition_identities.contains(&definition) {
+                definition_identities.push(definition)
+            }
+            let path = occurrence
+                .path
+                .iter()
+                .map(|id| entity_digest(self.entities, *id))
+                .collect::<Result<Vec<_>>>()?
+                .join("/");
+            let matrix = occurrence
+                .transform
+                .iter()
+                .flatten()
+                .map(|value| format!("{:016x}", value.to_bits()))
+                .collect::<String>();
+            let key = path + &matrix;
+            let ordinal = repeats.entry(hash(&key)).or_insert(0usize);
+            let identity = if *ordinal == 0 {
+                hash(&key)
+            } else {
+                hash(&format!("{key}/instance-{ordinal}"))
+            };
+            *ordinal += 1;
+            occurrence_identities.push(format!("occurrence:{identity}"));
+        }
+        Ok((definition_identities, occurrence_identities))
+    }
+
+    pub(super) fn product_hierarchy(&self) -> Vec<String> {
+        if !self.allow_degenerate {
+            return Vec::new();
+        }
+        self.entities
+            .keys()
+            .filter_map(|id| {
+                let (ty, args) = call(self.entities, *id).ok()?;
+                product_hierarchy_entry(*id, ty, args)
+            })
+            .collect()
+    }
+
+    pub(super) fn external_references(&self) -> Vec<String> {
+        if !self.allow_degenerate {
+            return Vec::new();
+        }
+        self.entities
+            .keys()
+            .filter_map(|id| {
+                let (ty, args) = call(self.entities, *id).ok()?;
+                let uri = args.first().filter(|_| ty == "DOCUMENT_FILE")?;
+                Some(format!("#{}:{}", id, string_value(uri, "document URI").ok()?))
+            })
+            .collect()
+    }
+
+    pub(super) fn linked_graph(&self, graph_roots: &[usize], occurrences: &[RepresentationOccurrence]) -> Result<BTreeSet<usize>> {
+        let mut linked = reachable(self.entities, graph_roots)?;
+        if self.ap242_composition {
+            // Explicit retained assemblies also own their selected container frames and units.
+            let retained_assembly = self.capability == STEP_INTERCHANGE_V10_CAPABILITY
+                && graph_roots.len() > 1 && occurrences.iter().any(|occ| occ.path.len() > 1);
+            if self.capability != STEP_INTERCHANGE_V9_CAPABILITY && !retained_assembly {
+                linked.clear();
+            }
+            for occurrence in occurrences {
+                linked.extend(occurrence.linked.iter().copied())
+            }
+        }
+        Ok(linked)
+    }
+
+    pub(super) fn extend_auxiliary(&self, representations: &[usize], auxiliary: &mut BTreeSet<usize>) -> Result<()> {
+        loop {
+            let previous = auxiliary.len();
+            for id in self.entities.keys() {
+                if let Some((from, to, 0)) = relationship_components(self.entities, *id)?
+                    && (representations.contains(&from) || auxiliary.contains(&from))
+                    && call(self.entities, to)?.0 != EXACT_BREP_REPRESENTATION
+                {
+                    auxiliary.insert(to);
+                }
+            }
+            if auxiliary.len() == previous {
+                break;
+            }
+        }
+        for rep in representations {
+            let (_, args) = call(self.entities, *rep)?;
+            if let Some(items) = args.get(1) {
+                for item in list(items, "selected representation items")? {
+                    let item = one_ref(item, "selected representation item")?;
+                    if matches!(call(self.entities, item)?.0, "MAPPED_ITEM" | "GEOMETRIC_CURVE_SET") {
+                        auxiliary.insert(item);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn is_skipped_non_uniform_operator(&self, id: usize) -> Result<bool> {
+        Ok(self.skips_non_uniform_operators() && component(&components(self.entities, id)?, NON_UNIFORM_OPERATOR).is_some())
+    }
+
+    pub(super) fn check_reachable_types(&self, linked: &BTreeSet<usize>) -> Result<()> {
+        for id in linked {
+            if self.is_skipped_non_uniform_operator(*id)? {
+                continue;
+            }
+            let (ty, _) = call(self.entities, *id)?;
+            if !REACHABLE_TYPES.contains(&ty) && !matches!(ty, "COMPLEX") {
+                return Err(refuse(format!("Reachable entity {ty} is outside the direct finite graph subset")));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn ignored_entities(&self, linked: &BTreeSet<usize>, auxiliary_linked: &BTreeSet<usize>) -> Result<BTreeSet<String>> {
+        let mut ignored = BTreeSet::new();
+        for id in self.entities.keys() {
+            if linked.contains(id) {
+                continue;
+            }
+            if auxiliary_linked.contains(id) {
+                ignored.insert(call(self.entities, *id)?.0.to_string());
+                continue;
+            }
+            if self.ap242_composition && relationship_components(self.entities, *id)?.is_some() {
+                continue;
+            }
+            if self.is_skipped_non_uniform_operator(*id)? {
+                continue;
+            }
+            if self.entities.get(id).is_some_and(|entity| matches!(entity.value, Value::List(_))) {
+                let parts = components(self.entities, *id)?;
+                if parts.iter().all(|(ty, _)| UNREACHABLE_ALLOWLIST.contains(ty)) {
+                    ignored.extend(parts.into_iter().map(|(ty, _)| ty.to_string()));
+                    continue;
+                }
+            }
+            let (ty, _) = call(self.entities, *id)?;
+            if self.allow_degenerate
+                && (matches!(ty, "NEXT_ASSEMBLY_USAGE_OCCURRENCE" | "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION")
+                    || EXTERNAL_REFERENCE_TYPES.contains(&ty))
+            {
+                continue;
+            }
+            if UNREACHABLE_ALLOWLIST.contains(&ty) {
+                ignored.insert(ty.to_string());
+            } else {
+                return Err(refuse(format!("Unreachable entity {ty} is not presentation metadata allowlisted by /3")));
+            }
+        }
+        Ok(ignored)
+    }
+
+    pub(super) fn build_occurrence_model(&self, occurrences: Vec<RepresentationOccurrence>) -> Result<(Model, TopologyMapping)> {
+        if occurrences.is_empty() {
+            return Err(refuse("Selected placement graph contains no manifold B-rep occurrence"));
+        }
+        let mut aggregate = Model::empty(DEFAULT_STEP_TOLERANCE_MM)?;
+        let mut aggregate_tolerance = None::<f64>;
+        let mut aggregate_map = Vec::new();
+        let has_coincident_occurrences = occurrences.iter().any(|occurrence| occurrence.coincident);
+        for occurrence in occurrences {
+            let scale = length_scale(self.entities, &occurrence.linked, false)?;
+            let tolerance_mm = uncertainty_mm(self.entities, &occurrence.linked)?.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
+            aggregate_tolerance = Some(aggregate_tolerance.map_or(tolerance_mm, |current| current.min(tolerance_mm)));
+            let (mut component, map) = build_direct_roots(self.entities, &occurrence.bodies, scale, self.build_options(true))?;
+            component.tolerance_mm = tolerance_mm;
+            let component = brep_core::transform::affine(&component, occurrence.transform)?;
+            append_direct_model(&mut aggregate, component, &map, &mut aggregate_map);
+        }
+        aggregate.tolerance_mm = aggregate_tolerance.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
+        aggregate.rebuild_topology_ids();
+        if has_coincident_occurrences {
+            assign_occurrence_topology_ids(&mut aggregate, self.capability);
+        }
+        Ok((aggregate, aggregate_map))
+    }
+
+    pub(super) fn build_root_model(&self, linked: &BTreeSet<usize>, roots: &[usize]) -> Result<(Model, TopologyMapping)> {
+        let scale = length_scale(self.entities, linked, true)?;
+        let tolerance_mm = uncertainty_mm(self.entities, linked)?.unwrap_or(DEFAULT_STEP_TOLERANCE_MM);
+        let placement = reachable_transform(self.entities, linked, scale, false)?;
+        let (mut model, map) = build_direct_roots(self.entities, roots, scale, self.build_options(false))?;
+        model.tolerance_mm = tolerance_mm;
+        if let Some(matrix) = placement {
+            model = brep_core::transform::affine(&model, matrix)?
+        }
+        Ok((model, map))
+    }
+
+    pub(super) fn identity_report(
+        &self,
+        occurrence_count: usize,
+        identity_map: &TopologyMapping,
+        model: &mut Model,
+    ) -> Result<crate::step_interchange::StepIdentityReport> {
+        if occurrence_count > 1 && (self.is_v9_or_later() || self.allow_degenerate) {
+            return Ok(crate::step_interchange::StepIdentityReport {
+                preserved: false,
+                source: "assembly-definition-plus-occurrence",
+                preserved_count: 0,
+                created_count: identity_map.len(),
+                lost_count: 0,
+            });
+        }
+        restore_identity(self.entities, identity_map, model)
+    }
+
+    pub(super) fn metadata_loss(&self, identity_preserved: bool, has_auxiliary: bool) -> Vec<String> {
+        let mut metadata_loss: Vec<String> = if identity_preserved {
+            vec![]
+        } else if self.allow_degenerate {
+            vec!["topology.occurrence_instance_ids_created".into(), "presentation_style".into()]
+        } else {
+            vec![
+                "representation_item.name".into(),
+                "product.id".into(),
+                "product.name".into(),
+                "product.description".into(),
+                "presentation_style".into(),
+            ]
+        };
+        if has_auxiliary {
+            metadata_loss.push("projection.non_exact_representations_retained_as_metadata".into());
+        }
+        metadata_loss
+    }
+
+    pub(super) fn certificate_notes(&self) -> Vec<&'static str> {
+        let mut notes = BASE_CERTIFICATE_NOTES.to_vec();
+        if self.whole_domain_proofs() {
+            notes.push("whole_domain_rational_boundary_and_constant_pole_identity");
+        }
+        if self.is_v9_or_later() {
+            notes.extend([
+                "certified_trimmed_curve_point_inverse",
+                "bounded_freeform_collapsed_boundary_ownership",
+                "invertible_general_affine_occurrences",
+                "open_shell_surface_products",
+            ]);
+        }
+        notes
+    }
+
+    pub(super) fn semantic_metadata(&self, identity_map: &TopologyMapping) -> Result<StepSemanticMetadata> {
+        let xde = step_xde::parse(self.entities, identity_map)?;
+        let presentation = step_presentation::parse(self.entities, identity_map, &xde.body_products, xde.product_parents.clone())?;
+        Ok(StepSemanticMetadata { presentation, xde })
+    }
+}
