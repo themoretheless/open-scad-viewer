@@ -77,6 +77,17 @@ pub(super) fn boolean_impl(
     if let Some(result) = crate::boolean_support::simplify(a, b, operation)? {
         return Ok(result);
     }
+    if operation != "xor"
+        && (crate::tolerant_boolean::polyhedron_clears_torus(a, b)?
+            || crate::tolerant_boolean::polyhedron_clears_torus(b, a)?)
+    {
+        return crate::imprint_pipeline::regularized_empty_algebra(
+            a,
+            b,
+            operation,
+            crate::imprint_pipeline::SpatialRelation::Disjoint,
+        );
+    }
     let has_curved_geometry = a
         .edges
         .iter()

@@ -297,6 +297,21 @@ pub(super) fn ordered_prism_cap_profile(
     if area < 0. {
         profile.reverse();
     }
+    // Coplanar Boolean imprints may leave a vertex along a straight cap edge.
+    // It is a partition artifact, not a profile corner requiring a longitudinal edge.
+    let mut corner = 0;
+    while profile.len() >= 3 && corner < profile.len() {
+        let previous = profile[(corner + profile.len() - 1) % profile.len()];
+        let current = profile[corner];
+        let next = profile[(corner + 1) % profile.len()];
+        let cross = (current[0] - previous[0]) * (next[1] - current[1])
+            - (current[1] - previous[1]) * (next[0] - current[0]);
+        if cross.abs() <= tol {
+            profile.remove(corner);
+        } else {
+            corner += 1;
+        }
+    }
     Ok(profile)
 }
 

@@ -428,6 +428,30 @@ fn disjoint_pairs_resolve_by_empty_algebra() {
     let s = placed(sphere(2.).unwrap(), [20., 0., 5.]);
     assert_eq!(boolean(&c, &s, "union").unwrap().bodies.len(), 2);
     assert!(boolean(&c, &s, "intersection").unwrap().is_empty());
+
+    let torus = crate::torus(4., 1.).unwrap();
+    let central_box = cuboid([-1., -1., -1.], [1., 1., 1.]).unwrap();
+    assert_eq!(
+        boolean(&torus, &central_box, "union").unwrap().bodies.len(),
+        2
+    );
+    assert!(
+        boolean(&torus, &central_box, "intersection")
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        crate::boolean(&torus, &central_box, "union")
+            .unwrap()
+            .bodies
+            .len(),
+        2
+    );
+    assert!(
+        crate::boolean(&torus, &central_box, "intersection")
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[cfg(feature = "codec")]
