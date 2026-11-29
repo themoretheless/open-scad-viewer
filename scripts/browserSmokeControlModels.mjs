@@ -252,7 +252,7 @@ const models = [
       assert.ok(top, 'top face in the face list')
       await faces.selectOption({ label: top })
       await ui.command('Эскиз на грани')
-      await ui.solid.getByText('Плоскость: XY', { exact: true }).waitFor({ state: 'detached' })
+      await page.locator('#solid-statusbar-slot').getByText('Плоскость: на грани', { exact: true }).waitFor()
       // The face workplane is anchored at a boundary corner with u along a boundary edge, so u
       // runs into the face and v = n × u points out of it: the 6 mm square sits 2 mm inside both
       // edges at local x ∈ [2, 8], y ∈ [−8, −2]. The ruled loft re-corresponds section winding
