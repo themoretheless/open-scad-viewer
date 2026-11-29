@@ -1394,13 +1394,13 @@ summary:focus-visible,
   flex-direction: column;
   gap: 6px;
 }
-.quality-slider {
+.quality-slider-box input[type=range] {
   width: 100%;
   margin: 0;
   accent-color: var(--accent);
   cursor: pointer;
 }
-.quality-slider:disabled {
+.quality-slider-box input[type=range]:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
@@ -1986,4 +1986,8 @@ summary:focus-visible,
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 8px 30px #0006;
+}
+
+.format-grid > .format-options {
+  display: contents !important;
 }

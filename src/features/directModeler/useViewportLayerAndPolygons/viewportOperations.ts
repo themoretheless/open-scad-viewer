@@ -1,3 +1,4 @@
+import { shadedMaterialColor } from '../../../forma/paletteKernel.mjs'
 import { type ComponentPublicInstance } from 'svet'
 import type { DirectDocument } from '../../../app/directModeling'
 import {
@@ -304,9 +305,7 @@ export function createViewportOperations(context: ViewportOperationsContext) {
             context.options.hovered.value !== p.id &&
             !subtract?.a.includes(p.id) &&
             !subtract?.b.includes(p.id)
-          ? `rgb(${solidMaterialRgb(p.material.color)
-              .map(c => (c * 255 * p.shade) / 78)
-              .join(' ')})`
+          ? shadedMaterialColor(p.material.color, p.shade)
           : `hsl(${
               context.options.selectedBody.value?.id === p.id &&
               context.options.selectedFaceTriangles.value.has(p.triangle) &&

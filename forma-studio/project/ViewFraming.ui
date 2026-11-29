@@ -1,0 +1,7 @@
+component ViewFraming {
+    Row { tag: "fragment"; width: 108; height: 34;
+        ToolButton { key: "view-sketch-pane"; controlId: "picking.split"; class: "tool-icon"; title: state.splitLabel; ariaLabel: state.splitLabel; ariaPressed: state.sketchOpen; active: state.sketchOpen; source: "icons/split.svg"; path: state.splitPath; size: 16; width: 34; height: 34; clicked -> actions.toggleSketchPane(); }
+        ToolButton { key: "view-fit"; controlId: "picking.fit"; class: "tool-icon"; title: state.fitTitle; ariaLabel: state.fitLabel; source: "icons/fit.svg"; path: state.fitPath; size: 16; width: 34; height: 34; clicked -> actions.fitView(); }
+        SolidButton { key: "view-iso"; controlId: "picking.iso"; background: #00000000; hoverBackground: #3b3833; disabledBackground: #00000000; borderColor: #00000000; hoverBorderColor: #564f46; text: "ISO"; title: state.isoTitle; width: 40; height: 34; clicked -> actions.resetView(); }
+    }
+}

@@ -1,0 +1,17 @@
+component ExportFormats {
+    Column {
+        tag: "fieldset"; class: "format-grid"; disabled: state.pending;
+        CommandText { tag: "legend"; text: state.title; width: state.contentWidth; }
+        Grid { class: "format-options"; columns: state.tracks; width: state.contentWidth;
+            for option in state.options key option.id {
+                Column {
+                    tag: "radio-card"; key: option.id; capture: true; class: "format-card";
+                    name: "export-format"; value: option.id; checked: option.selected; active: option.selected;
+                    height: state.cardHeight; clicked -> actions.setExportFormat(option.id);
+                    CommandText { class: "format-name"; text: option.label; width: state.cardWidth; }
+                    SolidHint { text: option.hint; width: state.cardWidth; }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,37 @@
+{
+  "simple": {
+    "id": "exact-simple-prism-convex-edge-fillet/1",
+    "maturity": "AnalyticComplete",
+    "notes": "Convex longitudinal prism edges; L/C tested.",
+    "qualificationPlan": "docs/qualification/plans/exact-simple-prism-convex-edge-fillet-1.json",
+    "permitsTopologyChange": true
+  },
+  "annular": {
+    "id": "exact-annular-circular-edge-fillet/1",
+    "maturity": "AnalyticComplete",
+    "notes": "Full annular rims; partial arcs refuse.",
+    "qualificationPlan": "docs/qualification/plans/exact-annular-circular-edge-fillet-1.json",
+    "permitsTopologyChange": true
+  },
+  "layered": {
+    "id": "exact-layered-prism-edge-fillet/1",
+    "maturity": "AnalyticComplete",
+    "notes": "Full outer chains; cavity checks.",
+    "qualificationPlan": "docs/qualification/plans/exact-layered-prism-edge-fillet-1.json",
+    "permitsTopologyChange": true
+  },
+  "variable": {
+    "id": "exact-variable-radius-fillet/1",
+    "maturity": "Qualified",
+    "notes": "Exact linear cross-section radius law on one straight edge of an audited orthogonal cuboid under rigid placement; rational conical patch. General rolling-ball envelopes, constant-radius substitution and corner networks remain outside this cell.",
+    "qualificationPlan": "docs/qualification/plans/exact-variable-radius-fillet-1-rigid-qualified.json",
+    "permitsTopologyChange": true
+  },
+  "corner": {
+    "id": "exact-valence3-corner-blend/1",
+    "maturity": "Qualified",
+    "notes": "Exact equal-radius plane/cylinder/sphere valence-3 network at the max corner of an audited AA cuboid: three rational quarter-cylinders and one stereographic spherical octant with sew/audit/ChangeSet naming",
+    "qualificationPlan": "docs/qualification/plans/exact-valence3-corner-blend-1-qualified.json",
+    "permitsTopologyChange": true
+  }
+}

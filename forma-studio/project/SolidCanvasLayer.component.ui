@@ -1,0 +1,9 @@
+component SolidCanvasLayer {
+    source: "";
+    width: 1;
+    height: 1;
+    Rectangle {
+        background: #00000000;
+        Image { width: props.width; height: props.height; source: props.source; }
+    }
+}

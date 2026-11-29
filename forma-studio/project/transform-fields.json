@@ -1,0 +1,7 @@
+[
+  {"id":"dx","label":"X","kind":"length","initial":"0"},
+  {"id":"dy","label":"Y","kind":"length","initial":"0"},
+  {"id":"dz","label":"Z","kind":"length","initial":"0","bodyOnly":true},
+  {"id":"angle","label":"↻","kind":"angle","initial":"0"},
+  {"id":"scale","label":"×","kind":"scalar","initial":"1"}
+]

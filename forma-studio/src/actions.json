@@ -1,4 +1,51 @@
 {
+  "beginSubtract":{},
+  "setSubtractField":{"parameter":"field","type":["a","b"]},
+  "pickSubtractBody":{"parameter":"index","type":"integer"},
+  "toggleSubtractBody":{"parameter":"index","type":"integer"},
+  "applySubtract":{},
+  "editFaceDistance":{"parameter":"text","type":"string"},
+  "setFilletMode":{"parameter":"mode","type":["constant","variable","corner","open-rim-g2-body","rounded-rim-g2-body","open-rim-g2-preview","rounded-rim-g2-preview","partial-preview"]},
+  "editFilletEndRadius":{"parameter":"text","type":"string"},
+  "extendEdgeChain":{},
+  "beginFillet":{},
+  "filletEdges":{"parameter":"radius","type":"finiteNumber"},
+  "setFilletSegments":{"parameter":"segments","type":"integer"},
+  "beginChamfer":{},
+  "chamferEdges":{"parameter":"size","type":"finiteNumber"},
+  "selectEdges":{"parameter":"edges","type":"faceIndices"},
+  "chooseEdge":{},
+  "chooseAdditionalEdge":{},
+  "clearAdditionalEdge":{},
+  "clearEdgeChoice":{},
+  "stageAdditionalEdge":{"parameter":"index","type":"integer"},
+  "addPickedEdge":{},
+  "selectEdge":{"parameter":"index","type":"integer"},
+  "beginSplit":{},
+  "setSplitAxis":{"parameter":"axis","type":["x","y","z"]},
+  "splitBody":{"parameter":"distance","type":"finiteNumber"},
+  "beginShell":{},
+  "shellFaces":{"parameter":"thickness","type":"finiteNumber"},
+  "setShellOpenings":{"parameter":"faces","type":"faceIndices"},
+  "beginPushPull":{},
+  "pushPullFace":{"parameter":"distance","type":"finiteNumber"},
+  "fitSelection":{},
+  "pickBodyAt":{"parameter":"point","type":"point"},
+  "renderWindow": {"parameter":"view","type":"viewSize"},
+  "renderWorkspace": {"parameter":"view","type":"viewSize"},
+  "duplicateSelected": {},
+  "deleteSelected": {},
+  "addEmptyGroup": {},
+  "transformActiveGroup": {"parameter":"transform","type":"sceneTransform"},
+  "chooseGroupParent": {},
+  "setGroupParent": {"parameter":"name","type":"string"},
+  "chooseGroup": {},
+  "selectGroup": {"parameter":"name","type":"string"},
+  "moveSelectionToGroup": {},
+  "setBodyMaterial": {"parameter":"material","type":"bodyMaterial"},
+  "resetBodyMaterial": {},
+  "undo": {},
+  "redo": {},
   "inspect": {},
   "setSource": {
     "parameter": "source",
@@ -35,14 +82,17 @@
     "parameter": "tab",
     "type": [
       "scene",
+      "props",
       "inspect"
     ]
   },
   "closeDock": {},
   "toggleDock": {},
+  "navigatePalette": { "parameter":"direction", "type":["up","down"] },
   "openCommandPalette": {},
   "openExportDialog": {},
   "dismiss": {},
+  "orbitView": {"parameter":"delta","type":"point"},
   "fitView": {},
   "resetView": {},
   "previousView": {},
@@ -59,7 +109,192 @@
   "toggleIsolate": {},
   "focusSelection": {},
   "exportStl": {},
+  "openFileMenu": {},
   "pickOpenFile": {},
   "pickSaveFile": {},
-  "saveStl": {}
+  "saveStl": {},
+  "trimSketch": {"parameter":"pick","type":"sketchPick"},
+  "resizeSlot": {"parameter":"dimensions","type":"slotDimensions"},
+  "setSlotWidth": {"parameter":"width","type":"slotWidth"},
+  "beginSketch": {
+    "parameter": "tool",
+    "type": [
+      "select",
+      "rectangle",
+      "circle",
+      "arc",
+      "slot",
+      "trim",
+      "polyline"
+    ]
+  },
+  "selectSceneObject": {"parameter":"id","type":"sceneObject"},
+  "editNurbsControlPoint": {"parameter":"edit","type":"nurbsControlPoint"},
+  "beginSurfacePreparation":{},
+  "togglePreparePeriodic":{},
+  "applySurfacePreparation":{},
+  "beginSurfaceMatch": {},
+  "setMatchSurface":{"parameter":"choice","type":"string"},
+  "setSurfaceBoundary":{"parameter":"choice","type":["A:uMin","A:uMax","A:vMin","A:vMax","B:uMin","B:uMax","B:vMin","B:vMax"]},
+  "setMatchOrder":{"parameter":"order","type":["G1","G2"]},
+  "toggleMatchReverse":{},
+  "setMatchScale":{"parameter":"scale","type":"string"},
+  "setMatchTolerance":{"parameter":"tolerance","type":"string"},
+  "applySurfaceMatch":{},
+  "beginCurveMatch": {},
+  "setMatchCurve": {"parameter":"choice","type":"string"},
+  "toggleMatchEnd": {"parameter":"role","type":["A","B"]},
+  "setMatchAngle": {"parameter":"angle","type":"string"},
+  "applyCurveMatch": {},
+  "beginSweep": {},
+  "toggleSweepTarget":{"parameter":"id","type":"string"},
+  "setSweepResult":{"parameter":"mode","type":["surface","new","union","difference","intersection"]},
+  "setSweepMode":{"parameter":"mode","type":["framed","translation"]},
+  "editSweepField":{"parameter":"input","type":"sweepField"},
+  "applySweep": {},
+  "beginLoft": {},
+  "toggleLoftSection": {"parameter":"id","type":"string"},
+  "reverseSection": {"parameter":"id","type":"string"},
+  "reverseSectionOrder": {},
+  "applyLoft": {},
+  "insertNurbsCurve":{"parameter":"object","type":"nurbsCurveObject"},
+  "addNurbs": {"parameter":"kind","type":["curve","surface"]},
+  "selectNurbs": {"parameter":"index","type":"integer"},
+  "selectSketch": { "parameter": "index", "type": "integer" },
+  "transformSelected": {"parameter":"transform","type":"sceneTransform"},
+  "transformSketch": { "parameter": "transform", "type": "sketchTransform" },
+  "offsetSketch": { "parameter": "distance", "type": "offset" },
+  "editSlotDraft": {"parameter":"input","type":"slotDraftField"},
+  "createExactSlot": {},
+  "createExactRectangle": {"parameter":"rectangle","type":"rectangle"},
+  "finishPolyline": {
+    "parameter": "sketch",
+    "type": "polyline"
+  },
+  "drawSketchOnCanvas": { "parameter": "gesture", "type": "sketchGesture" },
+  "sketchPoints": {
+    "parameter": "points",
+    "type": "points"
+  },
+  "extrude": {
+    "parameter": "height",
+    "type": "height"
+  },
+  "insertPrimitive": {
+    "parameter": "kind",
+    "type": [
+      "cube",
+      "sphere",
+      "cylinder"
+    ]
+  },
+  "setPickMode": {
+    "parameter": "kind",
+    "type": [
+      "body",
+      "vertex",
+      "face",
+      "edge"
+    ]
+  },
+  "toggleTools": {},
+  "toggleCreate": {},
+  "toggleSnap": {},
+  "toggleBoxSelect": {},
+  "toggleSmooth": {},
+  "resetWorkplane": {},
+  "openSketchDimensions": {},
+  "setGizmoMode": {
+    "parameter": "mode",
+    "type": [
+      "move",
+      "rotate",
+      "scale"
+    ]
+  },
+  "setNavigationMode": {
+    "parameter": "mode",
+    "type": [
+      "orbit",
+      "grip"
+    ]
+  },
+  "zoomView": {
+    "parameter": "direction",
+    "type": [
+      "in",
+      "out"
+    ]
+  },
+  "toggleSketchPane": {},
+  "setExportFormat": {
+    "parameter": "format",
+    "type": [
+      "stl",
+      "stl_binary",
+      "3mf",
+      "obj",
+      "ply",
+      "off",
+      "amf"
+    ]
+  },
+  "exportMesh": {},
+  "saveMesh": {},
+  "searchCommands": {
+    "parameter": "query",
+    "type": "string"
+  },
+  "executeCommand": {
+    "parameter": "id",
+    "type": "string"
+  },
+  "beginRevolve": {},
+  "setRevolveAxis": {"parameter":"axis","type":["x","y"]},
+  "setRevolveOffset": {"parameter":"offset","type":"finiteNumber"},
+  "setRevolveAngle": {"parameter":"angle","type":"revolveAngle"},
+  "setRevolveSegments": {"parameter":"segments","type":"revolveSegments"},
+  "beginExtrude": {},
+  "setExtrudeMode": {"parameter":"mode","type":["new","union","difference","intersection"]},
+  "setExtrudeTargets": {"parameter":"indices","type":"bodyIndices"},
+  "setExtrudeProfile": {"parameter":"profile","type":"profileChoice"},
+  "setExtrudeOffset": {"parameter":"offset","type":"finiteNumber"},
+  "setExtrudeHeight": {
+    "parameter": "height",
+    "type": "height"
+  },
+  "inspectCommandPanel": {},
+  "clickCommandPanel": { "parameter": "point", "type": "point" },
+  "applyCommand": {},
+  "cancelCommand": {},
+  "setExportQuality": {
+    "parameter": "quality",
+    "type": [
+      "viewport",
+      "high",
+      "ultra"
+    ]
+  },
+  "setExportSplit": {
+    "parameter": "enabled",
+    "type": "boolean"
+  },
+  "setExportZip": {
+    "parameter": "enabled",
+    "type": "boolean"
+  },
+  "moveSplitter": {"parameter":"pointer","type":"splitterPointer"},
+  "stepSplitter": {"parameter":"direction","type":["left","right","reset"]},
+  "workbenchLayout": {
+    "parameter": "input",
+    "type": "workbench"
+  },
+  "extrudeUpToPlane": {
+    "parameter": "target",
+    "type": "plane"
+  },
+  "extrudeUpToBody": {
+    "parameter": "target",
+    "type": "bodySide"
+  }
 }

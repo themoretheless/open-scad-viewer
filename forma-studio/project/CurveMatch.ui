@@ -1,0 +1,53 @@
+component CurveMatch {
+    Column { tag: "fragment"; width: state.width;
+        Frame { key: "roles"; unstyled: true;
+            Scroll { height: state.roleHeight; width: state.width;
+                Column {
+                    for role in state.roles key role.id {
+                        Column {
+                            CommandText { text: role.label; width: state.width; height: 24; }
+                            for choice in role.choices key choice.key {
+                                if state.isSurface {
+                                    SolidButton { key: choice.key; text: choice.label; active: choice.active; width: state.width; height: 28; clicked -> actions.setMatchSurface(choice.key); }
+                                }
+                                if !state.isSurface { SolidButton { key: choice.key; text: choice.label; active: choice.active; width: state.width; height: 28; clicked -> actions.setMatchCurve(choice.key); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Frame { key: "ends"; unstyled: true;
+            Column {
+                if state.isSurface {
+                    for side in state.boundaries key side.id {
+                        Column {
+                            CommandText { text: side.label; width: state.width; }
+                            Row { for option in side.choices key option.key {
+                                SolidButton { key: option.key; text: option.label; active: option.active; width: state.quarterWidth; height: 28; clicked -> actions.setSurfaceBoundary(option.key); }
+                            } }
+                        }
+                    }
+                    if state.prepare { SolidButton { key: "prepare-periodic"; text: "Снять периодическую связь"; active: state.openPeriodic; width: state.width; height: 28; clicked -> actions.togglePreparePeriodic(); } }
+                    if !state.prepare { Row { for order in state.orders key order.id {
+                        SolidButton { key: order.id; text: order.id; active: order.active; width: state.halfWidth; height: 28; clicked -> actions.setMatchOrder(order.id); }
+                    } } }
+                    SolidButton { key: "reverse-match"; text: "Обратить направление B"; active: state.reverse; width: state.width; height: 28; clicked -> actions.toggleMatchReverse(); }
+                }
+                if !state.isSurface { for end in state.ends key end.id {
+                    SolidButton { key: end.id; text: end.label; width: state.width; height: 30; clicked -> actions.toggleMatchEnd(end.id); }
+                } }
+            }
+        }
+        Frame { key: "tolerance"; unstyled: true; Column {
+            if state.isSurface {
+                if !state.prepare { Row { CommandText { text: "Масштаб производных"; width: state.halfWidth; } TextInput { key: "surface-match-scale"; value: state.scale; width: state.halfWidth; height: 28; } } }
+                Row { CommandText { text: "Допуск, мм"; width: state.halfWidth; } TextInput { key: "surface-match-tolerance"; value: state.tolerance; width: state.halfWidth; height: 28; } }
+            }
+            if !state.isSurface { CommandText { text: state.angleLabel; width: state.width; height: 24; }
+            TextInput { key: "curve-match-angle"; value: state.angleText; width: state.width; height: 30; } }
+        } }
+        Frame { key: "report"; unstyled: true; CommandText { text: state.report; width: state.width; height: 32; } }
+        Frame { key: "actions"; unstyled: true; }
+    }
+}

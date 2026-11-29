@@ -1,3 +1,4 @@
+import { extrusionDistance } from '../forma/paletteKernel.mjs'
 import { sketchProfile } from './retainedSketchProfile'
 import { DirectInputError } from '../i18n/kernelErrors'
 import {
@@ -135,24 +136,9 @@ export function extrudeHeightUpToBody(
   body: Pick<DirectBody, 'id' | 'mesh'>,
   side: ExtrudeUpToSide,
 ): number {
-  const p = plane ?? xyPlane(),
-    n = cross3(p.u, p.v),
-    len = Math.hypot(n[0], n[1], n[2])
-  const pos = body.mesh.positions
-  if (!(len > 0) || pos.length < 3)
-    throw new DirectInputError('DIRECT_TARGET_BODY', 'Select a target body.', undefined, [body.id])
-  const base = (p.origin[0] * n[0]) / len + (p.origin[1] * n[1]) / len + (p.origin[2] * n[2]) / len + offset
-  let min = Infinity,
-    max = -Infinity
-  for (let i = 0; i + 2 < pos.length; i += 3) {
-    const d = (pos[i]! * n[0] + pos[i + 1]! * n[1] + pos[i + 2]! * n[2]) / len - base
-    if (d < min) min = d
-    if (d > max) max = d
-  }
-  const eps = 1e-7
-  const height =
-    max <= eps && min < -eps ? (side === 'near' ? max : min) : min >= -eps ? (side === 'near' ? min : max) : max
-  if (!Number.isFinite(height) || Math.abs(height) < 0.00001)
+  const { error, height } = extrusionDistance(plane ?? xyPlane(), offset, body.mesh.positions, side === 'far' ? 1 : 0)
+  if (error === 1) throw new DirectInputError('DIRECT_TARGET_BODY', 'Select a target body.', undefined, [body.id])
+  if (error)
     throw new DirectInputError('DIRECT_EXTRUDE_HEIGHT', 'Extrusion height must be finite and nonzero.', 'height')
   return height
 }
@@ -172,32 +158,20 @@ export function extrudeHeightUpToPlane(
   offset: number,
   target: ExtrudeUpToPlane,
 ): number {
-  const p = plane ?? xyPlane(),
-    n = cross3(p.u, p.v),
-    len = Math.hypot(n[0], n[1], n[2])
-  const m = target.normal,
-    mlen = Math.hypot(m[0]!, m[1]!, m[2]!)
-  if (!(len > 0) || !(mlen > 0) || !Number.isFinite(mlen) || !Number.isFinite(offset))
-    throw new DirectInputError('DIRECT_UP_TO_PLANE', 'The up-to plane needs a nonzero normal.')
-  const base = [0, 1, 2].map(i => p.origin[i]! + (n[i]! / len) * offset)
-  const denom = (n[0] * m[0]! + n[1] * m[1]! + n[2] * m[2]!) / len / mlen
-  if (Math.abs(denom) < 1e-9)
-    throw new DirectInputError(
-      'DIRECT_UP_TO_PLANE',
-      'The up-to plane runs parallel to the profile normal and is never reached.',
-    )
-  const height =
-    ((target.origin[0]! - base[0]!) * m[0]! +
-      (target.origin[1]! - base[1]!) * m[1]! +
-      (target.origin[2]! - base[2]!) * m[2]!) /
-    mlen /
-    denom
-  if (!Number.isFinite(height)) throw new DirectInputError('DIRECT_UP_TO_PLANE', 'The up-to plane cannot be reached.')
-  if (Math.abs(height) < 0.00001)
-    throw new DirectInputError(
-      'DIRECT_UP_TO_PLANE',
-      'The up-to plane coincides with the profile plane: the height would be zero.',
-    )
+  const { error, height } = extrusionDistance(
+    plane ?? xyPlane(),
+    offset,
+    [target.origin[0]!, target.origin[1]!, target.origin[2]!, target.normal[0]!, target.normal[1]!, target.normal[2]!],
+    2,
+  )
+  if (error) {
+    const reasons: Record<number, string> = {
+      3: 'The up-to plane needs a nonzero normal.',
+      4: 'The up-to plane runs parallel to the profile normal and is never reached.',
+      6: 'The up-to plane coincides with the profile plane: the height would be zero.',
+    }
+    throw new DirectInputError('DIRECT_UP_TO_PLANE', reasons[error] ?? 'The up-to plane cannot be reached.')
+  }
   return height
 }
 /** One planar face of a body that "extrude up to" can target. */

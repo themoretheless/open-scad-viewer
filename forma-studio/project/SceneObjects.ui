@@ -1,0 +1,22 @@
+component SceneObjects {
+    Column { tag: "fragment"; width: state.width;
+        for item in state.items key item.key {
+            if item.header {
+                Row { tag: "button"; role: "button"; class: "group-name"; key: item.key; capture: true; width: state.width; height: 28;
+                    ariaLabel: item.title; ariaPressed: item.selected; clicked -> actions.selectGroup(item.id);
+                    Frame { key: "groupName"; unstyled: true; CommandText { text: item.name; width: state.width; } }
+                }
+            }
+            if !item.header { Row { key: item.key; role: "button"; capture: true; width: state.width; height: state.rowHeight;
+                title: item.title; ariaLabel: item.name; ariaPressed: item.selected; disabled: item.disabled;
+                clicked -> actions.selectSceneObject(item.id);
+                pointerenter -> actions.hoverSceneObject(item.id); pointerleave -> actions.hoverSceneObject("");
+                Frame { key: "dot"; unstyled: true; }
+                CommandText { class: "object-name"; text: item.name; title: item.name; width: item.nameWidth; }
+                Frame { key: "marks"; unstyled: true;
+                    CommandText { text: item.mark; width: 24; }
+                }
+            } }
+        }
+    }
+}

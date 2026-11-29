@@ -1,0 +1,15 @@
+component ViewTailTools {
+    Row { tag: "fragment"; width: 178; height: 34;
+        ToolButton { key: "view-smooth"; controlId: "picking.smooth"; class: "tool-icon"; title: "Гладкий показ B-rep"; ariaLabel: "Гладкий показ B-rep"; ariaPressed: state.smoothDisplay; active: state.smoothDisplay; source: "icons/smooth.svg"; path: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 9c1 3 2 3 4 3s3 0 4-3"; size: 16; width: 30; height: 34; clicked -> actions.toggleSmooth(); }
+        ToolButton { key: "view-grid"; controlId: "picking.grid"; class: "tool-icon"; title: "Сетка 3D"; ariaLabel: "Сетка 3D"; ariaPressed: state.gridVisible; active: state.gridVisible; source: "icons/grid.svg"; path: state.gridPath; size: 16; width: 30; height: 34; clicked -> actions.toggleGrid(); }
+        Frame { width: 88; height: 34; rows: [4, 26, 4]; columns: [2, 84, 2];
+            Stack { row: 2; column: 2; width: 84; height: 26;
+                SolidButton { key: "view-export-fmt"; background: #1e1d1b; borderColor: #383530; fontSize: 11; text: "STL (binary)"; title: "Формат экспорта тела"; width: 84; height: 26; clicked -> actions.openExportDialog(); }
+                Frame { width: 84; height: 26; columns: ["*", 16];
+                    SketchIcon { column: 2; source: "icons/chevron.svg"; size: 10; boxWidth: 16; boxHeight: 26; }
+                }
+            }
+        }
+        ToolButton { key: "view-download"; controlId: "picking.download"; class: "tool-icon"; title: "Скачать выбранное тело"; ariaLabel: "Скачать"; disabled: !state.hasBody; source: "icons/download.svg"; path: state.downloadPath; size: 16; width: 30; height: 34; clicked -> actions.saveMesh(); }
+    }
+}

@@ -604,17 +604,23 @@ export class BuildCoordinator {
       try {
         this.options.onSweepPreview?.(event)
       } finally {
-        if (record.request.acknowledgeSweepPreviews)
-          this.binding?.worker.postMessage({
-            protocolVersion: GEOMETRY_WORKER_PROTOCOL_VERSION,
-            type: 'sweep-preview-ack',
-            documentRevision: event.documentRevision,
-            jobId: event.jobId,
-            quality: event.quality,
-            sourceSha256: event.sourceSha256,
-            nodeId: event.nodeId,
-            sections: event.sections,
-          })
+        if (record.request.acknowledgeSweepPreviews) {
+          try {
+            this.binding?.worker.postMessage({
+              protocolVersion: GEOMETRY_WORKER_PROTOCOL_VERSION,
+              type: 'sweep-preview-ack',
+              documentRevision: event.documentRevision,
+              jobId: event.jobId,
+              quality: event.quality,
+              sourceSha256: event.sourceSha256,
+              nodeId: event.nodeId,
+              sections: event.sections,
+            })
+          } catch (error) {
+            // The Worker waits for this ack; fail now instead of at the silence timeout.
+            this.failForWorker(record, workerError('Could not acknowledge a geometry sweep preview', error))
+          }
+        }
       }
     } else this.options.onProgress?.(event)
 

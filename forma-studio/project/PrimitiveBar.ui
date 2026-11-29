@@ -1,0 +1,20 @@
+component PrimitiveBar {
+    Row { tag: "fragment"; width: state.width; height: 30;
+        CommandText { tag: "strong"; text: state.title; fontSize: 12; color: #cbc7c0; width: 82; height: 30; }
+        ToolButton { key: "prim-cube"; class: "tool-icon"; title: "Куб"; ariaLabel: "Куб"; source: "icons/prim-cube.svg"; path: "M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10"; size: 16; width: 32; height: 30; clicked -> actions.insertPrimitive("cube"); }
+        ToolButton { key: "prim-cylinder"; class: "tool-icon"; title: "Цилиндр"; ariaLabel: "Цилиндр"; source: "icons/prim-cylinder.svg"; path: "M5 7c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 7v10c0 1.7 3.1 3 7 3s7-1.3 7-3V7"; size: 16; width: 32; height: 30; clicked -> actions.insertPrimitive("cylinder"); }
+        ToolButton { key: "prim-sphere"; class: "tool-icon"; title: "Сфера"; ariaLabel: "Сфера"; source: "icons/prim-sphere.svg"; path: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3.6 9h16.8M3.6 15h16.8"; size: 16; width: 32; height: 30; clicked -> actions.insertPrimitive("sphere"); }
+        Frame { width: 9; height: 30; rows: [7, 16, 7]; columns: [4, 1, 4];
+            SurfaceBox { row: 2; column: 2; width: 1; height: 16; fill: #383530; borderWidth: 0; }
+        }
+        ToolButton { key: "prim-curve"; class: "tool-icon"; title: "NURBS-кривая"; ariaLabel: "NURBS-кривая"; source: "icons/prim-curve.svg"; path: "M4 18C7 6 17 18 20 6"; size: 16; width: 32; height: 30; clicked -> actions.addNurbs("curve"); }
+        ToolButton { key: "prim-surface"; class: "tool-icon"; title: "NURBS-поверхность"; ariaLabel: "NURBS-поверхность"; source: "icons/prim-surface.svg"; path: "M3 16c4-4 8 2 12-2l6-6c-4 4-8-2-12 2z"; size: 16; width: 32; height: 30; clicked -> actions.addNurbs("surface"); }
+        Frame { width: 9; height: 30; rows: [7, 16, 7]; columns: [4, 1, 4];
+            SurfaceBox { row: 2; column: 2; width: 1; height: 16; fill: #383530; borderWidth: 0; }
+        }
+        SolidButton { key: "prim-extrude"; text: "Выдавить · E"; disabled: !state.canExtrude; active: state.canExtrude;
+            borderColor: state.canExtrude ? #e29a5a : #383530;
+            color: state.canExtrude ? #e29a5a : #8c877f;
+            width: 96; height: 26; clicked -> actions.beginExtrude(); }
+    }
+}

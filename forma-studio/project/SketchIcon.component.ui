@@ -1,0 +1,14 @@
+component SketchIcon {
+    source: ""; path: ""; size: 16; strokeWidth: 1.8;
+    active: false; boxWidth: 32; boxHeight: 32;
+    width: props.boxWidth; height: props.boxHeight;
+    Rectangle { background: #00000000;
+        Frame { columns: ["*", 28, "*"]; rows: ["*", 28, "*"];
+            Rectangle { column: 2; row: 2; background: props.active ? #e29a5a2e : #00000000; radius: 6;
+                Frame { columns: ["*", props.size, "*"]; rows: ["*", props.size, "*"];
+                    Image { column: 2; row: 2; width: props.size; height: props.size; source: props.source; }
+                }
+            }
+        }
+    }
+}

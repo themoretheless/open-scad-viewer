@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { parseFormaUi, type FormaElementNode } from '../src/forma/parser'
 import { WORKBENCH_TOKENS, workbenchCssVars, workbenchLayout } from '../src/ui/workbenchLayout'
 
 const base = { dockOpen: true, sketchPane: true, split: 34, commandActive: true }
@@ -46,12 +47,25 @@ describe('workbench layout', () => {
     expect(vars['--dm-dock-w']).toBe(`${WORKBENCH_TOKENS.dockWidth}px`)
     expect(vars['--dm-command-w']).toBe(`${WORKBENCH_TOKENS.commandWidth}px`)
     const css = readFileSync(resolve('src/features/styles/direct-modeler.css'), 'utf8')
-    expect(css).toMatch(/\.workspace-row\{display:grid;grid-template-columns:minmax\(0,1fr\) auto\}/)
+    const workspace = readFileSync(resolve('forma-studio/project/SolidWorkspace.ui'), 'utf8')
+    expect(workspace).toContain('columns: state.workspaceTracks')
+    expect(workspace).toContain('columns: state.paneTracks')
+    const ast = parseFormaUi(workspace)
+    const row = ast.children[0] as FormaElementNode
+    const splitGrid = row.children[0] as FormaElementNode
+    const dockFrame = row.children[1] as FormaElementNode
+    const topLevelFrames = [
+      ...splitGrid.children.filter((n): n is FormaElementNode => n.kind === 'element'),
+      dockFrame,
+    ].map(n => JSON.parse(n.props.key!))
+    expect(topLevelFrames).toEqual(['2d', 'splitter', '3d', 'dock'])
     expect(css).toContain('.side-dock{width:var(--dm-dock-w,')
     expect(css).toContain('.side-dock.collapsed{width:var(--dm-dock-rail,')
     expect(css).toContain('.canvas-wrap>.operation-card{flex-basis:var(--dm-command-w,')
-    const source = readFileSync(resolve('src/features/DirectModeler.svt'), 'utf8')
+    const component = readFileSync(resolve('src/features/DirectModeler.svt'), 'utf8')
+    expect(component).toContain('<template src="../../forma-studio/project/SolidWorkbench.template.html"')
+    const source = readFileSync(resolve('forma-studio/project/SolidWorkbench.template.html'), 'utf8')
     expect(source).toContain(':style="layoutVars"')
-    expect(source).toContain("'--split': layout.split + '%'")
+    expect(source).toContain(':source="solidWorkspaceUi"')
   })
 })

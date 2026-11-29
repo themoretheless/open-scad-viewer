@@ -1,0 +1,6 @@
+[
+  {"id":"color","ru":"Цвет материала","en":"Material color","initial":"#7094ba"},
+  {"id":"metallic","ru":"Металлическость","en":"Metallic","initial":"0"},
+  {"id":"roughness","ru":"Шероховатость","en":"Roughness","initial":"0.5"},
+  {"id":"opacity","ru":"Непрозрачность","en":"Opacity","initial":"1"}
+]

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import FormaRegion from './FormaRegion.svt'
-import workspaceActionBarUi from '../ui/WorkspaceActionBar.ui?raw'
+import workspaceActionBarUi from '../../forma-studio/project/WorkspaceActionBar.ui?raw'
 
 defineProps<{ label: string }>()
 </script>

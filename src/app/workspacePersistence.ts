@@ -27,8 +27,22 @@ import {
   recoveryCanReplay,
 } from './workspacePersistence/recoveryCanReplay'
 
-import type { RemovableWorkspaceStorage, WorkspacePersistenceBackend, WorkspaceBootstrapOptions, WorkspaceBootstrapResult, WorkspaceRetryResult, StoredRecovery } from './workspacePersistence/types'
-export type { RemovableWorkspaceStorage, WorkspacePersistenceBackend, WorkspaceBootstrapOptions, WorkspaceBootstrapResult, WorkspaceRetryResult, StoredRecovery } from './workspacePersistence/types'
+import type {
+  RemovableWorkspaceStorage,
+  WorkspacePersistenceBackend,
+  WorkspaceBootstrapOptions,
+  WorkspaceBootstrapResult,
+  WorkspaceRetryResult,
+  StoredRecovery,
+} from './workspacePersistence/types'
+export type {
+  RemovableWorkspaceStorage,
+  WorkspacePersistenceBackend,
+  WorkspaceBootstrapOptions,
+  WorkspaceBootstrapResult,
+  WorkspaceRetryResult,
+  StoredRecovery,
+} from './workspacePersistence/types'
 
 type IndexedDbState = 'ready' | 'unavailable' | 'invalid'
 

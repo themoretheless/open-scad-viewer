@@ -86,6 +86,7 @@ export function svetPlugin() {
         ? readFileSync(resolve(dirname(filename), styleBlock.src), 'utf8')
         : styleBlock.content
       const styleFilename = styleBlock.src ? resolve(dirname(filename), styleBlock.src) : filename
+      if (styleBlock.src) this.addWatchFile(styleFilename)
       const scopeId = `data-v-${getScopeHash(filename)}`
       const compiled = compileStyle({
         source: rawStyleSource,
@@ -121,6 +122,13 @@ export function svetPlugin() {
         }
         if (rawQuery) return null
 
+        // Inline external templates before SFC parsing so scoped styles and setup
+        // bindings use the same compiler path as inline templates.
+        code = code.replace(/<template\s+src="([^"]+)"\s*\/>/g, (_, relative) => {
+          const path = resolve(dirname(filename), relative)
+          this.addWatchFile(path)
+          return `<template>\n${readFileSync(path, 'utf8')}\n</template>`
+        })
         const { descriptor, errors } = parse(code, { filename })
         if (errors.length > 0) {
           throw errors[0]

@@ -1,0 +1,21 @@
+component ExportGroups {
+    Column { class: "dialog-note"; width: state.contentWidth;
+        Row { tag: "checkbox"; key: "export-split"; checked: state.split; disabled: state.pending;
+            capture: true; height: state.checkHeight; clicked -> actions.setExportSplit();
+            Column { unstyled: true;
+                CommandText { tag: "strong"; text: state.splitLabel; width: state.contentWidth; }
+                SolidHint { text: state.splitHint; width: state.contentWidth; }
+            }
+        }
+        if state.split {
+            Row { tag: "checkbox"; key: "export-zip"; checked: state.zip; disabled: state.pending;
+                capture: true; height: state.checkHeight; clicked -> actions.setExportZip();
+                Column { unstyled: true;
+                    CommandText { tag: "strong"; text: state.zipLabel; width: state.contentWidth; }
+                    SolidHint { text: state.zipHint; width: state.contentWidth; }
+                }
+            }
+            Frame { key: "details"; unstyled: true; }
+        }
+    }
+}

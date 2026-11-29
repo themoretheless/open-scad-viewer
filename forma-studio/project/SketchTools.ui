@@ -1,0 +1,12 @@
+component SketchTools {
+    Row { tag: "fragment"; unstyled: true; width: state.barWidth; height: state.barHeight;
+        for tool in state.tools key tool.id {
+            ToolButton { key: tool.id; class: "tool-icon"; title: tool.label;
+                ariaLabel: tool.label; ariaPressed: tool.active; active: tool.active;
+                tabindex: tool.tab; roving: tool.id; disabled: tool.disabled;
+                source: tool.source; path: tool.path; size: 16; strokeWidth: 1.8;
+                width: state.buttonWidth; height: state.barHeight;
+                clicked -> actions.beginSketch(tool.id); keydown -> actions.sketchToolKey(); }
+        }
+    }
+}

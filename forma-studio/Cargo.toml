@@ -4,9 +4,67 @@ version = "0.2.0"
 edition = "2021"
 publish = false
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "openscad-forma-studio"
+path = "src/main.rs"
+required-features = ["native"]
+
 [features]
-default = []
-native = ["forma/native"]
+default = ["native"]
+native = ["forma/native", "dep:winit", "web-window"]
+web-window = [
+  "dep:forma",
+  "dep:geometry-bridge",
+  "dep:openscad-core",
+  "dep:mesh-io",
+  "dep:png",
+  "dep:zip",
+  "dep:base64",
+]
 
 [dependencies]
-forma = { path = "../../forma/crates/forma" }
+nurbs-core = { path = "../crates/nurbs-core", default-features = false, features = ["codec"] }
+nurbs-geometry = { path = "../crates/nurbs-geometry", features = ["codec"] }
+uuid = { version = "1", features = ["v4"] }
+value-codec = { path = "../crates/value-codec" }
+serde = {version="1",features=["derive"]}
+osv-math = { git = "https://github.com/themoretheless/forma", branch = "release" }
+winit = { version = "0.30.13", default-features = false, optional = true }
+png = { version = "0.17.16", optional = true }
+zip = { version = "=2.6.1", default-features = false, optional = true }
+geometry-bridge = { path = "../crates/geometry-bridge", optional = true }
+geometry-ops = { path = "../crates/geometry-ops" }
+mesh-topology = { path = "../crates/mesh-topology" }
+mesh-io = { path = "../crates/mesh-io", optional = true }
+base64 = { version = "0.22", optional = true }
+forma = { path = "../../forma/crates/forma", optional = true }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+openscad-core = { path = "../crates/openscad-core", optional = true }
+planar-geometry = { path = "../crates/planar-geometry" }
+polygon-core = { path = "../crates/polygon-core" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rfd = "=0.15.4"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"
+js-sys = "=0.3.107"
+uuid = { version = "1", features = ["js"] }
+
+[build-dependencies]
+themoretheless-tokenizer-forma = { git = "https://github.com/themoretheless/tokenizer", rev = "1c83ab03d879b085ec53ec5badf8abcc82c2ee3c" }
+serde_json = "1"
+
+[patch.crates-io]
+usvg = { path = "../crates/vendor/usvg" }
+resvg = { path = "../crates/vendor/resvg" }
+
+[profile.web]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"

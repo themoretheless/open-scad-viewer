@@ -1,7 +1,6 @@
-import { rayTriangleDistance } from '../kernel/geometry/math3d'
+import { nearestMeshTriangle } from '../forma/paletteKernel.mjs'
 import type { OrbitCamera } from './directModelingTools'
 import type { Point2 } from './directModeling'
-import type { Vec3 } from '../kernel/geometry/math3d'
 
 export interface PickCandidate {
   id: string
@@ -26,35 +25,10 @@ export function pickDirectMesh(
 
 /** Every candidate under the ray, one hit per object (its nearest triangle), sorted front to back. */
 export function pickDirectMeshHits(p: Point2, camera: OrbitCamera, candidates: Iterable<PickCandidate>): PickHit[] {
-  const { yaw, pitch } = camera
-  const cy = Math.cos(yaw),
-    sy = Math.sin(yaw),
-    cp = Math.cos(pitch),
-    sp = Math.sin(pitch)
-  const right: Vec3 = [cy, -sy, 0],
-    up: Vec3 = [sy * sp, cy * sp, -cp],
-    toward: Vec3 = [sy * cp, cy * cp, sp]
-  const far = 1e6
-  const origin = [0, 1, 2].map(k => p[0] * right[k]! + p[1] * up[k]! + far * toward[k]!) as Vec3
-  const ray = { origin, direction: [-toward[0], -toward[1], -toward[2]] as Vec3 }
   const hits: PickHit[] = []
   for (const body of candidates) {
-    let best: PickHit | null = null
-    const pos = body.mesh.positions,
-      idx = body.mesh.indices
-    for (let t = 0; t < idx.length / 3; t++) {
-      const a = idx[t * 3]! * 3,
-        b = idx[t * 3 + 1]! * 3,
-        c = idx[t * 3 + 2]! * 3
-      const d = rayTriangleDistance(
-        ray,
-        [pos[a]!, pos[a + 1]!, pos[a + 2]!],
-        [pos[b]!, pos[b + 1]!, pos[b + 2]!],
-        [pos[c]!, pos[c + 1]!, pos[c + 2]!],
-      )
-      if (d !== null && (!best || d < best.distance)) best = { id: body.id, triangle: t, distance: d }
-    }
-    if (best) hits.push(best)
+    const best = nearestMeshTriangle(p, camera, body.mesh)
+    if (best) hits.push({ id: body.id, ...best })
   }
   return hits.sort((a, b) => a.distance - b.distance || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }

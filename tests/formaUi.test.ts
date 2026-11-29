@@ -6,15 +6,16 @@ import SceneOutliner from '../src/components/SceneOutliner.svt'
 import { parseFormaUi } from '../src/forma/parser'
 import { batch, computed as svetComputed, effect, signal } from '../src/forma/svet'
 import { resolveFormaTokens } from '../src/forma/tokens'
-import computeInspectorUi from '../src/ui/ComputeInspector.ui?raw'
-import dockRailUi from '../src/ui/DockRail.ui?raw'
-import editorStatsUi from '../src/ui/EditorStats.ui?raw'
-import editorToolbarUi from '../src/ui/EditorToolbar.ui?raw'
-import selectionModesUi from '../src/ui/SelectionModes.ui?raw'
-import statusbarUi from '../src/ui/Statusbar.ui?raw'
-import topbarUi from '../src/ui/Topbar.ui?raw'
-import viewerToolbarUi from '../src/ui/ViewerToolbar.ui?raw'
-import workspaceActionBarUi from '../src/ui/WorkspaceActionBar.ui?raw'
+import computeInspectorUi from '../forma-studio/project/ComputeInspector.ui?raw'
+import dockRailUi from '../forma-studio/project/DockRail.ui?raw'
+import editorStatsUi from '../forma-studio/project/EditorStats.ui?raw'
+import editorToolbarUi from '../forma-studio/project/EditorToolbar.ui?raw'
+import selectionModesUi from '../forma-studio/project/SelectionModes.ui?raw'
+import statusbarUi from '../forma-studio/project/Statusbar.ui?raw'
+import shellActionsUi from '../forma-studio/project/ShellActions.ui?raw'
+import topbarUi from '../forma-studio/project/Topbar.ui?raw'
+import viewerToolbarUi from '../forma-studio/project/ViewerToolbar.ui?raw'
+import workspaceActionBarUi from '../forma-studio/project/WorkspaceActionBar.ui?raw'
 
 type HostHandler = (event: unknown) => void
 type HostProps = Record<string, unknown> & { onClick: HostHandler; onChange: HostHandler; onInput: HostHandler }
@@ -131,11 +132,13 @@ describe('Forma UI engine & open-scad-viewer declarative .ui regions', () => {
       exportLabel: 'Экспорт',
     })
 
-    const sourceBtn = nodes.find(n => n.tag === 'button' && String(n.props.class ?? '').includes('source-toggle'))
+    const shell = mountForma(shellActionsUi, { editorOpen: false, sourceLabel: 'Исходный код' })
+    const sourceBtn = shell.nodes.find(n => n.tag === 'button' && String(n.props.class ?? '').includes('source-toggle'))
     expect(sourceBtn).toBeDefined()
     expect(sourceBtn!.props['aria-label']).toBe('Исходный код')
     sourceBtn!.props.onClick({} as Event)
-    expect(onAction).toHaveBeenCalledWith('toggleEditor', [], expect.anything())
+    expect(shell.onAction).toHaveBeenCalledWith('toggleEditor', [], expect.anything())
+    shell.unmount()
 
     const modeGroup = nodes.find(n => n.tag === 'div' && String(n.props.class ?? '').includes('mode-switch'))
     expect(modeGroup).toBeDefined()
@@ -282,6 +285,7 @@ it('keeps live mode state, conditional actions and application slots', async () 
         FormaRegion,
         { source: topbarUi, state, onAction: actions },
         {
+          shellActions: () => h(FormaRegion, { source: shellActionsUi, state, onAction: actions }),
           fileMenu: () => h('mark', { id: 'file-slot' }, 'File menu'),
           settingsMenu: () => h('mark', { id: 'settings-slot' }, 'Settings'),
         },

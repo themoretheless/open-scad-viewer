@@ -1,0 +1,104 @@
+component SolidWorkspace {
+    Grid {
+        key: "workspace-row"; background: #1e1d1b;
+        width: state.workspaceWidth;
+        height: state.workspaceHeight;
+        columns: state.workspaceTracks;
+        Grid {
+            key: "split-workspace";
+            columns: state.paneTracks;
+            Frame { key: "2d"; slot: "pane"; clip: true;
+                if state.hasSketchCanvas {
+                    Frame { rows: state.sketchTracks;
+                        Frame { row: 1; rows: state.sketchBarRows; columns: state.sketchBarColumns;
+                            Stack { row: 2; column: 2; width: state.sketchPillWidth; height: state.sketchPillHeight;
+                                SurfaceBox { width: state.sketchPillWidth; height: state.sketchPillHeight; fill: #262523; radius: 8; }
+                                Frame { width: state.sketchPillWidth; height: state.sketchPillHeight; columns: state.sketchPillInnerColumns;
+                                    Frame { column: 2; key: "sketch-tools"; }
+                                    if state.showSketchExtras { Frame { column: 3; key: "sketch-extras"; } }
+                                }
+                            }
+                        }
+                        Frame { row: 2; columns: state.sketchColumns; rows: state.canvasRows;
+                            SolidCanvasLayer { row: 1; column: 1; key: "solid-sketch-layer"; source: "scene/sketch.svg"; width: state.sketchWidth; height: state.sketchHeight; }
+                            if state.emptySketch { Frame { row: 1; column: 1; rows: state.sketchHintRows; columns: state.sketchHintColumns;
+                                Frame { row: 2; column: 2; key: "sketch-hint"; }
+                            } }
+                            if state.showSketchHud {
+                                Frame { row: 1; column: 1; rows: ["*", 28, state.hudBottomPad];
+                                    Frame { row: 2; key: "sketch-hud"; }
+                                }
+                            }
+                            if state.numericCard { Frame { key: "numeric-sketch"; row: state.cardSketchRow; column: state.cardSketchColumn; clip: true; } }
+                        }
+                    }
+                }
+            }
+            Frame { key: "splitter";
+                if state.hasSketchCanvas {
+                    Stack { width: state.splitterWidth; height: state.workspaceHeight;
+                        SurfaceBox { width: state.splitterWidth; height: state.workspaceHeight; fill: #1e1d1b; borderWidth: 0; }
+                        Frame { width: state.splitterWidth; height: state.workspaceHeight; columns: ["*", 1, "*"];
+                            SurfaceBox { column: 2; width: 1; height: state.workspaceHeight; fill: #383530; borderWidth: 0; }
+                        }
+                    }
+                }
+            }
+            Frame { key: "3d"; slot: "pane"; clip: true;
+                Frame { columns: state.commandTracks; rows: state.commandRows;
+                    if state.hasSceneMesh {
+                        SolidCanvasLayer { key: "solid-body-layer"; row: 1; column: 1; source: "scene/solid.svg"; width: state.meshWidth; height: state.workspaceHeight; }
+                    }
+                    if state.emptyScene { Frame { row: 1; column: 1; rows: state.sceneHintRows; columns: state.sceneHintColumns;
+                        Frame { row: 2; column: 2; key: "scene-hint"; }
+                    } }
+                    if state.showFraming { Frame { row: 1; column: 1; rows: state.framingRows; columns: state.framingColumns;
+                        Stack { row: 2; column: 2; width: state.framingPillWidth; height: 34;
+                            SurfaceBox { width: state.framingPillWidth; height: 34; fill: #262523; radius: 8; }
+                            Frame { width: state.framingPillWidth; height: 34; columns: state.framingInnerColumns;
+                                if state.showPickModes { Frame { key: "mesh-pick"; column: 2; } }
+                                if state.showPickModes { Frame { key: "edge-pick"; column: 3; } }
+                                if state.showGizmoModes { Frame { key: "gizmo-modes"; column: 4; } }
+                                if state.showPickDivider {
+                                    Frame { column: 4; rows: [9, 16, 9]; columns: [4, 1, 4];
+                                        SurfaceBox { row: 2; column: 2; width: 1; height: 16; fill: #383530; borderWidth: 0; }
+                                    }
+                                }
+                                Frame { key: "view-framing"; column: state.framingInnerColumn; }
+                                if state.showViewTail { Frame { key: "view-tail"; column: state.viewTailColumn; } }
+                            }
+                        }
+                    } }
+                    if state.showViewportHud {
+                        Frame { row: 1; column: 1; rows: ["*", 28, state.hudBottomPad];
+                            Frame { row: 2; key: "viewport-hud"; }
+                        }
+                    }
+                    if state.hasCommand {
+                        Frame { key: "operation"; row: state.cardRow; column: state.cardColumn; }
+                    }
+                }
+            }
+        }
+        Frame { key: "dock"; columns: state.dockTracks; clip: true;
+            if state.hasDockRail {
+                Stack { column: 1; width: state.railWidth; height: state.workspaceHeight;
+                    SurfaceBox { width: state.railWidth; height: state.workspaceHeight; fill: #232220; borderWidth: 0; }
+                    Frame { width: state.railWidth; height: state.workspaceHeight; columns: [1, "*"]; clip: true;
+                        SurfaceBox { column: 1; width: 1; height: state.workspaceHeight; fill: #383530; borderWidth: 0; }
+                        Frame { key: "dock-rail"; column: 2; }
+                    }
+                }
+            }
+            if state.hasDockBody {
+                Stack { column: 2; width: state.dockBodyWidth; height: state.workspaceHeight;
+                    SurfaceBox { width: state.dockBodyWidth; height: state.workspaceHeight; fill: #262523; borderWidth: 0; }
+                    Frame { width: state.dockBodyWidth; height: state.workspaceHeight; columns: [1, "*"]; clip: true;
+                        SurfaceBox { column: 1; width: 1; height: state.workspaceHeight; fill: #383530; borderWidth: 0; }
+                        Frame { key: "dock-body"; column: 2; }
+                    }
+                }
+            }
+        }
+    }
+}

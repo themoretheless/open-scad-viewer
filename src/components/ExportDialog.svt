@@ -1,10 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'svet'
+import exportGroupsUi from '../../forma-studio/project/ExportGroups.ui?raw'
+import exportSurfaceUi from '../../forma-studio/project/ExportSurface.ui?raw'
+import exportQualityUi from '../../forma-studio/project/ExportQuality.ui?raw'
+import exportSettingsUi from '../../forma-studio/project/ExportSettings.ui?raw'
+import presets from '../../forma-studio/project/export-quality.json'
 import Modal from './Modal.svt'
+import FormaRegion from './FormaRegion.svt'
+import exportFormatsUi from '../../forma-studio/project/ExportFormats.ui?raw'
 import { MESH_EXPORT_FORMATS, MESH_FORMAT_LABELS, type MeshExportFormat } from '../exchange/meshFormats'
 import type { ExportMeshQualityPreset } from '../exchange/meshConvert'
 
-defineProps<{
+const props = defineProps<{
   open: boolean
   summary: string
   canExport: boolean
@@ -19,20 +26,37 @@ const quality = defineModel<ExportMeshQualityPreset>('quality', { required: true
 const splitByGroups = defineModel<boolean>('splitByGroups', { required: true })
 const asZip = defineModel<boolean>('asZip', { required: true })
 const emit = defineEmits<{ close: []; convert: []; confirm: [] }>()
-const qualities = [
-  ['viewport', 'exportQualityViewport'],
-  ['high', 'exportQualityHigh'],
-  ['ultra', 'exportQualityUltra'],
-] as const
+const formatOptions = computed(() => MESH_EXPORT_FORMATS.map(id => ({
+  id, selected: format.value === id, label: MESH_FORMAT_LABELS[id], hint: props.t(['obj', 'ply', 'off'].includes(id) ? 'forCad' : 'forPrinting'),
+})))
+function onFormatAction(action: string, args: unknown[]) {
+  const option = MESH_EXPORT_FORMATS.find(id => id === args[0])
+  if (action === 'setExportFormat' && option && !props.conversionPending) format.value = option
+}
+const qualities = (Object.keys(presets) as ExportMeshQualityPreset[]).map(id => [id, presets[id].key] as const)
 const qualityIndex = computed(() => {
   const idx = qualities.findIndex(([option]) => option === quality.value)
   return idx >= 0 ? idx : 1
 })
 const activeQualityKey = computed(() => qualities[qualityIndex.value]?.[1] ?? 'exportQualityHigh')
-function onQualityInput(event: Event) {
-  const raw = Number((event.target as HTMLInputElement).value)
-  const entry = qualities[Math.max(0, Math.min(qualities.length - 1, Math.round(raw)))]
-  if (entry) quality.value = entry[0]
+const settingsState = computed(() => ({
+  pending: props.conversionPending, title: props.t('exportQuality'), qualityLabel: props.t(activeQualityKey.value),
+  qualityHint: props.t(activeQualityKey.value + 'Hint'), valueText: props.t(activeQualityKey.value) + ' — ' + props.t(activeQualityKey.value + 'Hint'),
+  quality: quality.value, index: qualityIndex.value, max: qualities.length - 1,
+  options: qualities.map(([id, key]) => ({ id, selected: quality.value === id, label: props.t(key) })),
+  hasGroups: props.groupCount > 1, split: splitByGroups.value, zip: asZip.value,
+  splitLabel: props.t('exportSplitByGroups'), splitHint: splitByGroups.value
+    ? props.t('exportSplitSummary').replace('{files}', String(props.groupCount)).replace('{groups}', String(props.groupCount)).replace('{elements}', String(props.elementCount))
+    : props.t('exportSplitByGroupsHint'), zipLabel: props.t('exportAsZip'), zipHint: props.t('exportAsZipHint'),
+}))
+function onSettingsAction(name: string, args: unknown[]) {
+  if (props.conversionPending) return
+  const value = args[0]
+  if (name === 'setExportQuality' || name === 'qualityIndex') {
+    const preset = name === 'qualityIndex' ? qualities[Number(value)] : qualities.find(([id]) => id === value)
+    if (preset) quality.value = preset[0]
+  } else if (name === 'setExportSplit') splitByGroups.value = value === true
+  else if (name === 'setExportZip') asZip.value = value === true
 }
 const modalRef = ref<{ dialog: HTMLElement | null } | null>(null)
 function initialFocus() {
@@ -51,61 +75,24 @@ function initialFocus() {
     :initial-focus="initialFocus"
     @close="emit('close')"
   >
+    <FormaRegion :source="exportSurfaceUi" :state="{ hasGroups: groupCount > 1 }">
+    <template #header>
     <header class="dialog-header">
       <div><h2 id="export-dialog-title">{{ t('exportTitle') }}</h2><p>{{ summary }}</p></div>
       <button class="icon-btn" type="button" :aria-label="t('close')" @click="emit('close')">×</button>
     </header>
-    <fieldset class="format-grid" :disabled="conversionPending">
-      <legend>{{ t('exportFormat') }}</legend>
-      <label v-for="option in MESH_EXPORT_FORMATS" :key="option" class="format-card" :class="{ active: format === option }">
-        <input v-model="format" type="radio" name="export-format" :value="option">
-        <span class="format-name">{{ MESH_FORMAT_LABELS[option] }}</span>
-        <small>{{ option === 'obj' || option === 'ply' || option === 'off' ? t('forCad') : t('forPrinting') }}</small>
-      </label>
-    </fieldset>
-    <fieldset class="quality-control" :disabled="conversionPending">
-      <div class="quality-header">
-        <label for="export-quality-slider" class="quality-label">{{ t('exportQuality') }}</label>
-        <span class="quality-value">
-          <strong>{{ t(activeQualityKey) }}</strong>
-          <small>{{ t(`${activeQualityKey}Hint`) }}</small>
-        </span>
-      </div>
-      <div class="quality-slider-box">
-        <input
-          id="export-quality-slider"
-          class="quality-slider"
-          type="range"
-          min="0"
-          :max="qualities.length - 1"
-          step="1"
-          :value="qualityIndex"
-          :aria-valuetext="`${t(activeQualityKey)} — ${t(`${activeQualityKey}Hint`)}`"
-          @input="onQualityInput"
-        >
-        <div class="quality-ticks">
-          <button
-            v-for="([option, key], idx) in qualities"
-            :key="option"
-            type="button"
-            class="quality-tick"
-            :class="{ active: quality === option }"
-            :style="{ textAlign: idx === 0 ? 'left' : idx === qualities.length - 1 ? 'right' : 'center' }"
-            :disabled="conversionPending"
-            @click="quality = option"
-          >{{ t(key) }}</button>
-        </div>
-      </div>
-    </fieldset>
-    <div v-if="groupCount > 1" class="dialog-note" style="display:flex;flex-direction:column;gap:6px">
-      <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer">
-        <input v-model="splitByGroups" type="checkbox" :disabled="conversionPending" style="margin-top:2px">
-        <span><strong>{{ t('exportSplitByGroups') }}</strong><br><small>{{ splitByGroups ? t('exportSplitSummary').replace('{files}', String(groupCount)).replace('{groups}', String(groupCount)).replace('{elements}', String(elementCount)) : t('exportSplitByGroupsHint') }}</small></span>
-      </label>
-      <label v-if="splitByGroups" style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;margin-left:22px">
-        <input v-model="asZip" type="checkbox" :disabled="conversionPending" style="margin-top:2px">
-        <span><strong>{{ t('exportAsZip') }}</strong><br><small>{{ t('exportAsZipHint') }}</small></span>
-      </label>
+    </template>
+    <template #formats>
+    <FormaRegion :source="exportFormatsUi" :state="{ title: t('exportFormat'), format, pending: conversionPending, options: formatOptions }" @action="onFormatAction" />
+    </template>
+    <template #settings>
+    <FormaRegion :source="exportSettingsUi" :state="settingsState" @action="onSettingsAction">
+      <template #quality><FormaRegion :source="exportQualityUi" :state="settingsState" @action="onSettingsAction" /></template>
+    </FormaRegion>
+    </template>
+    <template #groups>
+    <FormaRegion :source="exportGroupsUi" :state="settingsState" @action="onSettingsAction">
+      <template #details>
       <details v-if="splitByGroups && groups.length" style="margin-left:22px;font-size:12px">
         <summary style="cursor:pointer;color:var(--accent);user-select:none">{{ t('exportSplitSummary').replace('{files}', String(groupCount)).replace('{groups}', String(groupCount)).replace('{elements}', String(elementCount)) }}</summary>
         <div style="max-height:180px;overflow:auto;margin-top:6px;display:flex;flex-direction:column;gap:4px">
@@ -117,13 +104,20 @@ function initialFocus() {
           </details>
         </div>
       </details>
-    </div>
+      </template>
+    </FormaRegion>
+    </template>
+    <template #note>
     <p class="dialog-note" :class="{ warning: !canExport }">{{ canExport ? t('exportScope') : t('needsFullBuild') }}</p>
+    </template>
+    <template #footer>
     <footer class="dialog-footer">
       <button class="btn" type="button" :disabled="conversionPending" :title="t('convertFileHelp')" @click="emit('close'); emit('convert')">{{ t('convertFile') }}</button>
       <span class="statusbar-spacer" aria-hidden="true" />
       <button class="btn" type="button" @click="emit('close')">{{ t('cancel') }}</button>
       <button class="btn btn-primary" type="button" :disabled="!canExport || conversionPending" @click="emit('confirm')">{{ t('download') }} {{ splitByGroups && groupCount > 1 ? (asZip ? `ZIP (${groupCount} × ${MESH_FORMAT_LABELS[format]})` : `${groupCount} × ${MESH_FORMAT_LABELS[format]}`) : MESH_FORMAT_LABELS[format] }}</button>
     </footer>
+    </template>
+    </FormaRegion>
   </Modal>
 </template>

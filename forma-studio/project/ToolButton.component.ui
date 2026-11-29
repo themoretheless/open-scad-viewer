@@ -1,0 +1,57 @@
+component ToolButton {
+    source: "";
+    path: "";
+    webSource: "";
+    size: 16;
+    strokeWidth: 1.8;
+    active: false;
+    disabled: false;
+    width: 30;
+    height: 34;
+    radius: 6;
+    class: "";
+    role: "";
+    title: "";
+    ariaLabel: "";
+    ariaPressed: false;
+    ariaSelected: false;
+    tabindex: 0;
+    roving: "";
+    controlId: "";
+    Rectangle {
+        radius: props.radius;
+        background: Brush {
+            color: props.active ? #e29a5a2e : #00000000;
+            hover: props.active ? #e29a5a47 : #3b3833;
+            pressed: #9c5321a6;
+            disabled: #00000000;
+            transition: 150ms;
+        };
+        Border {
+            width: 1;
+            background: Brush {
+                color: props.active ? #e29a5a6b : #00000000;
+                hover: props.active ? #e29a5aa8 : #564f46;
+                pressed: #e29a5a;
+                focus: #e29a5a;
+                disabled: #00000000;
+                transition: 150ms;
+            };
+        }
+        Reveal {
+            width: 1;
+            color: #e29a5a78;
+            radius: 76;
+            stop: 0.55;
+            activeRadius: 560;
+            activeStop: 0.95;
+            transition: 200ms;
+        }
+        Frame { columns: ["*", props.size, "*"]; rows: ["*", props.size, "*"];
+            Image { column: 2; row: 2; width: props.size; height: props.size; source: props.source; }
+        }
+        PointerArea {
+            clicked -> events.clicked();
+        }
+    }
+}

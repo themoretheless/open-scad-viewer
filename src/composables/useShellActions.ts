@@ -25,7 +25,7 @@ export interface UseShellActionsOptions {
   cancelConversion: () => void
 }
 
-/** Named actions and bindings of the declarative shell regions (`src/ui/*.ui`), plus dock tab focus. */
+/** Named actions and bindings of the declarative shell regions (`forma-studio/project/*.ui`), plus dock tab focus. */
 export function useShellActions(options: UseShellActionsOptions) {
   const { dockTab, dockOpen, viewport: v } = options
   const dockToggleRef = ref<HTMLButtonElement | null>(null)

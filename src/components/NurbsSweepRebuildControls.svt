@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import sweepResults from '../../forma-studio/project/sweep-results.json'
+import FormaRegion from './FormaRegion.svt'
+import sweepOrientationUi from '../../forma-studio/project/SweepOrientation.ui?raw'
 import CadQuantityInput from './CadQuantityInput.svt'
 import type { DirectBody } from '../app/directModeling'
 import type { SolidNurbsCurve, SolidNurbsSurface } from '../kernel/solidNurbs'
@@ -22,21 +25,31 @@ const label = (ru: string, en: string) => (props.locale === 'ru' ? ru : en)
 </script>
 <template>
   <template v-if="op==='nurbs-sweep'">
-    <div class="segmented" role="radiogroup" data-sweep-result :aria-label="label('Результат протяжки','Sweep result')"><button v-for="(name,value) in {surface:label('Поверхность','Surface'),new:label('Новое тело','New body'),union:label('Добавить','Add'),difference:label('Вычесть','Cut'),intersection:label('Пересечь','Intersect')}" :key="value" type="button" role="radio" :aria-checked="advanced.sweepResult===value" :data-mode="value" @click="emit('sweep-result',value)">{{ name }}</button></div>
+    <FormaRegion :source="sweepOrientationUi" :state="{
+      framed:advanced.sweepMode==='framed', resultLabel:label('Результат протяжки','Sweep result'),
+      results:sweepResults.map(mode=>({id:mode.id,label:label(mode.ru,mode.en),active:advanced.sweepResult===mode.id})),
+    }" @action="(action,args)=>{if(action==='setSweepResult')emit('sweep-result',args[0])}">
+      <template #path>
     <small v-if="advanced.sweepResult!=='surface'">{{ label('Замкнутый профиль протягивается по ломаной, дуге, кругу или сплайну с торцами (по замкнутому пути получается кольцо). Профиль должен лежать в плоскости, перпендикулярной пути в его начале, и не может быть шире радиуса кривизны пути.','The closed profile is swept along a polyline, arc, circle or spline path and capped (a closed path gives a ring). The profile must lie in the plane normal to the path at its start and cannot be wider than the path curvature radius.') }}</small>
     <label v-if="advanced.sweepResult!=='surface'" data-sweep-path-tolerance>{{ label('Точность гладкого пути, мм','Smooth path tolerance, mm') }}<CadQuantityInput :aria-label="label('Точность гладкого пути, мм','Smooth path tolerance, mm')" data-field="sweepPathTolerance" v-model="advanced.sweepPathTolerance" kind="length" :locale="locale" :min="0.000001" @validity="emit('validity','sweepPathTolerance',$event)" /></label>
     <label v-if="advanced.sweepResult!=='surface'&amp;&amp;advanced.sweepResult!=='new'">{{ label('Тело','Body') }}<select v-model="advanced.sweepTarget" data-sweep-target><option v-for="b in bodies" :key="b.id" :value="b.id">{{ b.name }}</option></select></label>
     <fieldset v-if="advanced.sweepResult!=='surface'&amp;&amp;advanced.sweepResult!=='new'&amp;&amp;bodies.length>1" class="profile-choices" data-sweep-extra-targets><legend>{{ label('Также применить к телам','Also apply to bodies') }}</legend><label v-for="b in bodies.filter(b=>b.id!==advanced.sweepTarget)" :key="b.id"><input v-model="advanced.sweepExtraTargets" type="checkbox" :value="b.id">{{ b.name }}</label><small>{{ label('Каждое тело комбинируется с инструментом отдельно.','Each body is combined with the tool separately.') }}</small></fieldset>
+      </template>
+      <template #orientation>
     <label>{{ label('Ориентация профиля','Profile orientation') }}<select v-model="advanced.sweepMode" aria-label="Sweep orientation" @change="emit('validity','sweepDeviation',true)"><option value="translation">{{ label('Постоянная','Fixed') }}</option><option value="framed">{{ label('По касательной пути','Follow path tangent') }}</option></select></label>
-    <template v-if="advanced.sweepMode==='framed'">
+      </template>
+      <template #parameters>
       <label>{{ label('Число сечений','Sections') }}<input v-model.number="advanced.sweepSections" type="number" min="2" max="32" step="1" aria-label="Sweep sections"></label>
       <label>{{ label('Предел отклонения, мм','Deviation budget, mm') }}<CadQuantityInput :aria-label="label('Предел отклонения, мм','Deviation budget, mm')" data-field="sweepDeviation" :aria-invalid="errorField==='sweepDeviation'?'true':undefined" :aria-describedby="errorField==='sweepDeviation'?'advanced-command-error':undefined" v-model="advanced.sweepDeviation" kind="length" :locale="locale" :min="0" @validity="emit('validity','sweepDeviation',$event)" /></label>
       <label>{{ label('Начальное направление X','Initial direction X') }}<input v-model.number="advanced.sweepNormalX" type="number" aria-label="Sweep normal X"></label>
       <label>{{ label('Начальное направление Y','Initial direction Y') }}<input v-model.number="advanced.sweepNormalY" type="number" aria-label="Sweep normal Y"></label>
       <label>{{ label('Начальное направление Z','Initial direction Z') }}<input v-model.number="advanced.sweepNormalZ" type="number" aria-label="Sweep normal Z"></label>
+      </template>
+      <template #diagnostic>
       <small v-if="sweepReport" data-diagnostic="sweep-refinement">{{ label('Измеренное отклонение: ','Sampled deviation: ') }}{{ sweepReport.sampledControlDeviation.toPrecision(4) }} {{ label('мм; проверено сечений: ','mm; checked stations: ') }}{{ sweepReport.stations }}<template v-if="sweepReport.closedPath"> · {{ label('Замкнутый шов C0','Closed C0 seam') }}</template></small>
       <small>{{ label('Направление не должно быть параллельно начальной касательной. Проверка сравнивает сечения с вчетверо более частым построением; непрерывный допуск не подтверждается. Замкнутый шов C0; разрывы касательной отклоняются.','The direction must not be parallel to the initial tangent. The check compares sections against fourfold refinement; it does not certify continuous tolerance. Closed seams are C0; tangent discontinuities are refused.') }}</small>
-    </template>
+      </template>
+    </FormaRegion>
   </template>
   <template v-else>
     <label v-if="op==='nurbs-surface-rebuild'||op==='nurbs-surface-reduce'">{{ label('Направление','Direction') }}<select v-model="advanced.surfaceAxis" :aria-label="label('Направление','Direction')"><option value="u">U</option><option value="v">V</option></select></label>

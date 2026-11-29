@@ -1,3 +1,4 @@
+import { pickSubtractOperand } from '../../forma/paletteKernel.mjs'
 import { DirectInputError } from '../../i18n/kernelErrors'
 import { ref, shallowRef, watch, onUnmounted, type Ref } from 'svet'
 import type { DirectDocument } from '../../app/directModeling'
@@ -183,10 +184,9 @@ export function useBooleanOperations<T>(state: BooleanOptions<T>) {
   function subtractPick(id: string, add: boolean) {
     const s = subtract.value
     if (!s) return
-    const field = s.active,
-      other = field === 'a' ? 'b' : 'a'
-    s[field] = add ? (s[field].includes(id) ? s[field].filter(x => x !== id) : [...s[field], id]) : [id]
-    s[other] = s[other].filter(x => !s[field].includes(x))
+    const groups = pickSubtractOperand(s.a, s.b, s.active, id, add)
+    s.a = groups.a
+    s.b = groups.b
     const all = [...s.a, ...s.b]
     selection.value = all[0] ?? ''
     extraSelection.value = all.slice(1)

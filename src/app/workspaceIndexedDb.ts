@@ -102,6 +102,8 @@ export class IndexedDbWorkspaceRepository implements WorkspaceSnapshotRepository
     const database = await this.database()
     const transaction = database.transaction(WORKSPACE_OBJECT_STORE, 'readwrite')
     const completion = transactionComplete(transaction)
+    // A failed get aborts the transaction before `completion` is awaited.
+    void completion.catch(() => {})
     const store = transaction.objectStore(WORKSPACE_OBJECT_STORE)
     const currentRow = await requestResult<WorkspaceRow | undefined>(store.get(ACTIVE_WORKSPACE_SLOT))
     const current = currentRow ? parseWorkspaceDocumentValue(currentRow.snapshot) : null
@@ -174,6 +176,11 @@ export class IndexedDbWorkspaceRepository implements WorkspaceSnapshotRepository
         }
         settled = true
         clearTimeout(timeout)
+        // The browser may close the connection on its own (site data cleared,
+        // eviction); drop the cached handle so the next call reopens it.
+        database.onclose = () => {
+          if (this.databasePromise === pending) this.databasePromise = null
+        }
         database.onversionchange = () => {
           database.close()
           if (this.databasePromise === pending) this.databasePromise = null

@@ -1,0 +1,17 @@
+component SlotDimensions {
+    Column { tag: "fragment"; unstyled: true; width: state.width;
+        Column { tag: "label"; unstyled: true;
+            CommandText { text: state.lengthLabel; width: state.width; }
+            Frame { key: "length"; unstyled: true;
+                TextInput { key: "slot-length"; value: state.lengthText; width: state.width; height: 32; }
+            }
+        }
+        Column { tag: "label"; unstyled: true;
+            CommandText { text: state.widthLabel; width: state.width; }
+            Frame { key: "width"; unstyled: true;
+                TextInput { key: "slot-width"; value: state.widthText; width: state.width; height: 32; }
+            }
+        }
+        if state.showError { CommandText { text: state.error; tag: "small"; role: "alert"; width: state.width; } }
+    }
+}

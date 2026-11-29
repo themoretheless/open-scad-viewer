@@ -1,0 +1,14 @@
+{
+  "viewport": {
+    "key": "exportQualityViewport",
+    "boost": 1
+  },
+  "high": {
+    "key": "exportQualityHigh",
+    "boost": 1.5
+  },
+  "ultra": {
+    "key": "exportQualityUltra",
+    "boost": 2
+  }
+}

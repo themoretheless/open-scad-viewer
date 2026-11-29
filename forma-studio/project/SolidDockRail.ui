@@ -1,0 +1,11 @@
+component SolidDockRail {
+    Column { class: "dock-rail"; width: state.width; height: state.height;
+        Column { class: "dock-rail-tabs"; role: "tablist"; ariaOrientation: "vertical"; width: state.width;
+            for tab in state.tabs key tab.id {
+                ToolButton { role: "tab"; key: tab.id; ariaSelected: tab.active; active: tab.active; title: tab.label; ariaLabel: tab.label; source: tab.source; path: tab.path; size: 16; strokeWidth: 2; width: state.width; height: 36; clicked -> actions.selectDockTab(tab.id); }
+            }
+        }
+        Frame { class: "dock-rail-spacer"; height: state.spacer; }
+        ToolButton { key: "toggle-solid-dock"; title: state.toggleLabel; ariaLabel: state.toggleLabel; source: state.toggleSource; path: state.togglePath; size: 16; strokeWidth: 2; width: state.width; height: 36; clicked -> actions.toggleDock(); }
+    }
+}

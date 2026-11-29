@@ -1,0 +1,7 @@
+{
+  "id": "exact-convex-straight-edge-chamfer/1",
+  "maturity": "Qualified",
+  "permitsTopologyChange": true,
+  "notes": "Exact equal-distance support-plane chamfer for connected open/closed straight convex edge selections on audited convex planar polyhedra",
+  "qualificationPlan": "docs/qualification/plans/exact-convex-straight-edge-chamfer-1.json"
+}

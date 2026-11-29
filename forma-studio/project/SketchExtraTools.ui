@@ -1,0 +1,9 @@
+component SketchExtraTools {
+    Row { tag: "fragment"; width: 170; height: 34;
+        ToolButton { key: "sketch-box"; class: "tool-icon"; title: state.boxLabel; ariaLabel: state.boxLabel; ariaPressed: state.boxSelect; active: state.boxSelect; source: "icons/box.svg"; path: state.boxPath; size: 15; width: 28; height: 34; clicked -> actions.toggleBoxSelect(); }
+        SolidButton { key: "sketch-xy"; background: #00000000; hoverBackground: #3b3833; disabledBackground: #00000000; borderColor: #00000000; hoverBorderColor: #564f46; text: "XY"; title: state.xyTitle; width: 28; height: 34; clicked -> actions.resetWorkplane(); }
+        ToolButton { key: "sketch-fit"; class: "tool-icon"; title: state.fitTitle; ariaLabel: state.fitLabel; source: "icons/fit.svg"; path: state.fitPath; size: 15; width: 28; height: 34; clicked -> actions.fitView(); }
+        SolidButton { key: "sketch-dims"; background: #00000000; hoverBackground: #3b3833; disabledBackground: #00000000; borderColor: #00000000; hoverBorderColor: #564f46; color: state.hasSelectedSketch ? #e8e6e3 : #6d6962; text: state.dimsLabel; disabled: !state.hasSelectedSketch; width: 58; height: 34; clicked -> actions.openSketchDimensions(); }
+        ToolButton { key: "sketch-close"; class: "tool-icon"; title: state.closeLabel; ariaLabel: state.closeLabel; source: "icons/close.svg"; path: "M6 6l12 12M18 6 6 18"; size: 14; strokeWidth: 2; width: 28; height: 34; clicked -> actions.toggleSketchPane(); }
+    }
+}

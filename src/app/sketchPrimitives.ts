@@ -1,3 +1,5 @@
+import { resizeSlot, slotDimensions } from '../forma/paletteKernel.mjs'
+export { resizeSlot, slotDimensions }
 import { DirectInputError } from '../i18n/kernelErrors'
 import type { DirectSketch, Point2 } from './directModeling'
 import type { AnalyticCurve } from './directSketchGeometry'
@@ -80,34 +82,6 @@ export function validateSlotDefinition(slot: unknown): asserts slot is SlotDefin
     !slotDimensions(s)
   )
     throw Error('Invalid sketch slot.')
-}
-
-/** Overall length (tip to tip) and full width of a center-line slot. */
-export function slotDimensions(slot: SlotDefinition): { length: number; width: number; centerDistance: number } | null {
-  const { a, b, width } = slot
-  if (!finite(a[0], a[1], b[0], b[1], width) || width < 0.02) return null
-  const centerDistance = Math.hypot(b[0] - a[0], b[1] - a[1])
-  if (centerDistance < 1e-6) return null
-  return { length: centerDistance + width, width, centerDistance }
-}
-
-/**
- * Applies a slot length and/or width dimension (an unchanged length is held), keeping the first center and the center-line
- * direction. Returns null when the length does not exceed the width by at least 0.000001 mm.
- */
-export function resizeSlot(slot: SlotDefinition, change: { length?: number; width?: number }): SlotDefinition | null {
-  const current = slotDimensions(slot)
-  if (!current) return null
-  const width = change.width ?? current.width
-  const length = change.length ?? current.length
-  if (!finite(width, length) || width < 0.02) return null
-  const distance = length - width
-  if (distance < 1e-6) return null
-  const ux = (slot.b[0] - slot.a[0]) / current.centerDistance,
-    uy = (slot.b[1] - slot.a[1]) / current.centerDistance
-  const b: Point2 = [slot.a[0] + ux * distance, slot.a[1] + uy * distance]
-  if (!finite(b[0], b[1])) return null
-  return { a: [slot.a[0], slot.a[1]], b, width }
 }
 
 /** Exact boundary of a slot: two tangent lines and two semicircular caps, counterclockwise. */

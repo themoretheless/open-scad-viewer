@@ -1,0 +1,9 @@
+component CommandActions {
+    Row { unstyled: true;
+        class: "command-actions"; role: "group"; ariaLabel: state.groupLabel;
+        keydown -> actions.handleKeys();
+        SolidButton { class: "primary"; text: state.applyLabel; disabled: !state.ready; title: state.reason; ariaDescribedby: state.description; clicked -> actions.applyCommand(); }
+        SolidButton { class: "command-cancel"; text: state.cancelLabel; clicked -> actions.cancelCommand(); }
+        if state.showReason { SolidHint { class: "command-blocked"; role: "status"; id: state.description; text: state.reason; } }
+    }
+}

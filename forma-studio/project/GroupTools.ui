@@ -1,0 +1,23 @@
+component GroupTools {
+    Row { tag: "fragment"; width: state.width; height: state.height;
+        Frame { key: "picker"; unstyled: true;
+            Row { width: state.pickerTotalWidth; height: state.height;
+                if state.showLabel {
+                    CommandText { text: state.createIn; fontSize: 11.5; color: #8c877f; width: 76; height: state.height; }
+                }
+                Stack { width: state.pickerWidth; height: state.height;
+                    SolidButton { key: "group-picker"; text: state.current; title: state.createIn; width: state.pickerWidth; height: state.height; clicked -> actions.chooseGroup(); }
+                    if state.showLabel {
+                        Frame { width: state.pickerWidth; height: state.height; columns: ["*", 20];
+                            SketchIcon { column: 2; source: "icons/chevron.svg"; size: 11; boxWidth: 20; boxHeight: state.height; }
+                        }
+                    }
+                }
+            }
+        }
+        if state.spaced { SurfaceBox { width: 6; height: state.height; fill: #00000000; borderWidth: 0; } }
+        SolidButton { key: "group-move"; text: state.moveLabel; disabled: state.moveDisabled; width: state.moveWidth; height: state.height; clicked -> actions.moveSelectionToGroup(); }
+        if state.spaced { SurfaceBox { width: 6; height: state.height; fill: #00000000; borderWidth: 0; } }
+        SolidButton { key: "group-add"; text: state.addLabel; disabled: state.busy; width: state.addWidth; height: state.height; clicked -> actions.addEmptyGroup(); }
+    }
+}

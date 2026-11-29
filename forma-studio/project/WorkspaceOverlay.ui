@@ -1,0 +1,18 @@
+component WorkspaceOverlay {
+    Stack {
+        background: #262523;
+        width: state.windowWidth; height: state.windowHeight;
+        Frame { key: "workspace"; width: state.windowWidth; height: state.windowHeight; }
+        if state.backdrop {
+            PanelFill { key: "palette-dismiss"; width: state.windowWidth; height: state.windowHeight; fill: state.backdropFill; borderWidth: 0; clicked -> actions.dismiss(); }
+        }
+        Frame {
+            columns: state.panelColumns; rows: state.panelRows;
+            width: state.windowWidth; height: state.windowHeight;
+            Stack { column: 2; row: 2; width: state.panelWidth; height: state.panelHeight;
+                PanelFill { key: "palette-background"; width: state.panelWidth; height: state.panelHeight; radius: 10; }
+                Frame { key: "popup"; width: state.panelWidth; height: state.panelHeight; clip: true; }
+            }
+        }
+    }
+}

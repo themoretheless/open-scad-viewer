@@ -33,6 +33,7 @@ export default defineConfig({
           // Share decoder code on disk; each worker still owns its runtime state.
           if (/src[\\/]services[\\/](wasmPacking|wasmBase91|wasmBrotliPacking)\.ts$/.test(id))
             return 'worker-wasm-packing'
+          if (id.includes('/src/forma/paletteKernelBytes.mjs')) return 'forma-palette-bytes'
           if (id.includes('/src/generated/geometry-kernels/bytes')) return 'geometry-kernel-bytes'
           if (id.includes('/src/generated/language-kernel/bytes')) return 'language-kernel-bytes'
           if (id.includes('/src/generated/harfbuzz/bytes')) return 'harfbuzz-bytes'
@@ -61,6 +62,19 @@ export default defineConfig({
         chunkFileNames: runtimeChunkFileName,
         codeSplitting: {
           groups: [
+            // Shared project data must initialize before both the shell and lazy CAD panels.
+            {
+              name: 'solid-project',
+              test: /forma-studio[\\/]project[\\/]/,
+              includeDependenciesRecursively: false,
+              priority: 50,
+            },
+            {
+              name: 'forma-palette-bytes',
+              test: /src[\\/]forma[\\/]paletteKernelBytes\.mjs$/,
+              includeDependenciesRecursively: false,
+              priority: 45,
+            },
             // Shared shell translations and helpers have their own cacheable module.
             // Keep their dependencies in their existing groups.
             { name: 'app-shell', test: /src[\\/]appHelpers\.ts$/, includeDependenciesRecursively: false },

@@ -1,0 +1,24 @@
+component CommandList {
+    Scroll {
+        id: state.listId; unstyled: true; class: "command-list"; role: "listbox"; ariaLabel: "Commands / Команды";
+        width: state.listWidth; height: state.viewportHeight;
+        Column { unstyled: true; height: state.listHeight;
+        for item in state.items key item.id {
+            Row {
+                key: item.id; capture: true; id: item.domId; class: item.className; role: "option"; tabindex: -1;
+                height: state.rowHeight;
+                ariaSelected: item.active; ariaDisabled: item.disabled; ariaPosinset: item.position;
+                ariaSetsize: state.size; ariaDescribedby: item.description; paletteIndex: item.index;
+                hovered -> actions.activatePointer(item.index); clicked -> actions.executeCommand(item.id);
+                Column { unstyled: true; class: "command-copy";
+                    CommandText { class: "command-label"; text: item.label; }
+                    if item.hasDetail { CommandText { class: "command-detail"; text: item.detail; } }
+                    if item.disabled { CommandText { class: "command-disabled-reason"; id: item.description; text: item.reason; } }
+                }
+                if item.hasShortcut { CommandText { tag: "kbd"; class: "shortcut"; text: item.shortcut; } }
+            }
+        }
+        if state.empty { CommandText { tag: "p"; class: "empty-state"; role: "status"; text: "No matching commands / Команды не найдены"; } }
+        }
+    }
+}

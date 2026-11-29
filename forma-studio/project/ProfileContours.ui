@@ -1,0 +1,14 @@
+component ProfileContours {
+    Column { tag: "fieldset"; class: "profile-choices"; width: state.cardWidth;
+        CommandText { tag: "legend"; text: state.title; width: state.cardWidth; }
+        Scroll { tag: "fragment"; height: state.listHeight;
+        for option in state.options key option.id {
+            Row { key: option.key; tag: "checkbox"; value: option.id; checked: option.checked; capture: true; height: state.rowHeight;
+                clicked -> actions.setExtrudeProfile(option.id);
+                CommandText { text: option.name; width: state.cardWidth; }
+            }
+        }
+        }
+        SolidHint { text: state.hint; width: state.cardWidth; }
+    }
+}

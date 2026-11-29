@@ -1,0 +1,10 @@
+component PlanarDistance {
+    Column { tag: "fragment"; width: state.width;
+        Frame { key: "quantity"; unstyled: true;
+            Column {
+                CommandText { text: state.label; width: state.width; }
+                TextInput { key: "face-distance"; value: state.value; width: state.width; height: 32; }
+            }
+        }
+    }
+}

@@ -542,7 +542,11 @@ async function mount(
     all().find(
       n =>
         n.tag === 'button' &&
-        (text(n) === name || n.props['aria-label'] === name || n.props['aria-label'] === name.replace(/^\+ /, '')),
+        (text(n) === name ||
+          n.props['aria-label'] === name ||
+          n.props['aria-label'] === name.replace(/^\+ /, '') ||
+          (name === '↶' && n.props['data-solid-control'] === 'history.undo') ||
+          (name === '↷' && n.props['data-solid-control'] === 'history.redo')),
     )
   const button = (name: string) => {
     const n = findButton(name)

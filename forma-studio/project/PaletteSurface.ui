@@ -1,0 +1,16 @@
+component PaletteSurface {
+    Column {
+        unstyled: true; width: state.panelWidth; height: state.panelHeight;
+        Row { unstyled: true; class: "search-row"; height: state.headerHeight;
+            Frame { key: "searchIcon"; width: state.iconWidth; }
+            Frame { key: "searchField"; width: state.inputWidth;
+                TextInput { key: "palette-query"; value: state.query; placeholder: "Search commands / Поиск команд"; width: state.inputWidth; height: state.headerHeight; }
+            }
+            CommandText { tag: "kbd"; class: "escape-key"; text: "Esc"; width: state.escapeWidth; }
+        }
+        Frame { key: "results"; height: state.resultsHeight; }
+        Frame { key: "footer"; height: state.footerHeight;
+            CommandText { text: "↑ ↓  navigate     ↵  run     Esc  close"; width: state.panelWidth; }
+        }
+    }
+}

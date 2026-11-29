@@ -1,0 +1,6 @@
+component EdgePickMode {
+    Row { tag: "fragment"; width: 34; height: 34;
+        ToolButton { key: "pick-edge"; controlId: "picking.edge"; class: "tool-icon"; title: state.edgeLabel; ariaLabel: state.edgeLabel; ariaPressed: state.pickMode === "edge"; active: state.pickMode === "edge"; tabindex: state.pickMode === "edge" ? 0 : -1; roving: "edge"; source: "icons/pick-edge.svg"; webSource: state.edgeIcon; size: 16; width: 34; height: 34;
+            clicked -> actions.setPickMode("edge"); keydown -> actions.pickModeKey(); }
+    }
+}

@@ -1,0 +1,8 @@
+component HistoryTools {
+    Row { class: "history-tools"; unstyled: true; width: state.width; height: state.height;
+        ToolButton { key: "history-undo"; controlId: "history.undo"; class: "tool-icon"; title: state.undoTitle; ariaLabel: state.undoTitle; disabled: !state.canUndo;
+            source: "icons/undo.svg"; path: "M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"; size: 15; width: state.buttonWidth; height: state.height; clicked -> actions.undo(); }
+        ToolButton { key: "history-redo"; controlId: "history.redo"; class: "tool-icon"; title: state.redoTitle; ariaLabel: state.redoTitle; disabled: !state.canRedo;
+            source: "icons/redo.svg"; path: "m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"; size: 15; width: state.buttonWidth; height: state.height; clicked -> actions.redo(); }
+    }
+}

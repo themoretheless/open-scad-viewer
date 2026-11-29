@@ -1,0 +1,19 @@
+component CommandText {
+    text: "";
+    class: ""; title: "";
+    id: "";
+    role: "";
+    tag: "span";
+    color: #e8e6e3;
+    fontSize: 12.5;
+    width: 300;
+    height: 20;
+    Rectangle {
+        background: #00000000;
+        Frame { rows: ["*", 16, "*"];
+            Rectangle { row: 2; background: #00000000;
+                Text { text: props.text; fontSize: props.fontSize; color: props.color; }
+            }
+        }
+    }
+}

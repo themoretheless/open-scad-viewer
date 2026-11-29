@@ -1,0 +1,29 @@
+component FilletSettings {
+    Column { tag: "fragment"; width: state.width;
+        Frame { key: "mode"; width: state.width; height: 136;
+            Column {
+            Row {
+                SolidButton { key: "fillet-constant"; text: "Постоянный"; title: state.modeTitle0; width: 100; active: state.mode === "constant"; clicked -> actions.setFilletMode("constant"); }
+                SolidButton { key: "fillet-variable"; text: "Радиус A → B"; title: state.modeTitle1; width: 104; active: state.mode === "variable"; clicked -> actions.setFilletMode("variable"); }
+                SolidButton { key: "fillet-corner"; text: "Угол"; title: state.modeTitle2; width: 60; active: state.mode === "corner"; clicked -> actions.setFilletMode("corner"); }
+            }
+            Row {
+                SolidButton { key: "fillet-open-rim"; text: "Переход G2"; title: state.modeTitle3; width: 108; active: state.mode === "open-rim-g2-body"; clicked -> actions.setFilletMode("open-rim-g2-body"); }
+                SolidButton { key: "fillet-rounded-rim"; text: "Перестроить обод G2"; title: state.modeTitle4; width: 168; active: state.mode === "rounded-rim-g2-body"; clicked -> actions.setFilletMode("rounded-rim-g2-body"); }
+            }
+            Row {
+                SolidButton { key: "preview-open-rim"; text: "Просмотр ребра G2"; title: state.modeTitle6; width: 144; active: state.mode === "open-rim-g2-preview"; clicked -> actions.setFilletMode("open-rim-g2-preview"); }
+                SolidButton { key: "preview-rounded-rim"; text: "Просмотр обода G2"; title: state.modeTitle5; width: 144; active: state.mode === "rounded-rim-g2-preview"; clicked -> actions.setFilletMode("rounded-rim-g2-preview"); }
+            }
+            SolidButton { key: "preview-annular"; text: "Частичная дуга · просмотр"; title: state.modeTitle7; width: 210; active: state.mode === "partial-preview"; clicked -> actions.setFilletMode("partial-preview"); }
+            }
+        }
+        Frame { key: "description"; height: 0; }
+        if state.secondRadius { Frame { key: "endRadius"; width: state.width; height: 56;
+            Column {
+                CommandText { text: state.endLabel; width: state.width; }
+                TextInput { key: "fillet-end-radius"; value: state.endRadius; width: state.width; height: 32; }
+            }
+        } }
+    }
+}

@@ -77,3 +77,6 @@ src/generated/vr-core
 # Local process telemetry and unfinished atomic qualification manifests.
 /docs/qualification/**/telemetry.jsonl
 /docs/qualification/**/*.writing
+/forma-studio/target/
+
+src/generated/forma-solid/

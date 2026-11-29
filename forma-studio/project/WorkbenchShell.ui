@@ -1,0 +1,108 @@
+component WorkbenchShell {
+    Stack { background: #262523; width: state.width; height: state.height;
+        SurfaceBox { width: state.width; height: state.height; fill: #1e1d1b; borderWidth: 0; }
+        Frame { width: state.width; height: state.height; rows: state.rows;
+            Stack { row: 1; width: state.width; height: state.headerHeight;
+                SurfaceBox { width: state.width; height: state.headerHeight; fill: #262523; borderWidth: 0; }
+                Frame { width: state.width; height: state.headerHeight; rows: state.headerRows;
+                    Frame { row: 2; columns: state.columns;
+                        Stack { column: 2; width: state.fileWidth; height: state.controlHeight;
+                            SolidButton { key: "shell-file"; text: state.fileName; width: state.fileWidth; height: state.controlHeight; clicked -> actions.openFileMenu(); }
+                            if state.showChevron {
+                                Frame { width: state.fileWidth; height: state.controlHeight; columns: ["*", 22];
+                                    SketchIcon { column: 2; source: "icons/chevron.svg"; size: 11; boxWidth: 22; boxHeight: state.controlHeight; }
+                                }
+                            }
+                        }
+                        Frame { column: 4; key: "history"; }
+                        if state.showModeSwitch {
+                            Frame { column: 6; columns: ["*", 118, "*"];
+                                Stack { column: 2; width: 118; height: state.controlHeight;
+                                    SurfaceBox { width: 118; height: state.controlHeight; fill: #1b1a18; radius: 7; }
+                                    Frame { width: 118; height: state.controlHeight; columns: [2, 56, 2, 56, 2]; rows: [2, "*", 2];
+                                        SolidButton { row: 2; column: 2; key: "mode-solid";
+                                            background: state.workspaceMode === "solid" ? #32302d : #00000000;
+                                            borderColor: state.workspaceMode === "solid" ? #4a4640 : #00000000;
+                                            color: state.workspaceMode === "solid" ? #ece9e4 : #9b968e;
+                                            radius: 5; text: "Solid"; width: 56; height: 26; clicked -> actions.openWorkspaceMode("solid"); }
+                                        SolidButton { row: 2; column: 4; key: "mode-mesh";
+                                            background: state.workspaceMode === "mesh" ? #32302d : #00000000;
+                                            borderColor: state.workspaceMode === "mesh" ? #4a4640 : #00000000;
+                                            color: state.workspaceMode === "mesh" ? #ece9e4 : #9b968e;
+                                            radius: 5; text: "Mesh"; width: 56; height: 26; clicked -> actions.openWorkspaceMode("mesh"); }
+                                    }
+                                }
+                            }
+                        }
+                        if state.showBadge {
+                            Frame { column: 8; rows: ["*", 24, "*"];
+                                Stack { row: 2; width: 110; height: 24;
+                                    SurfaceBox { width: 110; height: 24; fill: #1b1a18; radius: 12; }
+                                    Frame { width: 110; height: 24; columns: [9, "*", 9];
+                                        CommandText { column: 2; text: "Manifold · Forma"; fontSize: 11; color: #a6a199; width: 92; height: 24; }
+                                    }
+                                }
+                            }
+                        }
+                        Frame { column: 10; key: "shell-actions"; }
+                    }
+                    SurfaceBox { row: 4; width: state.width; height: 1; fill: #383530; borderWidth: 0; }
+                }
+            }
+            if state.showWorkspaceBar {
+                Stack { row: 2; width: state.width; height: 36;
+                    SurfaceBox { width: state.width; height: 36; fill: #262523; borderWidth: 0; }
+                    Frame { width: state.width; height: 36; rows: [5, 26, 4, 1];
+                        Frame { row: 2; columns: [10, "*", 10];
+                            Frame { column: 2; key: "workspace-bar"; }
+                        }
+                        SurfaceBox { row: 4; width: state.width; height: 1; fill: #383530; borderWidth: 0; }
+                    }
+                }
+            }
+            if state.showCreateBar {
+                Stack { row: state.createRow; width: state.width; height: 38;
+                    SurfaceBox { width: state.width; height: 38; fill: #232220; borderWidth: 0; }
+                    Frame { width: state.width; height: 38; rows: [4, 30, 3, 1];
+                        Frame { row: 2; columns: [10, "*", 10];
+                            Frame { column: 2; key: "create-bar"; }
+                        }
+                        SurfaceBox { row: 4; width: state.width; height: 1; fill: #383530; borderWidth: 0; }
+                    }
+                }
+            }
+            if state.showEdges { Frame { row: state.edgeRow; key: "edge-selection"; } }
+            Frame { row: state.workspaceRow; columns: ["*"]; rows: ["*"]; clip: true;
+                Frame { row: 1; column: 1; key: "workspace"; clip: true; }
+                if state.showStatusbar {
+                    Frame { row: 1; column: 1; rows: ["*", 24];
+                        Stack { row: 2; width: state.width; height: 24;
+                            SurfaceBox { width: state.width; height: 24; fill: #262523; borderWidth: 0; }
+                            Frame { width: state.width; height: 24; rows: [1, "*"];
+                                SurfaceBox { row: 1; width: state.width; height: 1; fill: #383530; borderWidth: 0; }
+                                Frame { row: 2; columns: [10, 14, 126, 8, 102, 12, "*", 12, state.statusHintWidth, 10];
+                                    Frame { column: 2; rows: ["*", 6, "*"]; columns: [2, 6, "*"];
+                                        SurfaceBox { row: 2; column: 2; width: 6; height: 6; fill: #e29a5a; radius: 3; borderWidth: 0; }
+                                    }
+                                    CommandText { column: 3; text: "Metal · интерактивный"; fontSize: 11; color: #a6a199; width: 126; height: 23; }
+                                    Frame { column: 5; rows: ["*", 17, "*"];
+                                        Stack { row: 2; width: 102; height: 17;
+                                            SurfaceBox { width: 102; height: 17; fill: #1b1a18; radius: 4; }
+                                            Frame { width: 102; height: 17; columns: [6, "*", 6];
+                                                CommandText { column: 2; text: "Manifold · Forma"; fontSize: 10.5; color: #c8c4bd; width: 90; height: 17; }
+                                            }
+                                        }
+                                    }
+                                    CommandText { column: 7; text: state.statusSummary; fontSize: 11; color: #8c877f; width: 240; height: 23; }
+                                    if state.showStatusHint {
+                                        CommandText { column: 9; text: state.statusHint; fontSize: 11; color: #7c776f; width: state.statusHintWidth; height: 23; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

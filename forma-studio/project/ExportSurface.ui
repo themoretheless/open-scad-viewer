@@ -1,0 +1,19 @@
+component ExportSurface {
+    Column { unstyled: true; class: "export-surface"; width: state.panelWidth;
+        Frame { key: "header"; unstyled: true; height: state.headerHeight;
+            CommandText { text: state.title; width: state.panelWidth; }
+        }
+        Frame { key: "formats"; unstyled: true; height: state.formatsHeight; }
+        Frame { key: "settings"; unstyled: true; height: state.settingsHeight; }
+        if state.hasGroups { Frame { key: "groups"; unstyled: true; height: state.groupsHeight; } }
+        Frame { key: "note"; unstyled: true;
+            CommandText { text: state.note; width: state.panelWidth; }
+        }
+        Frame { key: "footer"; unstyled: true; height: state.footerHeight;
+            Row {
+                SolidButton { text: "Отмена"; clicked -> actions.dismiss(); }
+                SolidButton { text: state.saveLabel; disabled: state.saveDisabled; clicked -> actions.saveMesh(); }
+            }
+        }
+    }
+}

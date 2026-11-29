@@ -1,0 +1,13 @@
+component SourcePanel {
+    Column { tag: "fragment"; width: state.width; height: state.height;
+        Frame { key: "toolbar"; width: state.width; height: 36; }
+        Frame { key: "editor"; width: state.width; height: state.textHeight;
+            TextInput { key: "source-code"; label: state.sourceLabel; width: state.width; height: state.textHeight;
+                multiline: true; wrap: false; fontSize: 14; value: state.source;
+            }
+        }
+        Frame { key: "feedback"; width: state.width; height: 36;
+            CommandText { text: state.statusSummary; role: "status"; width: state.width; }
+        }
+    }
+}

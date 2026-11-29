@@ -1,0 +1,431 @@
+#![cfg_attr(all(target_arch = "wasm32", not(feature = "web-window")), allow(dead_code))]
+mod body_edges;
+#[cfg(not(feature = "web-window"))]
+mod face_edit;
+mod surface_match;
+mod sweep_body;
+
+#[cfg(feature = "web-window")]
+mod body_pick;
+#[cfg(not(target_arch = "wasm32"))]
+mod bridge;
+#[cfg(feature = "web-window")]
+mod command_panel;
+#[cfg(feature = "web-window")]
+mod curve_match;
+#[cfg(feature = "web-window")]
+mod dock;
+#[cfg(feature = "web-window")]
+mod edge_selection;
+#[cfg(feature = "web-window")]
+mod subtract_selection;
+#[cfg(feature = "web-window")]
+mod export;
+#[cfg(feature = "web-window")]
+mod export_dialog;
+#[cfg(feature = "web-window")]
+mod extrusion;
+#[cfg(feature = "web-window")]
+mod floor_grid;
+#[cfg(feature = "web-window")]
+mod split_plane;
+#[cfg(feature = "web-window")]
+mod view_fit;
+#[cfg(feature = "native")]
+use polygon_core::orbit_projection;
+#[cfg(feature = "web-window")]
+mod group_edit;
+#[cfg(feature = "web-window")]
+mod history;
+#[cfg(feature = "web-window")]
+mod history_timeline;
+#[cfg(feature = "web-window")]
+mod loft;
+#[cfg(feature = "web-window")]
+mod material;
+#[cfg(feature = "web-window")]
+mod model;
+#[cfg(feature = "web-window")]
+mod nurbs;
+#[cfg(feature = "web-window")]
+mod palette;
+#[cfg(feature = "web-window")]
+mod palette_search;
+#[cfg(feature = "web-window")]
+mod project;
+#[cfg(feature = "web-window")]
+mod revolution;
+#[cfg(feature = "web-window")]
+mod scene_bodies;
+#[cfg(feature = "web-window")]
+mod scene_groups;
+#[cfg(feature = "web-window")]
+mod section_order;
+#[cfg(feature = "web-window")]
+mod sketch_canvas;
+#[cfg(feature = "web-window")]
+mod sketch_document;
+#[cfg(feature = "web-window")]
+mod sketch_outline;
+#[cfg(feature = "web-window")]
+mod sketch_pick;
+#[cfg(feature = "web-window")]
+mod slot;
+#[cfg(feature = "web-window")]
+mod slot_draft;
+#[cfg(feature = "web-window")]
+mod sweep;
+#[cfg(feature = "web-window")]
+mod sweep_frames;
+#[cfg(feature = "web-window")]
+mod viewport;
+#[cfg(feature = "native")]
+mod window;
+#[cfg(feature = "web-window")]
+mod workbench;
+#[cfg(feature = "web-window")]
+use model::Model;
+#[cfg(not(target_arch = "wasm32"))]
+use model::ACTIONS;
+#[cfg(not(target_arch = "wasm32"))]
+use serde_json::{json, Value};
+#[cfg(not(target_arch = "wasm32"))]
+use std::{error::Error, fs};
+
+#[cfg(not(target_arch = "wasm32"))]
+struct Studio {
+    model: Model,
+}
+#[cfg(not(target_arch = "wasm32"))]
+impl Studio {
+    fn request(&mut self, request: &Value) -> Result<Value, String> {
+        let name = request["action"].as_str().ok_or("Expected action")?;
+        let args = request["args"].as_array().ok_or("Expected args")?;
+        self.invoke(name, args)
+    }
+
+    fn invoke(&mut self, name: &str, args: &[Value]) -> Result<Value, String> {
+        match name {
+            "pickOpenFile" => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("OpenSCAD", &["scad"])
+                    .pick_file()
+                {
+                    let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+                    self.model.dispatch("setSource", &[json!(text)])?;
+                    self.model.name = path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
+                    self.model.dispatch("renderFull", &[])?;
+                }
+            }
+            "pickSaveFile" => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name(&self.model.name)
+                    .save_file()
+                {
+                    fs::write(path, &self.model.source).map_err(|e| e.to_string())?;
+                }
+            }
+            "saveMesh" => {
+                let mut files = export::artifacts(&self.model)?;
+                if files.len() == 1 {
+                    let file = files.pop().unwrap();
+                    if let Some(path) = rfd::FileDialog::new()
+                        .set_file_name(&file.name)
+                        .add_filter(&file.extension, &[file.extension.as_str()])
+                        .save_file()
+                    {
+                        fs::write(path, file.data).map_err(|e| e.to_string())?;
+                        self.model.dialog.clear();
+                    }
+                } else if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                    export::save_group_files(&folder, files)?;
+                    self.model.dialog.clear();
+                }
+            }
+            "saveStl" => {
+                let data = self.model.dispatch("exportStl", &[])?;
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("model.stl")
+                    .save_file()
+                {
+                    fs::write(path, data["stl"].as_str().unwrap()).map_err(|e| e.to_string())?;
+                    self.model.dialog.clear();
+                }
+            }
+            _ => return self.model.dispatch(name, args),
+        }
+        self.model.dispatch("inspect", &[])
+    }
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run() -> Result<(), Box<dyn Error>> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    #[cfg(feature = "native")]
+    if args.is_empty() || args.as_slice() == ["native"] {
+        return window::run().map_err(Into::into);
+    }
+    if args.as_slice() == ["serve-actions"] {
+        let mut studio = Studio {
+            model: Model::new(),
+        };
+        return bridge::listen()?
+            .serve(|request| studio.request(&request))
+            .map_err(Into::into);
+    }
+    if let Some(name) = args.first() {
+        if name == "actions" {
+            println!("{}", json!(ACTIONS));
+            return Ok(());
+        }
+        let values = args
+            .get(1)
+            .map(|a| serde_json::from_str::<Vec<Value>>(a))
+            .transpose()?
+            .unwrap_or_default();
+        let reply = bridge::call(&json!({"action":name,"args":values}))?;
+        if let Some(err) = reply["error"].as_str() {
+            return Err(err.into());
+        }
+        println!("{}", reply["result"]);
+        return Ok(());
+    }
+
+    Err("Usage: openscad-forma-studio native | serve-actions | actions | ACTION '[ARGS]'".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+mod web {
+    #[cfg(not(feature = "web-window"))]
+    use crate::face_edit;
+    #[cfg(feature = "web-window")]
+    use crate::model::face_edit;
+    #[cfg(feature = "web-window")]
+    use super::Model;
+    use serde_json::Value;
+    use wasm_bindgen::prelude::*;
+
+    #[wasm_bindgen(js_name = partialAnnularPreview)]
+    pub fn partial_annular_preview(
+        input: &str,
+        edge: usize,
+        radius: f64,
+    ) -> Result<String, JsError> {
+        let result = face_edit::partial_annular_preview(
+            serde_json::from_str(input)?,
+            &[edge],
+            radius,
+        )
+        .map_err(|e| JsError::new(&e))?;
+        Ok(serde_json::to_string(&result)?)
+    }
+
+    #[wasm_bindgen(js_name = connectedEdgeChain)]
+    pub fn connected_edge_chain(edges: &str, seeds: &str) -> Result<String, JsError> {
+        let edges: Vec<[usize; 2]> = serde_json::from_str(edges)?;
+        let seeds: Vec<Value> = serde_json::from_str(seeds)?;
+        let seeds = seeds
+            .iter()
+            .filter_map(|v| v.as_u64().and_then(|n| usize::try_from(n).ok()))
+            .collect::<Vec<_>>();
+        Ok(serde_json::to_string(&crate::body_edges::connected_chain(
+            &edges, &seeds,
+        ))?)
+    }
+
+    #[wasm_bindgen(js_name = solidBodyEdges)]
+    pub fn solid_body_edges(input: &str) -> Result<String, JsError> {
+        let body: Value = serde_json::from_str(input)?;
+        let mesh = value_codec::from_str(&body["mesh"].to_string())
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        let edges = crate::body_edges::edges(
+            body["id"]
+                .as_str()
+                .ok_or_else(|| JsError::new("Missing body id"))?,
+            &mesh,
+            body.get("brep").filter(|v| !v.is_null()),
+        )
+        .map_err(|e| JsError::new(&e))?;
+        Ok(serde_json::to_string(&edges)?)
+    }
+
+    #[wasm_bindgen(js_name = planarBodyEdit)]
+    pub fn planar_body_edit(input: &str, options: &str) -> Result<String, JsValue> {
+        let mut document: Value = serde_json::from_str(input).map_err(JsError::from)?;
+        let options: Value = serde_json::from_str(options).map_err(JsError::from)?;
+        let id = options["id"]
+            .as_str()
+            .ok_or_else(|| JsError::new("Select an existing body."))?;
+        let bodies = document["bodies"]
+            .as_array_mut()
+            .ok_or_else(|| JsError::new("Missing bodies"))?;
+        let body = bodies
+            .iter_mut()
+            .find(|b| b["id"] == id)
+            .ok_or_else(|| JsError::new("Select an existing body."))?;
+        if matches!(
+            options["operation"].as_str(),
+            Some("chamfer" | "edge-fillet")
+        ) {
+            use face_edit::EdgeFeature;
+            if options["operation"] == "edge-fillet"
+                && options["filletMode"] == "open-rim-g2-preview"
+            {
+                let edges: Vec<usize> =
+                    serde_json::from_value(options["edges"].clone()).map_err(JsError::from)?;
+                let strip = face_edit::open_rim_strip(
+                    body,
+                    &edges,
+                    options["radius"]
+                        .as_f64()
+                        .ok_or_else(|| JsError::new("Enter the setback"))?,
+                    options["previewSurfaceId"].as_str().unwrap_or(""),
+                )
+                .map_err(|e| JsError::new(&e))?;
+                if document["surfaces"].is_null() {
+                    document["surfaces"] = serde_json::json!([]);
+                }
+                document["surfaces"]
+                    .as_array_mut()
+                    .ok_or_else(|| JsError::new("Invalid surfaces"))?
+                    .push(strip);
+                return serde_json::to_string(&document).map_err(|e| JsError::from(e).into());
+            }
+            let feature = if options["operation"] == "chamfer" {
+                EdgeFeature::Chamfer
+            } else {
+                match options["filletMode"].as_str() {
+                    Some("constant") => EdgeFeature::Constant,
+                    Some("variable") => EdgeFeature::Variable(
+                        options["endRadius"]
+                            .as_f64()
+                            .ok_or_else(|| JsError::new("Enter radius B"))?,
+                    ),
+                    Some("corner") => EdgeFeature::Corner,
+                    Some("rounded-rim-g2-body") => EdgeFeature::RoundedRim,
+                    Some("rounded-rim-g2-preview") => EdgeFeature::RoundedPreview,
+                    Some("open-rim-g2-body") => EdgeFeature::OpenRim(
+                        options["endRadius"]
+                            .as_f64()
+                            .ok_or_else(|| JsError::new("Enter setback B"))?,
+                    ),
+                    _ => return Err(JsError::new("Unsupported fillet mode").into()),
+                }
+            };
+            let edges: Vec<usize> =
+                serde_json::from_value(options["edges"].clone()).map_err(JsError::from)?;
+            let size = options["radius"]
+                .as_f64()
+                .ok_or_else(|| JsError::new("Invalid edge feature size"))?;
+            *body = face_edit::edit_edge_body(
+                body.take(),
+                &edges,
+                size,
+                feature,
+                options["segments"].as_u64().unwrap_or(12) as usize,
+            )
+            .map_err(|e| JsError::new(&e))?;
+            return Ok(serde_json::to_string(&document).map_err(JsError::from)?);
+        }
+        let amount = options["distance"]
+            .as_f64()
+            .ok_or_else(|| JsError::new("Enter a finite distance."))?;
+        if options["operation"] == "split" {
+            let axis = options["axis"]
+                .as_str()
+                .ok_or_else(|| JsError::new("Choose a split axis."))?;
+            let [positive, mut negative] =
+                face_edit::split_body(body.take(), axis, amount)
+                    .map_err(|e| JsError::new(&e))?;
+            *body = positive;
+            negative["id"] = Value::from("preview-split");
+            bodies.push(negative);
+            return Ok(serde_json::to_string(&document).map_err(JsError::from)?);
+        }
+        let (action, faces) = match options["operation"].as_str() {
+            Some("push") => (
+                "push",
+                vec![serde_json::from_value(options["face"].clone()).map_err(JsError::from)?],
+            ),
+            Some("shell") => (
+                "shell",
+                serde_json::from_value(options["openings"].clone()).map_err(JsError::from)?,
+            ),
+            _ => return Err(JsError::new("Unsupported planar edit.").into()),
+        };
+        *body = face_edit::edit_body(action, body.take(), &faces, amount).map_err(
+            |e| {
+                let retained = matches!(e, face_edit::PlanarError::RetainedShell);
+                let error = js_sys::Error::new(&String::from(e));
+                if retained {
+                    error.set_name("DirectSolidCapabilityError");
+                    if let Err(e) = js_sys::Reflect::set(
+                        &error,
+                        &"code".into(),
+                        &"BREP_ANALYTIC_SHELL_REFUSED".into(),
+                    ) {
+                        return e;
+                    }
+                }
+                JsValue::from(error)
+            },
+        )?;
+        Ok(serde_json::to_string(&document).map_err(JsError::from)?)
+    }
+
+    #[wasm_bindgen(js_name = surfaceEdit)]
+    pub fn surface_edit(
+        prepare: bool,
+        input: &str,
+        reference: &str,
+        edited: &str,
+        options: &str,
+    ) -> Result<String, JsError> {
+        let surfaces: Vec<Value> = serde_json::from_str(input)?;
+        let edit = crate::surface_match::web_edit(
+            prepare,
+            &surfaces,
+            [reference, edited],
+            &serde_json::from_str(options)?,
+        )
+        .map_err(|e| JsError::new(&e))?;
+        Ok(serde_json::to_string(&edit)?)
+    }
+
+    #[cfg(feature = "web-window")]
+    #[wasm_bindgen]
+    pub struct Solid {
+        model: Model,
+    }
+
+    #[cfg(feature = "web-window")]
+    #[wasm_bindgen]
+    impl Solid {
+        #[wasm_bindgen(constructor)]
+        pub fn new() -> Self {
+            Self {
+                model: Model::new(),
+            }
+        }
+
+        pub fn window(&self, width: u32, height: u32) -> Result<forma::Runtime, JsError> {
+            if width == 0 || height == 0 || width > 4096 || height > 4096 {
+                return Err(JsError::new("Invalid window dimensions"));
+            }
+            let scene = crate::viewport::window_scene(&self.model, [width, height])
+                .map_err(|e| JsError::new(&e))?;
+            forma::Runtime::from_scene_ir(&scene.ir).map_err(|e| JsError::new(&e))
+        }
+        pub fn dispatch(&mut self, action: &str, arguments: &str) -> Result<String, JsError> {
+            let args: Vec<Value> = serde_json::from_str(arguments)?;
+            let result = self
+                .model
+                .dispatch(action, &args)
+                .map_err(|e| JsError::new(&e))?;
+            Ok(serde_json::to_string(&result)?)
+        }
+    }
+}

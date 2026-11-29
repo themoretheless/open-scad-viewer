@@ -1,0 +1,33 @@
+component RevolveSettings {
+    Column { tag: "fragment"; width: state.width;
+        Frame { key: "axis"; unstyled: true;
+            Column {
+                CommandText { text: state.axisLabel; width: state.width; }
+                Row {
+                    SolidButton { key: "axis-y"; text: state.yLabel; height: 30; width: state.axisWidth; clicked -> actions.setRevolveAxis("y"); }
+                    SolidButton { key: "axis-x"; text: state.xLabel; height: 30; width: state.axisWidth; clicked -> actions.setRevolveAxis("x"); }
+                }
+            }
+        }
+        Frame { key: "distance"; unstyled: true;
+            Column {
+                CommandText { text: state.offsetLabel; width: state.width; }
+                TextInput { key: "revolve-offset"; value: state.offset; height: 30; width: state.width; }
+            }
+        }
+        Frame { key: "angle"; unstyled: true;
+            Column {
+                CommandText { text: state.angleLabel; width: state.width; }
+                TextInput { key: "revolve-angle"; value: state.angle; height: 30; width: state.width; }
+            }
+        }
+        Frame { key: "surfaces"; unstyled: true; }
+        Frame { key: "segments"; unstyled: true;
+            Column {
+                CommandText { text: state.segmentsLabel; width: state.width; }
+                TextInput { key: "revolve-segments"; value: state.segments; height: 30; width: state.width; }
+            }
+        }
+        CommandText { tag: "small"; text: state.hint; width: state.width; }
+    }
+}

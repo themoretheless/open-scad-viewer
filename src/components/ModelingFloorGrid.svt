@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { floorGridSpacing } from '../forma/paletteKernel.mjs'
 import { computed, useId } from 'svet'
 import { projectDirectPoint, type OrbitCamera } from '../app/directModelingTools'
 import { useModelingGrid } from '../app/modelingGrid'
@@ -7,12 +8,11 @@ const props = defineProps<{ camera: OrbitCamera; size: number; center: readonly 
 const id = useId()
 const { step } = useModelingGrid()
 const grid = computed(() => {
-  const level = Math.max(0, Math.log10(props.size / (8 * step.value)))
-  const fine = step.value * 10 ** Math.floor(level)
+  const { fine, opacity } = floorGridSpacing(props.size, step.value)
   const a = projectDirectPoint([1, 0, 0], props.camera)
   const b = projectDirectPoint([0, 1, 0], props.camera)
   const y = props.flipY ? -1 : 1
-  return { fine, opacity: 1 - (level - Math.floor(level)), transform: `matrix(${a[0]} ${a[1] * y} ${b[0]} ${b[1] * y} 0 0)` }
+  return { fine, opacity, transform: `matrix(${a[0]} ${a[1] * y} ${b[0]} ${b[1] * y} 0 0)` }
 })
 </script>
 

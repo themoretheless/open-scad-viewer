@@ -1,0 +1,6 @@
+[
+  {"id":"new","ru":"Новое","en":"New"},
+  {"id":"union","ru":"Добавить","en":"Add"},
+  {"id":"difference","ru":"Вычесть","en":"Cut"},
+  {"id":"intersection","ru":"Пересечь","en":"Intersect"}
+]

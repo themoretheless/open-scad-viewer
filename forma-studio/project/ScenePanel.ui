@@ -1,0 +1,26 @@
+component ScenePanel {
+    Column { tag: "fragment"; width: state.width;
+        Frame { key: "heading"; unstyled: true;
+            CommandText { tag: "strong"; text: state.heading; width: state.width; }
+        }
+        Frame { key: "hierarchy"; unstyled: true; }
+        Frame { key: "group-motion"; unstyled: true; }
+        Frame { key: "list"; unstyled: true;
+            Scroll { width: state.width; height: state.listHeight;
+                Column {
+                    if state.empty { CommandText { text: state.emptyLabel; width: state.width; } }
+                    Frame { key: "tree"; unstyled: true; }
+                    Frame { key: "nurbs"; unstyled: true; }
+                    if state.hasSketches {
+                        CommandText { text: "Эскизы"; width: state.width; }
+                        Frame { key: "sketches"; }
+                    }
+                    if state.hasBodies {
+                        CommandText { text: "Тела"; width: state.width; }
+                        Frame { key: "bodies"; }
+                    }
+                }
+            }
+        }
+    }
+}

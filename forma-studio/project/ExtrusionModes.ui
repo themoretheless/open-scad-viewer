@@ -1,0 +1,11 @@
+component ExtrusionModes {
+    Row { unstyled: true; class: "segmented"; role: "radiogroup"; ariaLabel: state.title;
+        keydown -> actions.extrusionModeKey();
+        for mode in state.modes key mode.id {
+            SolidButton { key: mode.id; role: "radio"; ariaChecked: mode.active; modeId: mode.id;
+                tabindex: mode.tab; width: state.buttonWidth; text: mode.label;
+                clicked -> actions.setExtrudeMode(mode.id);
+            }
+        }
+    }
+}

@@ -1,0 +1,72 @@
+component SolidButton {
+    width: 100;
+    height: 40;
+    text: "";
+    fontSize: 12;
+    color: #e8e6e3;
+    radius: 6;
+    disabled: false;
+    background: #2c2a27;
+    hoverBackground: #3b3833;
+    pressedBackground: #9c5321;
+    disabledBackground: #242321;
+    borderWidth: 1;
+    borderColor: #3f3c37;
+    hoverBorderColor: #5c5347;
+    focusBorderColor: #e29a5a;
+    transitionDuration: 150ms;
+    class: "";
+    active: false;
+    role: "";
+    ariaChecked: false;
+    ariaPressed: false;
+    ariaLabel: "";
+    modeId: "";
+    tabindex: 0;
+    caption: "";
+    detail: "";
+    dataField: "";
+    ariaInvalid: false;
+    title: "";
+    controlId: "";
+    ariaDescribedby: "";
+
+    Rectangle {
+        radius: props.radius;
+        background: Brush {
+            color: props.background;
+            hover: props.active ? #e29a5a3d : props.hoverBackground;
+            pressed: props.pressedBackground;
+            disabled: props.disabledBackground;
+            transition: props.transitionDuration;
+        };
+        Border {
+            width: props.borderWidth;
+            background: Brush {
+                color: props.borderColor;
+                hover: props.active ? #f0b175 : props.hoverBorderColor;
+                pressed: #e29a5a;
+                focus: props.focusBorderColor;
+                disabled: #2e2c28;
+                transition: props.transitionDuration;
+            };
+        }
+        Reveal {
+            width: 1;
+            color: #e29a5a75;
+            radius: 88;
+            stop: 0.55;
+            activeRadius: 720;
+            activeStop: 0.95;
+            transition: 200ms;
+        }
+        Text {
+            text: props.text;
+            color: props.color;
+            fontSize: props.fontSize;
+        }
+        PointerArea {
+            clicked -> events.clicked();
+        }
+    }
+}

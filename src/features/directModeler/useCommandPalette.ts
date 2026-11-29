@@ -1,3 +1,4 @@
+import catalog from '../../../forma-studio/project/solid-commands.json'
 import { canRedoFullRound, canUndoFullRound } from '../../app/directExactFullRound'
 import type { DirectExtrusionOperation } from '../../app/directExtrusion'
 import { storageGet, storageSet } from '../../core/safeStorage'
@@ -377,7 +378,6 @@ export function useCommandPalette(options: CommandPaletteOptions) {
     pickObject,
     pointTrimCut,
     pointTrimPick,
-    primitiveLabel,
     props,
     redoable,
     remove,
@@ -469,37 +469,37 @@ export function useCommandPalette(options: CommandPaletteOptions) {
       run: () => void,
       extra: Partial<PaletteCommand> = {},
     ): SolidCommand => ({ id, label: label(ru, en), aliases: [ru, en], run, ...extra })
-    const toolCmd = (value: CommandPaletteOptions['tool']['value'], ru: string, en: string, shortcut?: string) =>
-      cmd(`tool-${value}`, ru, en, () => beginSketch(value), { detail: label('Инструмент 2D', '2D tool'), shortcut })
+    const catalogCommand = (id: keyof typeof catalog, run: () => void, extra: Partial<PaletteCommand> = {}) =>
+      cmd(id, catalog[id].ru, catalog[id].en, run, extra)
+    const catalogTool = (value: CommandPaletteOptions['tool']['value'], shortcut?: string) =>
+      catalogCommand(`tool-${value}`, () => beginSketch(value), { detail: label('Инструмент 2D', '2D tool'), shortcut })
     const list: SolidCommand[] = [
-      cmd('focus-selection', 'Фокус на выбранном', 'Focus selection', () => fit(mode.value, true), {
+      catalogCommand('focus-selection', () => fit(mode.value, true), {
         enabled: anySelection,
         disabledReason: needSelection,
         shortcut: 'F',
       }),
-      cmd('edge-chain', 'Продолжить цепочку рёбер', 'Extend edge chain', selectEdgeChain, {
+      catalogCommand('edge-chain', selectEdgeChain, {
         enabled: !!body && edgeIndex.value >= 0,
         disabledReason: needEdge,
         detail: label('До разветвления', 'Stops at junctions'),
       }),
-      toolCmd('select', 'Выбор', 'Select', 'V'),
-      toolCmd('rectangle', 'Прямоугольник', 'Rectangle', 'R'),
-      toolCmd('circle', 'Круг', 'Circle', 'C'),
-      toolCmd('slot', 'Паз', 'Slot'),
-      toolCmd('arc', 'Дуга', 'Arc'),
-      toolCmd('trim', 'Обрезать', 'Trim'),
-      toolCmd('polyline', 'Ломаная', 'Polyline', 'L'),
-      cmd(
+      catalogTool('select', 'V'),
+      catalogTool('rectangle', 'R'),
+      catalogTool('circle', 'C'),
+      catalogTool('slot'),
+      catalogTool('arc'),
+      catalogTool('trim'),
+      catalogTool('polyline', 'L'),
+      catalogCommand(
         'box-select',
-        'Рамка',
-        'Box select',
         () => {
           boxSelect.value = !boxSelect.value
         },
         { detail: label('Выделение', 'Selection') },
       ),
       ...primitiveKinds.map(kind =>
-        cmd(`add-${kind}`, primitiveLabel(kind), primitiveLabel(kind), () => addPrimitive(kind), {
+        catalogCommand(`add-${kind}`, () => addPrimitive(kind), {
           detail: label('Добавить примитив', 'Add primitive'),
           keywords: ['primitive', 'примитив', kind],
           enabled: kernelReady.value,
@@ -508,11 +508,9 @@ export function useCommandPalette(options: CommandPaletteOptions) {
             : label('Геометрическое ядро загружается.', 'Geometry kernel is loading.'),
         }),
       ),
-      cmd('add-curve', 'NURBS-кривая', 'NURBS curve', () => addNurbs('curve'), { detail: label('Добавить', 'Add') }),
-      cmd(
+      catalogCommand('add-curve', () => addNurbs('curve'), { detail: label('Добавить', 'Add') }),
+      catalogCommand(
         'nurbs-surface-reduce',
-        'Снизить степень поверхности',
-        'Reduce surface degree',
         () => {
           beginAdvanced('nurbs-surface-reduce')
           advanced.value.surfaceAxis = (selectedNurbsSurface.value?.surface.degreeU ?? 1) > 1 ? 'u' : 'v'
@@ -528,59 +526,35 @@ export function useCommandPalette(options: CommandPaletteOptions) {
           ),
         },
       ),
-      cmd(
-        'nurbs-prepare',
-        'Подготовить границы поверхностей',
-        'Prepare surface boundaries',
-        () => beginAdvanced('nurbs-prepare'),
-        {
-          enabled: !!selectedSurfacePair.value,
-          disabledReason: label('Выберите две NURBS-поверхности', 'Select two NURBS surfaces'),
-        },
-      ),
-      cmd('profile-union', 'Объединить точные профили', 'Union exact profiles', () => beginAdvanced('profile-union'), {
+      catalogCommand('nurbs-prepare', () => beginAdvanced('nurbs-prepare'), {
+        enabled: !!selectedSurfacePair.value,
+        disabledReason: label('Выберите две NURBS-поверхности', 'Select two NURBS surfaces'),
+      }),
+      catalogCommand('profile-union', () => beginAdvanced('profile-union'), {
         enabled:
           selectedIds.value.length >= 2 &&
           selectedIds.value.every(id => document.value.sketches.some(s => s.id === id && s.closed)),
         disabledReason: label('Выберите два замкнутых профиля', 'Select two closed profiles'),
       }),
-      cmd(
-        'profile-difference',
-        'Вычесть области профилей',
-        'Subtract profile regions',
-        () => beginAdvanced('profile-difference'),
-        {
-          enabled:
-            selectedIds.value.length >= 2 &&
-            selectedIds.value.every(id => document.value.sketches.some(s => s.id === id && s.closed)),
-          disabledReason: label('Выберите два замкнутых профиля', 'Select two closed profiles'),
-        },
-      ),
-      cmd(
-        'profile-intersection',
-        'Пересечь точные профили',
-        'Intersect exact profiles',
-        () => beginAdvanced('profile-intersection'),
-        {
-          enabled:
-            selectedIds.value.length >= 2 &&
-            selectedIds.value.every(id => document.value.sketches.some(s => s.id === id && s.closed)),
-          disabledReason: label('Выберите два замкнутых профиля', 'Select two closed profiles'),
-        },
-      ),
-      cmd(
-        'profile-xor',
-        'Исключающее объединение профилей',
-        'Exclusive-or profiles',
-        () => beginAdvanced('profile-xor'),
-        {
-          enabled:
-            selectedIds.value.length >= 2 &&
-            selectedIds.value.every(id => document.value.sketches.some(s => s.id === id && s.closed)),
-          disabledReason: label('Выберите два замкнутых профиля', 'Select two closed profiles'),
-        },
-      ),
-      cmd('profile-prepare', 'Собрать профиль', 'Prepare profile', () => beginAdvanced('profile-prepare'), {
+      catalogCommand('profile-difference', () => beginAdvanced('profile-difference'), {
+        enabled:
+          selectedIds.value.length >= 2 &&
+          selectedIds.value.every(id => document.value.sketches.some(s => s.id === id && s.closed)),
+        disabledReason: label('Выберите два замкнутых профиля', 'Select two closed profiles'),
+      }),
+      catalogCommand('profile-intersection', () => beginAdvanced('profile-intersection'), {
+        enabled:
+          selectedIds.value.length >= 2 &&
+          selectedIds.value.every(id => document.value.sketches.some(s => s.id === id && s.closed)),
+        disabledReason: label('Выберите два замкнутых профиля', 'Select two closed profiles'),
+      }),
+      catalogCommand('profile-xor', () => beginAdvanced('profile-xor'), {
+        enabled:
+          selectedIds.value.length >= 2 &&
+          selectedIds.value.every(id => document.value.sketches.some(s => s.id === id && s.closed)),
+        disabledReason: label('Выберите два замкнутых профиля', 'Select two closed profiles'),
+      }),
+      catalogCommand('profile-prepare', () => beginAdvanced('profile-prepare'), {
         enabled:
           !!selectedIds.value.length && selectedIds.value.every(id => isProfilePreparationInput(document.value, id)),
         disabledReason: label(
@@ -588,39 +562,28 @@ export function useCommandPalette(options: CommandPaletteOptions) {
           'Select open polylines, arcs and NURBS in one plane',
         ),
       }),
-      cmd('nurbs-offset', 'Смещение NURBS-кривой', 'Offset NURBS curve', () => beginAdvanced('nurbs-offset'), {
+      catalogCommand('nurbs-offset', () => beginAdvanced('nurbs-offset'), {
         enabled: !!selectedNurbsCurve.value,
         disabledReason: label('Выберите NURBS-кривую', 'Select a NURBS curve'),
       }),
-      cmd(
-        'nurbs-point-trim',
-        'Обрезать NURBS по точке',
-        'Trim NURBS at point',
-        () => beginAdvanced('nurbs-point-trim'),
-        { enabled: !!selectedNurbsCurve.value, disabledReason: label('Выберите NURBS-кривую', 'Select a NURBS curve') },
-      ),
-      cmd('nurbs-curve-match', 'Согласовать кривые G1', 'Match curves G1', () => beginAdvanced('nurbs-curve-match'), {
+      catalogCommand('nurbs-point-trim', () => beginAdvanced('nurbs-point-trim'), {
+        enabled: !!selectedNurbsCurve.value,
+        disabledReason: label('Выберите NURBS-кривую', 'Select a NURBS curve'),
+      }),
+      catalogCommand('nurbs-curve-match', () => beginAdvanced('nurbs-curve-match'), {
         enabled: !!selectedCurvePair.value,
         disabledReason: label('Выберите две NURBS-кривые', 'Select two NURBS curves'),
       }),
-      cmd(
-        'profile-bridge-check',
-        'Проверить переход профилей',
-        'Inspect profile transition',
-        () => void profileBridgePanel.value?.open(),
-        {
-          enabled: !!selectedSurfacePair.value && !commandActive.value,
-          disabledReason: label('Выберите две NURBS-поверхности', 'Select two NURBS surfaces'),
-        },
-      ),
-      cmd('nurbs-match', 'Согласовать поверхности G1/G2', 'Match surfaces G1/G2', () => beginAdvanced('nurbs-match'), {
+      catalogCommand('profile-bridge-check', () => void profileBridgePanel.value?.open(), {
+        enabled: !!selectedSurfacePair.value && !commandActive.value,
+        disabledReason: label('Выберите две NURBS-поверхности', 'Select two NURBS surfaces'),
+      }),
+      catalogCommand('nurbs-match', () => beginAdvanced('nurbs-match'), {
         enabled: !!selectedSurfacePair.value,
         disabledReason: label('Выберите две NURBS-поверхности', 'Select two NURBS surfaces'),
       }),
-      cmd(
+      catalogCommand(
         'nurbs-surface-rebuild',
-        'Перестроить поверхность',
-        'Rebuild surface',
         () => {
           beginAdvanced('nurbs-surface-rebuild')
           mode.value = '3d'
@@ -630,10 +593,8 @@ export function useCommandPalette(options: CommandPaletteOptions) {
           disabledReason: label('Выберите NURBS-поверхность', 'Select a NURBS surface'),
         },
       ),
-      cmd(
+      catalogCommand(
         'nurbs-rebuild',
-        'Перестроить кривую',
-        'Rebuild curve',
         () => {
           beginAdvanced('nurbs-rebuild')
           mode.value = '3d'
@@ -643,10 +604,8 @@ export function useCommandPalette(options: CommandPaletteOptions) {
           disabledReason: label('Выберите независимую NURBS-кривую', 'Select an independent NURBS curve'),
         },
       ),
-      cmd(
+      catalogCommand(
         'nurbs-reduce',
-        'Снизить степень кривой',
-        'Reduce curve degree',
         () => {
           beginAdvanced('nurbs-reduce')
           mode.value = '3d'
@@ -660,7 +619,7 @@ export function useCommandPalette(options: CommandPaletteOptions) {
           ),
         },
       ),
-      cmd('nurbs-runout', 'Концевой переход G2', 'G2 end transition', () => beginAdvanced('nurbs-runout'), {
+      catalogCommand('nurbs-runout', () => beginAdvanced('nurbs-runout'), {
         enabled:
           (document.value.surfaces?.length ?? 0) >= 4 ||
           (selectedIds.value.length === 3 &&
@@ -673,31 +632,29 @@ export function useCommandPalette(options: CommandPaletteOptions) {
           'Select two surfaces and a spatial end curve, or create four surfaces for a closed body',
         ),
       }),
-      cmd('nurbs-patch', 'Coons patch', 'Coons patch', () => beginAdvanced('nurbs-patch'), {
+      catalogCommand('nurbs-patch', () => beginAdvanced('nurbs-patch'), {
         enabled:
           selectedIds.value.length === 4 &&
           selectedIds.value.every(id => document.value.curves?.some(c => c.id === id)),
         disabledReason: label('Выберите четыре граничные NURBS-кривые', 'Select four boundary NURBS curves'),
       }),
-      cmd('nurbs-sweep', 'Перенос профиля по пути', 'Sweep', () => beginAdvanced('nurbs-sweep'), {
+      catalogCommand('nurbs-sweep', () => beginAdvanced('nurbs-sweep'), {
         enabled: !!selectedCurvePair.value,
         disabledReason: label(
           'Выберите две NURBS-кривые: профиль, затем путь',
           'Select two NURBS curves: profile, then path',
         ),
       }),
-      cmd('nurbs-loft', 'Поверхность по сечениям', 'NURBS loft', () => beginAdvanced('nurbs-loft'), {
+      catalogCommand('nurbs-loft', () => beginAdvanced('nurbs-loft'), {
         enabled:
           selectedIds.value.length >= 2 && selectedIds.value.every(id => document.value.curves?.some(c => c.id === id)),
         disabledReason: label('Выберите NURBS-сечения по порядку', 'Select NURBS sections in order'),
       }),
-      cmd('add-surface', 'NURBS-поверхность', 'NURBS surface', () => addNurbs('surface'), {
+      catalogCommand('add-surface', () => addNurbs('surface'), {
         detail: label('Добавить', 'Add'),
       }),
-      cmd(
+      catalogCommand(
         'pick-body',
-        'Выбирать тела',
-        'Pick bodies',
         () => {
           pickMode.value = 'body'
           advancedOp.value = null
@@ -705,10 +662,8 @@ export function useCommandPalette(options: CommandPaletteOptions) {
         },
         { detail: label('Режим выбора 3D', '3D pick mode') },
       ),
-      cmd(
+      catalogCommand(
         'pick-face',
-        'Выбирать грани',
-        'Pick faces',
         () => {
           pickMode.value = 'face'
           advancedOp.value = null
@@ -716,10 +671,8 @@ export function useCommandPalette(options: CommandPaletteOptions) {
         },
         { detail: label('Режим выбора 3D', '3D pick mode') },
       ),
-      cmd(
+      catalogCommand(
         'pick-edge',
-        'Выбирать рёбра',
-        'Pick edges',
         () => {
           pickMode.value = 'edge'
           advancedOp.value = null
@@ -727,10 +680,8 @@ export function useCommandPalette(options: CommandPaletteOptions) {
         },
         { detail: label('Режим выбора 3D', '3D pick mode') },
       ),
-      cmd(
+      catalogCommand(
         'pick-vertex',
-        'Выбирать вершины',
-        'Pick vertices',
         () => {
           pickMode.value = 'vertex'
           advancedOp.value = null
@@ -738,32 +689,32 @@ export function useCommandPalette(options: CommandPaletteOptions) {
         },
         { detail: label('Режим выбора 3D', '3D pick mode') },
       ),
-      cmd('gizmo-move', 'Манипулятор: двигать', 'Gizmo: move', () => {
+      catalogCommand('gizmo-move', () => {
         gizmoMode.value = 'move'
       }),
-      cmd('gizmo-rotate', 'Манипулятор: вращать', 'Gizmo: rotate', () => {
+      catalogCommand('gizmo-rotate', () => {
         gizmoMode.value = 'rotate'
       }),
-      cmd('gizmo-scale', 'Манипулятор: масштаб', 'Gizmo: scale', () => {
+      catalogCommand('gizmo-scale', () => {
         gizmoMode.value = 'scale'
       }),
-      cmd(
+      catalogCommand(
         'orbit',
-        'Обзор камерой',
-        'Orbit camera',
         () => {
           movingBody.value = false
         },
         { detail: label('Вид', 'View') },
       ),
-      cmd(
+      catalogCommand(
         'move-body',
-        'Двигать тело',
-        'Move body',
         () => {
           movingBody.value = true
         },
-        { detail: label('Вид', 'View'), shortcut: 'G' },
+        {
+          detail: label('Вид', 'View'),
+          shortcut: 'G',
+          aliases: [catalog['move-body'].ru, catalog['move-body'].en, 'Move', 'Двигать'],
+        },
       ),
       cmd(
         'sketch-pane',
@@ -781,11 +732,9 @@ export function useCommandPalette(options: CommandPaletteOptions) {
         },
         { detail: label('Вид', 'View'), shortcut: '\\' },
       ),
-      cmd('fit', 'Вписать', 'Fit', () => fit(mode.value), { detail: label('Вид', 'View'), shortcut: 'F' }),
-      cmd(
+      catalogCommand('fit', () => fit(mode.value), { detail: label('Вид', 'View'), shortcut: 'F' }),
+      catalogCommand(
         'iso',
-        'Изометрия',
-        'Isometric view',
         () => {
           camera.value = defaultDirectCamera()
           fit('3d')
@@ -810,84 +759,84 @@ export function useCommandPalette(options: CommandPaletteOptions) {
         },
         { detail: label('Вид', 'View') },
       ),
-      cmd('focus-scene', 'Перейти к списку объектов', 'Focus scene objects', () => {
+      catalogCommand('focus-scene', () => {
         dockTab.value = 'scene'
         dockOpen.value = true
         void nextTick(options.focusSceneList)
       }),
-      cmd('undo', 'Отменить', 'Undo', () => undo(), {
+      catalogCommand('undo', () => undo(), {
         shortcut: 'Ctrl Z',
         enabled: undoable.value,
         disabledReason: label('Нечего отменять', 'Nothing to undo'),
       }),
-      cmd('redo', 'Повторить', 'Redo', () => undo(true), {
+      catalogCommand('redo', () => undo(true), {
         shortcut: 'Ctrl Shift Z',
         enabled: redoable.value,
         disabledReason: label('Нечего повторять', 'Nothing to redo'),
       }),
-      cmd('brep-union', 'Объединить тела', 'Union bodies', () => applyBrepBoolean('union'), {
+      catalogCommand('brep-union', () => applyBrepBoolean('union'), {
         detail: booleanDetail,
         aliases: ['Объединить тела', 'Union bodies', 'B-rep объединить', 'B-rep Union'],
         keywords: ['boolean', 'булев', 'union', 'merge', 'слить'],
         enabled: twoBodies,
         disabledReason: needTwo,
       }),
-      cmd('brep-difference', 'Вычесть: A − B', 'Subtract: A − B', () => beginSubtract(), {
+      catalogCommand('brep-difference', () => beginSubtract(), {
         detail: label('Панель: A − B, тела кликом, Shift добавляет', 'Panel: A − B, click bodies, Shift adds'),
         aliases: ['Вычесть: A − B', 'Subtract: A − B', 'B-rep A − B'],
         keywords: ['boolean', 'булев', 'union', 'merge', 'слить'],
         enabled: anyBody,
         disabledReason: needSelection,
       }),
-      cmd('brep-intersection', 'Пересечение тел', 'Intersect bodies', () => applyBrepBoolean('intersection'), {
+      catalogCommand('brep-intersection', () => applyBrepBoolean('intersection'), {
         detail: booleanDetail,
         aliases: ['Пересечение тел', 'Intersect bodies', 'B-rep пересечение', 'B-rep Intersection'],
         keywords: ['boolean', 'булев', 'union', 'merge', 'слить'],
         enabled: twoBodies,
         disabledReason: needTwo,
       }),
-      cmd('brep-xor', 'B-rep XOR', 'B-rep XOR', () => applyBrepBoolean('xor'), {
+      catalogCommand('brep-xor', () => applyBrepBoolean('xor'), {
         detail: label('Два точных тела B-rep', 'Two exact B-rep bodies'),
         enabled: twoBrep,
         disabledReason: label('Нужны два точных тела B-rep', 'Two exact B-rep bodies are required'),
       }),
-      cmd('push', 'Push / Pull', 'Push / Pull', () => beginAdvanced('push'), {
+      catalogCommand('push', () => beginAdvanced('push'), {
         detail: label('Грань', 'Face'),
         enabled: !!(body && selectedFace.value),
         disabledReason: needFace,
       }),
-      cmd('face-sketch', 'Эскиз на грани', 'Sketch on face', faceSketch, {
+      catalogCommand('face-sketch', faceSketch, {
         detail: label('Грань', 'Face'),
         enabled: !!(body && selectedFace.value),
         disabledReason: needFace,
       }),
-      cmd('project-sketch', 'Спроецировать эскиз', 'Project sketch', projectSketch, {
+      catalogCommand('project-sketch', projectSketch, {
         detail: label('Эскиз или грань → активная плоскость', 'Sketch or face → active plane'),
         keywords: ['projection', 'проекция', 'project'],
         enabled: !!(sketch || (body && selectedFace.value)),
         disabledReason: label('Выберите эскиз или грань тела', 'Select a sketch or a body face'),
       }),
-      cmd('shell', 'Shell', 'Shell', () => beginAdvanced('shell'), {
+      catalogCommand('shell', () => beginAdvanced('shell'), {
         detail: label('Грань', 'Face'),
         enabled: !!(body && selectedFace.value),
         disabledReason: needFace,
       }),
-      cmd('chamfer', 'Фаска 3D', 'Chamfer 3D', () => beginAdvanced('chamfer'), {
+      catalogCommand('chamfer', () => beginAdvanced('chamfer'), {
         detail: label('Ребро', 'Edge'),
         enabled: !!body && edgeIndex.value >= 0,
         disabledReason: needEdge,
       }),
-      cmd('edge-fillet', 'Скруглить 3D', 'Fillet 3D', () => beginAdvanced('edge-fillet'), {
+      catalogCommand('edge-fillet', () => beginAdvanced('edge-fillet'), {
         detail: label('Ребро', 'Edge'),
         enabled: !!body && edgeIndex.value >= 0,
         disabledReason: needEdge,
       }),
-      cmd('split', 'Разрезать', 'Split', () => beginAdvanced('split'), {
+      catalogCommand('split', () => beginAdvanced('split'), {
         detail: label('Тело', 'Body'),
         enabled: !!body,
         disabledReason: label('Выберите тело', 'Select a body'),
       }),
-      cmd('full-round', 'Полное скругление', 'Full Round', () => beginAdvanced('full-round'), {
+      catalogCommand('full-round', () => beginAdvanced('full-round'), {
         detail: label('Тело', 'Body'),
         enabled: !!body && !body.instance && (!!body.brep || canUndoFullRound(body) || canRedoFullRound(body)),
         disabledReason: body?.exactFullRound
@@ -897,53 +846,41 @@ export function useCommandPalette(options: CommandPaletteOptions) {
             )
           : label('Выберите тело B-rep', 'Select a B-rep body'),
       }),
-      cmd('brep-properties', 'Свойства B-rep', 'B-rep properties', measureSelectedBrep, {
+      catalogCommand('brep-properties', measureSelectedBrep, {
         detail: label('Тело', 'Body'),
         enabled: !!body?.brep,
         disabledReason: label('Выберите тело B-rep', 'Select a B-rep body'),
       }),
-      cmd('retessellate', 'Перестроить mesh', 'Retessellate', retessellateSelectedBrep, {
+      catalogCommand('retessellate', retessellateSelectedBrep, {
         detail: label('Тело', 'Body'),
         enabled: !!body?.brep,
         disabledReason: label('Выберите тело B-rep', 'Select a B-rep body'),
       }),
-      cmd('curve', 'Параметры кривой', 'Curve parameters', () => beginAdvanced('curve'), {
+      catalogCommand('curve', () => beginAdvanced('curve'), {
         detail: label('Эскиз', 'Sketch'),
         enabled: !!sketch?.analytic,
         disabledReason: label('Выберите круг или дугу', 'Select a circle or arc'),
       }),
-      cmd('offset', 'Offset', 'Offset', () => beginAdvanced('offset'), {
+      catalogCommand('offset', () => beginAdvanced('offset'), {
         detail: label('Эскиз', 'Sketch'),
         enabled: !!(sketch && (sketch.closed || sketch.analytic)),
         disabledReason: needClosed,
       }),
-      cmd('extend', 'Продлить', 'Extend', () => beginAdvanced('extend'), {
+      catalogCommand('extend', () => beginAdvanced('extend'), {
         detail: label('Эскиз', 'Sketch'),
         enabled: !!(sketch && !sketch.closed && !sketch.analytic),
         disabledReason: label('Выберите незамкнутую линию', 'Select an open line'),
       }),
-      cmd(
-        'instance-create',
-        'Создать связанный экземпляр',
-        'Create linked instance',
-        () => beginAdvanced('instance-create'),
-        {
-          enabled: !!body && !body.instance,
-          disabledReason: label('Выберите независимое тело-источник', 'Select an independent source body'),
-        },
-      ),
-      cmd(
-        'instance-array',
-        'Массив связанных экземпляров',
-        'Linked instance array',
-        () => beginAdvanced('instance-array'),
-        {
-          detail: label('Шаг, охват или путь', 'Step, extent or path'),
-          enabled: !!document.value.bodies.find(b => selectedIds.value.includes(b.id) && !b.instance),
-          disabledReason: label('Выберите независимое тело-источник', 'Select an independent source body'),
-        },
-      ),
-      cmd('live-pattern', 'Живой массив', 'Live array', () => beginAdvanced('live-pattern'), {
+      catalogCommand('instance-create', () => beginAdvanced('instance-create'), {
+        enabled: !!body && !body.instance,
+        disabledReason: label('Выберите независимое тело-источник', 'Select an independent source body'),
+      }),
+      catalogCommand('instance-array', () => beginAdvanced('instance-array'), {
+        detail: label('Шаг, охват или путь', 'Step, extent or path'),
+        enabled: !!document.value.bodies.find(b => selectedIds.value.includes(b.id) && !b.instance),
+        disabledReason: label('Выберите независимое тело-источник', 'Select an independent source body'),
+      }),
+      catalogCommand('live-pattern', () => beginAdvanced('live-pattern'), {
         // A generated member edits its source: the parameters live on the source body.
         detail:
           body?.livePattern || body?.instance?.pattern
@@ -952,24 +889,16 @@ export function useCommandPalette(options: CommandPaletteOptions) {
         enabled: !!body && (!body.instance || !!body.instance.pattern),
         disabledReason: label('Выберите независимое тело-источник', 'Select an independent source body'),
       }),
-      cmd(
-        'instance-transform',
-        'Преобразовать экземпляр',
-        'Transform instance',
-        () => beginAdvanced('instance-transform'),
-        {
-          enabled: !!body?.instance,
-          disabledReason: label('Выберите связанный экземпляр', 'Select a linked instance'),
-        },
-      ),
-      cmd('instance-place', 'Разместить экземпляр', 'Place instance', () => beginAdvanced('instance-place'), {
+      catalogCommand('instance-transform', () => beginAdvanced('instance-transform'), {
         enabled: !!body?.instance,
         disabledReason: label('Выберите связанный экземпляр', 'Select a linked instance'),
       }),
-      cmd(
+      catalogCommand('instance-place', () => beginAdvanced('instance-place'), {
+        enabled: !!body?.instance,
+        disabledReason: label('Выберите связанный экземпляр', 'Select a linked instance'),
+      }),
+      catalogCommand(
         'instance-detach',
-        'Сделать независимым',
-        'Make independent',
         () =>
           run(() =>
             commitDirectTransform(snapDocument.value, [...selectedIds.value], [0, 0, 0], 0, 1, false, false, true),
@@ -979,10 +908,8 @@ export function useCommandPalette(options: CommandPaletteOptions) {
           disabledReason: label('Выберите связанный экземпляр', 'Select a linked instance'),
         },
       ),
-      cmd(
+      catalogCommand(
         'instance-source',
-        'Выбрать источник экземпляра',
-        'Select instance source',
         () => {
           if (body?.instance) pickObject(body.instance.sourceId, '3d')
         },
@@ -991,10 +918,8 @@ export function useCommandPalette(options: CommandPaletteOptions) {
           disabledReason: label('Выберите связанный экземпляр', 'Select a linked instance'),
         },
       ),
-      cmd(
+      catalogCommand(
         'body-clearance',
-        'Зазор двух тел по сетке',
-        'Two-body mesh clearance',
         () => {
           measureTarget.value = selectedIds.value.find(id => id !== selection.value) ?? ''
           exactCardOpen.value = true
@@ -1010,10 +935,8 @@ export function useCommandPalette(options: CommandPaletteOptions) {
           disabledReason: label('Выберите два тела с Shift', 'Shift-select two bodies'),
         },
       ),
-      cmd(
+      catalogCommand(
         'measurements',
-        'Измерить вершины / ребро',
-        'Measure vertices / edge',
         () => {
           exactCardOpen.value = true
           measurementOpen.value = true
@@ -1021,10 +944,8 @@ export function useCommandPalette(options: CommandPaletteOptions) {
         },
         { enabled: !!body, disabledReason: needSelection },
       ),
-      cmd(
+      catalogCommand(
         'diagnostics',
-        'Диагностика тела',
-        'Body diagnostics',
         () => {
           exactCardOpen.value = true
           diagnosticsOpen.value = true
@@ -1032,32 +953,26 @@ export function useCommandPalette(options: CommandPaletteOptions) {
         },
         { enabled: !!body, disabledReason: needSelection },
       ),
-      cmd('transform', 'Преобразовать выбор', 'Transform selection', () => beginAdvanced('transform'), {
+      catalogCommand('transform', () => beginAdvanced('transform'), {
         enabled: anySelection && !nurbs,
         disabledReason: needSelection,
       }),
-      cmd(
+      catalogCommand(
         'dimensions',
-        'Размеры эскиза',
-        'Sketch dimensions',
         () => {
           exactCardOpen.value = true
         },
         { enabled: !!sketch, disabledReason: label('Выберите эскиз', 'Select a sketch') },
       ),
-      cmd(
+      catalogCommand(
         'exact-transform',
-        'Точные преобразования',
-        'Exact transforms',
         () => {
           exactCardOpen.value = true
         },
         { detail: label('Числовой ввод', 'Numeric input'), enabled: !!(sketch || body), disabledReason: needSelection },
       ),
-      cmd(
+      catalogCommand(
         'brep-detail',
-        'Детализация B-rep',
-        'B-rep detail',
         () => {
           exactCardOpen.value = true
         },
@@ -1067,36 +982,34 @@ export function useCommandPalette(options: CommandPaletteOptions) {
           disabledReason: label('Выберите тело B-rep', 'Select a B-rep body'),
         },
       ),
-      cmd('extrude', 'Выдавить', 'Extrude', () => beginExtrude(), {
+      catalogCommand('extrude', () => beginExtrude(), {
         detail: label('Эскиз', 'Sketch'),
         shortcut: 'E',
         enabled: canExtrudeSketch.value,
         disabledReason: needClosed,
       }),
-      cmd('revolve', 'Вращение', 'Revolve', () => beginExtrude('revolve'), {
+      catalogCommand('revolve', () => beginExtrude('revolve'), {
         detail: label('Эскиз', 'Sketch'),
         enabled: canExtrudeSketch.value,
         disabledReason: needClosed,
       }),
-      cmd('loft', 'B-rep loft', 'B-rep loft', () => beginAdvanced('loft'), {
+      catalogCommand('loft', () => beginAdvanced('loft'), {
         detail: label('Эскиз', 'Sketch'),
         enabled: !!sketch && selectedIds.value.length >= 2,
         disabledReason: label('Выберите два и более эскиза', 'Select two or more sketches'),
       }),
-      cmd('fillet', 'Скруглить', 'Fillet', () => beginCorner('fillet'), {
+      catalogCommand('fillet', () => beginCorner('fillet'), {
         detail: label('Эскиз', 'Sketch'),
         enabled: canExtrudeSketch.value,
         disabledReason: needClosed,
       }),
-      cmd('dogear', 'DogEar', 'DogEar', () => beginCorner('dogear'), {
+      catalogCommand('dogear', () => beginCorner('dogear'), {
         detail: label('Эскиз', 'Sketch'),
         enabled: canExtrudeSketch.value,
         disabledReason: needClosed,
       }),
-      cmd(
+      catalogCommand(
         'array',
-        'Круговые копии',
-        'Circular copies',
         () => {
           const active = operation.value === 'array'
           cancelCommand()
@@ -1108,58 +1021,50 @@ export function useCommandPalette(options: CommandPaletteOptions) {
           disabledReason: label('Выберите эскиз', 'Select a sketch'),
         },
       ),
-      cmd('duplicate', 'Копия', 'Duplicate', duplicate, {
+      catalogCommand('duplicate', duplicate, {
         shortcut: 'Ctrl D',
         enabled: canDuplicate.value && !commandActive.value,
         disabledReason: commandActive.value
           ? label('Завершите текущую команду', 'Finish the current command')
           : label('Для копирования выберите только тела или эскизы', 'Select only bodies or sketches to duplicate'),
       }),
-      cmd('delete', 'Удалить', 'Delete', remove, {
+      catalogCommand('delete', remove, {
         shortcut: 'Del',
         enabled: anySelection,
         disabledReason: needSelection,
       }),
-      cmd('bake', 'Bake в Code', 'Bake into Code', appendBodies, {
+      catalogCommand('bake', appendBodies, {
         detail: label('Файл', 'File'),
         enabled: document.value.bodies.length > 0 && props.canAppend,
         disabledReason: label('Нет тел для переноса', 'No bodies to bake'),
       }),
-      cmd('to-mesh', 'Открыть в Mesh', 'Open in Mesh', sendToMesh, {
+      catalogCommand('to-mesh', sendToMesh, {
         detail: label('Файл', 'File'),
         enabled: document.value.bodies.length > 0,
         disabledReason: label('Нет тел', 'No bodies'),
       }),
-      cmd('download-svg', 'SVG выбранного тела · проекция XY', 'Selected body SVG · XY projection', exportBodySvg, {
+      catalogCommand('download-svg', exportBodySvg, {
         detail: label('Файл', 'File'),
         enabled: !!selectedBody.value,
         disabledReason: label('Выберите тело', 'Select a body'),
       }),
-      cmd('download-blender', 'Экспорт для Blender', 'Export for Blender', exportBlender, {
+      catalogCommand('download-blender', exportBlender, {
         detail: label('Файл', 'File'),
         enabled: document.value.bodies.length > 0,
         disabledReason: label('Нет тел', 'No bodies'),
       }),
-      cmd('download-json', 'Скачать проект JSON', 'Download JSON project', downloadProject, {
+      catalogCommand('download-json', downloadProject, {
         enabled: !projectDownloadBusy.value,
         disabledReason: label('Дождитесь завершения изменения документа.', 'Wait for the document change to finish.'),
         detail: label('Файл', 'File'),
       }),
-      cmd(
-        'download-scad',
-        'Экспорт SCAD',
-        'Export SCAD',
-        () => download(directBodiesScad(document.value), 'solid-bodies.scad'),
-        {
-          detail: label('Файл', 'File'),
-          enabled: document.value.bodies.length > 0,
-          disabledReason: label('Нет тел', 'No bodies'),
-        },
-      ),
-      cmd(
+      catalogCommand('download-scad', () => download(directBodiesScad(document.value), 'solid-bodies.scad'), {
+        detail: label('Файл', 'File'),
+        enabled: document.value.bodies.length > 0,
+        disabledReason: label('Нет тел', 'No bodies'),
+      }),
+      catalogCommand(
         'help',
-        'Горячие клавиши',
-        'Keyboard shortcuts',
         () => {
           showHelp.value = !showHelp.value
         },

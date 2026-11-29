@@ -1,30 +1,33 @@
+import { changeGroupParent, groupTree, validGroupHierarchy } from '../forma/paletteKernel.mjs'
 import { groupLocalPlacement, validateGroupPlacement, worldGroupPlacement } from './directGroupPlacement'
 import type { DirectGroup } from './directModeling'
 
+function groupLinks(groups: readonly DirectGroup[], names = groups.map(group => group.name)) {
+  const ids = new Map(names.map((name, i) => [name, i + 1]))
+  const links = new Map(groups.map(group => [group.name, group.parent]))
+  const parents = names.map(name => {
+    const parent = links.get(name)
+    return parent === undefined ? 0 : (ids.get(parent) ?? names.length + 1)
+  })
+  return { ids, parents }
+}
+
 export function validateDirectGroupHierarchy(groups: readonly DirectGroup[]): void {
-  const parents = new Map(groups.map(group => [group.name, group.parent]))
-  for (const group of groups) {
-    const seen = new Set([group.name])
-    let parent = group.parent
-    while (parent !== undefined) {
-      if (typeof parent !== 'string' || !parents.has(parent) || seen.has(parent))
-        throw Error('Invalid group hierarchy: missing parent or cycle.')
-      seen.add(parent)
-      parent = parents.get(parent)
-    }
-  }
+  if (!validGroupHierarchy(groupLinks(groups).parents)) throw Error('Invalid group hierarchy: missing parent or cycle.')
 }
 
 export function editDirectGroupParent(groups: readonly DirectGroup[], name: string, parent: string): DirectGroup[] {
   const current = groups.find(group => group.name === name)
   if (!current) throw Error('Select a saved group.')
   if ((current.parent ?? '') === parent) return [...groups]
+  const { ids, parents } = groupLinks(groups)
+  if (!changeGroupParent(parents, ids.get(name)!, parent ? (ids.get(parent) ?? groups.length + 1) : 0))
+    throw Error('Invalid group hierarchy: missing parent or cycle.')
   const next: DirectGroup[] = groups.map(group => {
     if (group.name !== name || (group.parent ?? '') === parent) return group
     const { parent: _, ...rest } = group
     return parent ? { ...rest, parent } : rest
   })
-  validateDirectGroupHierarchy(next)
   if (!groups.some(group => group.matrix)) return next
   return next.map(group => {
     if (group.name !== name) return group
@@ -42,14 +45,9 @@ export function removeDirectGroup(groups: readonly DirectGroup[], name: string):
 }
 
 export function directGroupBranch(groups: readonly DirectGroup[], name: string): Set<string> {
-  const branch = new Set([name])
-  for (let previous = 0; previous !== branch.size;) {
-    previous = branch.size
-    for (const group of groups) {
-      if (group.parent && branch.has(group.parent)) branch.add(group.name)
-    }
-  }
-  return branch
+  const names = [...new Set([name, ...groups.map(group => group.name)])]
+  const { ids, parents } = groupLinks(groups, names)
+  return new Set([name, ...groupTree(parents, ids.get(name)).map(([id]) => names[id - 1]!)])
 }
 
 export function validateDirectGroups(groups: DirectGroup[] | undefined): void {
@@ -69,21 +67,7 @@ export function validateDirectGroups(groups: DirectGroup[] | undefined): void {
 }
 
 export function orderDirectGroups(names: Iterable<string>, groups?: readonly DirectGroup[]) {
-  const ordered: { name: string; depth: number }[] = []
-  const children = new Map<string | undefined, string[]>()
-  const parents = new Map(groups?.map(group => [group.name, group.parent]))
-  for (const name of names) {
-    const parent = parents.get(name)
-    const siblings = children.get(parent) ?? []
-    siblings.push(name)
-    children.set(parent, siblings)
-  }
-  function visit(parent: string | undefined, depth: number) {
-    for (const name of children.get(parent) ?? []) {
-      ordered.push({ name, depth })
-      visit(name, depth + 1)
-    }
-  }
-  visit(undefined, 0)
-  return ordered
+  const members = [...names]
+  const { parents } = groupLinks(groups ?? [], members)
+  return groupTree(parents).map(([id, depth]) => ({ name: members[id - 1]!, depth }))
 }

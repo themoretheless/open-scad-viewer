@@ -1,5 +1,6 @@
-import { h, type Slots, type VNode, type VNodeChild } from 'svet'
+import type { Slots, VNodeChild } from 'svet'
 import { parseFormaUi, type FormaAstNode, type FormaComponentAst, type FormaElementNode } from './parser'
+import { renderElement } from './runtimeElements'
 import { batch, compileFormaExpression, type CompiledExprAst, signal, type Signal } from './svet'
 
 export interface FormaRenderContext {
@@ -32,6 +33,152 @@ function readStateField(ctx: FormaRenderContext, key: string): unknown {
     return sig()
   }
   return ctx.state[key]
+}
+
+const pathPartsCache = new Map<string, readonly string[]>()
+function splitPathCached(path: string): readonly string[] {
+  let parts = pathPartsCache.get(path)
+  if (!parts) {
+    parts = path.split('.')
+    pathPartsCache.set(path, parts)
+  }
+  return parts
+}
+
+const compiledActionArgsCache = new WeakMap<object, CompiledExprAst[]>()
+export function getCompiledActionArgs(act: { args: string[] }): CompiledExprAst[] {
+  let compiled = compiledActionArgsCache.get(act)
+  if (!compiled) {
+    compiled = act.args.map(compileFormaExpression)
+    compiledActionArgsCache.set(act, compiled)
+  }
+  return compiled
+}
+
+export function evalProp(el: FormaElementNode, name: string, ctx: FormaRenderContext): unknown {
+  if (name in el.bindings) {
+    const path = splitPathCached(el.bindings[name]!)
+    const rootVal = readStateField(ctx, path[0]!)
+    return path.length === 1 ? rootVal : getByPathParts(rootVal, path.slice(1))
+  }
+  if (!(name in el.props)) return undefined
+  return evalCompiledAst(compileFormaExpression(el.props[name]!), ctx)
+}
+
+function attachElementStyleAndActions(
+  el: FormaElementNode,
+  ctx: FormaRenderContext,
+  attrs: Record<string, unknown>,
+): void {
+  const style: Record<string, string> = {}
+  const gap = evalProp(el, 'gap', ctx)
+  if (gap !== undefined) {
+    style.gap = typeof gap === 'number' || /^\d+(?:\.\d+)?$/.test(String(gap)) ? `${gap}px` : String(gap)
+  }
+  const padding = evalProp(el, 'padding', ctx)
+  if (padding !== undefined) {
+    style.padding = typeof padding === 'number' ? `${padding}px` : String(padding)
+  }
+  const width = evalProp(el, 'width', ctx)
+  if (width !== undefined) style.width = typeof width === 'number' ? `${width}px` : String(width)
+  const height = evalProp(el, 'height', ctx)
+  if (height !== undefined) {
+    style.height = typeof height === 'number' ? `${height}px` : String(height)
+  }
+  if (Object.keys(style).length) attrs.style = style
+
+  if (el.actions.clicked) {
+    const act = el.actions.clicked
+    const compiledArgs = getCompiledActionArgs(act)
+    attrs.onClick = (ev: Event) => {
+      const evaluatedArgs = compiledArgs.map(a => evalCompiledAst(a, ctx))
+      ctx.onAction?.(act.name, evaluatedArgs, ev)
+    }
+  }
+  for (const [signalName, handler] of [
+    ['pointerenter', 'onPointerenter'],
+    ['pointerleave', 'onPointerleave'],
+  ] as const) {
+    const action = el.actions[signalName]
+    if (action) {
+      const args = getCompiledActionArgs(action)
+      attrs[handler] = (event: Event) =>
+        ctx.onAction?.(
+          action.name,
+          args.map(arg => evalCompiledAst(arg, ctx)),
+          event,
+        )
+    }
+  }
+  if (el.actions.keydown) {
+    const act = el.actions.keydown
+    const compiledArgs = getCompiledActionArgs(act)
+    attrs.onKeydown = (ev: Event) => {
+      const evaluatedArgs = compiledArgs.map(a => evalCompiledAst(a, ctx))
+      ctx.onAction?.(act.name, evaluatedArgs, ev)
+    }
+  }
+}
+
+export function buildAriaAndDomAttrs(
+  el: FormaElementNode,
+  ctx: FormaRenderContext,
+  extraClass = '',
+): Record<string, unknown> {
+  const attrs: Record<string, unknown> = {}
+  const cls: string[] = []
+  if (extraClass && evalProp(el, 'unstyled', ctx) !== true) cls.push(extraClass)
+  const userClass = evalProp(el, 'class', ctx) ?? evalProp(el, 'className', ctx)
+  if (userClass) cls.push(String(userClass))
+  if (evalProp(el, 'active', ctx)) cls.push('active')
+  if (cls.length) attrs.class = cls.join(' ')
+
+  const id = evalProp(el, 'id', ctx)
+  if (id !== undefined && id !== null && id !== '') attrs.id = String(id)
+  if ('controlId' in el.props) attrs['data-solid-control'] = evalProp(el, 'controlId', ctx)
+  if ('dataField' in el.props) attrs['data-field'] = evalProp(el, 'dataField', ctx)
+  if (evalProp(el, 'ariaInvalid', ctx)) attrs['aria-invalid'] = 'true'
+  const role = evalProp(el, 'role', ctx)
+  if (role) attrs.role = String(role)
+  const title = evalProp(el, 'title', ctx) ?? evalProp(el, 'tooltip', ctx)
+  if (title !== undefined && title !== null && title !== '') attrs.title = String(title)
+  const ariaLabel = evalProp(el, 'ariaLabel', ctx)
+  if (ariaLabel !== undefined && ariaLabel !== null && ariaLabel !== '') {
+    attrs['aria-label'] = String(ariaLabel)
+  }
+  const describedBy = evalProp(el, 'ariaDescribedby', ctx)
+  if ('ariaDescribedby' in el.props) attrs['aria-describedby'] = describedBy ? String(describedBy) : undefined
+  if ('ariaChecked' in el.props) attrs['aria-checked'] = Boolean(evalProp(el, 'ariaChecked', ctx))
+  if ('modeId' in el.props) attrs['data-mode'] = evalProp(el, 'modeId', ctx)
+  const ariaPressed = evalProp(el, 'ariaPressed', ctx)
+  if (ariaPressed !== undefined && ariaPressed !== null) attrs['aria-pressed'] = Boolean(ariaPressed)
+  const ariaExpanded = evalProp(el, 'ariaExpanded', ctx)
+  if (ariaExpanded !== undefined && ariaExpanded !== null) attrs['aria-expanded'] = Boolean(ariaExpanded)
+  const ariaSelected = evalProp(el, 'ariaSelected', ctx)
+  if (ariaSelected !== undefined && ariaSelected !== null) attrs['aria-selected'] = Boolean(ariaSelected)
+  const ariaControls = evalProp(el, 'ariaControls', ctx)
+  if (ariaControls) attrs['aria-controls'] = String(ariaControls)
+  const ariaKeyshortcuts = evalProp(el, 'ariaKeyshortcuts', ctx)
+  if (ariaKeyshortcuts) attrs['aria-keyshortcuts'] = String(ariaKeyshortcuts)
+  const ariaHaspopup = evalProp(el, 'ariaHaspopup', ctx)
+  if (ariaHaspopup) attrs['aria-haspopup'] = String(ariaHaspopup)
+  const ariaLive = evalProp(el, 'ariaLive', ctx)
+  if (ariaLive) attrs['aria-live'] = String(ariaLive)
+  const ariaOrientation = evalProp(el, 'ariaOrientation', ctx)
+  if (ariaOrientation) attrs['aria-orientation'] = String(ariaOrientation)
+  const ariaHidden = evalProp(el, 'ariaHidden', ctx)
+  if (ariaHidden !== undefined) attrs['aria-hidden'] = String(Boolean(ariaHidden))
+  const tabindex = evalProp(el, 'tabindex', ctx)
+  if (tabindex !== undefined && tabindex !== null) attrs.tabindex = Number(tabindex)
+  const disabled = evalProp(el, 'disabled', ctx)
+  if (disabled !== undefined) attrs.disabled = Boolean(disabled)
+  const marker = evalProp(el, 'dataAttribute', ctx)
+  if (typeof marker === 'string' && /^[a-z][a-z0-9-]*$/.test(marker)) attrs['data-' + marker] = ''
+  const testId = evalProp(el, 'testId', ctx)
+  if (testId) attrs['data-testid'] = String(testId)
+
+  attachElementStyleAndActions(el, ctx, attrs)
+  return attrs
 }
 
 export function evalCompiledAst(ast: CompiledExprAst, ctx: FormaRenderContext): unknown {
@@ -124,254 +271,6 @@ export function evalFormaExpr(expr: string, ctx: FormaRenderContext): unknown {
   return evalCompiledAst(compileFormaExpression(expr), ctx)
 }
 
-const pathPartsCache = new Map<string, readonly string[]>()
-function splitPathCached(path: string): readonly string[] {
-  let parts = pathPartsCache.get(path)
-  if (!parts) {
-    parts = path.split('.')
-    pathPartsCache.set(path, parts)
-  }
-  return parts
-}
-
-const compiledActionArgsCache = new WeakMap<object, CompiledExprAst[]>()
-function getCompiledActionArgs(act: { args: string[] }): CompiledExprAst[] {
-  let compiled = compiledActionArgsCache.get(act)
-  if (!compiled) {
-    compiled = act.args.map(compileFormaExpression)
-    compiledActionArgsCache.set(act, compiled)
-  }
-  return compiled
-}
-
-function evalProp(el: FormaElementNode, name: string, ctx: FormaRenderContext): unknown {
-  if (name in el.bindings) {
-    const path = splitPathCached(el.bindings[name]!)
-    const rootVal = readStateField(ctx, path[0]!)
-    return path.length === 1 ? rootVal : getByPathParts(rootVal, path.slice(1))
-  }
-  if (!(name in el.props)) return undefined
-  return evalCompiledAst(compileFormaExpression(el.props[name]!), ctx)
-}
-
-function buildAriaAndDomAttrs(el: FormaElementNode, ctx: FormaRenderContext, extraClass = ''): Record<string, unknown> {
-  const attrs: Record<string, unknown> = {}
-  const cls: string[] = []
-  if (extraClass) cls.push(extraClass)
-  const userClass = evalProp(el, 'class', ctx) ?? evalProp(el, 'className', ctx)
-  if (userClass) cls.push(String(userClass))
-  if (evalProp(el, 'active', ctx)) cls.push('active')
-  if (cls.length) attrs.class = cls.join(' ')
-
-  const id = evalProp(el, 'id', ctx)
-  if (id !== undefined && id !== null && id !== '') attrs.id = String(id)
-  const role = evalProp(el, 'role', ctx)
-  if (role) attrs.role = String(role)
-  const title = evalProp(el, 'title', ctx) ?? evalProp(el, 'tooltip', ctx)
-  if (title !== undefined && title !== null && title !== '') attrs.title = String(title)
-  const ariaLabel = evalProp(el, 'ariaLabel', ctx)
-  if (ariaLabel !== undefined && ariaLabel !== null && ariaLabel !== '') {
-    attrs['aria-label'] = String(ariaLabel)
-  }
-  const ariaPressed = evalProp(el, 'ariaPressed', ctx)
-  if (ariaPressed !== undefined && ariaPressed !== null) {
-    attrs['aria-pressed'] = Boolean(ariaPressed)
-  }
-  const ariaExpanded = evalProp(el, 'ariaExpanded', ctx)
-  if (ariaExpanded !== undefined && ariaExpanded !== null) {
-    attrs['aria-expanded'] = Boolean(ariaExpanded)
-  }
-  const ariaSelected = evalProp(el, 'ariaSelected', ctx)
-  if (ariaSelected !== undefined && ariaSelected !== null) {
-    attrs['aria-selected'] = Boolean(ariaSelected)
-  }
-  const ariaControls = evalProp(el, 'ariaControls', ctx)
-  if (ariaControls) attrs['aria-controls'] = String(ariaControls)
-  const ariaKeyshortcuts = evalProp(el, 'ariaKeyshortcuts', ctx)
-  if (ariaKeyshortcuts) attrs['aria-keyshortcuts'] = String(ariaKeyshortcuts)
-  const ariaHaspopup = evalProp(el, 'ariaHaspopup', ctx)
-  if (ariaHaspopup) attrs['aria-haspopup'] = String(ariaHaspopup)
-  const ariaLive = evalProp(el, 'ariaLive', ctx)
-  if (ariaLive) attrs['aria-live'] = String(ariaLive)
-  const ariaOrientation = evalProp(el, 'ariaOrientation', ctx)
-  if (ariaOrientation) attrs['aria-orientation'] = String(ariaOrientation)
-  const ariaHidden = evalProp(el, 'ariaHidden', ctx)
-  if (ariaHidden !== undefined) attrs['aria-hidden'] = String(Boolean(ariaHidden))
-  const tabindex = evalProp(el, 'tabindex', ctx)
-  if (tabindex !== undefined && tabindex !== null) attrs.tabindex = Number(tabindex)
-  const disabled = evalProp(el, 'disabled', ctx)
-  if (disabled !== undefined) attrs.disabled = Boolean(disabled)
-  const testId = evalProp(el, 'testId', ctx)
-  if (testId) attrs['data-testid'] = String(testId)
-
-  const style: Record<string, string> = {}
-  const gap = evalProp(el, 'gap', ctx)
-  if (gap !== undefined) style.gap = typeof gap === 'number' ? `${gap}px` : String(gap)
-  const padding = evalProp(el, 'padding', ctx)
-  if (padding !== undefined) {
-    style.padding = typeof padding === 'number' ? `${padding}px` : String(padding)
-  }
-  const width = evalProp(el, 'width', ctx)
-  if (width !== undefined) style.width = typeof width === 'number' ? `${width}px` : String(width)
-  const height = evalProp(el, 'height', ctx)
-  if (height !== undefined) {
-    style.height = typeof height === 'number' ? `${height}px` : String(height)
-  }
-  if (Object.keys(style).length) attrs.style = style
-
-  if (el.actions.clicked) {
-    const act = el.actions.clicked
-    const compiledArgs = getCompiledActionArgs(act)
-    attrs.onClick = (ev: Event) => {
-      const evaluatedArgs = compiledArgs.map(a => evalCompiledAst(a, ctx))
-      ctx.onAction?.(act.name, evaluatedArgs, ev)
-    }
-  }
-  if (el.actions.keydown) {
-    const act = el.actions.keydown
-    const compiledArgs = getCompiledActionArgs(act)
-    attrs.onKeydown = (ev: Event) => {
-      const evaluatedArgs = compiledArgs.map(a => evalCompiledAst(a, ctx))
-      ctx.onAction?.(act.name, evaluatedArgs, ev)
-    }
-  }
-  return attrs
-}
-
-function renderElement(el: FormaElementNode, ctx: FormaRenderContext, key?: unknown): VNodeChild {
-  const children = renderNodes(el.children, ctx)
-  const textProp = evalProp(el, 'text', ctx) ?? evalProp(el, 'label', ctx)
-  const content: VNodeChild[] =
-    textProp !== undefined && textProp !== null && textProp !== '' ? [String(textProp), ...children] : children
-  const withKey = (attrs: Record<string, unknown>) => (key !== undefined ? { ...attrs, key } : attrs)
-
-  switch (el.type) {
-    case 'Slot': {
-      const slotName = String(evalProp(el, 'name', ctx) ?? 'default')
-      return ctx.slots?.[slotName]?.() ?? children
-    }
-    case 'Nav':
-      return h('nav', withKey(buildAriaAndDomAttrs(el, ctx, 'forma-nav')), content)
-    case 'Footer':
-      return h('footer', withKey(buildAriaAndDomAttrs(el, ctx, 'forma-footer')), content)
-    case 'Section':
-      return h('section', withKey(buildAriaAndDomAttrs(el, ctx, 'forma-section')), content)
-    case 'Row':
-      return h('div', withKey(buildAriaAndDomAttrs(el, ctx, 'forma-row')), content)
-    case 'Column':
-      return h('div', withKey(buildAriaAndDomAttrs(el, ctx, 'forma-col')), content)
-    case 'Stack':
-    case 'Surface':
-    case 'Frame':
-      return h('div', withKey(buildAriaAndDomAttrs(el, ctx, 'forma-surface')), content)
-    case 'Spacer':
-      return h('span', withKey(buildAriaAndDomAttrs(el, ctx, 'toolbar-spacer')), [])
-    case 'Divider':
-      return h('span', withKey(buildAriaAndDomAttrs(el, ctx, 'vt-sep')), [])
-    case 'Text':
-    case 'Span':
-      return h('span', withKey(buildAriaAndDomAttrs(el, ctx)), content)
-    case 'Strong':
-      return h('strong', withKey(buildAriaAndDomAttrs(el, ctx)), content)
-    case 'Paragraph':
-      return h('p', withKey(buildAriaAndDomAttrs(el, ctx)), content)
-    case 'Keycap':
-      return h('kbd', withKey(buildAriaAndDomAttrs(el, ctx, 'forma-kbd')), content)
-    case 'Badge':
-      return h('span', withKey(buildAriaAndDomAttrs(el, ctx, 'forma-badge')), content)
-    case 'StatusDot':
-      return h('i', withKey(buildAriaAndDomAttrs(el, ctx, 'status-dot')), [])
-    case 'SvgIcon': {
-      const size = Number(evalProp(el, 'size', ctx) ?? 15)
-      const strokeWidth = Number(evalProp(el, 'strokeWidth', ctx) ?? 2)
-      const fill = String(evalProp(el, 'fill', ctx) ?? 'none')
-      const pathD = evalProp(el, 'path', ctx)
-      const path2D = evalProp(el, 'path2', ctx)
-      const svgChildren: VNode[] = []
-      if (pathD) svgChildren.push(h('path', { d: String(pathD) }))
-      if (path2D) svgChildren.push(h('path', { d: String(path2D) }))
-      return h(
-        'svg',
-        withKey({
-          ...buildAriaAndDomAttrs(el, ctx),
-          width: size,
-          height: size,
-          viewBox: '0 0 24 24',
-          fill,
-          stroke: fill === 'currentColor' ? 'none' : 'currentColor',
-          'stroke-width': strokeWidth,
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          'aria-hidden': 'true',
-        }),
-        [...svgChildren, ...children],
-      )
-    }
-    case 'Button':
-    case 'PrimaryButton':
-    case 'GhostButton':
-    case 'SegmentButton':
-    case 'IconButton':
-    case 'QuietIconButton': {
-      const defaultCls =
-        el.type === 'PrimaryButton'
-          ? 'btn btn-primary forma-btn'
-          : el.type === 'IconButton' || el.type === 'QuietIconButton'
-            ? 'icon-btn forma-icon-btn'
-            : el.type === 'SegmentButton'
-              ? 'forma-seg-btn'
-              : 'btn forma-btn'
-      const attrs = withKey(buildAriaAndDomAttrs(el, ctx, defaultCls))
-      attrs.type = String(evalProp(el, 'buttonType', ctx) ?? 'button')
-      return h('button', attrs, content)
-    }
-    case 'Checkbox': {
-      const checked = Boolean(evalProp(el, 'checked', ctx))
-      const bindPath = el.bindings.checked
-      const labelText = evalProp(el, 'label', ctx)
-      return h('label', withKey(buildAriaAndDomAttrs(el, ctx, 'auto-check forma-checkbox')), [
-        h('input', {
-          type: 'checkbox',
-          checked,
-          onChange: (ev: Event) => {
-            const next = (ev.target as HTMLInputElement).checked
-            if (bindPath) ctx.onBinding?.(bindPath, next)
-            if (el.actions.changed) {
-              ctx.onAction?.(el.actions.changed.name, [next], ev)
-            }
-          },
-        }),
-        labelText ? ` ${String(labelText)}` : null,
-        ...children,
-      ])
-    }
-    case 'TextField': {
-      const val = String(evalProp(el, 'value', ctx) ?? '')
-      const bindPath = el.bindings.value
-      const attrs = withKey(buildAriaAndDomAttrs(el, ctx, 'forma-input'))
-      attrs.type = String(evalProp(el, 'inputType', ctx) ?? 'text')
-      attrs.value = val
-      const placeholder = evalProp(el, 'placeholder', ctx)
-      if (placeholder) attrs.placeholder = String(placeholder)
-      const maxlength = evalProp(el, 'maxlength', ctx)
-      if (maxlength) attrs.maxlength = Number(maxlength)
-      attrs.onInput = (ev: Event) => {
-        const next = (ev.target as HTMLInputElement).value
-        if (bindPath) ctx.onBinding?.(bindPath, next)
-        if (el.actions.changed) ctx.onAction?.(el.actions.changed.name, [next], ev)
-      }
-      return h('input', attrs)
-    }
-    case 'ProgressBar': {
-      const max = Number(evalProp(el, 'max', ctx) ?? 100)
-      const value = Number(evalProp(el, 'value', ctx) ?? 0)
-      return h('progress', withKey({ ...buildAriaAndDomAttrs(el, ctx), max, value }))
-    }
-    default:
-      return h('div', withKey(buildAriaAndDomAttrs(el, ctx)), content)
-  }
-}
-
 export function renderNodes(nodes: FormaAstNode[], ctx: FormaRenderContext): VNodeChild[] {
   const out: VNodeChild[] = []
   for (const node of nodes) {
@@ -401,7 +300,7 @@ export function renderNodes(nodes: FormaAstNode[], ctx: FormaRenderContext): VNo
         const itemKey = keyAst ? evalCompiledAst(keyAst, childCtx) : index
         for (const bodyNode of node.body) {
           if (bodyNode.kind === 'element') {
-            out.push(renderElement(bodyNode, childCtx, itemKey))
+            out.push(renderElement(bodyNode, childCtx, renderNodes, itemKey))
           } else {
             out.push(...renderNodes([bodyNode], childCtx))
           }
@@ -410,7 +309,7 @@ export function renderNodes(nodes: FormaAstNode[], ctx: FormaRenderContext): VNo
       continue
     }
     if (node.kind === 'element') {
-      out.push(renderElement(node, ctx))
+      out.push(renderElement(node, ctx, renderNodes))
     }
   }
   return out

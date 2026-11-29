@@ -1,0 +1,8 @@
+component SourceWorkspace {
+    Frame { width: state.width; height: state.height; columns: state.columns;
+        Frame { column: 1; key: "source-panel"; clip: true; }
+        Frame { column: 2; clip: true;
+            if state.hasMesh { SolidCanvasLayer { source: "scene/solid.svg"; width: state.viewportWidth; height: state.height; } }
+        }
+    }
+}

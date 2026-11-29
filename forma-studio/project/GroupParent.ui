@@ -1,0 +1,8 @@
+component GroupParent {
+    Row { tag: "label"; width: state.width;
+        CommandText { text: state.label; width: state.labelWidth; }
+        Frame { key: "parent"; unstyled: true;
+            SolidButton { key: "group-parent"; text: state.parentLabel; ariaLabel: state.label; width: state.buttonWidth; height: 32; clicked -> actions.chooseGroupParent(); }
+        }
+    }
+}

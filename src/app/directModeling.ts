@@ -1,3 +1,5 @@
+import { materialChannelsValid } from '../forma/paletteKernel.mjs'
+import { historyTransition } from '../forma/paletteKernel.mjs'
 import { validateDirectGroups } from './directGroupHierarchy'
 import { isDirectExactFullRound } from './directExactFullRound'
 import { countOperation } from '../dev/operationCounters'
@@ -366,7 +368,6 @@ function* directDocumentValidation(
   }
   d.sketches = pruneSketchCurveConstraints(d.sketches)
   for (const s of d.sketches) validateSketchCurveConstraints(s, d.sketches)
-  const validUnitChannel = (v: number | undefined) => v === undefined || (Number.isFinite(v) && v >= 0 && v <= 1)
   for (const b of d.bodies) {
     if (
       b.material !== undefined &&
@@ -378,12 +379,7 @@ function* directDocumentValidation(
         !/^#[0-9a-f]{6}$/i.test(b.material.color))
     )
       throw Error('Invalid body material.')
-    if (
-      b.material &&
-      (!validUnitChannel(b.material.metallic) ||
-        !validUnitChannel(b.material.roughness) ||
-        !validUnitChannel(b.material.opacity))
-    )
+    if (b.material && !materialChannelsValid(b.material.metallic, b.material.roughness, b.material.opacity))
       throw Error('Invalid body material.')
     if (b.group !== undefined && (typeof b.group !== 'string' || b.group.length === 0 || b.group.length > 100)) {
       throw new Error('Invalid body group.')
@@ -790,10 +786,18 @@ export class DirectHistory {
     }
   }
   private sweep() {
-    return sweepHistoryTextPool(this.textPool, [this.current, ...this.past, ...this.future])
+    return sweepHistoryTextPool(this.textPool, [this.current, ...this.revisions])
   }
-  private past: DirectSnapshot[] = []
-  private future: DirectSnapshot[] = []
+  private revisions: DirectSnapshot[] = []
+  private cursor = 0
+  private transition(operation: 'commit' | 'undo' | 'redo' | 'trim', retained = 0) {
+    const previous = { chunks: this.current.chunks, characters: this.current.characters }
+    const next = historyTransition(this.revisions, this.cursor, operation, previous, retained)
+    if (!next) return false
+    this.revisions = next.entries
+    this.cursor = next.cursor
+    return true
+  }
   private current: DirectSnapshot & { document?: DirectDocument; ids?: string[]; restored?: DirectDocument }
   constructor(document = emptyDirectDocument()) {
     const text = stringifyMeshJson(document)
@@ -821,8 +825,7 @@ export class DirectHistory {
       document.blenderProjectId = id
       return this.pack(document)
     }
-    this.past = this.past.map(stamp)
-    this.future = this.future.map(stamp)
+    this.revisions = this.revisions.map(stamp)
     this.current = { ...stamp(this.current), document: { ...this.currentDocument, blenderProjectId: id } }
     this.sweep()
     return id
@@ -867,15 +870,15 @@ export class DirectHistory {
     return this.current.chunks
   }
   get canUndo() {
-    return this.past.length > 0
+    return this.cursor > 0
   }
   get canRedo() {
-    return this.future.length > 0
+    return this.revisions.length - this.cursor > 0
   }
   get storageStats() {
     return {
-      undoStates: this.past.length,
-      redoStates: this.future.length,
+      undoStates: this.cursor,
+      redoStates: this.revisions.length - this.cursor,
       materializedStates: this.current.document ? 1 : 0,
       retainedCharacters: this.sweep(),
     }
@@ -945,37 +948,29 @@ export class DirectHistory {
     if (this.current !== base) throw Error('History changed during commit validation.')
     const packed = this.pack(next)
     if (sameSnapshotText(packed, this.current)) return
-    this.past.push({ chunks: this.current.chunks, characters: this.current.characters })
+    this.transition('commit')
     this.current = { ...packed, document: next }
-    this.future = []
     countOperation('historyCommits')
     // Count unique retained text, including the current snapshot. Keep at least
     // one undo state even when a single document exceeds the storage budget.
-    let retained = this.sweep()
-    while (this.past.length > 80 || (this.past.length > 1 && retained > 16_000_000)) {
-      this.past.shift()
-      retained = this.sweep()
+    while (this.transition('trim', this.sweep())) {
+      /* trim excess revisions */
     }
+  }
+  private restore(direction: 'undo' | 'redo') {
+    const d = this.revisions[direction === 'undo' ? this.cursor - 1 : this.cursor]
+    if (d) {
+      const document = parseDirectDocument(unpackHistoryText(d), this.instanceCache)
+      this.transition(direction)
+      this.current = { ...d, document }
+    }
+    return this.document
   }
   undo() {
-    const d = this.past.at(-1)
-    if (d) {
-      const document = parseDirectDocument(unpackHistoryText(d), this.instanceCache)
-      this.past.pop()
-      this.future.push({ chunks: this.current.chunks, characters: this.current.characters })
-      this.current = { ...d, document }
-    }
-    return this.document
+    return this.restore('undo')
   }
   redo() {
-    const d = this.future.at(-1)
-    if (d) {
-      const document = parseDirectDocument(unpackHistoryText(d), this.instanceCache)
-      this.future.pop()
-      this.past.push({ chunks: this.current.chunks, characters: this.current.characters })
-      this.current = { ...d, document }
-    }
-    return this.document
+    return this.restore('redo')
   }
   /** The loader must validate geometry with the authoritative parser. Startup
    * recovery replaces the baseline only if no intervening edit or cancellation occurred. */
@@ -986,8 +981,8 @@ export class DirectHistory {
     if (generation !== this.restoreGeneration || this.current !== base) return false
     const document = this.adopt(loaded)
     this.current = { ...this.pack(document), document }
-    this.past = []
-    this.future = []
+    this.revisions = []
+    this.cursor = 0
     this.sweep()
     return true
   }
@@ -999,17 +994,16 @@ export class DirectHistory {
   async restoreAsync(direction: 'undo' | 'redo', load: (text: string) => Promise<DirectDocument>): Promise<boolean> {
     const generation = ++this.restoreGeneration,
       base = this.current
-    const from = direction === 'undo' ? this.past : this.future,
-      to = direction === 'undo' ? this.future : this.past
-    const snapshot = from.at(-1)
+    const index = direction === 'undo' ? this.cursor - 1 : this.cursor
+    const snapshot = this.revisions[index]
     if (!snapshot) return false
     const loaded = await load(unpackHistoryText(snapshot))
-    if (generation !== this.restoreGeneration || this.current !== base || from.at(-1) !== snapshot) return false
+    if (generation !== this.restoreGeneration || this.current !== base || this.revisions[index] !== snapshot)
+      return false
     // A response for another snapshot cannot move the stacks. Geometry validation
     // belongs to the loader; re-parsing here would block the main thread again.
     if (this.text(loaded) !== unpackHistoryText(snapshot)) throw Error('History restore returned a different document.')
-    from.pop()
-    to.push({ chunks: base.chunks, characters: base.characters })
+    this.transition(direction)
     // Retain the compact snapshot plus the validated published result; a synchronous history
     // consumer that asks for geometry later adopts it (copying only items this history does
     // not already own) instead of re-parsing the snapshot on this thread.

@@ -1,0 +1,17 @@
+component LoftPanel {
+    Column { tag: "fragment"; width: state.width;
+        if state.showTitle { CommandText { tag: "strong"; text: state.title; width: state.width; height: 32; } }
+        Scroll { tag: "fragment"; height: state.listHeight; width: state.width;
+            Column { tag: "fragment";
+                Frame { key: "sweep-settings"; unstyled: true; }
+                Frame { key: "inputs"; unstyled: true; Column {
+                for item in state.curves key item.id {
+                    SolidButton { key: item.id; active: item.active; text: item.label; width: state.width; height: 32; clicked -> actions.toggleLoftSection(item.id); }
+                }
+                } }
+                Frame { key: "directions"; unstyled: true; }
+            }
+        }
+        Frame { key: "command"; unstyled: true; }
+    }
+}

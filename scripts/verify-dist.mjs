@@ -153,9 +153,12 @@ const jsChunkBudgets = [
   // 124,140-byte pre-port build; measured: 135,764 bytes.
   [/^assets\/renderer-[^/]+\.js$/, 138_000],
   [/^assets\/svg\.worker-[^/]+\.js$/, 50_000],
-  // Split OpenSCAD language kernel bytes, measured: 436,678 bytes.
-  // Rational-surface and transform-plan language kernels: measured 516,458 bytes.
-  [/^assets\/language-kernel-bytes-[^/]+\.js$/, 517_000],
+  // Split OpenSCAD language kernel bytes, measured: 517,632 bytes.
+  [/^assets\/language-kernel-bytes-[^/]+\.js$/, 518_500],
+  // Shared synchronous Forma UI / Solid interaction kernel bytes, measured: 116,876 bytes.
+  [/^assets\/forma-palette-bytes-[^/]+\.js$/, 118_000],
+  // Compact Forma Solid worker WASM (delegating B-rep ops to geometry-kernel), measured: 407,359 bytes.
+  [/^assets\/solid_bg-[^/]+\.wasm$/, 415_000],
   // Photogrammetry kernel bytes, measured after WGSL variants: 243,472 bytes.
   [/^assets\/photogrammetry-bytes-[^/]+\.js$/, 270_000],
   // Sweep preview and boundary proof status app shell, measured: 241,848 bytes.

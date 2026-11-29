@@ -1,0 +1,18 @@
+component EditorToolbar {
+    tokens { gap: 8; }
+    Row {
+        class: "editor-toolbar"; gap: tokens.gap; height: 36; width: state.width;
+        SolidButton { key: "editor-build"; class: "btn btn-primary forma-btn"; width: 100; height: 34; text: state.renderLabel; disabled: state.rendering; clicked -> actions.renderFull(); }
+        if state.rendering { Button { text: state.cancelBuildLabel; clicked -> actions.cancelGeometryBuild(); } }
+        Row { tag: "checkbox"; key: "editor-auto"; checked <-> state.autoRender; capture: true; width: 90; height: 34; clicked -> actions.setAutoRender();
+            CommandText { text: state.autoLabel; width: 90; }
+        }
+        if state.solidBuilding { Button { text: state.cancelSolidLabel; clicked -> actions.cancelSolidBuild(); } }
+        if !state.hideExtras {
+        Spacer {}
+        Slot { name: "vr"; }
+        Slot { name: "functionReference"; }
+        Slot { name: "moreMenu"; }
+        }
+    }
+}

@@ -1,0 +1,6 @@
+component FileActions {
+    Column { tag: "fragment"; width: state.width;
+        SolidButton { key: "shell-open"; text: state.openLabel; title: state.openTitle; width: state.width; height: 32; clicked -> actions.pickOpenFile(); }
+        SolidButton { key: "shell-save"; text: state.saveLabel; title: state.saveTitle; width: state.width; height: 32; clicked -> actions.pickSaveFile(); }
+    }
+}

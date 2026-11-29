@@ -1,0 +1,9 @@
+component GroupChoices {
+    Scroll { width: state.width; height: state.height;
+        Column {
+            for item in state.items key item.id {
+                SolidButton { key: item.key; text: item.label; active: item.active; ariaPressed: item.active; width: state.width; height: 32; clicked -> actions.selectGroup(item.name); }
+            }
+        }
+    }
+}

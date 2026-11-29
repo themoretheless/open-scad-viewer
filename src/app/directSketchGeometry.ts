@@ -1,3 +1,4 @@
+import { sampleSketchCurve, sampleSlot } from '../forma/paletteKernel.mjs'
 import { transformRetainedSketch, offsetRetainedSketch, requirePolylineSketch } from './retainedSketchProfile'
 import { callGeometryRust } from '../kernel/geometry/kernel'
 import {
@@ -111,49 +112,8 @@ export function worldPoints(points: number[][], plane: SketchPlane = xyPlane()):
   return out
 }
 
-function arcDirection(degrees: number): [number, number] {
-  const r = degrees % 360
-  const a = r < 0 ? (r + 360 === 360 ? 0 : r + 360) : r
-  if (a === 0) return [1, 0]
-  if (a === 90) return [0, 1]
-  if (a === 180) return [-1, 0]
-  if (a === 270) return [0, -1]
-  const rad = a * (Math.PI / 180)
-  return [Math.cos(rad), Math.sin(rad)]
-}
-
 export function sampleCurve(c: AnalyticCurve): Point2[] {
-  if (
-    !c ||
-    (c.kind !== 'circle' && c.kind !== 'arc') ||
-    !Array.isArray(c.center) ||
-    c.center.length !== 2 ||
-    !Number.isFinite(c.center[0]) ||
-    !Number.isFinite(c.center[1]) ||
-    !Number.isFinite(c.radius) ||
-    !Number.isFinite(c.start) ||
-    !Number.isFinite(c.sweep) ||
-    c.radius < 0.01 ||
-    c.radius > 1e6 ||
-    Math.abs(c.sweep) < 0.1 ||
-    Math.abs(c.sweep) > 360
-  ) {
-    throw new Error('Invalid circle or arc parameters.')
-  }
-  const sweep = c.kind === 'circle' ? 360 : c.sweep
-  const n = Math.max(8, Math.ceil(Math.abs(sweep) / 3))
-  const count = c.kind === 'circle' ? n : n + 1
-  const points = new Array<Point2>(count)
-  for (let i = 0; i < count; i++) {
-    const [cos, sin] = arcDirection(i === n ? c.start + sweep : c.start + (sweep * i) / n)
-    const px = c.center[0] + c.radius * cos
-    const py = c.center[1] + c.radius * sin
-    if (!Number.isFinite(px) || !Number.isFinite(py)) {
-      throw new Error('Sketch geometry exceeds finite numeric range.')
-    }
-    points[i] = [px, py]
-  }
-  return points
+  return sampleSketchCurve(c)
 }
 
 export function bakeSketch(s: DirectSketch): DirectSketch {
@@ -172,81 +132,16 @@ export function transformSketch(
 ): DirectSketch {
   if (s.editablePath) requirePolylineSketch(s)
   if (s.retainedProfile) return transformRetainedSketch(s, delta, angle, scale, pivot)
-  if (
-    !Array.isArray(delta) ||
-    delta.length !== 2 ||
-    !Number.isFinite(delta[0]) ||
-    !Number.isFinite(delta[1]) ||
-    !Number.isFinite(angle) ||
-    !Number.isFinite(scale) ||
-    scale <= 0
-  ) {
-    throw new Error('Invalid sketch transform.')
-  }
-  const pts = s.points
-  if (!Array.isArray(pts) || pts.length === 0) {
-    throw new Error('Sketch requires points.')
-  }
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i]
-    if (!Array.isArray(p) || p.length !== 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) {
-      throw new Error('Sketch geometry exceeds finite numeric range.')
-    }
-  }
-  let cx: number, cy: number
-  if (pivot !== undefined && pivot !== null) {
-    cx = pivot[0]
-    cy = pivot[1]
-  } else if (s.analytic) {
-    cx = s.analytic.center[0]
-    cy = s.analytic.center[1]
-  } else {
-    cx = 0
-    cy = 0
-    const n = pts.length
-    for (let i = 0; i < n; i++) {
-      cx += pts[i]![0]! / n
-      cy += pts[i]![1]! / n
-    }
-  }
-  if (!Number.isFinite(cx) || !Number.isFinite(cy)) {
-    throw new Error('Sketch geometry exceeds finite numeric range.')
-  }
-  const rad = angle * (Math.PI / 180)
-  const sin = Math.sin(rad)
-  const cos = Math.cos(rad)
-  const apply = (p: readonly [number, number]): Point2 => {
-    const x = p[0] - cx
-    const y = p[1] - cy
-    return [cx + delta[0] + scale * (x * cos - y * sin), cy + delta[1] + scale * (x * sin + y * cos)]
-  }
-  let moved = new Array<Point2>(pts.length)
-  for (let i = 0; i < pts.length; i++) {
-    const mp = apply(pts[i]!)
-    if (!Number.isFinite(mp[0]) || !Number.isFinite(mp[1])) {
-      throw new Error('Sketch geometry exceeds finite numeric range.')
-    }
-    moved[i] = mp
-  }
+  const geometry = callGeometryRust<{ points: Point2[]; analytic?: AnalyticCurve }>('cad_transform_sketch', {
+    sketch: { points: s.points, ...(s.analytic ? { analytic: s.analytic } : {}) },
+    delta,
+    angle,
+    scale,
+    ...(pivot ? { pivot } : {}),
+  })
   const next = structuredClone(s)
-  if (next.analytic) {
-    const center = apply(next.analytic.center)
-    const radius = next.analytic.radius * scale
-    const start = next.analytic.start + angle
-    if (
-      !Number.isFinite(center[0]) ||
-      !Number.isFinite(center[1]) ||
-      !Number.isFinite(radius) ||
-      !Number.isFinite(start)
-    ) {
-      throw new Error('Sketch geometry exceeds finite numeric range.')
-    }
-    next.analytic.center = center
-    next.analytic.radius = radius
-    next.analytic.start = start
-    moved = sampleCurve(next.analytic)
-  }
-  next.points = moved
+  next.points = geometry.points
+  if (geometry.analytic) next.analytic = geometry.analytic
   return next
 }
 
@@ -359,44 +254,5 @@ export function extendSketch(s: DirectSketch, end: 'start' | 'end', boundaries: 
 
 /** Tessellated closed slot; width is the full end-cap diameter. */
 export function slotSketch(a: Point2, b: Point2, width: number): Point2[] {
-  if (
-    !Array.isArray(a) ||
-    !Array.isArray(b) ||
-    a.length !== 2 ||
-    b.length !== 2 ||
-    !Number.isFinite(a[0]) ||
-    !Number.isFinite(a[1]) ||
-    !Number.isFinite(b[0]) ||
-    !Number.isFinite(b[1]) ||
-    !Number.isFinite(width) ||
-    Math.abs(a[0]) > 1e6 ||
-    Math.abs(a[1]) > 1e6 ||
-    Math.abs(b[0]) > 1e6 ||
-    Math.abs(b[1]) > 1e6 ||
-    Math.abs(width) > 1e6 ||
-    width < 0.02 ||
-    Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6
-  ) {
-    throw new Error('Slot requires distinct centers and width between 0.02 and 1000000 mm.')
-  }
-  const angle = Math.atan2(b[1] - a[1], b[0] - a[0])
-  const points = new Array<Point2>(66)
-  let idx = 0
-  const caps: Array<[Point2, number]> = [
-    [b, angle - Math.PI / 2],
-    [a, angle + Math.PI / 2],
-  ]
-  for (let c = 0; c < 2; c++) {
-    const [center, start] = caps[c]!
-    for (let i = 0; i <= 32; i++) {
-      const t = start + (Math.PI * i) / 32
-      const px = center[0] + width * 0.5 * Math.cos(t)
-      const py = center[1] + width * 0.5 * Math.sin(t)
-      if (!Number.isFinite(px) || !Number.isFinite(py) || Math.abs(px) > 1e6 || Math.abs(py) > 1e6) {
-        throw new Error('Slot exceeds coordinate range.')
-      }
-      points[idx++] = [px, py]
-    }
-  }
-  return points
+  return sampleSlot(a, b, width)
 }

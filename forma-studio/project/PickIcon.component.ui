@@ -1,0 +1,13 @@
+component PickIcon {
+    source: ""; webSource: ""; active: false;
+    width: 34; height: 34;
+    Rectangle { background: #00000000;
+        Frame { columns: ["*", 28, "*"]; rows: ["*", 28, "*"];
+            Rectangle { column: 2; row: 2; background: props.active ? #e29a5a2e : #00000000; radius: 6;
+                Frame { columns: ["*", 16, "*"]; rows: ["*", 16, "*"];
+                    Image { column: 2; row: 2; width: 16; height: 16; source: props.source; }
+                }
+            }
+        }
+    }
+}

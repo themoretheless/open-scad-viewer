@@ -1,6 +1,10 @@
 import { onMounted, onUnmounted } from 'svet'
 import type { DirectDocument } from '../app/directModeling'
-import { MAX_WORKSPACE_FILE_NAME_LENGTH, MAX_WORKSPACE_SOURCE_LENGTH, workspaceSourceByteLength } from '../app/workspaceDocument'
+import {
+  MAX_WORKSPACE_FILE_NAME_LENGTH,
+  MAX_WORKSPACE_SOURCE_LENGTH,
+  workspaceSourceByteLength,
+} from '../app/workspaceDocument'
 import type { OpenScadHandoffDocument } from '../core/handoffBundle'
 import {
   LOCAL_EDITOR_HEADER,
@@ -41,9 +45,7 @@ export interface LocalEditorLiveHooks {
   readonly getSceneMeshes: () => readonly MeshData[]
 }
 
-export type LocalEditorBridgeInput =
-  | ((document: OpenScadHandoffDocument) => Promise<boolean>)
-  | LocalEditorLiveHooks
+export type LocalEditorBridgeInput = ((document: OpenScadHandoffDocument) => Promise<boolean>) | LocalEditorLiveHooks
 
 const SOLID_STORAGE_KEY = 'scad-solid-modeler-v1'
 

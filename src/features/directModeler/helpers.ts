@@ -1,3 +1,5 @@
+import { choiceIndex } from '../../forma/paletteKernel.mjs'
+import solidLayout from '../../../forma-studio/project/solid-workbench.json'
 // Pure helpers of DirectModeler.svt: no component state, extracted by scripts/vue-extract-pure.mjs.
 import { type PolygonMesh } from '../../kernel/geometry/polygon'
 import { type DisplayMesh } from '../../kernel/solidDisplayCache'
@@ -6,7 +8,7 @@ export type Pane = '2d' | '3d'
 
 export const touchPointers = new Map<number, { x: number; y: number; pane: Pane; svg: SVGSVGElement }>()
 
-export const panes: Pane[] = ['2d', '3d']
+export const panes = solidLayout.panes as Pane[]
 
 /**
  * Elements offset directly while a body drag is in flight.
@@ -53,14 +55,11 @@ export function isProfileCommand(id: string | null) {
 }
 
 export function selectIndexKey(e: KeyboardEvent, current: number, last: number, min = 0) {
-  if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return null
+  const key = ['ArrowUp', 'ArrowDown', 'Home', 'End'].indexOf(e.key)
+  if (key < 0) return null
   e.preventDefault()
   e.stopPropagation()
-  return e.key === 'Home'
-    ? min
-    : e.key === 'End'
-      ? last
-      : Math.max(min, Math.min(last, current + (e.key === 'ArrowDown' ? 1 : -1)))
+  return choiceIndex(current, min, last, key)
 }
 
 export function download(text: string, name: string, mimeType = 'text/plain') {

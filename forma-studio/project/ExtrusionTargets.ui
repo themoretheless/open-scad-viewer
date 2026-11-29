@@ -1,0 +1,17 @@
+component ExtrusionTargets {
+    if state.hasBodies {
+        Label { dataAttribute: "extrude-up-to"; text: state.bodyLabel;
+            SelectField { value: state.bodyChoice; changed -> actions.extrudeUpToBody();
+                SelectOption { value: ""; text: state.bodyPlaceholder; }
+                for option in state.bodies key option.value { SelectOption { value: option.value; text: option.text; } }
+            }
+        }
+    }
+    Label { dataAttribute: "extrude-up-to-plane"; text: state.planeLabel;
+        SelectField { value: state.planeChoice; changed -> actions.extrudeUpToPlane();
+            SelectOption { value: ""; text: state.planePlaceholder; }
+            for option in state.planes key option.value { SelectOption { value: option.value; text: option.text; } }
+        }
+    }
+    Button { unstyled: true; dataAttribute: "pick-up-to-face"; ariaPressed: state.picking; text: state.pickLabel; clicked -> actions.pickTargetFace(); }
+}

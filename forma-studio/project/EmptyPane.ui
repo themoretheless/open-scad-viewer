@@ -1,0 +1,6 @@
+component EmptyPane {
+    Column { class: "empty-hint"; width: state.width;
+        CommandText { tag: "strong"; text: state.title; fontSize: 16; color: #cbc7c0; width: state.width; height: 26; }
+        CommandText { tag: "span"; text: state.detail; fontSize: 12; color: #8c877f; width: state.width; height: 24; }
+    }
+}

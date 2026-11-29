@@ -1,0 +1,32 @@
+[
+  {
+    "id": "ax",
+    "ru": "A · X",
+    "en": "A · X"
+  },
+  {
+    "id": "ay",
+    "ru": "A · Y",
+    "en": "A · Y"
+  },
+  {
+    "id": "bx",
+    "ru": "B · X",
+    "en": "B · X"
+  },
+  {
+    "id": "by",
+    "ru": "B · Y",
+    "en": "B · Y"
+  },
+  {
+    "id": "width",
+    "ru": "Ширина паза, мм",
+    "en": "Slot width, mm"
+  },
+  {
+    "id": "length",
+    "ru": "Длина паза, мм",
+    "en": "Slot length, mm"
+  }
+]

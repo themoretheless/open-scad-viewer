@@ -1,0 +1,13 @@
+component SurfaceDirections {
+    Column { tag: "fragment"; width: state.width;
+        for item in state.sections key item.key {
+            Row { key: item.key; tag: "checkbox"; checked: item.reversed; capture: true; height: 30;
+                clicked -> actions.reverseSection(item.id);
+                CommandText { text: item.label; width: state.width; }
+            }
+        }
+        if state.canReorder {
+            SolidButton { key: "reverse-sections"; text: state.orderLabel; width: state.width; height: 32; clicked -> actions.reverseSectionOrder(); }
+        }
+    }
+}

@@ -1,0 +1,17 @@
+component GizmoModes {
+    Row { tag: "fragment"; width: state.width; height: 34;
+        ToolButton { key: "pick-vertex"; controlId: "picking.vertex"; class: "tool-icon"; title: "Вершины"; ariaLabel: "Вершины"; ariaPressed: state.pickMode === "vertex"; active: state.pickMode === "vertex"; source: "icons/pick-vertex.svg"; path: "M4 7l8-4 8 4-8 4zM4 7v10l8 4 8-4V7"; size: 16; width: 30; height: 34; clicked -> actions.setPickMode("vertex"); }
+        ToolButton { key: "pick-box"; controlId: "picking.box"; class: "tool-icon"; title: "Рамка"; ariaLabel: "Рамка"; ariaPressed: state.boxSelect; active: state.boxSelect; source: "icons/box.svg"; path: state.boxPath; size: 15; width: 30; height: 34; clicked -> actions.toggleBoxSelect(); }
+        Frame { width: 9; height: 34; rows: [9, 16, 9]; columns: [4, 1, 4];
+            SurfaceBox { row: 2; column: 2; width: 1; height: 16; fill: #383530; borderWidth: 0; }
+        }
+        ToolButton { key: "gizmo-move"; class: "tool-icon"; title: "Манипулятор: двигать"; ariaLabel: "Манипулятор: двигать"; ariaPressed: state.gizmoMode === "move"; active: state.gizmoMode === "move"; source: "icons/gizmo-move.svg"; path: state.movePath; size: 16; width: 30; height: 34; clicked -> actions.setGizmoMode("move"); }
+        ToolButton { key: "gizmo-rotate"; class: "tool-icon"; title: "Манипулятор: вращать"; ariaLabel: "Манипулятор: вращать"; ariaPressed: state.gizmoMode === "rotate"; active: state.gizmoMode === "rotate"; source: "icons/gizmo-rotate.svg"; path: state.rotatePath; size: 16; width: 30; height: 34; clicked -> actions.setGizmoMode("rotate"); }
+        ToolButton { key: "gizmo-scale"; class: "tool-icon"; title: "Манипулятор: масштаб"; ariaLabel: "Манипулятор: масштаб"; ariaPressed: state.gizmoMode === "scale"; active: state.gizmoMode === "scale"; source: "icons/gizmo-scale.svg"; path: state.scalePath; size: 16; width: 30; height: 34; clicked -> actions.setGizmoMode("scale"); }
+        Frame { width: 9; height: 34; rows: [9, 16, 9]; columns: [4, 1, 4];
+            SurfaceBox { row: 2; column: 2; width: 1; height: 16; fill: #383530; borderWidth: 0; }
+        }
+        ToolButton { key: "nav-orbit"; controlId: "picking.orbit"; class: "tool-icon"; title: "Обзор"; ariaLabel: "Обзор"; ariaPressed: state.navigationMode === "orbit"; active: state.navigationMode === "orbit"; source: "icons/nav-orbit.svg"; path: state.orbitPath; size: 16; width: 30; height: 34; clicked -> actions.setNavigationMode("orbit"); }
+        ToolButton { key: "nav-grip"; controlId: "picking.grip"; class: "tool-icon"; title: "Двигать тело · M / G"; ariaLabel: "Двигать · M / G"; ariaPressed: state.navigationMode === "grip"; active: state.navigationMode === "grip"; source: "icons/nav-grip.svg"; path: state.gripPath; size: 16; width: 30; height: 34; clicked -> actions.setNavigationMode("grip"); }
+    }
+}

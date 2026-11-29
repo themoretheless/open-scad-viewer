@@ -1,0 +1,20 @@
+component SketchAuthoring {
+    Column { tag: "fragment"; width: state.width;
+        Column { tag: "header"; class: "numeric-authoring-header";
+            CommandText { tag: "strong"; text: state.title; width: state.width; }
+            if state.invalid { CommandText { tag: "small"; role: "alert"; text: state.error; width: state.width; } }
+            Frame { key: "preparation"; unstyled: true; }
+        }
+        CommandText { tag: "small"; text: state.hint; width: state.width; }
+        for field in state.fields key field.id {
+            Row { tag: "label"; width: state.width;
+                CommandText { text: field.label; width: state.labelWidth; }
+                Frame { key: field.id; unstyled: true;
+                    TextInput { key: field.inputKey; value: field.initial; label: field.label; width: state.inputWidth; height: 28; }
+                }
+            }
+        }
+        if state.slot { SolidButton { key: "slot-draft-apply"; text: state.applyLabel; disabled: state.disabled; width: state.width; height: 32; clicked -> actions.createExactSlot(); } }
+        if !state.slot { SolidButton { key: "rectangle-apply"; text: state.applyLabel; disabled: state.disabled; width: state.width; height: 32; clicked -> actions.createExactRectangle(); } }
+    }
+}

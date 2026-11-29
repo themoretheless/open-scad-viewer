@@ -1,0 +1,44 @@
+component ProfileOperation {
+    Column { unstyled: true; tag: "fragment"; width: state.cardWidth;
+        Frame { key: "setup"; unstyled: true;
+            Column {
+                CommandText { tag: "strong"; text: state.title; width: state.cardWidth; }
+                Frame { key: "modes"; }
+                if state.hasContours { Frame { key: "contours"; } }
+            }
+        }
+        if !state.revolving {
+            Frame { key: "height"; unstyled: true;
+                Column {
+                    CommandText { text: state.heightLabel; width: state.cardWidth; }
+                    TextInput { key: "extrusion-height"; width: state.cardWidth; height: 32; value: state.heightText; }
+                }
+            }
+            Frame { key: "targets"; unstyled: true; }
+            Frame { key: "offset"; unstyled: true;
+                Column {
+                    CommandText { text: state.offsetLabel; width: state.cardWidth; }
+                    TextInput { key: "extrusion-offset"; width: state.cardWidth; height: 32; value: state.offsetText; }
+                }
+            }
+        }
+        Frame { key: "result"; unstyled: true;
+            Column {
+                if state.revolving { Frame { key: "revolution"; } }
+                if state.chooseBodies {
+                    Column {
+                        CommandText { text: "Тела операции"; width: state.cardWidth; }
+                        Scroll { height: state.bodyListHeight;
+                            for body in state.bodies key body.id {
+                                Row { key: body.key; capture: true; height: 26; clicked -> actions.toggleTarget(body.id);
+                                    CommandText { text: body.label; width: state.cardWidth; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Frame { key: "actions"; unstyled: true; }
+    }
+}

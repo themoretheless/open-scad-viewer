@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'svet'
 import Modal from './Modal.svt'
+import FormaRegion from './FormaRegion.svt'
+import paletteSurface from '../../forma-studio/project/PaletteSurface.ui?raw'
+import commandList from '../../forma-studio/project/CommandList.ui?raw'
 import {
   isPaletteCommandEnabled,
   nextEnabledCommandIndex,
@@ -93,6 +96,22 @@ function activatePointer(index: number) {
   activeIndex.value = index
 }
 
+const listState = computed(() => ({
+  listId: listboxId, size: filteredCommands.value.length, empty: filteredCommands.value.length === 0,
+  items: filteredCommands.value.map((command, index) => {
+    const active = index === activeIndex.value, disabled = !isPaletteCommandEnabled(command)
+    const shortcut = formatShortcutDisplay(command.shortcut)
+    return { id: command.id, label: command.label, detail: command.detail, shortcut,
+      hasDetail: Boolean(command.detail), hasShortcut: Boolean(shortcut),
+      index, position: index + 1, domId: optionId(index), active, disabled, description: disabled ? reasonId(index) : undefined,
+      reason: command.disabledReason || 'Unavailable / Недоступно', className: ['command-option', active && 'active', disabled && 'is-disabled'].filter(Boolean).join(' ') }
+  }),
+}))
+function listAction(name: string, args: unknown[]) {
+  if (name === 'activatePointer') activatePointer(Number(args[0]))
+  if (name === 'executeCommand') execute(filteredCommands.value.find(command => command.id === args[0]))
+}
+
 function requestClose() {
   emit('close')
 }
@@ -130,11 +149,14 @@ function handleKeydown(event: KeyboardEvent) {
     <div class="palette-content" @pointerdown.stop>
       <h2 :id="titleId" class="sr-only">Commands / Команды</h2>
 
-      <div class="search-row">
+      <FormaRegion :source="paletteSurface">
+      <template #searchIcon>
         <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="11" cy="11" r="7" />
           <path d="m16.5 16.5 4 4" />
         </svg>
+      </template>
+      <template #searchField>
         <input
           :id="inputId"
           ref="inputRef"
@@ -152,52 +174,16 @@ function handleKeydown(event: KeyboardEvent) {
           autocomplete="off"
           spellcheck="false"
         >
-        <kbd class="escape-key">Esc</kbd>
-      </div>
+      </template>
 
-      <div :id="listboxId" class="command-list" role="listbox" aria-label="Commands / Команды">
-        <button
-          v-for="(command, index) in filteredCommands"
-          :id="optionId(index)"
-          :key="command.id"
-          class="command-option"
-          :class="{ active: index === activeIndex, 'is-disabled': !isPaletteCommandEnabled(command) }"
-          type="button"
-          role="option"
-          tabindex="-1"
-          :aria-selected="index === activeIndex"
-          :aria-disabled="!isPaletteCommandEnabled(command)"
-          :aria-posinset="index + 1"
-          :aria-setsize="filteredCommands.length"
-          :aria-describedby="!isPaletteCommandEnabled(command) ? reasonId(index) : undefined"
-          :data-palette-index="index"
-          @pointermove="activatePointer(index)"
-          @click="execute(command)"
-        >
-          <span class="command-copy">
-            <span class="command-label">{{ command.label }}</span>
-            <span v-if="command.detail" class="command-detail">{{ command.detail }}</span>
-            <span
-              v-if="!isPaletteCommandEnabled(command)"
-              :id="reasonId(index)"
-              class="command-disabled-reason"
-            >
-              {{ command.disabledReason || 'Unavailable / Недоступно' }}
-            </span>
-          </span>
-          <kbd v-if="command.shortcut" class="shortcut">{{ formatShortcutDisplay(command.shortcut) }}</kbd>
-        </button>
+      <template #results><FormaRegion :source="commandList" :state="listState" @action="listAction" /></template>
 
-        <p v-if="!filteredCommands.length" class="empty-state" role="status">
-          No matching commands / Команды не найдены
-        </p>
-      </div>
-
-      <footer class="palette-footer" aria-hidden="true">
+      <template #footer><footer class="palette-footer" aria-hidden="true">
         <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
         <span><kbd>↵</kbd> run</span>
         <span><kbd>Esc</kbd> close</span>
-      </footer>
+      </footer></template>
+      </FormaRegion>
     </div>
   </Modal>
 </template>

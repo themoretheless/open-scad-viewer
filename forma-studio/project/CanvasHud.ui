@@ -1,0 +1,39 @@
+component CanvasHud {
+    Frame { width: state.width; height: 28; columns: [10, 214, "*", 60, 10];
+        Stack { column: 2; width: 214; height: 28;
+            SurfaceBox { width: 214; height: 28; fill: #262523; radius: 7; }
+            Row { width: 214; height: 28;
+                SurfaceBox { width: 8; height: 28; fill: #00000000; borderWidth: 0; }
+                CommandText { text: "Клетка"; fontSize: 11; color: #9b968e; width: 42; height: 28; }
+                Frame { width: 44; height: 28; rows: [4, 20, 4];
+                    Stack { row: 2; width: 44; height: 20;
+                        SurfaceBox { width: 44; height: 20; fill: #1b1a18; radius: 4; }
+                        Frame { width: 44; height: 20; columns: [6, "*", 4];
+                            CommandText { column: 2; text: "10"; fontSize: 11; color: #e8e6e3; width: 34; height: 20; }
+                        }
+                    }
+                }
+                SurfaceBox { width: 4; height: 28; fill: #00000000; borderWidth: 0; }
+                Frame { width: 40; height: 28; rows: [4, 20, 4];
+                    Stack { row: 2; width: 40; height: 20;
+                        SurfaceBox { width: 40; height: 20; fill: #1b1a18; radius: 4; }
+                        Frame { width: 40; height: 20; columns: [5, "*", 2];
+                            CommandText { column: 2; text: "mm"; fontSize: 11; color: #c8c4bd; width: 33; height: 20; }
+                        }
+                    }
+                }
+                SurfaceBox { width: 6; height: 28; fill: #00000000; borderWidth: 0; }
+                for item in state.snapItems key item.key {
+                    SolidButton { key: item.key; background: #00000000; hoverBackground: #36332f; borderColor: #00000000; fontSize: 11;
+                        color: state.snapEnabled ? #e29a5a : #8c877f;
+                        text: state.snapText; width: 66; height: 26; clicked -> actions.toggleSnap(); }
+                }
+            }
+        }
+        Row { column: 4; width: 60; height: 28;
+            for btn in state.zoomButtons key btn.key {
+                SolidButton { key: btn.key; background: #262523; hoverBackground: #36332f; borderColor: #383530; fontSize: 15; text: btn.label; title: btn.title; width: 28; height: 28; clicked -> actions.zoomView(btn.dir); }
+            }
+        }
+    }
+}

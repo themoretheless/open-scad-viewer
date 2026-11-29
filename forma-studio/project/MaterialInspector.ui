@@ -1,0 +1,15 @@
+component MaterialInspector {
+    Column { tag: "fragment"; width: state.width;
+        for field in state.fields key field.id {
+            Row { tag: "label"; width: state.width;
+                CommandText { text: field.label; width: state.labelWidth; }
+                Frame { key: field.id; unstyled: true;
+                    TextInput { key: field.inputKey; value: field.value; label: field.label; width: state.inputWidth; height: 28; }
+                }
+            }
+        }
+        if state.showNote { CommandText { tag: "small"; text: state.note; width: state.width; } }
+        if state.hasMaterial { SolidButton { key: "material-reset"; text: state.resetLabel; width: state.width; height: 30; clicked -> actions.resetBodyMaterial(); } }
+        if state.hasError { CommandText { role: "alert"; text: state.error; width: state.width; } }
+    }
+}

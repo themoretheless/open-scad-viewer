@@ -1,0 +1,10 @@
+component ExportSettings {
+    Fieldset {
+        class: "quality-control"; disabled: state.pending;
+        Row { class: "quality-header";
+            Label { labelFor: "export-quality-slider"; class: "quality-label"; text: state.title; }
+            Span { class: "quality-value"; Strong { text: state.qualityLabel; } Small { text: state.qualityHint; } }
+        }
+        Slot { name: "quality"; }
+    }
+}

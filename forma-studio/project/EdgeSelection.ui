@@ -1,0 +1,12 @@
+component EdgeSelection {
+    Row { tag: "fragment"; width: state.width;
+        Frame { key: "primary"; unstyled: true;
+            SolidButton { key: "choose-edge"; text: state.primaryLabel; title: "Выбрать ребро"; width: state.choiceWidth; height: 32; clicked -> actions.chooseEdge(); }
+        }
+        if state.hasSelection { CommandText { text: state.countLabel; width: 66; } }
+        Frame { key: "additional"; unstyled: true;
+            SolidButton { key: "choose-additional-edge"; text: state.additionalLabel; title: "Дополнительное ребро"; width: state.choiceWidth; height: 32; clicked -> actions.chooseAdditionalEdge(); }
+        }
+        SolidButton { key: "add-picked-edge"; text: state.addLabel; disabled: state.addDisabled; width: state.addWidth; height: 32; clicked -> actions.addPickedEdge(); }
+    }
+}

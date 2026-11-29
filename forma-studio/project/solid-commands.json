@@ -1,0 +1,398 @@
+{
+  "focus-selection": {
+    "ru": "Фокус на выбранном",
+    "en": "Focus selection"
+  },
+  "edge-chain": {
+    "ru": "Продолжить цепочку рёбер",
+    "en": "Extend edge chain"
+  },
+  "tool-select": {
+    "ru": "Выбор",
+    "en": "Select"
+  },
+  "tool-rectangle": {
+    "ru": "Прямоугольник",
+    "en": "Rectangle"
+  },
+  "tool-circle": {
+    "ru": "Круг",
+    "en": "Circle"
+  },
+  "tool-slot": {
+    "ru": "Паз",
+    "en": "Slot"
+  },
+  "tool-arc": {
+    "ru": "Дуга",
+    "en": "Arc"
+  },
+  "tool-trim": {
+    "ru": "Обрезать",
+    "en": "Trim"
+  },
+  "tool-polyline": {
+    "ru": "Ломаная",
+    "en": "Polyline"
+  },
+  "box-select": {
+    "ru": "Рамка",
+    "en": "Box select"
+  },
+  "add-curve": {
+    "ru": "NURBS-кривая",
+    "en": "NURBS curve"
+  },
+  "nurbs-surface-reduce": {
+    "ru": "Снизить степень поверхности",
+    "en": "Reduce surface degree"
+  },
+  "nurbs-prepare": {
+    "ru": "Подготовить границы поверхностей",
+    "en": "Prepare surface boundaries"
+  },
+  "profile-union": {
+    "ru": "Объединить точные профили",
+    "en": "Union exact profiles"
+  },
+  "profile-difference": {
+    "ru": "Вычесть области профилей",
+    "en": "Subtract profile regions"
+  },
+  "profile-intersection": {
+    "ru": "Пересечь точные профили",
+    "en": "Intersect exact profiles"
+  },
+  "profile-xor": {
+    "ru": "Исключающее объединение профилей",
+    "en": "Exclusive-or profiles"
+  },
+  "profile-prepare": {
+    "ru": "Собрать профиль",
+    "en": "Prepare profile"
+  },
+  "nurbs-offset": {
+    "ru": "Смещение NURBS-кривой",
+    "en": "Offset NURBS curve"
+  },
+  "nurbs-point-trim": {
+    "ru": "Обрезать NURBS по точке",
+    "en": "Trim NURBS at point"
+  },
+  "nurbs-curve-match": {
+    "ru": "Согласовать кривые G1",
+    "en": "Match curves G1"
+  },
+  "profile-bridge-check": {
+    "ru": "Проверить переход профилей",
+    "en": "Inspect profile transition"
+  },
+  "nurbs-match": {
+    "ru": "Согласовать поверхности G1/G2",
+    "en": "Match surfaces G1/G2"
+  },
+  "nurbs-surface-rebuild": {
+    "ru": "Перестроить поверхность",
+    "en": "Rebuild surface"
+  },
+  "nurbs-rebuild": {
+    "ru": "Перестроить кривую",
+    "en": "Rebuild curve"
+  },
+  "nurbs-reduce": {
+    "ru": "Снизить степень кривой",
+    "en": "Reduce curve degree"
+  },
+  "nurbs-runout": {
+    "ru": "Концевой переход G2",
+    "en": "G2 end transition"
+  },
+  "nurbs-patch": {
+    "ru": "Coons patch",
+    "en": "Coons patch"
+  },
+  "nurbs-sweep": {
+    "ru": "Перенос профиля по пути",
+    "en": "Sweep"
+  },
+  "nurbs-loft": {
+    "ru": "Поверхность по сечениям",
+    "en": "NURBS loft"
+  },
+  "add-surface": {
+    "ru": "NURBS-поверхность",
+    "en": "NURBS surface"
+  },
+  "pick-body": {
+    "ru": "Выбирать тела",
+    "en": "Pick bodies"
+  },
+  "pick-face": {
+    "ru": "Выбирать грани",
+    "en": "Pick faces"
+  },
+  "pick-edge": {
+    "ru": "Выбирать рёбра",
+    "en": "Pick edges"
+  },
+  "pick-vertex": {
+    "ru": "Выбирать вершины",
+    "en": "Pick vertices"
+  },
+  "gizmo-move": {
+    "ru": "Манипулятор: двигать",
+    "en": "Gizmo: move"
+  },
+  "gizmo-rotate": {
+    "ru": "Манипулятор: вращать",
+    "en": "Gizmo: rotate"
+  },
+  "gizmo-scale": {
+    "ru": "Манипулятор: масштаб",
+    "en": "Gizmo: scale"
+  },
+  "orbit": {
+    "ru": "Обзор камерой",
+    "en": "Orbit camera"
+  },
+  "move-body": {
+    "ru": "Двигать тело",
+    "en": "Move body"
+  },
+  "fit": {
+    "ru": "Вписать",
+    "en": "Fit"
+  },
+  "iso": {
+    "ru": "Изометрия",
+    "en": "Isometric view"
+  },
+  "focus-scene": {
+    "ru": "Перейти к списку объектов",
+    "en": "Focus scene objects"
+  },
+  "undo": {
+    "ru": "Отменить",
+    "en": "Undo"
+  },
+  "redo": {
+    "ru": "Повторить",
+    "en": "Redo"
+  },
+  "brep-union": {
+    "ru": "Объединить тела",
+    "en": "Union bodies"
+  },
+  "brep-difference": {
+    "ru": "Вычесть: A − B",
+    "en": "Subtract: A − B"
+  },
+  "brep-intersection": {
+    "ru": "Пересечение тел",
+    "en": "Intersect bodies"
+  },
+  "brep-xor": {
+    "ru": "B-rep XOR",
+    "en": "B-rep XOR"
+  },
+  "push": {
+    "ru": "Push / Pull",
+    "en": "Push / Pull"
+  },
+  "face-sketch": {
+    "ru": "Эскиз на грани",
+    "en": "Sketch on face"
+  },
+  "project-sketch": {
+    "ru": "Спроецировать эскиз",
+    "en": "Project sketch"
+  },
+  "shell": {
+    "ru": "Shell",
+    "en": "Shell"
+  },
+  "chamfer": {
+    "ru": "Фаска 3D",
+    "en": "Chamfer 3D"
+  },
+  "edge-fillet": {
+    "ru": "Скруглить 3D",
+    "en": "Fillet 3D"
+  },
+  "split": {
+    "ru": "Разрезать",
+    "en": "Split"
+  },
+  "full-round": {
+    "ru": "Полное скругление",
+    "en": "Full Round"
+  },
+  "brep-properties": {
+    "ru": "Свойства B-rep",
+    "en": "B-rep properties"
+  },
+  "retessellate": {
+    "ru": "Перестроить mesh",
+    "en": "Retessellate"
+  },
+  "curve": {
+    "ru": "Параметры кривой",
+    "en": "Curve parameters"
+  },
+  "offset": {
+    "ru": "Offset",
+    "en": "Offset"
+  },
+  "extend": {
+    "ru": "Продлить",
+    "en": "Extend"
+  },
+  "instance-create": {
+    "ru": "Создать связанный экземпляр",
+    "en": "Create linked instance"
+  },
+  "instance-array": {
+    "ru": "Массив связанных экземпляров",
+    "en": "Linked instance array"
+  },
+  "live-pattern": {
+    "ru": "Живой массив",
+    "en": "Live array"
+  },
+  "instance-transform": {
+    "ru": "Преобразовать экземпляр",
+    "en": "Transform instance"
+  },
+  "instance-place": {
+    "ru": "Разместить экземпляр",
+    "en": "Place instance"
+  },
+  "instance-detach": {
+    "ru": "Сделать независимым",
+    "en": "Make independent"
+  },
+  "instance-source": {
+    "ru": "Выбрать источник экземпляра",
+    "en": "Select instance source"
+  },
+  "body-clearance": {
+    "ru": "Зазор двух тел по сетке",
+    "en": "Two-body mesh clearance"
+  },
+  "measurements": {
+    "ru": "Измерить вершины / ребро",
+    "en": "Measure vertices / edge"
+  },
+  "diagnostics": {
+    "ru": "Диагностика тела",
+    "en": "Body diagnostics"
+  },
+  "transform": {
+    "ru": "Преобразовать выбор",
+    "en": "Transform selection"
+  },
+  "dimensions": {
+    "ru": "Размеры эскиза",
+    "en": "Sketch dimensions"
+  },
+  "exact-transform": {
+    "ru": "Точные преобразования",
+    "en": "Exact transforms"
+  },
+  "brep-detail": {
+    "ru": "Детализация B-rep",
+    "en": "B-rep detail"
+  },
+  "extrude": {
+    "ru": "Выдавить",
+    "en": "Extrude"
+  },
+  "revolve": {
+    "ru": "Вращение",
+    "en": "Revolve"
+  },
+  "loft": {
+    "ru": "B-rep loft",
+    "en": "B-rep loft"
+  },
+  "fillet": {
+    "ru": "Скруглить",
+    "en": "Fillet"
+  },
+  "dogear": {
+    "ru": "DogEar",
+    "en": "DogEar"
+  },
+  "array": {
+    "ru": "Круговые копии",
+    "en": "Circular copies"
+  },
+  "duplicate": {
+    "ru": "Копия",
+    "en": "Duplicate"
+  },
+  "delete": {
+    "ru": "Удалить",
+    "en": "Delete"
+  },
+  "bake": {
+    "ru": "Bake в Code",
+    "en": "Bake into Code"
+  },
+  "to-mesh": {
+    "ru": "Открыть в Mesh",
+    "en": "Open in Mesh"
+  },
+  "download-svg": {
+    "ru": "SVG выбранного тела · проекция XY",
+    "en": "Selected body SVG · XY projection"
+  },
+  "download-blender": {
+    "ru": "Экспорт для Blender",
+    "en": "Export for Blender"
+  },
+  "download-json": {
+    "ru": "Скачать проект JSON",
+    "en": "Download JSON project"
+  },
+  "download-scad": {
+    "ru": "Экспорт SCAD",
+    "en": "Export SCAD"
+  },
+  "help": {
+    "ru": "Горячие клавиши",
+    "en": "Keyboard shortcuts"
+  },
+  "add-box": {
+    "ru": "Куб",
+    "en": "Box"
+  },
+  "add-wedge": {
+    "ru": "Клин",
+    "en": "Wedge"
+  },
+  "add-cylinder": {
+    "ru": "Цилиндр",
+    "en": "Cylinder"
+  },
+  "add-cone": {
+    "ru": "Конус",
+    "en": "Cone"
+  },
+  "add-sphere": {
+    "ru": "Сфера",
+    "en": "Sphere"
+  },
+  "add-frustum": {
+    "ru": "Усечённый конус",
+    "en": "Frustum"
+  },
+  "add-tube": {
+    "ru": "Труба",
+    "en": "Tube"
+  },
+  "add-torus": {
+    "ru": "Тор",
+    "en": "Torus"
+  }
+}

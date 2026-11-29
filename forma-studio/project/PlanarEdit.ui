@@ -1,0 +1,28 @@
+component PlanarEdit {
+    Column { tag: "fragment"; width: state.width; height: state.panelHeight;
+        CommandText { tag: "strong"; text: state.title; width: state.width; height: 24; }
+        if state.hasError { CommandText { tag: "small"; id: "advanced-command-error"; role: "alert"; text: state.error; width: state.width; height: 32; } }
+        CommandText { tag: "small"; text: state.hint; width: state.width; height: 44; }
+        if state.exactFillet { Frame { key: "filletSettings"; width: state.width; height: state.settingsHeight; } }
+        if !state.hideRadius { Frame { key: "distance"; width: state.width; height: 64; } }
+        if state.split { Frame { key: "axis"; width: state.width; height: 32;
+            Row {
+                CommandText { text: "Ось"; width: 58; }
+                SolidButton { key: "split-axis-x"; text: "x"; height: 30; width: 42; active: state.axis === "x"; clicked -> actions.setSplitAxis("x"); }
+                SolidButton { key: "split-axis-y"; text: "y"; height: 30; width: 42; active: state.axis === "y"; clicked -> actions.setSplitAxis("y"); }
+                SolidButton { key: "split-axis-z"; text: "z"; height: 30; width: 42; active: state.axis === "z"; clicked -> actions.setSplitAxis("z"); }
+            }
+        } }
+        if state.meshFillet { Frame { key: "segments"; width: state.width; height: 32;
+            Row {
+                CommandText { text: state.segmentsLabel; width: 134; }
+                SolidButton { key: "segments-less"; text: "−"; width: 30; height: 30; disabled: state.minSegments; clicked -> actions.fewerSegments(); }
+                CommandText { text: state.segments; width: 32; }
+                SolidButton { key: "segments-more"; text: "+"; width: 30; height: 30; disabled: state.maxSegments; clicked -> actions.moreSegments(); }
+            }
+        } }
+        if state.shell { CommandText { tag: "small"; text: state.openings; width: state.width; height: 24; } }
+        Frame { key: "pending"; height: 0; }
+        Frame { key: "buttons"; width: state.width; height: 40; }
+    }
+}

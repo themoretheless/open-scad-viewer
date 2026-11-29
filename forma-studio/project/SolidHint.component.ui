@@ -1,0 +1,12 @@
+component SolidHint {
+    text: "";
+    class: "";
+    role: "status";
+    id: "";
+    width: 240;
+    height: 26;
+    Rectangle {
+        background: #00000000;
+        Text { text: props.text; fontSize: 11; }
+    }
+}

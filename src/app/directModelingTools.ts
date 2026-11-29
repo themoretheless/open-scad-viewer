@@ -1,3 +1,4 @@
+import { orbitProjector, orbitFaceShade } from '../forma/paletteKernel.mjs'
 import { DirectInputError } from '../i18n/kernelErrors'
 import { cross3, xyPlane, transformSketch, type SketchPlane } from './directSketchGeometry'
 import { booleanPolygonMeshes, type PolygonMesh } from '../kernel/geometry/polygon'
@@ -17,25 +18,11 @@ export interface OrbitCamera {
 }
 export const defaultDirectCamera = (): OrbitCamera => ({ yaw: Math.PI / 4, pitch: Math.atan(1 / Math.sqrt(2)) })
 export function projectDirectPoint(p: number[], camera: OrbitCamera): [number, number, number] {
-  const cy = Math.cos(camera.yaw),
-    sy = Math.sin(camera.yaw),
-    cp = Math.cos(camera.pitch),
-    sp = Math.sin(camera.pitch)
-  const horizontal = p[0]! * sy + p[1]! * cy,
-    z = p[2] ?? 0
-  return [p[0]! * cy - p[1]! * sy, horizontal * sp - z * cp, horizontal * cp + z * sp]
+  return createDirectProjector(camera)(p)
 }
 /** A scene projection shares one camera basis across all vertices and normals. */
 export function createDirectProjector(camera: OrbitCamera): (p: number[]) => [number, number, number] {
-  const cy = Math.cos(camera.yaw),
-    sy = Math.sin(camera.yaw),
-    cp = Math.cos(camera.pitch),
-    sp = Math.sin(camera.pitch)
-  return p => {
-    const horizontal = p[0]! * sy + p[1]! * cy,
-      z = p[2] ?? 0
-    return [p[0]! * cy - p[1]! * sy, horizontal * sp - z * cp, horizontal * cp + z * sp]
-  }
+  return orbitProjector(camera.yaw, camera.pitch)
 }
 export function unprojectDirectXY(p: Point2, camera: OrbitCamera): Point2 {
   const sp = Math.sin(camera.pitch)
@@ -175,7 +162,7 @@ export function directFaceShade(
   SCRATCH_NORMAL[1] = ny / length
   SCRATCH_NORMAL[2] = nz / length
   const light = project ? project(SCRATCH_NORMAL) : projectDirectPoint(SCRATCH_NORMAL, camera)
-  return Math.max(24, Math.min(78, 48 + 20 * light[2] - 15 * light[1] + 8 * light[0]))
+  return orbitFaceShade(light)
 }
 
 /**

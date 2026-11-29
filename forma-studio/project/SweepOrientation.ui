@@ -1,0 +1,39 @@
+component SweepOrientation {
+    Column { tag: "fragment"; width: state.width;
+        Row { key: "sweep-result"; unstyled: true; class: "segmented"; role: "radiogroup"; ariaLabel: state.resultLabel;
+            for mode in state.results key mode.id {
+                SolidButton { key: mode.id; role: "radio"; modeId: mode.id; ariaChecked: mode.active; text: mode.label; active: mode.active; width: state.resultWidth; height: 30; clicked -> actions.setSweepResult(mode.id); }
+            }
+        }
+        Frame { key: "path"; unstyled: true; Column {
+            if state.body {
+                CommandText { text: "Точность гладкого пути, мм"; width: state.width; }
+                TextInput { key: "sweep-field-pathTolerance"; value: state.tolerance; width: state.width; height: 28; }
+            }
+        } }
+        if state.chooseTargets {
+            Column {
+                for item in state.targets key item.id {
+                    SolidButton { key: item.id; text: item.label; width: state.width; active: item.active; height: 28; clicked -> actions.toggleSweepTarget(item.id); }
+                }
+            }
+        }
+        Frame { key: "orientation"; unstyled: true; Column {
+            CommandText { text: state.title; width: state.width; }
+            for mode in state.modes key mode.id {
+                SolidButton { key: mode.id; text: mode.label; active: mode.active; width: state.width; height: 28; clicked -> actions.setSweepMode(mode.id); }
+            }
+        } }
+        if state.framed {
+            Frame { key: "parameters"; unstyled: true; Column {
+                for field in state.fields key field.id {
+                    Row { height: 30;
+                        CommandText { text: field.label; width: state.labelWidth; }
+                        TextInput { key: field.key; value: field.text; width: state.inputWidth; height: 28; }
+                    }
+                }
+            } }
+            Frame { key: "diagnostic"; unstyled: true; CommandText { text: state.report; width: state.width; height: 32; } }
+        }
+    }
+}

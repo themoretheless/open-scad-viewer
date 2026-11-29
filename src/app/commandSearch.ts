@@ -1,3 +1,4 @@
+import { scoreField } from '../forma/paletteKernel.mjs'
 export interface PaletteCommand {
   id: string
   label: string
@@ -272,8 +273,6 @@ export function normalizeCommandText(value: string): string {
 
 interface PreparedSearchField {
   value: string
-  tokens: readonly string[]
-  compact: string
   bias: number
 }
 
@@ -297,8 +296,6 @@ function getPreparedFields(command: PaletteCommand): readonly PreparedSearchFiel
     if (!value) continue
     prepared.push({
       value,
-      tokens: value.split(' '),
-      compact: value.replaceAll(' ', ''),
       bias: field.bias,
     })
   }
@@ -310,130 +307,9 @@ function scoreCommand(command: PaletteCommand, query: string): number {
   const fields = getPreparedFields(command)
   let best = NO_MATCH
   for (const field of fields) {
-    best = Math.min(best, scorePreparedField(field, query) + field.bias)
+    best = Math.min(best, scoreField(field.value, query) + field.bias)
   }
   return best
-}
-
-function scorePreparedField(field: PreparedSearchField, query: string): number {
-  const { value, tokens: valueTokens, compact: compactValue } = field
-  if (value === query) return 0
-  if (value.startsWith(query)) return 100 + lengthPenalty(value, query)
-
-  const queryTokens = query.split(' ')
-  const exactTokenIndex = valueTokens.indexOf(query)
-  if (exactTokenIndex >= 0) return 200 + exactTokenIndex
-
-  const tokenScore = scoreQueryTokens(valueTokens, queryTokens)
-  if (Number.isFinite(tokenScore)) return 240 + tokenScore
-
-  const substringIndex = value.indexOf(query)
-  if (substringIndex >= 0) return 320 + Math.min(40, substringIndex)
-
-  const compactQuery = query.replaceAll(' ', '')
-  const subsequencePenalty = scoreSubsequence(compactValue, compactQuery)
-  if (Number.isFinite(subsequencePenalty)) return 400 + subsequencePenalty
-
-  const fuzzyScore = scoreFuzzyTokens(valueTokens, queryTokens)
-  return Number.isFinite(fuzzyScore) ? 520 + fuzzyScore : NO_MATCH
-}
-
-function scoreQueryTokens(valueTokens: readonly string[], queryTokens: readonly string[]): number {
-  let score = 0
-  let searchFrom = 0
-  for (const queryToken of queryTokens) {
-    let bestIndex = -1
-    let bestPenalty = NO_MATCH
-    for (let index = searchFrom; index < valueTokens.length; index += 1) {
-      const token = valueTokens[index] ?? ''
-      const penalty =
-        token === queryToken ? 0 : token.startsWith(queryToken) ? 8 + lengthPenalty(token, queryToken) : NO_MATCH
-      if (penalty < bestPenalty) {
-        bestIndex = index
-        bestPenalty = penalty
-      }
-    }
-    if (bestIndex < 0) return NO_MATCH
-    score += bestPenalty + (bestIndex - searchFrom)
-    searchFrom = bestIndex + 1
-  }
-  return score
-}
-
-function scoreSubsequence(value: string, query: string): number {
-  if (!query || query.length > value.length) return NO_MATCH
-  let queryIndex = 0
-  let firstIndex = -1
-  let previousIndex = -1
-  let gaps = 0
-  let consecutiveBonus = 0
-  for (let index = 0; index < value.length && queryIndex < query.length; index += 1) {
-    if (value[index] !== query[queryIndex]) continue
-    if (firstIndex < 0) firstIndex = index
-    if (previousIndex >= 0) {
-      const gap = index - previousIndex - 1
-      gaps += gap
-      if (gap === 0) consecutiveBonus += 1
-    }
-    previousIndex = index
-    queryIndex += 1
-  }
-  if (queryIndex !== query.length) return NO_MATCH
-  const rawPenalty = (firstIndex < 0 ? 0 : firstIndex) + gaps - Math.min(gaps, consecutiveBonus)
-  return Math.min(99, Math.max(0, rawPenalty))
-}
-
-function scoreFuzzyTokens(valueTokens: readonly string[], queryTokens: readonly string[]): number {
-  let score = 0
-  for (const queryToken of queryTokens) {
-    const threshold = typoThreshold(queryToken.length)
-    if (!threshold) return NO_MATCH
-    let best = NO_MATCH
-    for (const valueToken of valueTokens) {
-      if (Math.abs(valueToken.length - queryToken.length) > threshold) continue
-      best = Math.min(best, damerauLevenshtein(valueToken, queryToken, threshold))
-    }
-    if (!Number.isFinite(best)) return NO_MATCH
-    score += best * 12
-  }
-  return score
-}
-
-function typoThreshold(length: number): number {
-  if (length < 4) return 0
-  return length < 7 ? 1 : 2
-}
-
-/** Bounded optimal-string-alignment distance, including adjacent transpositions. */
-function damerauLevenshtein(a: string, b: string, maximum: number): number {
-  const left = Array.from(a)
-  const right = Array.from(b)
-  if (Math.abs(left.length - right.length) > maximum) return NO_MATCH
-
-  const matrix = Array.from({ length: left.length + 1 }, () => new Array<number>(right.length + 1).fill(0))
-  for (let i = 0; i <= left.length; i += 1) matrix[i]![0] = i
-  for (let j = 0; j <= right.length; j += 1) matrix[0]![j] = j
-
-  for (let i = 1; i <= left.length; i += 1) {
-    let rowMinimum = NO_MATCH
-    for (let j = 1; j <= right.length; j += 1) {
-      const substitution = left[i - 1] === right[j - 1] ? 0 : 1
-      let distance = Math.min(matrix[i - 1]![j]! + 1, matrix[i]![j - 1]! + 1, matrix[i - 1]![j - 1]! + substitution)
-      if (i > 1 && j > 1 && left[i - 1] === right[j - 2] && left[i - 2] === right[j - 1]) {
-        distance = Math.min(distance, matrix[i - 2]![j - 2]! + 1)
-      }
-      matrix[i]![j] = distance
-      rowMinimum = Math.min(rowMinimum, distance)
-    }
-    if (rowMinimum > maximum) return NO_MATCH
-  }
-
-  const result = matrix[left.length]![right.length]!
-  return result <= maximum ? result : NO_MATCH
-}
-
-function lengthPenalty(value: string, query: string): number {
-  return Math.min(49, Math.max(0, value.length - query.length))
 }
 
 function compareMru(a: PaletteCommand, b: PaletteCommand): number {

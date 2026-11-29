@@ -1,0 +1,38 @@
+component SolidWorkspaceBar {
+    Row { tag: "fragment"; width: state.width; height: 28;
+        SolidButton { key: "ws-mouse"; controlId: "workspace.mouse"; background: #00000000; borderColor: #00000000; hoverBackground: #36332f; text: state.inputLabel; width: 48; height: 26; clicked -> actions.resetWorkplane(); }
+        SurfaceBox { width: 4; height: 26; fill: #00000000; borderWidth: 0; }
+        SolidButton { key: "ws-tools"; controlId: "workspace.tools"; active: state.toolsOpen; ariaPressed: state.toolsOpen;
+            background: state.toolsOpen ? #e29a5a24 : #00000000;
+            borderColor: state.toolsOpen ? #e29a5a : #00000000;
+            color: state.toolsOpen ? #e29a5a : #e8e6e3;
+            text: state.toolsLabel; width: 92; height: 26; clicked -> actions.toggleTools(); }
+        SurfaceBox { width: 4; height: 26; fill: #00000000; borderWidth: 0; }
+        SolidButton { key: "ws-create"; controlId: "workspace.create"; active: state.createOpen; ariaPressed: state.createOpen;
+            background: state.createOpen ? #e29a5a24 : #00000000;
+            borderColor: state.createOpen ? #e29a5a : #00000000;
+            color: state.createOpen ? #e29a5a : #e8e6e3;
+            text: state.createLabel; width: 68; height: 26; clicked -> actions.toggleCreate(); }
+        SurfaceBox { width: 8; height: 26; fill: #00000000; borderWidth: 0; }
+        Frame { width: 1; height: 26; rows: [5, 16, 5];
+            SurfaceBox { row: 2; width: 1; height: 16; fill: #383530; borderWidth: 0; }
+        }
+        SurfaceBox { width: 8; height: 26; fill: #00000000; borderWidth: 0; }
+        if state.showGroups { Frame { key: "group-tools"; width: state.groupWidth; height: 26; } }
+        if state.showExtras {
+            SurfaceBox { width: 8; height: 26; fill: #00000000; borderWidth: 0; }
+            SolidButton { key: "ws-snap"; active: state.snapEnabled; ariaPressed: state.snapEnabled;
+                background: state.snapEnabled ? #e29a5a24 : #00000000;
+                borderColor: state.snapEnabled ? #e29a5a : #00000000;
+                color: state.snapEnabled ? #e29a5a : #a6a199;
+                text: state.snapLabel; width: 92; height: 26; clicked -> actions.toggleSnap(); }
+            SurfaceBox { width: 6; height: 26; fill: #00000000; borderWidth: 0; }
+            SolidButton { key: "ws-isolate"; controlId: "workspace.isolate"; active: state.isolated; ariaPressed: state.isolated; disabled: state.isolateDisabled;
+                background: state.isolated ? #e29a5a24 : #00000000;
+                borderColor: state.isolated ? #e29a5a : #00000000;
+                disabledBackground: #00000000;
+                color: state.isolated ? #e29a5a : #a6a199;
+                text: state.isolateLabel; width: 114; height: 26; clicked -> actions.toggleIsolate(); }
+        }
+    }
+}

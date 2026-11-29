@@ -1,0 +1,6 @@
+component SurfaceBox {
+    width: 1; height: 1; fill: #262523; radius: 0; borderWidth: 1; borderColor: #383530;
+    Rectangle { background: props.fill; radius: props.radius;
+        Border { width: props.borderWidth; background: props.borderColor; }
+    }
+}

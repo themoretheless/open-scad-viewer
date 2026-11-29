@@ -1,0 +1,10 @@
+component EdgeChoices {
+    Scroll { width: state.width; height: state.height;
+        Column {
+            SolidButton { key: "edge-choice-none"; text: "—"; width: state.width; height: 32; clicked -> actions.clearEdgeChoice(); }
+            for item in state.items key item.id {
+                SolidButton { key: item.key; text: item.label; active: item.active; width: state.width; height: 32; clicked -> actions.pickListedEdge(item.id); }
+            }
+        }
+    }
+}

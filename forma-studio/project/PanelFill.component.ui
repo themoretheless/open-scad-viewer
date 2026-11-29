@@ -1,0 +1,7 @@
+component PanelFill {
+    width: 1; height: 1; fill: #262523; radius: 0; borderWidth: 1;
+    Rectangle { background: props.fill; radius: props.radius;
+        Border { width: props.borderWidth; background: #3f3c37; }
+        PointerArea { clicked -> events.clicked(); }
+    }
+}

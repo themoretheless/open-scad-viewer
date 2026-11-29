@@ -1,0 +1,8 @@
+component MeshPickModes {
+    Row { tag: "fragment"; width: 68; height: 34;
+        ToolButton { key: "pick-body"; controlId: "picking.body"; class: "tool-icon"; title: state.bodyLabel; ariaLabel: state.bodyLabel; ariaPressed: state.pickMode === "body"; active: state.pickMode === "body"; tabindex: state.pickMode === "body" ? 0 : -1; roving: "body"; source: "icons/pick-body.svg"; webSource: state.bodyIcon; size: 16; width: 34; height: 34;
+            clicked -> actions.setPickMode("body"); keydown -> actions.pickModeKey(); }
+        ToolButton { key: "pick-face"; controlId: "picking.face"; class: "tool-icon"; title: state.faceLabel; ariaLabel: state.faceLabel; ariaPressed: state.pickMode === "face"; active: state.pickMode === "face"; tabindex: state.pickMode === "face" ? 0 : -1; roving: "face"; source: "icons/pick-face.svg"; webSource: state.faceIcon; size: 16; width: 34; height: 34;
+            clicked -> actions.setPickMode("face"); keydown -> actions.pickModeKey(); }
+    }
+}

@@ -1,0 +1,395 @@
+  <div class="app" :class="{ 'group-source-open': editorOpen && Boolean(groupEdit) }" :style="{ '--workspace-top': topbarHeight + 'px' }" @dragover.prevent @drop.prevent="handleDrop" @pointerdown.capture="closeMenusOutside">
+    <nav ref="topbarRef" class="topbar" aria-label="Application" :inert="functionReferenceOpen">
+      <FormaRegion :source="topbarUi" :locale="lang" :state="{ workspaceModeGroupLabel: lang === 'ru' ? 'Режим работы' : 'Workspace mode', workspaceMode, modes: WORKSPACE_MODES.map(m => ({ id: m, label: workspaceModeLabel(m, lang), hint: workspaceModeHint(m, lang) })), workspaceConflict, conflictWarning: `⚠ ${t('storageConflict')}`, exportDraftLabel: t('exportDraft'), useIndexedLabel: t('useIndexed'), restoreDraftLabel: t('restoreDraft'), persistenceError: workspacePersistenceStatus === 'error', persistenceErrorTitle: storageFailureDetail || t('retrySave'), unsavedDraftLabel: `⚠ ${t('unsavedDraft')}`, editorOpen, sourceLabel: lang === 'ru' ? 'Исходный код' : 'Source', commandHelp: t('commandHelp'), commandsLabel: t('commands'), exportTitle: t('exportTitle'), exportLabel: t('export') }" @action="handleShellAction">
+        <template #fileMenu>
+          <details class="menu file-menu">
+            <summary class="file-chip" :title="t('fileMenu')">
+              <span class="file-chip-name">{{ fileName }}</span>
+              <span v-if="workspaceConflict || workspacePersistenceStatus !== 'saved'" class="file-chip-dot" :class="workspaceConflict ? 'error' : workspacePersistenceStatus" aria-hidden="true" />
+              <svg class="chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="menu-list" @click="closeMenus">
+              <FormaRegion :source="fileActionsUi" :state="{openLabel:t('open'),openTitle:t('openFile'),saveLabel:t('save'),saveTitle:t('saveFile')}" @action="name=>name==='pickOpenFile'?triggerOpen():saveSource()" />
+              <button type="button" :disabled="savingBrowser" :title="t('saveBrowserHelp')" @click="saveBrowserDraft">{{ savingBrowser ? t('savingDraft') : t('saveBrowser') }}</button>
+              <button type="button" :title="t('shareFile')" @click="shareSource">{{ t('share') }}</button>
+              <button type="button" :disabled="conversionPending" :title="t('convertFileHelp')" @click="triggerConvert">{{ t('convertFile') }}</button>
+              <span class="menu-status" role="status">{{ persistenceLabel }}</span>
+            </div>
+          </details>
+          <div id="solid-topbar-slot" class="solid-topbar-slot" />
+          <input ref="fileInputRef" class="sr-only" type="file" tabindex="-1" :aria-label="t('openFile')" :accept="SOURCE_FILE_ACCEPT" @change="openSelectedFile">
+          <input ref="convertInputRef" class="sr-only" type="file" tabindex="-1" :aria-label="t('convertFileHelp')" :accept="MESH_IMPORT_ACCEPT" @change="convertSelectedFile">
+        </template>
+        <template #generators>
+          <button class="btn generators-button" type="button" aria-haspopup="dialog" @click="skadisBoxOpen = true">{{ t('skadisVoronoi') }}</button>
+          <button class="btn generators-button" type="button" aria-haspopup="dialog" @click="mechanicalGeneratorOpen = true">{{ t('generators') }}</button>
+        </template>
+        <template #shellActions>
+          <FormaRegion :source="shellActionsUi" :state="{editorOpen,sourceLabel:lang==='ru'?'Исходный код':'Source',commandsLabel:t('commands'),commandHelp:t('commandHelp'),exportLabel:t('export'),exportTitle:t('exportTitle')}" @action="handleShellAction" />
+        </template>
+        <template #settingsMenu>
+          <details class="menu settings-menu">
+            <summary class="icon-btn" :title="t('settings')" :aria-label="t('settings')">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
+            </summary>
+            <div class="menu-list menu-right">
+              <div class="menu-row" @click.stop>
+                <span>{{ t('theme') }}</span>
+                <select v-model="themeSelection" :aria-label="t('theme')" @change="applyPreferences">
+                  <option value="system">{{ t('systemTheme') }}</option>
+                  <option v-for="theme in THEME_CATALOG" :key="theme.id" :value="theme.id">{{ theme.name[lang] }}</option>
+                </select>
+              </div>
+              <label class="menu-row" @click.stop>
+                <span>{{ t('customBase') }}</span>
+                <input type="color" :value="customBase ?? effectiveTokens['--bg']" :aria-label="t('customBase')" @input="setCustomColor('base', $event)">
+              </label>
+              <label class="menu-row" @click.stop>
+                <span>{{ t('customAccent') }}</span>
+                <input type="color" :value="customAccent ?? effectiveTokens['--accent']" :aria-label="t('customAccent')" @input="setCustomColor('accent', $event)">
+              </label>
+              <button v-if="customAccent || customBase" type="button" @click.stop="resetCustomColors">{{ t('customReset') }}</button>
+              <button type="button" :aria-label="t('language')" @click="toggleLang">
+                <span>{{ t('language') }}</span><kbd>{{ lang === 'ru' ? 'RU' : 'EN' }}</kbd>
+              </button>
+              <button type="button" aria-keyshortcuts="?" aria-haspopup="dialog" @click="closeMenus(); shortcutHelpOpen = true">
+                <span>{{ t('shortcuts') }}</span><kbd>?</kbd>
+              </button>
+            </div>
+          </details>
+        </template>
+      </FormaRegion>
+    </nav>
+
+    <main
+      ref="mainRef"
+      class="main"
+      :class="{ 'editor-drawer': editorOpen, 'group-source-drawer': Boolean(groupEdit), 'sweep-source-preview': editorOpen && isRushFrontend(code) && (code.includes('progressive_sweep') || code.includes('miter_sweep')) }"
+      :inert="!editorOpen && (directModelerOpen || meshModelerOpen || functionReferenceOpen)"
+    >
+      <GroupSourcePanel
+        v-if="groupEdit" :edit="groupEdit" :width="editorWidth" :lang="lang" :building="solidBuilding" :error="error" :suggestions="editorParameterSuggestions"
+        @cancel="cancelSolidBuild(); groupEdit = null" @build="buildSolidGroup" @apply-suggestion="updateCustomizerBatch"
+      />
+      <section v-else class="editor-panel" :style="{ width: `${editorWidth}px` }" :aria-label="t('editor')">
+        <FormaRegion :source="sourcePanelUi">
+        <template #toolbar>
+        <FormaRegion :source="editorToolbarUi" :locale="lang" :state="{ rendering, renderLabel: t('render'), cancelBuildLabel: t('cancelBuild'), autoRender, autoLabel: t('auto'), solidBuilding, cancelSolidLabel: lang === 'ru' ? 'Отмена' : 'Cancel' }" @action="handleShellAction" @binding="handleShellBinding">
+          <template #vr>
+            <VrControls :meshes="sceneState.meshes" :visibility="sceneState.visibility" :isolated="sceneState.isolated" :selected-index="sceneState.selectedIndex" :locale="lang" />
+          </template>
+          <template #functionReference>
+            <button
+              ref="functionReferenceButton"
+              class="icon-btn"
+              type="button"
+              :title="`${t('functionReference')} (F1)`"
+              :aria-label="t('functionReference')"
+              aria-keyshortcuts="F1"
+              aria-haspopup="dialog"
+              :aria-expanded="functionReferenceOpen"
+              @click="openFunctionReference()"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5"/><path d="M12 17h.01"/></svg>
+            </button>
+          </template>
+          <template #moreMenu>
+            <details class="menu more-menu">
+              <summary class="icon-btn" :title="t('more')" :aria-label="t('more')">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+              </summary>
+              <div class="menu-list menu-right" @click="closeMenus">
+                <button type="button" :disabled="solidBuilding" :title="lang === 'ru' ? 'Собрать точные тела (NURBS) и открыть в Solid' : 'Build exact NURBS solids and open them in Solid'" @click="buildSolidFromSource()">{{ solidBuilding ? '…' : (lang === 'ru' ? 'В Solid' : 'To Solid') }}</button>
+                <button type="button" @click="exampleGalleryOpen = true">{{ t('examples') }}</button>
+                <button type="button" @click="skadisBoxOpen = true">{{ t('skadisVoronoi') }}</button>
+                <button type="button" @click="mechanicalGeneratorOpen = true">{{ t('generators') }}</button>
+                <span class="menu-sep" aria-hidden="true" />
+                <button type="button" aria-keyshortcuts="Alt+Shift+F" @click="formatEditor">{{ t('format') }} <kbd>Alt Shift F</kbd></button>
+                <button type="button" @click="openEditorFind(false)">{{ t('find') }}</button>
+                <button type="button" @click="openEditorFind(true)">{{ t('replace') }}</button>
+                <button type="button" :disabled="!sceneMeshes.length || rendering" @click="bringCodeToSolid">{{ t('codeToSolid') }}</button>
+                <button type="button" :disabled="!sceneMeshes.length || rendering" @click="bringCodeToMesh">{{ t('codeToMesh') }}</button>
+              </div>
+            </details>
+          </template>
+        </FormaRegion>
+
+        </template>
+        <template #editor>
+        <ProjectFilesPanel
+          :locale="lang"
+          :main-file-name="fileName"
+          :files="projectFiles.files.value"
+          :active-path="projectFiles.activePath.value"
+          :active-source="projectFiles.activeSource.value"
+          :library-paths="projectFiles.libraryPaths.value"
+          :error="projectFiles.error.value"
+          @select="path => (projectFiles.activePath.value = path)"
+          @add="projectFiles.addFile"
+          @rename="projectFiles.renameFile"
+          @remove="projectFiles.removeFile"
+          @update-source="projectFiles.updateActiveSource"
+          @library-paths="projectFiles.setLibraryPaths"
+        />
+
+        <div v-if="findOpen" class="find-bar" role="search" @keydown="handleFindKeydown">
+          <input
+            ref="findInputRef"
+            v-model="findQuery"
+            type="search"
+            autocomplete="off"
+            maxlength="4096"
+            :aria-label="t('find')"
+            :placeholder="t('find')"
+          >
+          <input
+            v-if="replaceOpen"
+            v-model="findReplacement"
+            type="text"
+            autocomplete="off"
+            :maxlength="MAX_WORKSPACE_SOURCE_LENGTH"
+            :aria-label="t('replace')"
+            :placeholder="t('replace')"
+          >
+          <span class="find-status" role="status" aria-live="polite">{{ findStatus }}</span>
+          <button type="button" :aria-label="t('previousMatch')" @click="navigateFind(-1)">↑</button>
+          <button type="button" :aria-label="t('nextMatch')" @click="navigateFind(1)">↓</button>
+          <label class="find-case"><input v-model="findCaseSensitive" type="checkbox"> {{ t('matchCase') }}</label>
+          <button v-if="replaceOpen" type="button" :disabled="activeFindIndex < 0" @click="replaceCurrentFindMatch">{{ t('replace') }}</button>
+          <button v-if="replaceOpen" type="button" :disabled="!findResult.matches.length || findResult.truncated" @click="replaceAllFindMatches">{{ t('replaceAll') }}</button>
+          <button type="button" :aria-label="t('closeSearch')" @click="closeEditorFind">×</button>
+        </div>
+
+        <div v-if="editorEngine === 'codemirror'" v-show="projectFiles.activePath.value === null" ref="codeMirrorHostRef" class="code-editor code-editor-cm" data-editor-engine="codemirror" />
+        <div v-else v-show="projectFiles.activePath.value === null" class="code-editor" :style="{ '--line-number-digits': Math.max(2, String(editorLineCount).length) }">
+        <div v-if="foldedLines.size" class="folded-editor code" aria-label="Свернутый код">
+          <div v-for="row in foldedRows" :key="row.line" class="folded-row">
+            <span class="folded-number">{{ row.line + 1 }}</span>
+            <button v-if="row.block" class="fold-toggle" :aria-label="`${foldedLines.has(row.line) ? 'Развернуть' : 'Свернуть'} блок, строка ${row.line + 1}`" :aria-expanded="!foldedLines.has(row.line)" @click="toggleFold(row.line)">{{ foldedLines.has(row.line) ? '▸' : '▾' }}</button>
+            <span v-else class="fold-spacer" />
+            <span class="folded-text" @click="editFoldedLine(row.line)"><i v-for="guide in row.guides" :key="guide.start" class="folded-guide" aria-hidden="true" :style="{ left: `${guide.column}ch`, background: guide.last ? `linear-gradient(to bottom, ${blockColors[guide.depth % blockColors.length]} 75%, transparent 100%)` : blockColors[guide.depth % blockColors.length], bottom: '0' }" /><span v-html="row.html || ' '" /><span v-if="row.block && foldedLines.has(row.line)" class="fold-summary"> ⋯ {{ row.block.end - row.line }} строк</span></span>
+          </div>
+          <button class="unfold-all" @click="editFoldedLine(0)">Развернуть всё для редактирования</button>
+        </div>
+        <div v-show="!foldedLines.size" class="code-gutter"><div ref="lineNumbersRef" class="gutter-lines" :style="{ height: gutterLinesHeight }"><div v-for="row in visibleGutterRows" :key="row.line" class="gutter-row" :style="{ top: `${row.line * 1.58}em` }"><span aria-hidden="true">{{ row.line + 1 }}</span><button v-if="row.block" class="fold-toggle" :aria-label="`Свернуть блок, строка ${row.line + 1}`" aria-expanded="true" @click="toggleFold(row.line)">▾</button><span v-else class="fold-spacer" /></div></div></div>
+        <div v-show="!foldedLines.size" class="code-content">
+        <div class="code-guides" aria-hidden="true"><div ref="guidesRef" class="guide-lines" :style="{ height: gutterLinesHeight }"><div v-for="row in visibleGuideRows" :key="row.line" class="guide-row" :style="{ top: `${row.line * 1.58}em` }"><i v-for="guide in row.guides" :key="guide.start" :style="{ left: `${guide.column}ch`, background: guide.last ? `linear-gradient(to bottom, ${blockColors[guide.depth % blockColors.length]} 75%, transparent 100%)` : blockColors[guide.depth % blockColors.length], bottom: '0' }" /></div></div></div>
+        <pre ref="highlightRef" class="code code-highlight" aria-hidden="true"><span class="highlight-content" v-html="highlightedCode" /></pre>
+        <textarea
+          ref="editorRef"
+          v-model="code"
+          class="code code-input"
+          wrap="off"
+          @scroll="syncHighlightScroll"
+          :aria-label="t('editor')"
+          spellcheck="false"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          :maxlength="MAX_WORKSPACE_SOURCE_LENGTH"
+          @input="handleEditorInput"
+          @select="syncSourceHighlightFromEditor"
+          @click="syncSourceHighlightFromEditor"
+          @keyup="syncSourceHighlightFromEditor"
+          @focus="syncSourceHighlightFromEditor"
+          @keydown="handleEditorKey"
+        />
+        </div>
+        </div>
+
+        </template>
+        <template #feedback>
+        <ParameterSuggestions :suggestions="editorParameterSuggestions" @apply="updateCustomizerBatch" />
+        <div v-if="error" class="message error" role="alert" aria-live="assertive">
+          <button v-if="editorDiagnostic" type="button" class="diagnostic-link" @click="revealCurrentDiagnostic">
+            {{ error }} · {{ editorDiagnostic.line }}:{{ editorDiagnostic.column }}
+          </button>
+          <template v-else>{{ error }}</template>
+        </div>
+        <details v-for="measurement in measurements" :key="measurement.node" class="nurbs-measurement">
+          <summary>{{ measurement.node }} · {{ curveMeasurementLabel(measurement.operation, lang === 'ru') }}</summary>
+          <div v-for="(line, i) in directionalTravelSummary(measurement.operation, measurement.report, lang === 'ru')" :key="i">{{ line }}</div>
+          <button v-if="measurement.step" type="button" @click="downloadMeasurementStep(measurement.step,measurement.node)">{{ lang === 'ru' ? 'Скачать сборку STEP' : 'Download STEP assembly' }}</button>
+          <button v-if="measurement.iges" type="button" @click="downloadMeasurementIges(measurement.iges,measurement.node)">{{ lang === 'ru' ? 'Скачать IGES' : 'Download IGES' }}</button>
+          <details><summary>{{ lang === 'ru' ? 'Подробный отчёт' : 'Detailed report' }}</summary><pre>{{ measurement.report }}</pre></details>
+        </details>
+        <div v-if="warnings.length" class="message warning" role="status">
+          <div v-for="warning in warnings" :key="warning">⚠ {{ presentBuildWarning(warning, t) }}</div>
+        </div>
+
+        <FormaRegion :source="editorStatsUi" :locale="lang" :state="{ meshesLabel: t('meshes'), meshesValue: formatNumber(meshCount), trianglesLabel: t('triangles'), trianglesValue: formatNumber(triangleCount), hasMeshes: meshCount > 0, volumeLabel: t('volume'), volumeValue: formatNumber(volume, 2), areaLabel: t('area'), areaValue: formatNumber(surfaceArea, 2), statusClass: ['status', stale ? 'stale' : '', rendering ? 'busy' : '', error ? 'failed' : ''].filter(Boolean).join(' '), statusSummary: `${statusText} · ${formatNumber(renderDuration, 0)} ms` }" />
+        </template>
+        </FormaRegion>
+      </section>
+
+      <div class="splitter" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="t('resize')" :aria-valuenow="Math.round(editorWidth)" aria-valuemin="300" :aria-valuemax="editorMaxWidth" @pointerdown="startResize" @pointermove="moveResize" @pointerup="stopResize" @pointercancel="stopResize" @lostpointercapture="stopResize" @keydown="resizeEditorWithKeyboard"><span /></div>
+
+      <section ref="canvasPanelRef" class="canvas-panel" :class="{ 'with-dock': dockOpen }" :style="{ '--viewer-toolbar-offset': viewerToolbarOffset + 'px' }" :aria-label="t('viewport')" @pointerdown.capture="mainShiftSelection = $event.shiftKey">
+        <MainModelingTools ref="mainToolsRef" :project="mainProject" :ray="mainRay" :camera-revision="mainCameraRevision" :selected-indices="mainSelectedIndices" @select-many="mainSelectMany" :meshes="sceneMeshes" :selected="selectedMesh" :hit="selectedHit" :source="code" :ready="!rendering && !stale && renderedSource === code" :locale="lang" :can-undo="canUndoMain" :can-redo="canRedoMain" @append="appendMainPrimitive" @apply="commitMainSource" @move-scene="commitSceneMove" @solid="continueMainEditInSolid" @preview="previewMainGeometry" @undo="undoMainOrScene(false)" @redo="undoMainOrScene(true)" />
+        <FormaRegion :source="viewerToolbarUi" :locale="lang" :state="{ toolbarClass: dockOpen ? 'viewer-toolbar with-dock' : 'viewer-toolbar', fitLabel: t('fit'), resetLabel: t('reset'), canPreviousView, previousViewLabel: t('previousView'), previousViewTitle: canPreviousView ? `${t('previousView')} · [` : t('noPreviousView'), isOrthographic: projection === 'orthographic', projectionLabel: projection === 'perspective' ? t('perspective') : t('orthographic'), projectionTitle: `${projection === 'perspective' ? t('perspective') : t('orthographic')} → ${projection === 'perspective' ? t('orthographic') : t('perspective')}`, gridVisible, gridLabel: t('grid'), displayLabel: t('display'), displayMode, shadedLabel: t('shaded'), edgesLabel: t('edges'), xrayLabel: t('xray') }" @action="handleShellAction">
+          <template #gridAndMaterial>
+            <ModelingGridControls :locale="lang" />
+            <details class="viewport-material-menu">
+              <summary :aria-label="lang === 'ru' ? 'Материал' : 'Material'">{{ lang === 'ru' ? 'Материал' : 'Material' }}</summary>
+              <div class="viewport-material-popover">
+                <MaterialControls
+                  :locale="lang"
+                  :shading-model="shadingModel"
+                  :theme-id="renderThemeId"
+                  :base-color="defaultBaseColor"
+                  :metallic="defaultMetallic"
+                  :roughness="defaultRoughness"
+                  :matcap-id="matcapId"
+                  :env-id="envId"
+                  :shadows-enabled="shadowsEnabled"
+                  @update:shading-model="setShadingModel"
+                  @update:theme-id="setRenderTheme"
+                  @update:base-color="setDefaultBaseColor"
+                  @update:metallic="setDefaultMetallic"
+                  @update:roughness="setDefaultRoughness"
+                  @update:matcap-id="setMatcap"
+                  @update:env-id="setEnv"
+                  @update:shadows-enabled="setShadows"
+                  @apply-preset="applyMaterialPreset"
+                /><DisplayQualityControl :locale="lang" viewer="main" :get-renderer="getRenderer" :renderer-ready="gpuOk" />
+              </div>
+            </details>
+          </template>
+          <template #scanToggle>
+            <button
+              ref="scanToggleRef" class="view-btn icon-only scan-toggle" type="button"
+              :class="{ active: sectionEnabled }" :aria-label="t('section')" :title="t('scanPlane')"
+              :aria-expanded="scanPanelOpen" aria-controls="scan-plane-panel"
+              :disabled="!sectionAvailable && !sectionEnabled"
+              @click="scanPanelOpen = !scanPanelOpen"
+            ><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7l8-4 8 4-8 4z"/><path d="M4 7v10l8 4 8-4V7"/><path d="M2 12h20" stroke-dasharray="3 2"/></svg><i v-if="sectionEnabled" class="scan-active-dot" aria-hidden="true" /></button>
+          </template>
+          <template #standardViewSelect>
+            <label class="view-select-label">
+              <span class="sr-only">{{ t('view') }}</span>
+              <select v-model="standardView" class="view-select" :aria-label="t('view')" @change="changeStandardView">
+                <option value="iso">{{ t('iso') }}</option>
+                <option value="front">{{ t('front') }}</option>
+                <option value="back">{{ t('back') }}</option>
+                <option value="left">{{ t('left') }}</option>
+                <option value="right">{{ t('right') }}</option>
+                <option value="top">{{ t('top') }}</option>
+                <option value="bottom">{{ t('bottom') }}</option>
+              </select>
+            </label>
+          </template>
+          <template #dockToggle>
+            <button ref="dockToggleRef" class="view-btn icon-only" type="button" :aria-label="t('sidebar')" :aria-pressed="dockOpen" :aria-expanded="dockOpen" aria-controls="cad-sidebar" @click="dockOpen = !dockOpen">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+            </button>
+          </template>
+        </FormaRegion>
+
+        <ScanPlanePanel
+          v-if="scanPanelOpen" id="scan-plane-panel"
+          :enabled="sectionEnabled" :axis="sectionAxis" :offset="sectionOffset"
+          :min="sectionRange.min" :max="sectionRange.max" :step="sectionRange.step"
+          :flip="sectionFlip" :locale="lang" :available="sectionAvailable"
+          @update:enabled="setSectionEnabled" @update:axis="setSectionAxis"
+          @update:offset="setSectionOffset" @update:flip="setSectionFlip"
+          @reset="resetSection" @close="closeScanPanel"
+        />
+
+        <FormaRegion :source="selectionModesUi" :locale="lang" :state="{ selectionModeLabel: t('selectionMode'), selectionMode, pointLabel: t('point'), pointTitle: `${t('point')} · 1`, faceLabel: t('face'), faceTitle: `${t('face')} · 3`, bodyLabel: t('body'), bodyTitle: `${t('body')} · 4`, showHud: selectedMesh !== null || isolated, hasSelectedMesh: selectedMesh !== null, selectedSummary: selectedMesh !== null ? `${t('selected')}: ${t('object')} ${selectedMesh + 1} / ${meshCount}${(selectedHit?.cycleCount ?? 0) > 1 ? ` · ${t('depthCandidate')} ${(selectedHit?.cycleIndex ?? 0) + 1}/${selectedHit?.cycleCount}` : ''}` : '', isolateLabel: t('isolate'), focusLabel: t('focus'), isolated, isolateTitle: isolated ? t('unisolate') : t('isolate'), deselectLabel: t('deselect') }" @action="handleShellAction" />
+
+        <canvas
+          ref="canvasRef"
+          class="gpu-canvas"
+          role="application"
+          tabindex="0"
+          :aria-label="t('viewport')"
+          :aria-describedby="viewportKeysId"
+          @keydown="handleCanvasKey"
+        />
+        <p :id="viewportKeysId" class="sr-only">{{ lang === 'ru' ? 'Стрелки вращают камеру, Shift со стрелками сдвигает, плюс и минус приближают и отдаляют.' : 'Arrow keys orbit the camera, Shift with arrows pans, plus and minus zoom.' }}</p>
+        <SweepEvidenceStatus :lang="lang" :meshes="sceneMeshes" :current="!rendering && !stale && renderedSource === code" :progress="sweepViewportProgress" :format-number="formatNumber" />
+        <div v-if="!gpuOk" class="no-gpu" role="alert"><span>{{ rendererInitializing ? t('initializingViewport') : (rendererUnavailableMessage || t('noGpu')) }}</span><button v-if="!rendererInitializing" class="btn" type="button" @click="initializeViewportRenderer">{{ t('retryRenderer') }}</button></div>
+        <div class="view-cube-wrap" :class="{ 'with-dock': dockOpen }"><ViewCube :active-view="activeView" :yaw="cameraYaw" :pitch="cameraPitch" @view="setStandardView" @orbit-step="angles => getRenderer()?.setOrbitAngles(angles.yaw, angles.pitch)" @orient="target => getRenderer()?.setOrbitAngles(target.yaw, target.pitch)" /></div>
+        <div v-if="dockOpen" id="cad-sidebar" class="cad-dock">
+          <div class="dock-body">
+          <div id="dock-panel" class="dock-panel" role="tabpanel" :aria-labelledby="`dock-tab-${dockTab}`">
+          <SceneOutliner v-if="dockTab === 'scene'" :meshes="sceneRows" :selected-mesh-id="selectedSceneMeshId" :hovered-mesh-id="hoveredMesh" :locale="lang" :busy="rendering" @select="selectSceneMesh" @clear-selection="clearSelection" @toggle-visibility="setSceneMeshVisibility" @preselect="preselectSceneMesh" @focus="focusSceneMesh" @isolate="isolateSceneMesh" @reveal-source="revealSource" @highlight-source="highlightSource" />
+          <div v-else-if="dockTab === 'inspect'" class="compute-inspector">
+          <FormaRegion :source="computeInspectorUi" :locale="lang" :state="{ panelTitle: lang === 'ru' ? 'Вычисление геометрии' : 'Geometry computation', canRunCompute: selectedMesh !== null && canExport && !computeBusy, computeButtonLabel: computeBusy ? (lang === 'ru' ? 'Вычисление…' : 'Computing…') : (lang === 'ru' ? 'Рассчитать площадь на GPU' : 'Compute surface area on GPU'), computeBusy, cancelLabel: lang === 'ru' ? 'Отменить' : 'Cancel', description: lang === 'ru' ? 'Выберите деталь актуальной полной сборки. Эксперимент: WebGPU Compute со сверкой каждого результата на CPU.' : 'Select a part from a current full build. Experimental WebGPU Compute with CPU verification of every result.', hasResult: computeResult !== null, areaPrefix: `${lang === 'ru' ? 'Площадь поверхности' : 'Surface area'}: `, areaValue: computeResult ? formatNumber(computeResult.area, 4) : '', backendSummary: computeResult?.backend === 'webgpu-compute' ? 'WebGPU Compute ✓' : (lang === 'ru' ? 'Результат CPU (запасной путь)' : 'CPU result (fallback)'), timingSummary: computeResult ? `CPU: ${formatNumber(computeResult.cpuMs, 1)} ms · GPU: ${computeResult.gpuMs === null ? '—' : formatNumber(computeResult.gpuMs, 1) + ' ms'}` : '', showFallback: Boolean(computeResult?.fallback), fallbackNote: lang === 'ru' ? 'GPU недоступен, завершился с ошибкой или не прошёл сверку. Показан расчёт CPU.' : 'GPU unavailable, failed, or did not pass verification. Showing CPU calculation.', verificationNote: lang === 'ru' ? 'GPU-время включает запуск, передачу и чтение результата. Этот режим проверяет корректность, а не обещает ускорение.' : 'GPU time includes setup, upload and readback. This mode verifies correctness; it does not promise acceleration.', computeError }" @action="handleShellAction" />
+          <InspectPanel :selection="currentInspection" :measurement="panelMeasurement" :measure-active="measureActive" :section-enabled="sectionEnabled" :section-axis="sectionAxis" :section-offset="sectionOffset" :section-min="sectionRange.min" :section-max="sectionRange.max" :section-step="sectionRange.step" :section-flip="sectionFlip" :source-reveal-enabled="sourceMatchesEditor" :locale="lang" @start-measure="startMeasure" @cancel-measure="cancelMeasure" @clear-measurement="clearMeasurement" @copy-measurement="copyMeasurement" @reveal-source="revealSource" @update:section-enabled="setSectionEnabled" @update:section-axis="setSectionAxis" @update:section-offset="setSectionOffset" @update:section-flip="setSectionFlip" @reset-section="resetSection" />
+          </div>
+          <div v-else-if="dockTab === 'svg'" class="dock-scroll" :ref="revealDockDetails">
+          <SvgPanel :meshes="sceneMeshes" :hit="selectedHit" :available="canExport" :locale="lang" :can-append="!isRushFrontend(code)" :remaining-source="MAX_WORKSPACE_SOURCE_LENGTH - code.length - 2" :append-revision="workspaceDocument.documentId + ':' + workspaceDocument.mutation" @append="source => { replacePresetSource(code + '\n\n' + source); nextTick(() => doRender('full')) }" />
+          </div>
+          <div v-else-if="dockTab === 'photo'" class="dock-scroll" :ref="revealDockDetails">
+          <PhotogrammetryPanel :locale="lang" :can-append="!isRushFrontend(code)" :remaining-source="MAX_WORKSPACE_SOURCE_LENGTH - code.length - 2" @append="source => replacePresetSource(code + '\n\n' + source)" />
+          </div>
+          <div v-else-if="dockTab === 'perf'" class="dock-scroll" :ref="revealDockDetails">
+          <PerformancePanel :lang="lang" :last="performanceLast" :rows="performanceRows" :counters="buildCounters" :sample-count="performanceSamples.length" :ms="performanceMs" @export="exportPerformance" />
+          </div>
+          <div v-else class="customizer-card" @pointerdown.capture="beginParameterGesture" @change.capture="commitParameterControl">
+            <section class="parameter-presets" :aria-label="lang === 'ru' ? 'Варианты параметров' : 'Parameter presets'">
+              <strong>{{ lang === 'ru' ? 'Варианты параметров' : 'Parameter presets' }}</strong>
+              <form class="preset-save" @submit.prevent="saveParameterPreset">
+                <input v-model="presetName" maxlength="80" :aria-label="lang === 'ru' ? 'Имя варианта' : 'Preset name'" :placeholder="lang === 'ru' ? 'Имя варианта' : 'Preset name'">
+                <button type="submit" :disabled="!presetName.trim() || !customizerParameters.length || parameterPresets.length >= MAX_PARAMETER_PRESETS">{{ lang === 'ru' ? 'Сохранить вариант' : 'Save preset' }}</button>
+              </form>
+              <template v-if="parameterPresets.length">
+                <select :value="selectedPreset?.id" :aria-label="lang === 'ru' ? 'Сохранённый вариант' : 'Saved preset'" @change="presetSelection = ($event.target as HTMLSelectElement).value">
+                  <option v-for="preset in parameterPresets" :key="preset.id" :value="preset.id">{{ preset.name }}</option>
+                </select>
+                <div class="preset-actions">
+                  <button type="button" :disabled="!presetCompatible" @click="restoreParameterPreset">{{ lang === 'ru' ? 'Применить' : 'Apply' }}</button>
+                  <button type="button" @click="removeParameterPreset">{{ lang === 'ru' ? 'Удалить вариант' : 'Delete preset' }}</button>
+                  <button v-if="presetUndo && code === presetUndo.after" type="button" @click="undoParameterPreset">{{ lang === 'ru' ? 'Отменить применение' : 'Undo apply' }}</button>
+                </div>
+                <p v-if="!presetCompatible">{{ lang === 'ru' ? 'Исходник изменился. Вариант доступен после восстановления той же структуры кода, включая комментарии.' : 'Source changed. Restore the same code structure, including comments, to apply this preset.' }}</p>
+              </template>
+              <p>{{ lang === 'ru' ? 'До 20 вариантов в локальной рабочей сессии. Файл SCAD и ссылка содержат только текущий исходник.' : 'Up to 20 presets in the local workspace. SCAD files and links contain only the current source.' }}</p>
+              <p v-if="presetError" role="alert">{{ presetError }}</p>
+            </section>
+            <CustomizerPanel :parameters="customizerParameters" :errors="compactControls.errors" :title="t('parameters')" :empty-label="t('noParameters')" @change="updateCustomizer" @batch-change="updateCustomizerBatch" />
+          </div>
+          </div>
+          </div>
+          <FormaRegion :source="dockRailUi" :locale="lang" :state="{ sidebarLabel: t('sidebar'), dockTab, tabs: dockTabs.map(tab => ({ id: tab, domId: `dock-tab-${tab}`, label: t(tab), iconPath: DOCK_ICONS[tab] })), closeSidebarLabel: t('closeSidebar') }" @action="handleShellAction" />
+        </div>
+        <div v-if="rendering" class="rendering-badge" role="status"><span class="spinner" />{{ t('compiling') }} · {{ t(renderingQuality) }}</div>
+        <div v-else-if="stale" class="stale-badge" role="status">{{ t('stale') }}</div>
+      </section>
+    </main>
+
+    <FormaRegion :source="statusbarUi" :locale="lang" :state="{ statusAriaLabel: lang === 'ru' ? 'Состояние' : 'Status', gpuDotClass: (directModelerOpen ? solidGpuActive : gpuOk) ? 'ok' : 'off', backendLabel: directModelerOpen ? (solidGpuActive ? t('backendWebGpu') : 'CPU · SVG') : (currentBackendQuality.backend === 'webgpu-interactive' ? t('backendWebGpu') : t('backendHeadless')), showSortedTransparency: currentBackendQuality.transparency === 'object-sorted-alpha', transparencySortedLabel: t('transparencySorted'), showPersistence: !directModelerOpen && !meshModelerOpen, persistenceLabel, conversionPending, conversionLabel: conversionStatus || t(conversionOperation === 'export' ? 'exportTitle' : 'convertFile'), conversionMax: conversionProgress?.total ?? (conversionOperation === 'export' ? 2 : 7), conversionValue: conversionProgress?.completed ?? 0, cancelLabel: t('cancel'), showDefaultHint: !directModelerOpen, hintLabel: t('hint') }" @action="handleShellAction">
+      <template #solidStatus><div id="solid-statusbar-slot" class="solid-statusbar-slot" /></template>
+      <template #solidHint><div id="solid-status-hint-slot" class="status-hint solid-status-hint-slot" /></template>
+    </FormaRegion>
+
+    <ExportDialog
+      v-model:format="additionalExportFormat" v-model:quality="exportMeshQuality" v-model:split-by-groups="exportSplitByGroups" v-model:as-zip="exportAsZip" :group-count="exportGroupCount" :element-count="exportElementCount" :groups="exportGroups" :open="exportDialogOpen" :t="t" :can-export="canExport" :conversion-pending="conversionPending"
+      :summary="`${fileName} · ${t('meshes')} ${formatNumber(meshCount)} · ${t('triangles')} ${formatNumber(triangleCount)}`"
+      @close="exportDialogOpen = false" @convert="triggerConvert" @confirm="confirmExport"
+    />
+
+    <div v-if="notice" class="toast" role="status">{{ notice }}</div>
+    <CommandPalette :open="paletteOpen" :commands="visiblePaletteCommands" :restore-focus="!shortcutHelpOpen && !functionReferenceOpen" @close="paletteOpen = false" @execute="executeCommand" />
+    <DirectModeler
+      @backend="solidGpuActive = $event"
+      :open="directModelerOpen && (!editorOpen || Boolean(groupEdit))"
+      :locale="lang"
+      :can-append="!isRushFrontend(code)"
+      :remaining-source="MAX_WORKSPACE_SOURCE_LENGTH - code.length - 2"
+      :seed-document="solidSeedDocument"
+      :append-bodies="solidAppendBodies"
+      @edit-group="openGroupEditor"
+      :palette-request="solidPaletteRequest"
+      @close="directModelerOpen = false; solidSeedDocument = null"
+      @to-mesh="openMeshFromSolid"
+      @append="source => { replacePresetSource(code + '\n\n' + source); nextTick(() => doRender('full')) }"
+    />
+    <MeshModeler :open="meshModelerOpen && !editorOpen" :locale="lang" :seed-document="meshSeedDocument" :palette-request="meshPaletteRequest" @close="meshModelerOpen = false" @export-to-solid="meshToSolid" />
+    <MechanicalGenerator :open="mechanicalGeneratorOpen" :locale="lang" @close="mechanicalGeneratorOpen = false" @generate="loadMechanicalModel" @download-current="saveSource" @open-skadis-box="mechanicalGeneratorOpen = false; skadisBoxOpen = true" />
+    <SkadisVoronoiGenerator :open="skadisBoxOpen" :locale="lang" @close="skadisBoxOpen = false" @generate="loadMechanicalModel" @download-current="saveSource" />
+    <ExampleGallery v-if="exampleGalleryOpen" :open="exampleGalleryOpen" :examples="EXAMPLE_CATALOG" :locale="lang" @close="exampleGalleryOpen = false" @select="loadExample" @download-current="saveSource" />
+    <FunctionReference :open="functionReferenceOpen" :locale="lang" :language="isRushFrontend(code) ? 'rush' : 'openscad'" :initial-query="functionReferenceQuery" @close="functionReferenceOpen = false" />
+    <KeyboardShortcuts v-if="shortcutHelpOpen" :open="shortcutHelpOpen" :groups="shortcutHelpGroups" :locale="lang" @close="shortcutHelpOpen = false" />
+  </div>

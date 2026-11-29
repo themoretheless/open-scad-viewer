@@ -1,3 +1,4 @@
+import solidLayout from '../../../forma-studio/project/solid-workbench.json'
 import type { CommitInWorker } from './prepareDocumentCommit'
 import { documentUnit, formatDimensionValue } from '../../app/documentUnits'
 import { primitiveCreationError } from '../../app/primitiveCreationError'
@@ -115,26 +116,7 @@ export function usePrimitives(options: PrimitivesOptions) {
     primitiveTopRadius = ref(5),
     primitiveInnerRadius = ref(7)
   // 24x24 stroke icons for the pane tool bars; labels stay in the tooltip and aria-label.
-  const TOOL_ICONS = {
-    select: 'M5 3l14 8-7 1.5L8 20z',
-    rectangle: 'M4 6h16v12H4z',
-    slot: 'M8 6h8a6 6 0 0 1 0 12H8A6 6 0 0 1 8 6z',
-    circle: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z',
-    arc: 'M4 18A10 10 0 0 1 20 10M4 18h.01M20 10h.01',
-    trim: 'M6 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM20 4 8.5 15.5M20 20 8.5 8.5',
-    polyline: 'M3 18l6-10 5 6 7-9',
-    box: 'M4 4h4M10 4h4M16 4h4M4 20h4M10 20h4M16 20h4M4 8v4M4 14v4M20 8v4M20 14v4',
-    body: 'M4 7l8-4 8 4-8 4zM4 7v10l8 4 8-4V7M12 11v10',
-    face: 'M4 7l8-4 8 4-8 4zM4 7v10l8 4 8-4V7M12 11v10',
-    edge: 'M4 7l8-4 8 4-8 4zM4 7v10l8 4 8-4V7M12 11v10',
-    move: 'M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3',
-    rotate: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5',
-    scale: 'M21 3l-7 7M21 3h-6M21 3v6M3 21l7-7M3 21h6M3 21v-6',
-    orbit: 'M12 3a9 9 0 1 0 9 9M21 3v6h-6M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
-    grip: 'M5 9V7a2 2 0 0 1 4 0v2M9 9V5a2 2 0 0 1 4 0v4M13 9V6a2 2 0 0 1 4 0v5M17 11a2 2 0 0 1 4 0v4a7 7 0 0 1-7 7h-2a7 7 0 0 1-6-3.5L3 13a2 2 0 0 1 3-2l1 1.5',
-    grid: 'M3 9h18M3 15h18M9 3v18M15 3v18M3 3h18v18H3z',
-    download: 'M12 3v12M6 9l6 6 6-6M4 19h16',
-  } as const
+  const TOOL_ICONS = solidLayout.icons
   function primitiveLabel(kind: (typeof primitiveKinds)[number]) {
     return {
       box: label('Куб', 'Box'),

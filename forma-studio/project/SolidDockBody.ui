@@ -1,0 +1,15 @@
+component SolidDockBody {
+    Column { tag: "fragment"; width: state.width;
+        if state.showScene { Frame { key: "scene"; unstyled: true; } }
+        if state.showProperties {
+            Frame { key: "properties"; unstyled: true;
+                Column {
+                    CommandText { tag: "strong"; text: state.heading; width: state.width; height: 36; }
+                    Frame { key: "transform"; }
+                    Frame { key: "dimensions"; }
+                    Frame { key: "material"; }
+                }
+            }
+        }
+    }
+}

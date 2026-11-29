@@ -1,0 +1,10 @@
+component ExportQuality {
+        Column { class: "quality-slider-box";
+            Slider { key: "export-quality-slider"; width: state.contentWidth; step: 1; min: 0; max: state.max; value: state.index; changed -> actions.qualityIndex(); }
+            Row { class: "quality-ticks";
+                for option in state.options key option.id {
+                    SolidButton { key: option.id; width: state.tickWidth; class: "quality-tick"; text: option.label; active: option.selected; clicked -> actions.setExportQuality(option.id); }
+                }
+            }
+        }
+}
