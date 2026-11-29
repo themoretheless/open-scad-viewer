@@ -247,13 +247,13 @@ try {
 
   await step('undo and redo restore the extrude without new commits', async () => {
     const before = await operations()
-    await solid.getByRole('button', { name: '↶', exact: true }).click()
+    await page.locator('#solid-topbar-slot').getByRole('button', { name: '↶', exact: true }).click()
     await ready()
     await page.waitForFunction(
       count => document.querySelectorAll('[aria-label="Solid — CAD-лепка"] [data-body]').length < count,
       bodiesAfterExtrude,
     )
-    await solid.getByRole('button', { name: '↷', exact: true }).click()
+    await page.locator('#solid-topbar-slot').getByRole('button', { name: '↷', exact: true }).click()
     await ready()
     await page.waitForFunction(
       count => document.querySelectorAll('[aria-label="Solid — CAD-лепка"] [data-body]').length === count,

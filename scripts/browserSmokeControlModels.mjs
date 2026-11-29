@@ -335,11 +335,11 @@ const models = [
     },
     // A NURBS surface has no B-rep properties; the saved project is measured instead.
     async measure(ui, page) {
-      await ui.solid.locator('details.file-menu > summary').click()
+      await page.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
       const download = page.waitForEvent('download')
-      await ui.button('Скачать проект JSON')
+      await page.locator('#solid-topbar-slot').getByRole('button', { name: 'Скачать проект JSON', exact: true }).click()
       const document = JSON.parse(await readFile(await (await download).path(), 'utf8'))
-      await ui.solid.locator('details.file-menu > summary').click()
+      await page.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
       assert.equal(document.surfaces?.length, 1, 'one swept surface')
       return nurbsSurfaceMass(document.surfaces[0].surface)
     },

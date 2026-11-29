@@ -21,8 +21,8 @@ export async function checkSolidPersistenceAndFillet({
   // STEP export with the expected extents and reopening the file through STEP import.
   await step('edits survive Undo/Redo and a reload, export to STEP and reopen', async () => {
     const bodiesNow = await bodies()
-    const undo = solid.getByRole('button', { name: '↶', exact: true })
-    const redo = solid.getByRole('button', { name: '↷', exact: true })
+    const undo = page.locator('#solid-topbar-slot').getByRole('button', { name: '↶', exact: true })
+    const redo = page.locator('#solid-topbar-slot').getByRole('button', { name: '↷', exact: true })
     const edits = 4 // two rectangles and two extrusions in this session
     for (let i = 0; i < edits; i++) {
       await undo.click()
@@ -46,15 +46,15 @@ export async function checkSolidPersistenceAndFillet({
     await waitBodies('count === value', bodiesNow)
 
     // Assembly STEP refuses a document with sketches, in the UI language.
-    await solid.locator('details.file-menu > summary').click()
-    await solid.getByRole('button', { name: 'STEP сборки · тела и группы', exact: true }).click()
+    await page.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
+    await page.locator('#solid-topbar-slot').getByRole('button', { name: 'STEP сборки · тела и группы', exact: true }).click()
     await page.getByText('STEP сборки переносит только тела', { exact: false }).first().waitFor()
-    await solid.locator('details.file-menu > summary').click()
+    await page.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
     await solid.locator('polygon[data-body]').first().click({ force: true })
     await page.waitForFunction(() => document.body.innerText.includes('Выбрано: 1'))
-    await solid.locator('details.file-menu > summary').click()
+    await page.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
     const downloadPromise = page.waitForEvent('download', { timeout: 30000 })
-    await solid.getByRole('button', { name: 'STEP выбранного тела · текущая геометрия', exact: true }).click()
+    await page.locator('#solid-topbar-slot').getByRole('button', { name: 'STEP выбранного тела · текущая геометрия', exact: true }).click()
     const download = await downloadPromise
     const stepFile = path.join(directory, 'scenario-assembly.step')
     await download.saveAs(stepFile)
@@ -71,8 +71,8 @@ export async function checkSolidPersistenceAndFillet({
     assert.ok(near(extents[0], 10) && near(extents[1], 6), `STEP footprint ${extents}`)
     assert.ok(near(extents[2], 7) || near(extents[2], 3), `STEP height ${extents[2]}`)
 
-    await solid.locator('details.file-menu > summary').click()
-    await solid.locator('details.file-menu input[type=file][accept=".step,.stp"]').setInputFiles(stepFile)
+    await page.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
+    await page.locator('#solid-topbar-slot').locator('details.file-menu input[type=file][accept=".step,.stp"]').setInputFiles(stepFile)
     await ready()
     await waitBodies('count > value', bodiesNow)
     await page.keyboard.press('Escape')
@@ -124,7 +124,7 @@ export async function checkSolidPersistenceAndFillet({
     const used = delta(await operations(), before)
     budgets.filletGrip = used
     assert.equal(used.historyCommits, BUDGET.historyCommitsPerApply, 'one fillet Apply = one history commit')
-    await solid.getByRole('button', { name: '↶', exact: true }).click()
+    await page.locator('#solid-topbar-slot').getByRole('button', { name: '↶', exact: true }).click()
     await ready()
     await page.waitForFunction(
       value =>
