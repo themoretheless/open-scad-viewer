@@ -272,6 +272,78 @@ impl BlockCsr {
     }
 }
 
+fn solve_displacements(k: &BlockCsr, fixed: &[bool], force: &[f64]) -> Result<(Vec<f64>, usize)> {
+    let n = fixed.len();
+    let mut precond = vec![Matrix3::zeros(); n];
+    for r in 0..n {
+        let blk = k.vals[k.slot(r, r)];
+        let m = Matrix3::from_fn(|i, j| blk[i][j]);
+        precond[r] = m
+            .try_inverse()
+            .ok_or_else(|| invalid("Singular diagonal block"))?;
+    }
+    let mask = |v: &mut [f64]| {
+        for (i, f) in fixed.iter().enumerate() {
+            if *f {
+                v[3 * i..3 * i + 3].fill(0.);
+            }
+        }
+    };
+    let apply_p = |r: &[f64], z: &mut [f64]| {
+        for i in 0..n {
+            let v = precond[i] * Vector3::new(r[3 * i], r[3 * i + 1], r[3 * i + 2]);
+            z[3 * i..3 * i + 3].copy_from_slice(v.as_slice());
+        }
+    };
+    let dotv = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+    let mut u = vec![0.; 3 * n];
+    let mut r = force.to_vec();
+    mask(&mut r);
+    let rhs_norm = dotv(&r, &r).sqrt();
+    let mut z = vec![0.; 3 * n];
+    let mut iterations = 0;
+    if rhs_norm > 0. {
+        apply_p(&r, &mut z);
+        mask(&mut z);
+        let mut p = z.clone();
+        let mut rz = dotv(&r, &z);
+        let mut q = vec![0.; 3 * n];
+        let max_iter = 20 * 3 * n + 100;
+        loop {
+            k.mul(&p, &mut q);
+            mask(&mut q);
+            let pq = dotv(&p, &q);
+            if pq.is_nan() || pq <= 0. {
+                return Err(invalid("Stiffness is not positive definite on free DOFs"));
+            }
+            let alpha = rz / pq;
+            for i in 0..3 * n {
+                u[i] += alpha * p[i];
+                r[i] -= alpha * q[i];
+            }
+            iterations += 1;
+            if dotv(&r, &r).sqrt() <= 1e-10 * rhs_norm {
+                break;
+            }
+            if iterations >= max_iter {
+                return Err(Error::new(
+                    "SOLID_FEM_NOT_CONVERGED",
+                    "Conjugate gradient did not converge",
+                ));
+            }
+            apply_p(&r, &mut z);
+            mask(&mut z);
+            let rz_new = dotv(&r, &z);
+            let beta = rz_new / rz;
+            rz = rz_new;
+            for i in 0..3 * n {
+                p[i] = z[i] + beta * p[i];
+            }
+        }
+    }
+    Ok((u, iterations))
+}
+
 fn von_mises(s: &[f64; 6]) -> f64 {
     let (xx, yy, zz, xy, yz, zx) = (s[0], s[1], s[2], s[3], s[4], s[5]);
     (0.5 * ((xx - yy).powi(2) + (yy - zz).powi(2) + (zz - xx).powi(2))
@@ -359,73 +431,7 @@ pub fn solve(problem: &Problem) -> Result<Solution> {
         elements.push(b);
     }
     // Block-Jacobi preconditioner on free nodes.
-    let mut precond = vec![Matrix3::zeros(); n];
-    for r in 0..n {
-        let blk = k.vals[k.slot(r, r)];
-        let m = Matrix3::from_fn(|i, j| blk[i][j]);
-        precond[r] = m
-            .try_inverse()
-            .ok_or_else(|| invalid("Singular diagonal block"))?;
-    }
-    let mask = |v: &mut [f64]| {
-        for (i, f) in fixed.iter().enumerate() {
-            if *f {
-                v[3 * i..3 * i + 3].fill(0.);
-            }
-        }
-    };
-    let apply_p = |r: &[f64], z: &mut [f64]| {
-        for i in 0..n {
-            let v = precond[i] * Vector3::new(r[3 * i], r[3 * i + 1], r[3 * i + 2]);
-            z[3 * i..3 * i + 3].copy_from_slice(v.as_slice());
-        }
-    };
-    let dotv = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
-    let mut u = vec![0.; 3 * n];
-    let mut r = force.clone();
-    mask(&mut r);
-    let rhs_norm = dotv(&r, &r).sqrt();
-    let mut z = vec![0.; 3 * n];
-    let mut iterations = 0;
-    if rhs_norm > 0. {
-        apply_p(&r, &mut z);
-        mask(&mut z);
-        let mut p = z.clone();
-        let mut rz = dotv(&r, &z);
-        let mut q = vec![0.; 3 * n];
-        let max_iter = 20 * 3 * n + 100;
-        loop {
-            k.mul(&p, &mut q);
-            mask(&mut q);
-            let pq = dotv(&p, &q);
-            if pq.is_nan() || pq <= 0. {
-                return Err(invalid("Stiffness is not positive definite on free DOFs"));
-            }
-            let alpha = rz / pq;
-            for i in 0..3 * n {
-                u[i] += alpha * p[i];
-                r[i] -= alpha * q[i];
-            }
-            iterations += 1;
-            if dotv(&r, &r).sqrt() <= 1e-10 * rhs_norm {
-                break;
-            }
-            if iterations >= max_iter {
-                return Err(Error::new(
-                    "SOLID_FEM_NOT_CONVERGED",
-                    "Conjugate gradient did not converge",
-                ));
-            }
-            apply_p(&r, &mut z);
-            mask(&mut z);
-            let rz_new = dotv(&r, &z);
-            let beta = rz_new / rz;
-            rz = rz_new;
-            for i in 0..3 * n {
-                p[i] = z[i] + beta * p[i];
-            }
-        }
-    }
+    let (u, iterations) = solve_displacements(&k, &fixed, &force)?;
     // Reactions: K u - f at fixed nodes.
     let mut ku = vec![0.; 3 * n];
     k.mul(&u, &mut ku);
