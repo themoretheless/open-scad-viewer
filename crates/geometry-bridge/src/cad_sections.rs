@@ -268,6 +268,22 @@ pub fn ruled(v: Value) -> Result<Value> {
 mod retained_tests {
     use super::*;
     #[test]
+    fn square_loft_from_a_face_workplane_encloses_the_frustum() {
+        let result = ruled(value_codec::json!({
+            "ids": ["base", "top"],
+            "sketches": [
+                {"id":"base","closed":true,"points":[[0,0],[10,0],[10,10],[0,10]]},
+                {"id":"top","closed":true,"points":[[8,-2],[8,-8],[2,-8],[2,-2]],
+                 "plane":{"origin":[0,10,10],"u":[1,0,0],"v":[0,1,0]}}
+            ]
+        })).unwrap();
+        let mesh: polygon_core::Mesh = field(&result, "mesh").unwrap();
+        let report = mesh.inspect().unwrap();
+        assert!(report.closed);
+        assert!((report.signed_volume_mm3 - 1960. / 3.).abs() < 1e-6);
+    }
+
+    #[test]
     fn retained_scaled_sections_preserve_holes_and_refuse_noncorresponding_controls() {
         use nurbs_core::curve::Curve;
         let mut hole = brep_core::sketch::circle_wire(1.).unwrap();
