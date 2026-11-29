@@ -206,26 +206,8 @@ pub fn discover_fiber_transition(
         // image only seeds a proposal; both sources and the complete bridge
         // are independently reverified before any connection is accepted.
         if out.attempts.len() == 1 && pending.len() < limits.max_proposals - out.attempts.len() {
-            let target = first.free_axis().index();
-            let image = if second.free_axis().index() == target {
-                Some(second.domain()[target])
-            } else {
-                let index = (0..4)
-                    .filter(|&k| k != second.free_axis().index())
-                    .position(|k| k == target)
-                    .unwrap();
-                second.report().root_image.map(|b| b[index])
-            };
-            if let Some(image) = image {
-                let low = common[target][0].max(image[0]);
-                let high = common[target][1].min(image[1]);
-                let a = 0.75 * low + 0.25 * high;
-                let b = 0.25 * low + 0.75 * high;
-                if low <= a && a < b && b <= high {
-                    let mut seed = common;
-                    seed[target] = [a, b];
-                    pending.push_front((seed, 1));
-                }
+            if let Some(seed) = centered_root_proposal(common, free, second) {
+                pending.push_front((seed, 1));
             }
         }
         let mid = 0.5 * domain[free][0] + 0.5 * domain[free][1];
@@ -244,4 +226,25 @@ pub fn discover_fiber_transition(
     }
     out.reason = "local-overlap-search-unproven";
     Ok(out)
+}
+
+fn centered_root_proposal(common: Box4, target: usize, second: &QualifiedFiber) -> Option<Box4> {
+    let free = second.free_axis().index();
+    let image = if free == target {
+        second.domain()[target]
+    } else {
+        let index = (0..4).filter(|&axis| axis != free).position(|axis| axis == target)?;
+        second.report().root_image?[index]
+    };
+    let low = common[target][0].max(image[0]);
+    let high = common[target][1].min(image[1]);
+    let a = 0.75 * low + 0.25 * high;
+    let b = 0.25 * low + 0.75 * high;
+    if low <= a && a < b && b <= high {
+        let mut seed = common;
+        seed[target] = [a, b];
+        Some(seed)
+    } else {
+        None
+    }
 }

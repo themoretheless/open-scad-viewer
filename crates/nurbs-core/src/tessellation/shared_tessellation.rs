@@ -90,6 +90,72 @@ fn index(patch: usize, side: Side, k: usize, n: usize) -> usize {
     };
     patch * (n + 1) * (n + 1) + u * (n + 1) + v
 }
+fn append_cell_triangles(
+    s: &Surface,
+    domain: [[f64; 2]; 2],
+    patch: usize,
+    ids: [usize; 4],
+    compact: &[[f64; 3]],
+    triangles: &mut Vec<Triangle>,
+) -> Result<f64> {
+    let mut cell_error = 0_f64;
+    let bounds = surface_distance::rectangle_bounds(s, domain)?;
+    let image = bounds
+        .iter()
+        .map(|b| I::new(b[0], b[1]))
+        .collect::<Result<Vec<_>>>()?;
+    let taylor = taylor_cell(s, domain, ids.map(|v| compact[v]));
+    for corners in [[0, 1, 2], [0, 2, 3]] {
+        let vertices = corners.map(|corner| ids[corner]);
+        let represented = (0..3)
+            .map(|axis| {
+                I::new(
+                    vertices
+                        .iter()
+                        .map(|&v| compact[v][axis])
+                        .fold(f64::INFINITY, f64::min),
+                    vertices
+                        .iter()
+                        .map(|&v| compact[v][axis])
+                        .fold(f64::NEG_INFINITY, f64::max),
+                )
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mut error_upper = box_distance(&image, &represented)?.1;
+        if let Some((curvature, displacement)) = taylor {
+            let shift = corners.iter().map(|&c| displacement[c]).fold(0., f64::max);
+            error_upper = error_upper.min((curvature + shift).next_up());
+        }
+        cell_error = cell_error.max(error_upper);
+        triangles.push(Triangle {
+            patch,
+            vertices,
+            error_upper,
+        });
+    }
+    Ok(cell_error)
+}
+
+fn seam_representatives(seams: &[Seam], point_count: usize, n: usize) -> Vec<usize> {
+    let mut parent: Vec<_> = (0..point_count).collect();
+    for seam in seams {
+        for k in 0..=n {
+            let a = root(&parent, index(seam.patches[0], seam.sides[0], k, n));
+            let b = root(
+                &parent,
+                index(
+                    seam.patches[1],
+                    seam.sides[1],
+                    if seam.reversed { n - k } else { k },
+                    n,
+                ),
+            );
+            parent[a.max(b)] = a.min(b);
+        }
+    }
+    (0..point_count).map(|i| root(&parent, i)).collect()
+}
+
 fn root(parent: &[usize], mut i: usize) -> usize {
     while parent[i] != i {
         i = parent[i];
@@ -269,23 +335,7 @@ pub fn tessellate_with(
         }
         grids.push(grid);
     }
-    let mut parent: Vec<_> = (0..points.len()).collect();
-    for seam in seams {
-        for k in 0..=n {
-            let a = root(&parent, index(seam.patches[0], seam.sides[0], k, n));
-            let b = root(
-                &parent,
-                index(
-                    seam.patches[1],
-                    seam.sides[1],
-                    if seam.reversed { n - k } else { k },
-                    n,
-                ),
-            );
-            parent[a.max(b)] = a.min(b);
-        }
-    }
-    let map: Vec<_> = (0..points.len()).map(|i| root(&parent, i)).collect();
+    let map = seam_representatives(seams, points.len(), n);
     let mut remap = vec![0; points.len()];
     let mut compact = Vec::with_capacity(points.len());
     let mut charts = Vec::with_capacity(points.len());
@@ -307,52 +357,12 @@ pub fn tessellate_with(
                 ctl.step(done, total)?;
                 let base = patch * (n + 1) * (n + 1) + i * (n + 1) + j;
                 let ids = [base, base + n + 1, base + n + 2, base + 1].map(|v| remap[map[v]]);
-                let bounds = surface_distance::rectangle_bounds(
-                    s,
-                    [
-                        [grids[patch][0][i], grids[patch][0][i + 1]],
-                        [grids[patch][1][j], grids[patch][1][j + 1]],
-                    ],
-                )?;
-                let image = bounds
-                    .iter()
-                    .map(|b| I::new(b[0], b[1]))
-                    .collect::<Result<Vec<_>>>()?;
-                let taylor = taylor_cell(
-                    s,
-                    [
-                        [grids[patch][0][i], grids[patch][0][i + 1]],
-                        [grids[patch][1][j], grids[patch][1][j + 1]],
-                    ],
-                    ids.map(|v| compact[v]),
-                );
-                for (corners, vertices) in [([0, 1, 2], [ids[0], ids[1], ids[2]]), ([0, 2, 3], [ids[0], ids[2], ids[3]])] {
-                    let represented = (0..3)
-                        .map(|axis| {
-                            I::new(
-                                vertices
-                                    .iter()
-                                    .map(|&v| compact[v][axis])
-                                    .fold(f64::INFINITY, f64::min),
-                                vertices
-                                    .iter()
-                                    .map(|&v| compact[v][axis])
-                                    .fold(f64::NEG_INFINITY, f64::max),
-                            )
-                        })
-                        .collect::<Result<Vec<_>>>()?;
-                    let mut error_upper = box_distance(&image, &represented)?.1;
-                    if let Some((curvature, displacement)) = taylor {
-                        let shift = corners.iter().map(|&c| displacement[c]).fold(0., f64::max);
-                        error_upper = error_upper.min((curvature + shift).next_up());
-                    }
-                    report.error_upper = report.error_upper.max(error_upper);
-                    triangles.push(Triangle {
-                        patch,
-                        vertices,
-                        error_upper,
-                    });
-                }
+                let domain = [
+                    [grids[patch][0][i], grids[patch][0][i + 1]],
+                    [grids[patch][1][j], grids[patch][1][j + 1]],
+                ];
+                let error = append_cell_triangles(s, domain, patch, ids, &compact, &mut triangles)?;
+                report.error_upper = report.error_upper.max(error);
                 report.cells += 1;
             }
         }
