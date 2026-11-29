@@ -153,14 +153,7 @@ ${panelGeom}
 }`
 }
 
-export function emitPanelsAndCorners(p: SkadisVoronoiBoxParams): string {
-  const backMod =
-    p.mount_system === 'skadis_dovetail'
-      ? emitStrippedBackPanel(true)
-      : p.mount_system === 'rail_dovetail'
-        ? emitStrippedBackPanel(false)
-        : emitGenericBackPanel(p)
-  return `module wall_outer_fillet_strip(len, thick = wall) {
+const frontAndSidePanels = `module wall_outer_fillet_strip(len, thick = wall) {
   translate([0, 0, 0]) rotate([90, 0, 90]) linear_extrude(len) {
     polygon([[0, 0], [thick - r_out_bot, 0], [thick - r_out_bot, r_out_bot + 0.05], [0, r_out_bot + 0.05]]);
     translate([thick - r_out_bot, r_out_bot]) intersection() {
@@ -263,7 +256,9 @@ module right_panel() {
           wall_gusset_local(side_span);
   }
 }
-${backMod}
+`
+
+const cornersAndDivider = `
 module front_corner_pair(side_x) {
   if (abs(slope) < 1e-6) {
     linear_extrude(height) difference() {
@@ -360,4 +355,13 @@ module divider_slab() {
     translate([0, floor]) wall_openings_2d(div_len, wall_height, slope, eff_overhang, pattern_seed + 97, [], 0, 1, 0, 0, 0, 0, div_pad, div_pad);
   }
 }`
+
+export function emitPanelsAndCorners(p: SkadisVoronoiBoxParams): string {
+  const backMod =
+    p.mount_system === 'skadis_dovetail'
+      ? emitStrippedBackPanel(true)
+      : p.mount_system === 'rail_dovetail'
+        ? emitStrippedBackPanel(false)
+        : emitGenericBackPanel(p)
+  return frontAndSidePanels + backMod + cornersAndDivider
 }

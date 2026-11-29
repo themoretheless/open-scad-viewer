@@ -10,10 +10,7 @@ import { emitPanelsAndCorners } from './boxPanelScad'
 import { emitBoxHeader, emitDerivedSettings } from './boxSettingsScad'
 import { emitLiner } from './linerScad'
 
-export function emitSkadisVoronoiScad(p: SkadisVoronoiBoxParams, locale: 'ru' | 'en' = 'ru'): string {
-  const hasSkadisStrips = p.mount_system === 'skadis_dovetail'
-  const header = emitBoxHeader(p, locale)
-  const derived = emitDerivedSettings(p)
+function emitCavity(hasSkadisStrips: boolean): string {
   const strip2dHelper = hasSkadisStrips
     ? `\nmodule slot_strip_2d(s0, s1) {
   sw = s1 - s0;
@@ -44,7 +41,7 @@ module slot_strips_2d(pad = 0) {
 }`
     : ''
 
-  const rrHelper = `module rr(w, d, r) {
+  return `module rr(w, d, r) {
   if (r > 0) {
     cr = min(r, w/2 - 0.05, d/2 - 0.05);
     hull() for (x = [cr, w - cr]) for (y = [cr, d - cr]) translate([x, y]) circle(r = cr, $fn = 64);
@@ -53,7 +50,13 @@ module slot_strips_2d(pad = 0) {
 module inner_cavity_2d() {
   translate([wall, wall]) rr(width - 2*wall, depth - 2*wall, inner_r);
 }${strip2dHelper}`
+}
 
+export function emitSkadisVoronoiScad(p: SkadisVoronoiBoxParams, locale: 'ru' | 'en' = 'ru'): string {
+  const hasSkadisStrips = p.mount_system === 'skadis_dovetail'
+  const header = emitBoxHeader(p, locale)
+  const derived = emitDerivedSettings(p)
+  const rrHelper = emitCavity(hasSkadisStrips)
   const floorMod = emitVoronoiFloorModule(p)
   const linerMod = emitLiner(hasSkadisStrips)
   const wallHelper = emitWallOpeningsHelper()
