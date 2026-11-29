@@ -142,7 +142,6 @@
     "crates/brep-core/src/parts/analytic/rational_loft/polygon_stations.rs::smooth_polygon_station_walls@1": 232,
     "crates/brep-core/src/parts/analytic/rational_loft/smooth_stations.rs::canonical_station_walls@1": 315,
     "crates/brep-core/src/parts/analytic/revolve_region_angle.rs::revolve_wire_assembly@1": 193,
-    "crates/brep-core/src/profile/prism.rs::side_is_proven@1": 153,
     "crates/brep-core/src/profile/profile_certificate/span_intersections/translated/periodic_support_material.rs::plane_selection@1": 165,
     "crates/brep-core/src/profile/profile_region.rs::inspect@1": 160,
     "crates/brep-core/src/profile/stepped_prism/assemble.rs::assemble@1": 202,
