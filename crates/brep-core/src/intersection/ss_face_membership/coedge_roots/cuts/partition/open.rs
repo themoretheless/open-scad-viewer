@@ -134,6 +134,26 @@ struct Part {
     core: [f64; 2],
     coverage: [f64; 2],
 }
+fn path_tolerance(
+    input: &QualifiedCutPartitions<'_, '_, '_>,
+    request: &OpenSSPathRequest,
+    limits: OpenSSPathLimits,
+) -> PortTolerance {
+    let mut world = limits
+        .world_tolerance
+        .min(input.source.limits.world_tolerance);
+    for (m, _) in input.source.roots.faces {
+        world = world.min(m.tolerance_mm);
+    }
+    for cut in &input.source.cuts {
+        if cut.node == request.start_node || cut.node == request.end_node {
+            world = world.min(cut.world_tolerance);
+        }
+    }
+    let uv = limits.uv_tolerance.min(input.source.limits.uv_tolerance);
+    PortTolerance { world, uv }
+}
+
 /// Caller chooses only original edge IDs/directions, never replacement geometry
 /// or unchecked clocks. Exact source ports establish continuity. Every audited
 /// intermediate boundary event requires an explicit network split; proximity
@@ -166,18 +186,7 @@ pub fn qualify_open_ss_path<'i, 'p, 'r, 'a>(
     let original = input.source.roots.original;
     let (parts, ends) = route(input, &request, &mut operations, limits.operations)?;
     no_omitted_events(input, &request, &parts, &mut operations, limits.operations)?;
-    let mut world = limits
-        .world_tolerance
-        .min(input.source.limits.world_tolerance);
-    for (m, _) in input.source.roots.faces {
-        world = world.min(m.tolerance_mm);
-    }
-    for cut in &input.source.cuts {
-        if cut.node == request.start_node || cut.node == request.end_node {
-            world = world.min(cut.world_tolerance);
-        }
-    }
-    let uv = limits.uv_tolerance.min(input.source.limits.uv_tolerance);
+    let PortTolerance { world, uv } = path_tolerance(input, &request, limits);
     if operations == limits.operations {
         return Err(unproven("No original SS proxy work remains"));
     }
