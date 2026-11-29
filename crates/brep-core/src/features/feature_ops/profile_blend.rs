@@ -136,6 +136,26 @@ pub fn chamfer_corner(
     )?;
     assemble(source, p, loop_id, preceding, corner, limits)
 }
+fn longitudinal_edge(model: &Model, contact: [f64; 2], height: f64) -> Result<usize> {
+    let mut candidates = model
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            let a = model.vertices[e.vertices[0]].point;
+            let b = model.vertices[e.vertices[1]].point;
+            (a[2] - b[2]).abs() > height / 2.
+                && [a, b].iter().all(|v| {
+                    (v[0] - contact[0]).hypot(v[1] - contact[1]) <= model.tolerance_mm
+                })
+        })
+        .map(|(i, _)| i);
+    match (candidates.next(), candidates.next()) {
+        (Some(edge), None) => Ok(edge),
+        _ => Err(refused("Blend contact does not own exactly one longitudinal shared edge")),
+    }
+}
+
 fn assemble(
     source: &Model,
     mut p: crate::prism::ProfilePrism,
@@ -164,26 +184,7 @@ fn assemble(
     let mut joins = Vec::new();
     let mut sides = Vec::<Vec<(usize, usize, usize)>>::new();
     for contact in corner.contacts() {
-        let candidates = model
-            .edges
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| {
-                let a = model.vertices[e.vertices[0]].point;
-                let b = model.vertices[e.vertices[1]].point;
-                (a[2] - b[2]).abs() > (p.z_max - p.z_min) / 2.
-                    && [a, b].iter().all(|v| {
-                        (v[0] - contact[0]).hypot(v[1] - contact[1]) <= source.tolerance_mm
-                    })
-            })
-            .map(|(i, _)| i)
-            .collect::<Vec<_>>();
-        if candidates.len() != 1 {
-            return Err(refused(
-                "Blend contact does not own exactly one longitudinal shared edge",
-            ));
-        }
-        let edge = candidates[0];
+        let edge = longitudinal_edge(&model, contact, p.z_max - p.z_min)?;
         joins.push(edge);
         let mut owners = Vec::new();
         for (fi, f) in model.faces.iter().enumerate() {
