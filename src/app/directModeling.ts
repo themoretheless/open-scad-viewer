@@ -81,6 +81,8 @@ export interface DirectGroup {
   name: string
   source: string
   parent?: string
+  /** Row-major affine placement relative to the parent group. */
+  matrix?: number[][]
 }
 export interface DirectInterchangeMetadata {
   step?: {

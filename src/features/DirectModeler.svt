@@ -616,7 +616,7 @@ function transformActiveGroup(){
   error.value=label('Разблокируйте тела и эскизы группы. Преобразование отдельных NURBS-кривых и поверхностей группы пока недоступно.','Unlock the group bodies and sketches. Group transforms of standalone NURBS curves and surfaces are unavailable.')
   return
  }
- void commitDirectTransform(before,objects.map(object=>object.id),[x,y,z],angle,scale)
+ void commitDirectTransform(before,objects.map(object=>object.id),[x,y,z],angle,scale,false,false,false,{operation:'group-transform',group:activeGroup.value})
 }
 
 const documentObjects = (d:DirectDocument) => [...d.bodies,...d.sketches,...d.curves??[],...d.surfaces??[]]
@@ -1724,7 +1724,7 @@ function cancelDirectTransform(){
 /** Transform requests name their base by key or send it as text; the answer is a delta whose
  * unchanged objects are `before`'s own, which keeps the commit policy and history incremental. */
 const residentTransformBase=(before:DirectDocument)=>({residentDocument:{text:()=>history.canonicalText(before)??(before.bodies.some(body=>body.instance)?serializeDirectDocument(before):undefined)}})
-async function commitDirectTransform(before:DirectDocument,ids:string[],delta:Vec3,rotation=0,factor=1,localSketch=false,resetFields=false,detach=false,metadata?:{operation:'group-create'|'group-move';group:string},axis:Vec3=[0,0,1]){
+async function commitDirectTransform(before:DirectDocument,ids:string[],delta:Vec3,rotation=0,factor=1,localSketch=false,resetFields=false,detach=false,metadata?:{operation:'group-create'|'group-move'|'group-transform';group:string},axis:Vec3=[0,0,1]){
  cancelDirectTransform()
  const generation=directTransformGeneration
  directTransformPending.value=true;directTransformOperation.value=metadata?.operation??(detach?'instance-detach':'transform');error.value=''
@@ -2619,7 +2619,7 @@ watch(() => props.appendBodies, request => {
       const prior = (next.groups ?? []).find(group => group.name === (built.replaces ?? built.name))
       const groups = (next.groups ?? []).filter(group => !replaced.has(group.name)).map(group =>
         built.replaces && group.parent === built.replaces ? {...group,parent:built.name} : group)
-      next.groups = [...groups, { name: built.name, source: built.source, ...(prior?.parent ? {parent:prior.parent} : {}) }]
+      next.groups = [...groups, { name: built.name, source: built.source, ...(prior?.parent ? {parent:prior.parent} : {}), ...(prior?.matrix ? {matrix:prior.matrix} : {}) }]
     }
     cancelGesture()
     // The worker runs the authoritative parser over the raw request bodies.

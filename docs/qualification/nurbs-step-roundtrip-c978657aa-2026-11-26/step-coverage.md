@@ -53,3 +53,5 @@
 2. Проверить `instance-nested.step` тем же скриптом OpenCascade с `--offset-x-mm 10 --definition-volume-mm3 8000 --grouped-colours --nested-groups`.
 
 Для проверки поворота добавить `--nested-rotation` к браузерному сценарию и проверить `instance-nested-rotated.step` с `--expected-placement <каталог>/expected-rotation.json --definition-volume-mm3 8000 --grouped-colours --nested-groups`.
+
+Для [сценария масштаба](browser-nested-group-scale.json) запустить браузерную проверку с `--nested-groups --nested-scale`. Проверка сохраняет локальные матрицы через Undo, Redo и повторное открытие. Сохранить `[[1,0,0,14],[0,1,0,3],[0,0,1,-10]]` как `expected-baked.json` и проверить `instance-nested-scaled.step` с `--expected-placement <каталог>/expected-baked.json --definition-volume-mm3 8000 --grouped-colours --nested-groups --materialized-scale`. Масштаб и поворот входят в геометрию второго определения. STEP хранит остаточный перенос, иерархию и цвета вхождений.

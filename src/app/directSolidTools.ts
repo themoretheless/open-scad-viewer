@@ -1,3 +1,5 @@
+import { identityGroupPlacement, moveGroupFrame } from './directGroupPlacement'
+import { worldPoints } from './directSketchGeometry'
 import { validateBrepProfile } from '../kernel/geometry/brepProfile'
 import { withRetainedProfile } from './retainedSketchProfile'
 import { normalizePolygonMesh, type PolygonMesh } from '../kernel/geometry/polygon'
@@ -134,6 +136,7 @@ export function transformSelection(
   axis: Vec3,
   angle: number,
   scale: number,
+  group?: string,
 ): import('./directModeling').DirectDocument {
   const selected = new Set(ids)
   const source = {
@@ -186,5 +189,35 @@ export function transformSelection(
     sketches = new Map(result.sketches.map(sketch => [sketch.id, sketch]))
   next.bodies = next.bodies.map(body => bodies.get(body.id) ?? body)
   next.sketches = next.sketches.map(sketch => sketches.get(sketch.id) ?? sketch)
+  if (group !== undefined) {
+    const bounds = selectionBounds(source)
+    const edit = callGeometryRust<number[][]>('cad_instance_transform', {
+      mesh: { positions: bounds, indices: [] },
+      matrix: identityGroupPlacement(),
+      delta,
+      axis,
+      angle,
+      scale,
+    })
+    next.groups = moveGroupFrame(document.groups ?? [], group, edit)
+  }
   return next
+}
+
+/** Send only the two extremal points for the same native pivot used by the selection transform. */
+function selectionBounds(source: Pick<import('./directModeling').DirectDocument, 'bodies' | 'sketches'>): number[] {
+  const min = [Infinity, Infinity, Infinity],
+    max = [-Infinity, -Infinity, -Infinity]
+  const include = (points: ArrayLike<number>) => {
+    for (let i = 0; i < points.length; i++) {
+      const axis = i % 3,
+        value = points[i]!
+      min[axis] = Math.min(min[axis]!, value)
+      max[axis] = Math.max(max[axis]!, value)
+    }
+  }
+  for (const body of source.bodies) include(body.mesh.positions)
+  for (const sketch of source.sketches) for (const point of worldPoints(sketch.points, sketch.plane)) include(point)
+  if (!min.every(Number.isFinite)) throw Error('Group has no transformable geometry.')
+  return [...min, ...max]
 }

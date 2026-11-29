@@ -31,6 +31,7 @@ export type SolidSceneEditOperation =
   | 'live-pattern'
   | 'group-create'
   | 'group-move'
+  | 'group-transform'
   | 'loft'
 export interface SolidSceneEditOptions {
   operation: SolidSceneEditOperation
@@ -71,6 +72,7 @@ export function isSolidSceneEdit(operation: unknown): operation is SolidSceneEdi
     'live-pattern',
     'group-create',
     'group-move',
+    'group-transform',
     'loft',
   ].includes(String(operation))
 }
@@ -134,9 +136,18 @@ export function applySolidSceneEdit(
         : ([0, 0, 1] as const)
   if (Array.isArray(p.axis) && (p.axis.length !== 3 || !p.axis.every(Number.isFinite) || Math.hypot(...p.axis) < 1e-9))
     throw Error('Invalid transform axis.')
-  if (p.operation === 'transform')
+  if (p.operation === 'group-transform' && !p.group) throw Error('Select a saved group.')
+  if (p.operation === 'transform' || p.operation === 'group-transform')
     return resolveSolidInstances(
-      transformSelection(document, p.ids, [p.x, p.y, p.z], [...axis], p.angle, p.scale),
+      transformSelection(
+        document,
+        p.ids,
+        [p.x, p.y, p.z],
+        [...axis],
+        p.angle,
+        p.scale,
+        p.operation === 'group-transform' ? p.group : undefined,
+      ),
       instanceCache,
     )
   if (p.operation === 'instance-transform')
