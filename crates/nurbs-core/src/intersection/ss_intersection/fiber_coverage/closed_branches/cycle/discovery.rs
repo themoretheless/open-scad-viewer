@@ -63,6 +63,39 @@ fn transition(
     w.transitions.insert(key, result.clone());
     Ok(result)
 }
+fn handoff_parameters(pool: &[QualifiedFiber], current: usize, incoming: Box4, forward: bool) -> Vec<f64> {
+    let f = &pool[current];
+    let axis = f.free_axis().index();
+    let tip = f.domain()[axis][usize::from(forward)];
+    let entry = incoming[axis][usize::from(forward)];
+    let mut clocks = [1., 0.875, 0.75, 0.5, 0.25]
+        .map(|fraction| {
+            if fraction == 1. {
+                tip
+            } else {
+                entry + (tip - entry) * fraction
+            }
+        })
+        .to_vec();
+    let travel = [entry.min(tip), entry.max(tip)];
+    for (next, candidate) in pool.iter().enumerate() {
+        if next == current {
+            continue;
+        }
+        let domain = candidate.domain();
+        if disjoint(f.domain(), domain) {
+            continue;
+        }
+        let lo = travel[0].max(domain[axis][0]);
+        let hi = travel[1].min(domain[axis][1]);
+        let mid = lo * 0.5 + hi * 0.5;
+        if lo < mid && mid < hi && !clocks.contains(&mid) {
+            clocks.push(mid);
+        }
+    }
+    clocks
+}
+
 fn walk(
     owner: &QualifiedClosedFiberBranches,
     branch: usize,
@@ -129,33 +162,7 @@ fn walk(
             return Ok(None);
         }
         visited[current] = true;
-        let tip = f.domain()[axis][usize::from(forward)];
-        let entry = incoming[axis][usize::from(forward)];
-        let mut clocks = [1., 0.875, 0.75, 0.5, 0.25]
-            .map(|fraction| {
-                if fraction == 1. {
-                    tip
-                } else {
-                    entry + (tip - entry) * fraction
-                }
-            })
-            .to_vec();
-        let travel = [entry.min(tip), entry.max(tip)];
-        for (next, candidate) in pool.iter().enumerate() {
-            if next == current {
-                continue;
-            }
-            let domain = candidate.domain();
-            if disjoint(f.domain(), domain) {
-                continue;
-            }
-            let lo = travel[0].max(domain[axis][0]);
-            let hi = travel[1].min(domain[axis][1]);
-            let mid = lo * 0.5 + hi * 0.5;
-            if lo < mid && mid < hi && !clocks.contains(&mid) {
-                clocks.push(mid);
-            }
-        }
+        let clocks = handoff_parameters(&pool, current, incoming, forward);
         let mut chosen = None;
         'handoff: for t in clocks {
             let endpoint = point(f, t, w)?;
