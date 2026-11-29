@@ -1,6 +1,5 @@
-import { sha256Hex } from '../core/sha256'
-import { ownNurbsDisplayMesh } from '../language/rushFrontendScene'
-import { tessellateNurbsPatches } from '../kernel/geometry/reconstruction'
+import { jobEvent, postEvent } from './geometryJobEvent'
+import { publishSweepPreview, type SweepPreviewJob } from './publishSweepPreview'
 import {
   defaultGeometryBuildEngine,
   geometryExecutionForError,
@@ -10,7 +9,6 @@ import {
 } from '../kernel/geometryBuildEngine'
 import { AbortedError, OpenSCADParseError } from '../language/openscadParser'
 import { isExactSolidRequest } from '../kernel/solid/exactSolidProtocol'
-import { meshTransferables } from '../core/mesh'
 import { geometrySceneFromMeshes, geometrySceneTransferables } from '../core/scene'
 import type { GeometryEvaluationResult } from '../core/build'
 import { createSelectionSurfacePublisher } from '../app/selectionSurfacePublisher'
@@ -26,15 +24,12 @@ import {
   type GeometryBuildRequest,
   type GeometryBuildTerminal,
   type GeometryCancelReason,
-  type GeometryWorkerWireEvent,
   type GeometryWorkerRequest,
 } from '../kernel/geometryWorkerProtocol'
 
-interface ActiveJob {
-  request: GeometryBuildRequest
+interface ActiveJob extends SweepPreviewJob {
   startedAt: number
   cancelled: GeometryCancelReason | null
-  previewWait?: { nodeId: string; sections: number; release: () => void } | undefined
   initialization: AbortController
 }
 
@@ -53,27 +48,6 @@ const UNPUBLISHABLE_RESULT_ERROR = Object.freeze({
   code: 'WORKER_RESULT_UNPUBLISHABLE',
   message: `Geometry result cannot be published under protocol v${GEOMETRY_WORKER_PROTOCOL_VERSION}`,
 } satisfies GeometryBuildError)
-
-function postEvent(event: GeometryWorkerWireEvent, transfer: Transferable[] = []) {
-  self.postMessage(event, { transfer })
-}
-
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, Extract<keyof T, K>> : never
-type GeometryJobEventPayload = DistributiveOmit<
-  GeometryWorkerWireEvent,
-  'protocolVersion' | 'documentRevision' | 'jobId' | 'quality' | 'sourceSha256'
->
-
-function jobEvent<T extends GeometryJobEventPayload>(request: GeometryBuildRequest, event: T): GeometryWorkerWireEvent {
-  return {
-    protocolVersion: GEOMETRY_WORKER_PROTOCOL_VERSION,
-    documentRevision: request.documentRevision,
-    jobId: request.jobId,
-    quality: request.quality,
-    sourceSha256: request.sourceSha256,
-    ...event,
-  } as GeometryWorkerWireEvent
-}
 
 /** Shared tessellation crosses the boundary once, as scene assets referenced by entities. */
 function withScene({ meshes, ...summary }: GeometryEvaluationResult) {
@@ -167,6 +141,71 @@ function terminalState(
   return null
 }
 
+function postCompilationProgress(request: GeometryBuildRequest) {
+  const kernelJob = latestKernelJobProgress()
+  postEvent(
+    jobEvent(request, {
+      status: 'progress',
+      phase: 'compiling',
+      progress: null,
+      ...(kernelJob
+        ? {
+            kernelJob: {
+              kind: kernelJob.kind,
+              done: kernelJob.done,
+              total: kernelJob.total,
+              steps: kernelJob.steps,
+            },
+          }
+        : {}),
+    }),
+  )
+}
+
+function reportBuildFailure(
+  job: ActiveJob,
+  phase: 'initializing' | 'compiling' | 'serializing',
+  completedExecution: GeometryExecutionDescriptor | undefined,
+  error: unknown,
+) {
+  const { request } = job
+  const attachedExecution = geometryExecutionForError(error) ?? completedExecution
+  const terminal = terminalState(job, phase, attachedExecution ?? plannedExecution(request))
+  if (terminal) {
+    postEvent(terminal)
+    return
+  }
+  if (error instanceof AbortedError) {
+    // shouldAbort only returns true when the job was cancelled or
+    // superseded, so terminalState above covers this in practice. Guard the
+    // race anyway: an aborted evaluation must never surface as a build error.
+    postEvent(
+      jobEvent(request, {
+        status: 'cancelled',
+        phase,
+        ...(attachedExecution ? { execution: attachedExecution } : {}),
+        reason: 'superseded',
+        durationMs: elapsed(job),
+      }),
+    )
+    return
+  }
+  const execution =
+    attachedExecution ??
+    (error instanceof GeometryEngineUnavailableError || error instanceof GeometryCapabilityUnavailableError
+      ? error.execution
+      : undefined)
+  postEvent(
+    jobEvent(request, {
+      status: 'failed',
+      phase,
+      ...(execution ? { execution } : {}),
+      error: serializedBuildError(error),
+      durationMs: elapsed(job),
+    }),
+  )
+}
+
 async function runBuild(request: GeometryBuildRequest, planned: GeometryExecutionDescriptor) {
   const job: ActiveJob = {
     request,
@@ -226,67 +265,7 @@ async function runBuild(request: GeometryBuildRequest, planned: GeometryExecutio
         shouldAbort: () => job.cancelled !== null || staleReplacement(request) !== undefined,
         onSweepPreview: async (nodeId, preview) => {
           if (job.cancelled !== null || staleReplacement(request) !== undefined) return
-          const data = tessellateNurbsPatches(
-            { patches: preview.patches, faceIds: preview.patches.map((_, i) => i) },
-            4,
-          )
-          const { mesh } = ownNurbsDisplayMesh(data, `entity:sweep-preview/${sha256Hex(nodeId)}`)
-          mesh.faceIdsAuthoritative = false
-          const event = jobEvent(request, {
-            status: 'sweep-preview',
-            phase: 'compiling',
-            nodeId,
-            sections: preview.report.sections,
-            accepted: preview.report.accepted,
-            ...(!('phaseResolved' in preview.report)
-              ? {
-                  continuousBound: preview.report.continuousBound,
-                  ...(preview.report.continuousErrorUpper != null
-                    ? { continuousErrorUpper: preview.report.continuousErrorUpper }
-                    : {}),
-                  ...(preview.report.knownProfileErrorUpper != null
-                    ? { knownProfileErrorUpper: preview.report.knownProfileErrorUpper }
-                    : {}),
-                }
-              : {}),
-            ...('phaseResolved' in preview.report
-              ? {
-                  phaseResolved: preview.report.phaseResolved,
-                  frameTransportCertified: preview.report.frameTransportCertified,
-                  certifiedErrorUpper: preview.report.certifiedErrorUpper,
-                  endpointContourErrorUpper: preview.report.endpointContourErrorUpper,
-                  profileRegularityCertified: preview.report.profileRegularityCertified,
-                  wallRegularityCertified: preview.report.wallRegularityCertified,
-                  ...(preview.report.continuousErrorUpper != null
-                    ? { continuousErrorUpper: preview.report.continuousErrorUpper }
-                    : {}),
-                }
-              : {}),
-            sampledControlDeviation: preview.report.sampledControlDeviation,
-            budget: preview.report.budget,
-            meshes: [mesh],
-          })
-          if (!isGeometryWorkerEvent(event)) throw new Error('Sweep preview exceeds worker payload contract')
-          let acknowledged: Promise<void> | undefined
-          if (request.acknowledgeSweepPreviews)
-            acknowledged = new Promise<void>((resolve, reject) => {
-              const timer = setTimeout(() => reject(new Error('Sweep preview acknowledgement timed out')), 5000)
-              job.previewWait = {
-                nodeId,
-                sections: preview.report.sections,
-                release: () => {
-                  clearTimeout(timer)
-                  resolve()
-                },
-              }
-            })
-          try {
-            postEvent(event, meshTransferables([mesh]))
-            if (acknowledged) await acknowledged
-          } finally {
-            job.previewWait?.release()
-            job.previewWait = undefined
-          }
+          await publishSweepPreview(job, nodeId, preview)
         },
         onYield: () => {
           // Throttled liveness heartbeat: the build is alive (just heavy). The
@@ -297,24 +276,7 @@ async function runBuild(request: GeometryBuildRequest, planned: GeometryExecutio
             lastHeartbeat = now
             // Long Booleans run as kernel start/step/cancel jobs; this hook
             // runs between their steps, after queued cancel messages had a turn.
-            const kernelJob = latestKernelJobProgress()
-            postEvent(
-              jobEvent(request, {
-                status: 'progress',
-                phase: 'compiling',
-                progress: null,
-                ...(kernelJob
-                  ? {
-                      kernelJob: {
-                        kind: kernelJob.kind,
-                        done: kernelJob.done,
-                        total: kernelJob.total,
-                        steps: kernelJob.steps,
-                      },
-                    }
-                  : {}),
-              }),
-            )
+            postCompilationProgress(request)
           }
         },
       },
@@ -383,41 +345,7 @@ async function runBuild(request: GeometryBuildRequest, planned: GeometryExecutio
     }
     postEvent(response, response.status === 'succeeded' ? geometrySceneTransferables(response.scene) : [])
   } catch (error) {
-    const attachedExecution = geometryExecutionForError(error) ?? completedExecution
-    const terminal = terminalState(job, phase, attachedExecution ?? plannedExecution(request))
-    if (terminal) {
-      postEvent(terminal)
-      return
-    }
-    if (error instanceof AbortedError) {
-      // shouldAbort only returns true when the job was cancelled or
-      // superseded, so terminalState above covers this in practice. Guard the
-      // race anyway: an aborted evaluation must never surface as a build error.
-      postEvent(
-        jobEvent(request, {
-          status: 'cancelled',
-          phase,
-          ...(attachedExecution ? { execution: attachedExecution } : {}),
-          reason: 'superseded',
-          durationMs: elapsed(job),
-        }),
-      )
-      return
-    }
-    const execution =
-      attachedExecution ??
-      (error instanceof GeometryEngineUnavailableError || error instanceof GeometryCapabilityUnavailableError
-        ? error.execution
-        : undefined)
-    postEvent(
-      jobEvent(request, {
-        status: 'failed',
-        phase,
-        ...(execution ? { execution } : {}),
-        error: serializedBuildError(error),
-        durationMs: elapsed(job),
-      }),
-    )
+    reportBuildFailure(job, phase, completedExecution, error)
   } finally {
     activeJobs.delete(request.jobId)
   }
