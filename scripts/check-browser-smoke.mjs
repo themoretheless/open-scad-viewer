@@ -386,6 +386,7 @@ try {
   })
 
   assert.deepEqual(errors, [], 'no console errors or page errors')
+  assert.equal(budgets.exampleBuild.outcome.status, 'published', budgets.exampleBuild.outcome.message)
   const result = {
     ok: true,
     renderSeam: 'recording',

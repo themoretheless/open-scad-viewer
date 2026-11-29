@@ -46,16 +46,18 @@ export async function checkWorkbenchAndViewport({
         // The single-row toolbar presents state cues on scene rows.
         // Probe the actual row styles in each state without changing the selection.
         const row = document.querySelector('.object-row .sel-state-mark').closest('.object-row')
-        const chips = Object.fromEntries(states.map(state => {
-          const probe = row.cloneNode(true)
-          probe.dataset.selState = state
-          row.after(probe)
-          try {
-            return [state, getComputedStyle(probe.querySelector('.sel-state-mark')).color]
-          } finally {
-            probe.remove()
-          }
-        }))
+        const chips = Object.fromEntries(
+          states.map(state => {
+            const probe = row.cloneNode(true)
+            probe.dataset.selState = state
+            row.after(probe)
+            try {
+              return [state, getComputedStyle(probe.querySelector('.sel-state-mark')).color]
+            } finally {
+              probe.remove()
+            }
+          }),
+        )
         const offscreen = [
           ...document.querySelectorAll(
             '[aria-label="Solid — CAD-лепка"] button, [aria-label="Solid — CAD-лепка"] summary',
@@ -200,8 +202,7 @@ export async function checkWorkbenchAndViewport({
     await dialog.waitFor({ state: 'detached' })
     // The build settles either as a scene publication to the recorder or as a
     // build error in the editor status. A failed build is reported in the
-    // result (and as a warning) rather than failing the UI smoke, so kernel
-    // qualification drift is visible without masking the UI flows.
+    // result. Check it after the remaining UI flows have collected their evidence.
     await page.waitForFunction(
       count => window.__osvTest.operations().geometryWorkerRequests > count,
       before.geometryWorkerRequests,

@@ -35,7 +35,10 @@ export async function checkSolidPersistenceAndFillet({
       await ready()
     }
     await waitBodies('count === value', bodiesNow)
-    await page.locator('#solid-topbar-slot').getByRole('status', { name: 'Сохранено в браузере', exact: true }).waitFor()
+    await page
+      .locator('#solid-topbar-slot')
+      .getByRole('status', { name: 'Сохранено в браузере', exact: true })
+      .waitFor()
     await page.reload()
     await solid.waitFor({ timeout: 20000 })
     await ready()
@@ -43,14 +46,20 @@ export async function checkSolidPersistenceAndFillet({
 
     // Assembly STEP refuses a document with sketches, in the UI language.
     await page.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
-    await page.locator('#solid-topbar-slot').getByRole('button', { name: 'STEP сборки · тела и группы', exact: true }).click()
+    await page
+      .locator('#solid-topbar-slot')
+      .getByRole('button', { name: 'STEP сборки · тела и группы', exact: true })
+      .click()
     await page.getByText('STEP сборки переносит только тела', { exact: false }).first().waitFor()
     await page.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
     await solid.locator('polygon[data-body]').first().click({ force: true })
     await page.waitForFunction(() => document.body.innerText.includes('Выбрано: 1'))
     await page.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
     const downloadPromise = page.waitForEvent('download', { timeout: 30000 })
-    await page.locator('#solid-topbar-slot').getByRole('button', { name: 'STEP выбранного тела · текущая геометрия', exact: true }).click()
+    await page
+      .locator('#solid-topbar-slot')
+      .getByRole('button', { name: 'STEP выбранного тела · текущая геометрия', exact: true })
+      .click()
     const download = await downloadPromise
     const stepFile = path.join(directory, 'scenario-assembly.step')
     await download.saveAs(stepFile)
@@ -68,7 +77,10 @@ export async function checkSolidPersistenceAndFillet({
     assert.ok(near(extents[2], 7) || near(extents[2], 3), `STEP height ${extents[2]}`)
 
     await page.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
-    await page.locator('#solid-topbar-slot').locator('details.file-menu input[type=file][accept=".step,.stp"]').setInputFiles(stepFile)
+    await page
+      .locator('#solid-topbar-slot')
+      .locator('details.file-menu input[type=file][accept=".step,.stp"]')
+      .setInputFiles(stepFile)
     await ready()
     await waitBodies('count > value', bodiesNow)
     await page.keyboard.press('Escape')
@@ -122,12 +134,24 @@ export async function checkSolidPersistenceAndFillet({
     assert.equal(used.historyCommits, BUDGET.historyCommitsPerApply, 'one fillet Apply = one history commit')
     await page.locator('#solid-topbar-slot').getByRole('button', { name: '↶', exact: true }).click()
     await ready()
-    await page.waitForFunction(
-      value =>
-        document.querySelector('[aria-label="Solid — CAD-лепка"] select[aria-label="Выбрать ребро"]')?.value === value,
-      edgeValue,
-      { timeout: 10000 },
-    )
+    await page
+      .waitForFunction(
+        value =>
+          document.querySelector('[aria-label="Solid — CAD-лепка"] select[aria-label="Выбрать ребро"]')?.value ===
+          value,
+        edgeValue,
+        { timeout: 10000 },
+      )
+      .catch(async error => {
+        const state = await solid.evaluate(region => ({
+          edgeValue: region.querySelector('select[aria-label="Выбрать ребро"]')?.value,
+          selectedEdges: [...region.querySelectorAll('[data-topology-edge][aria-pressed="true"]')].map(edge =>
+            edge.getAttribute('data-topology-edge'),
+          ),
+          text: region.innerText.slice(-1500),
+        }))
+        throw new Error(`Undo failed to restore edge ${edgeValue}: ${JSON.stringify(state)}`, { cause: error })
+      })
     assert.ok(
       (await solid.locator('[data-topology-edge][aria-pressed="true"]').count()) >= 1,
       'the restored edge chain is highlighted',
