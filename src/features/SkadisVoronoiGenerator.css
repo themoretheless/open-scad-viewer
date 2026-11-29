@@ -1,0 +1,169 @@
+.skadis-dialog {
+  box-sizing: border-box;
+  width: min(700px, calc(100vw - 32px));
+  max-height: 90vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 22px;
+  box-shadow: 0 18px 70px #0005;
+}
+.skadis-dialog::backdrop {
+  background: #0008;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+h2 {
+  font-size: 19px;
+  margin: 0 0 12px;
+}
+header button {
+  font-size: 24px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: inherit;
+}
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.preset-chip {
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: inherit;
+  cursor: pointer;
+}
+.preset-chip.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-raised));
+}
+.mod-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 4px;
+}
+.mod-label {
+  font-size: 12px;
+  color: var(--text-dim, #888);
+  margin-right: 2px;
+}
+.mod-btn {
+  font-size: 12px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: inherit;
+  cursor: pointer;
+}
+.mod-btn.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-raised));
+}
+.summary {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.group {
+  margin: 14px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+.group legend {
+  font-weight: 600;
+  padding: 0 6px;
+  font-size: 13px;
+}
+.fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 11px;
+  margin-top: 8px;
+}
+.fields .wide {
+  grid-column: 1/-1;
+}
+.fields.compact {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.fields label {
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.fields input,
+.fields select {
+  width: 100%;
+  box-sizing: border-box;
+}
+.fields .check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.check input {
+  width: auto;
+}
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  padding: 7px 9px;
+}
+button {
+  cursor: pointer;
+}
+.primary {
+  background: var(--accent);
+  color: var(--accent-contrast, #fff);
+  margin-top: 6px;
+}
+.error {
+  color: #df6262;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.generated {
+  border-top: 1px solid var(--border);
+  margin-top: 14px;
+  padding-top: 12px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 520px) {
+  .fields {
+    grid-template-columns: 1fr;
+  }
+  .skadis-dialog {
+    padding: 16px;
+  }
+}
