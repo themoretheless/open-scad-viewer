@@ -58,7 +58,8 @@ export async function checkSolidPublication({
   if (gpuBackend !== 'auto')
     assert.equal(entry.solid.renderer, 'webgpu', 'Requested GPU qualification must render the actual Solid with WebGPU')
   await page.screenshot({ path: path.join(directory, 'solid.png'), fullPage: true })
-  await solid
+  await page
+    .locator('#solid-topbar-slot')
     .getByRole('status', { name: 'Сохранено в браузере', exact: true, includeHidden: true })
     .waitFor({ state: 'attached' })
   await page.reload()

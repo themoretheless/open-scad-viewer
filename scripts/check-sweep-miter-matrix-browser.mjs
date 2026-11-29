@@ -343,7 +343,8 @@ try {
                 : 'unproved-spatial-solid-refusal',
             status: 'passed',
           })
-          await solid
+          await page
+            .locator('#solid-topbar-slot')
             .getByRole('status', { name: 'Сохранено в браузере', exact: true, includeHidden: true })
             .waitFor({ state: 'attached' })
           await page.reload()
