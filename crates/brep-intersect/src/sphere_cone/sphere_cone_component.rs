@@ -146,13 +146,7 @@ pub fn intersect_sphere_cone(
     let offset = sub(sphere.center, cone.bottom);
     let s0 = dot(offset, cone.axis);
     let perp = sub(offset, cone.axis.map(|x| x * s0));
-    let pscale = perp.iter().map(|v| v.abs()).fold(0., f64::max);
-    let d_perp = if pscale == 0. {
-        0.
-    } else {
-        let scaled = perp.map(|x| x / pscale);
-        scaled[0].hypot(scaled[1]).hypot(scaled[2]) * pscale
-    };
+    let d_perp = crate::scaled_norm(perp);
     let terms = s0.abs() + cone.height + sphere.radius + cone.r_bottom + cone.r_top + 1.;
     // Outward binary64 classification band: both recognition deviations plus
     // a rounding allowance on the axial coordinates and radii.
