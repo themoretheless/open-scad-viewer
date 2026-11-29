@@ -273,26 +273,12 @@ pub fn partition_fiber_network_automatic(
     )
 }
 
-fn partition_fiber_network_impl(
-    source: &Model,
-    requests: &[FiberFaceRequest],
-    cutter: &Model,
-    cutter_face: usize,
-    limits: super::CutLimits,
-    automatic: bool,
-) -> Result<FiberNetwork> {
-    let super::CutLimits { tolerance_uv, max_cells, max_exact } = limits;
-    source.validate()?;
-    cutter.validate()?;
-    if !(1..=256).contains(&requests.len())
-        || cutter_face >= cutter.faces.len()
-        || !(32..=100000).contains(&max_cells)
-        || max_exact > 1000000
-        || !tolerance_uv.is_finite()
-        || tolerance_uv <= 0.
-    {
-        return Err(invalid("Need bounded original curved-cut network inputs"));
-    }
+struct NetworkEdges {
+    union: BTreeSet<usize>,
+    by_face: Vec<BTreeSet<usize>>,
+}
+
+fn network_edges(source: &Model, requests: &[FiberFaceRequest]) -> Result<NetworkEdges> {
     let mut seen = BTreeSet::new();
     let mut union = BTreeSet::new();
     let mut by_face = Vec::new();
@@ -322,6 +308,30 @@ fn partition_fiber_network_impl(
     if union.len() > 4096 {
         return Err(invalid("Original root edge union exceeds its limit"));
     }
+    Ok(NetworkEdges { union, by_face })
+}
+
+fn partition_fiber_network_impl(
+    source: &Model,
+    requests: &[FiberFaceRequest],
+    cutter: &Model,
+    cutter_face: usize,
+    limits: super::CutLimits,
+    automatic: bool,
+) -> Result<FiberNetwork> {
+    let super::CutLimits { tolerance_uv, max_cells, max_exact } = limits;
+    source.validate()?;
+    cutter.validate()?;
+    if !(1..=256).contains(&requests.len())
+        || cutter_face >= cutter.faces.len()
+        || !(32..=100000).contains(&max_cells)
+        || max_exact > 1000000
+        || !tolerance_uv.is_finite()
+        || tolerance_uv <= 0.
+    {
+        return Err(invalid("Need bounded original curved-cut network inputs"));
+    }
+    let NetworkEdges { union, by_face } = network_edges(source, requests)?;
     let mut model = source.clone();
     let mut cells = 0;
     let mut exact_work = 0;

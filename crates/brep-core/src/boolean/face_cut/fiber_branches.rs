@@ -28,6 +28,17 @@ pub struct FiberBranches {
     pub refusals: Vec<FiberBranchRefusal>,
 }
 
+fn unique_branch_face(model: &Model, faces: &[usize], vertices: [usize; 2]) -> Option<usize> {
+    let mut owners = faces.iter().copied().filter(|&f| {
+        let ring = &model.loops[model.faces[f].outer].coedges;
+        vertices.iter().all(|&vertex| ring.iter().any(|c|
+            model.edges[c.edge].vertices[usize::from(c.reversed)] == vertex
+        ))
+    });
+    let face = owners.next()?;
+    owners.next().is_none().then_some(face)
+}
+
 /// Match up to sixteen original transverse boundary roots by constructing and
 /// proving complete candidate fibers. Pair order never grants connectivity.
 /// Each actual trim partition must pass; a refusal returns no partial model.
@@ -102,20 +113,9 @@ pub fn partition_fiber_branches_at_face(
         let mut accepted = None;
         for other in 1..roots.len() {
             let pair = [roots[0], roots[other]];
-            let owners = faces
-                .iter()
-                .copied()
-                .filter(|&f| {
-                    let ring = &model.loops[model.faces[f].outer].coedges;
-                    pair.iter().all(|r| {
-                        ring.iter()
-                            .any(|c| model.edges[c.edge].vertices[usize::from(c.reversed)] == r.0)
-                    })
-                })
-                .collect::<Vec<_>>();
-            if owners.len() != 1 {
+            let Some(owner) = unique_branch_face(&model, &faces, pair.map(|r| r.0)) else {
                 continue;
-            }
+            };
             let remaining_pairs = roots.len() - other;
             let offered_cells = (max_cells - cells) / remaining_pairs;
             let offered_exact = (max_exact - exact) / remaining_pairs as u64;
@@ -132,7 +132,7 @@ pub fn partition_fiber_branches_at_face(
                 let axis = automatic_fiber::qualify_automatic_search(
                     automatic_fiber::FiberFaces {
                         source: &model,
-                        face: owners[0],
+                        face: owner,
                         cutter,
                         cutter_face,
                     },
@@ -144,7 +144,7 @@ pub fn partition_fiber_branches_at_face(
                 )?;
                 construction_started = true;
                 let mut out = automatic_fiber::partition_fiber_prebound(
-                    automatic_fiber::FiberFaces { source: &model, face: owners[0], cutter, cutter_face },
+                    automatic_fiber::FiberFaces { source: &model, face: owner, cutter, cutter_face },
                     &owned,
                     box4,
                     axis,
@@ -159,7 +159,7 @@ pub fn partition_fiber_branches_at_face(
                     cells += out.cells;
                     exact += out.partition.exact_work;
                     evaluations += out.evaluations;
-                    accepted = Some((other, owners[0], out));
+                    accepted = Some((other, owner, out));
                     break;
                 }
                 Err(error) => {
