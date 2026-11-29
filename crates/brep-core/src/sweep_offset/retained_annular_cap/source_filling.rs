@@ -99,6 +99,24 @@ pub struct Report {
     pub reason: &'static str,
 }
 
+impl Report {
+    fn from_domains(domains: EndpointDomains) -> Self {
+        Self {
+            filled_cap_error_upper: None,
+            within_budget: false,
+            source_filling_covered: false,
+            exact_work: domains.source.exact_work,
+            products: 0,
+            endpoint_cells: 0,
+            projective_reparameterized_patches: 0,
+            domains,
+            source_uv_faces: None,
+            source_uv_pairs: None,
+            reason: "authored-cap-domain-unproved",
+        }
+    }
+}
+
 fn source_spans(
     sweep: &Source<'_, '_>,
     sizes: &[usize],
@@ -279,54 +297,7 @@ pub fn inspect_smooth(
     )
 }
 
-fn inspect_source(
-    sweep: Source<'_, '_>,
-    caps: RetainedCaps<'_>,
-    tolerance: f64,
-    tolerance_uv: f64,
-    law_cells: usize,
-    limits: Limits,
-) -> Result<Report> {
-    let RetainedCaps {
-        model,
-        cap_faces,
-        loop_sizes,
-    } = caps;
-    model.validate()?;
-    if loop_sizes.len() != 2
-        || loop_sizes.iter().any(|&v| v == 0)
-        || loop_sizes.iter().sum::<usize>() != sweep.profiles().len()
-        || !tolerance.is_finite()
-        || tolerance < 0.
-        || limits.products > 100_000
-    {
-        return Err(refused(
-            "Authored annular filling requires two complete original rings and bounded work",
-        ));
-    }
-    let domains = sweep.domains(loop_sizes, tolerance_uv, limits)?;
-    let mut out = Report {
-        filled_cap_error_upper: None,
-        within_budget: false,
-        source_filling_covered: false,
-        exact_work: domains.source.exact_work,
-        products: 0,
-        endpoint_cells: 0,
-        projective_reparameterized_patches: 0,
-        domains,
-        source_uv_faces: None,
-        source_uv_pairs: None,
-        reason: "authored-cap-domain-unproved",
-    };
-    if !out.domains.ideal_cap_domains_certified {
-        return Ok(out);
-    }
-    let Some(rings) = source_spans(&sweep, loop_sizes, &mut out.exact_work, limits.exact_work)
-    else {
-        out.reason = "source-annular-decomposition-unproved";
-        return Ok(out);
-    };
-    let n = rings[0].len();
+fn validate_cap_ownership(model: &Model, cap_faces: &[Vec<usize>; 2], n: usize) -> Result<()> {
     if cap_faces.iter().any(|f| f.len() != n) {
         return Err(refused(
             "Complete authored end-cap face coverage is required",
@@ -338,6 +309,16 @@ fn inspect_source(
     if ids.len() != 2 * n || ids.last().is_some_and(|&i| i >= model.faces.len()) {
         return Err(refused("End-cap faces must have unique valid ownership"));
     }
+    Ok(())
+}
+
+fn inspect_source_uv(
+    rings: &[Vec<Curve>; 2],
+    model: &Model,
+    tolerance_uv: f64,
+    limits: Limits,
+    out: &mut Report,
+) -> Result<()> {
     let axis = out.domains.source.source_plane_axis.unwrap();
     let free = match axis {
         0 => [1, 2],
@@ -372,7 +353,48 @@ fn inspect_source(
     out.source_uv_faces = Some(faces);
     out.source_uv_pairs = Some(pairs);
     out.source_filling_covered = covered;
-    if !covered {
+    Ok(())
+}
+
+fn inspect_source(
+    sweep: Source<'_, '_>,
+    caps: RetainedCaps<'_>,
+    tolerance: f64,
+    tolerance_uv: f64,
+    law_cells: usize,
+    limits: Limits,
+) -> Result<Report> {
+    let RetainedCaps {
+        model,
+        cap_faces,
+        loop_sizes,
+    } = caps;
+    model.validate()?;
+    if loop_sizes.len() != 2
+        || loop_sizes.iter().any(|&v| v == 0)
+        || loop_sizes.iter().copied().try_fold(0usize, usize::checked_add) != Some(sweep.profiles().len())
+        || !tolerance.is_finite()
+        || tolerance < 0.
+        || limits.products > 100_000
+    {
+        return Err(refused(
+            "Authored annular filling requires two complete original rings and bounded work",
+        ));
+    }
+    let domains = sweep.domains(loop_sizes, tolerance_uv, limits)?;
+    let mut out = Report::from_domains(domains);
+    if !out.domains.ideal_cap_domains_certified {
+        return Ok(out);
+    }
+    let Some(rings) = source_spans(&sweep, loop_sizes, &mut out.exact_work, limits.exact_work)
+    else {
+        out.reason = "source-annular-decomposition-unproved";
+        return Ok(out);
+    };
+    let n = rings[0].len();
+    validate_cap_ownership(model, cap_faces, n)?;
+    inspect_source_uv(&rings, model, tolerance_uv, limits, &mut out)?;
+    if !out.source_filling_covered {
         out.reason = "source-annular-filling-coverage-unproved";
         return Ok(out);
     }
