@@ -44,6 +44,11 @@ const historicalPlanHashes = [
   '27b756158efdee25758bb012394fc056d1fb676e4f87af393ec2a4c4d784fbda',
 ]
 export const FROZEN_ARCHIVES = Object.freeze({
+  'docs/qualification/g0-toolchain-fingerprints-v116.json': 'f63dfde1306516f5710f0de59929bc10b56697626aa9a642d929f938ed03fe70',
+  'docs/qualification/semantic-manifold-g1-plan-v133.json': '335708977cb57af086212c7ed12fd53ce6f1c5d9fc2f172df2b2686c7bbe16fd',
+  'docs/qualification/g0-v116-g1-v133-refreeze-status-v1.json': '640e76ca8cafbce275d138e78e344d248ef3eb70330fa92d96adae0f5caeace0',
+  'docs/qualification/g0-v116-g1-v133-refreeze-review.md': '9def60a79cbc6c46040f6b40295ede544ad908f1b3fd2bb1b4d316a926f458b9',
+  'scripts/refresh-qualification-fingerprints-v116-v133.mjs': '0500769581ce1ffdea3acea5c692d730d5c995268a08490c1eae5c311d1b3aea',
   'scripts/refresh-qualification-fingerprints-v110-v127.mjs': '5b1c96dcb4723be5acf0bf1d089da6a4bd9525b5f7fa8863042f009c433951b4',
   'docs/qualification/g0-toolchain-fingerprints-v115.json': '008068e8a8dd202529e2693c3b7ce6f10f279055229413122e5a8a11062776a2',
   'docs/qualification/semantic-manifold-g1-plan-v132.json': 'b4190ae8ab916ebae355fbf5cb9dee911cf3d2ffc8c5894070f6fed9cd59ef05',
