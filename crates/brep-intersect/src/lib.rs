@@ -21,8 +21,7 @@ fn scaled_norm(vector: [f64; 3]) -> f64 {
     if scale == 0. {
         return 0.;
     }
-    let scaled = vector.map(|x| x / scale);
-    scaled[0].hypot(scaled[1]).hypot(scaled[2]) * scale
+    norm(vector.map(|x| x / scale)) * scale
 }
 
 #[cfg(test)]
