@@ -1,5 +1,6 @@
 //! Exact ORIGINAL coefficient premises for ordered affine fibers.
 //! No patch injectivity, frame rank, boundary smoothness or Solid credit here.
+mod height_order;
 mod projected;
 pub use projected::{projected_direction_dot3d, projected_orient3d, projected_polygon_orientation};
 use crate::{
@@ -164,22 +165,19 @@ pub fn binary_fibered_affine_premises(
                 previous = Some(cursor);
                 cursor += 13;
             }
-            let mut differences = Vec::new();
-            let mut strict = false;
-            for pair in heights.windows(2) {
-                let sign = pair[1].sub(&pair[0], ctx)?.sign();
-                differences.push(sign);
-                if sign != Sign::Zero {
-                    strict = true;
-                    if direction.is_some_and(|d| d != sign) {
-                        return Err(Reason::MissingProof);
-                    }
-                    direction = Some(sign);
-                }
-            }
-            if !strict {
-                return Err(Reason::MissingProof);
-            }
+            let differences = heights.windows(2)
+                .map(|pair| pair[1].sub(&pair[0], ctx).map(|delta| delta.sign()))
+                .collect::<Result<Vec<_>, _>>()?;
+            let sign = differences.iter().copied().find(|&d| d != Sign::Zero).ok_or(Reason::MissingProof)?;
+            let sign = if differences.iter().all(|&d| d == Sign::Zero || d == sign) {
+                sign
+            } else {
+                let start = cursor - 13 * piece.len();
+                let weights: Vec<_> = a[start..cursor].chunks_exact(13).map(|pose| &pose[12]).collect();
+                height_order::strict_direction(&heights, &weights, ctx)?
+            };
+            if direction.is_some_and(|previous| previous != sign) { return Err(Reason::MissingProof); }
+            direction = Some(sign);
             if piece_id == 0 {
                 flats[0] = differences.iter().take_while(|s| **s == Sign::Zero).count();
             }
