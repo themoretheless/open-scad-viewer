@@ -1,7 +1,8 @@
 import type { GeometryEvaluationResult, GeometryQuality } from '../core/build'
-import { GEOMETRY_MANIFEST_ARCHIVE, MAX_GEOMETRY_SOURCE_CHARACTERS } from '../core/geometryExecution'
+import { MAX_GEOMETRY_SOURCE_CHARACTERS } from '../core/geometryRouting'
+import { ownRustCadManifestV1 as currentManifest } from '../core/geometryExecution/ownRustCadManifestV1'
 import { sha256Hex } from '../core/sha256'
-import { isGeometryEvaluationResultPayload } from './geometryWorkerProtocol'
+import { isGeometryEvaluationResultPayload } from './geometryWorkerProtocol/evaluationResult'
 import { isWellFormedUnicode as wellFormed } from '../core/unicode'
 import { truncateWellFormed } from '../core/unicode'
 import { record, ownData, exactDataKeys, nonNegativeSafeInteger } from '../core/plainData'
@@ -18,8 +19,6 @@ export const MCP_MANIFOLD_PLAN_QUALIFICATION_IPC_LIMITS = Object.freeze({
   triangles: 250_000,
   bytes: 32 * 1024 * 1024,
 })
-
-const currentManifest = GEOMETRY_MANIFEST_ARCHIVE['own-rust-node-v1']
 
 /**
  * Explicitly non-production identity for the supervised G1 adapter lane. It
