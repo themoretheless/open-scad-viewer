@@ -4,16 +4,28 @@ impl<'m> Tracer<'m> {
     /// Gauss-Newton on `Pa(u,v) - Pb(s,t) = 0` (4 unknowns, 3 residuals,
     /// minimum-norm update), from a start; returns the converged point.
     pub(super) fn project(&self, mut ua: [f64; 2], mut ub: [f64; 2]) -> Result<Option<TracePoint>> {
-        for _ in 0..40 {
+        let mut best_residual = f64::INFINITY;
+        let mut stale_residuals = 0usize;
+        for iteration in 0..40 {
             let ja = self.a.jet(ua)?;
             let jb = self.b.jet(ub)?;
             let r = sub(ja.p, jb.p);
-            if norm(r) <= CONVERGE * self.scale {
+            let residual = norm(r);
+            if residual <= CONVERGE * self.scale {
                 return Ok(Some(TracePoint {
                     p: ja.p,
                     a: self.a.clamp(ua),
                     b: self.b.clamp(ub),
                 }));
+            }
+            if residual < best_residual - CONVERGE * self.scale {
+                best_residual = residual;
+                stale_residuals = 0;
+            } else {
+                stale_residuals += 1;
+            }
+            if iteration >= 3 && stale_residuals >= 4 {
+                return Ok(None);
             }
             // J = [du_a dv_a -du_b -dv_b] (3x4); minimum-norm step solves
             // (J J^T) y = -r, x = J^T y.
@@ -29,8 +41,12 @@ impl<'m> Tracer<'m> {
             };
             let x: [f64; 4] =
                 std::array::from_fn(|i| cols[i][0] * y[0] + cols[i][1] * y[1] + cols[i][2] * y[2]);
-            ua = self.a.clamp([ua[0] + x[0], ua[1] + x[1]]);
-            ub = self.b.clamp([ub[0] + x[2], ub[1] + x[3]]);
+            let next_ua = self.a.clamp([ua[0] + x[0], ua[1] + x[1]]);
+            let next_ub = self.b.clamp([ub[0] + x[2], ub[1] + x[3]]);
+            if self.a.stagnant(next_ua, ua) && self.b.stagnant(next_ub, ub) {
+                return Ok(None);
+            }
+            (ua, ub) = (next_ua, next_ub);
         }
         Ok(None)
     }
@@ -40,27 +56,32 @@ impl<'m> Tracer<'m> {
     pub(super) fn direction(&self, pt: &TracePoint) -> Result<Option<[f64; 3]>> {
         let ja = self.a.jet(pt.a)?;
         let jb = self.b.jet(pt.b)?;
+        Ok(Self::direction_from_jets(&ja, &jb))
+    }
+
+    fn direction_from_jets(ja: &Jet, jb: &Jet) -> Option<[f64; 3]> {
         let na = unit(cross(ja.du, ja.dv));
         let nb = unit(cross(jb.du, jb.dv));
         let (Some(na), Some(nb)) = (na, nb) else {
-            return Ok(None);
+            return None;
         };
         let d = cross(na, nb);
         if norm(d) < 1e-3 {
-            return Ok(None);
+            return None;
         }
-        Ok(unit(d))
+        unit(d)
     }
 
     /// Corrector: the intersection point on the plane through `target`
-    /// perpendicular to `dir`, from the predicted parameters.
+    /// perpendicular to `dir`, from the predicted parameters. The converged
+    /// jets are returned so the march does not immediately evaluate them again.
     pub(super) fn correct(
         &self,
         ua: [f64; 2],
         ub: [f64; 2],
         target: [f64; 3],
         dir: [f64; 3],
-    ) -> Result<Option<TracePoint>> {
+    ) -> Result<Option<(TracePoint, Jet, Jet)>> {
         let (mut ua, mut ub) = (ua, ub);
         for _ in 0..40 {
             let ja = self.a.jet(ua)?;
@@ -68,11 +89,12 @@ impl<'m> Tracer<'m> {
             let r = sub(ja.p, jb.p);
             let plane = dot(sub(ja.p, target), dir);
             if norm(r) <= CONVERGE * self.scale && plane.abs() <= CONVERGE * self.scale {
-                return Ok(Some(TracePoint {
+                let point = TracePoint {
                     p: ja.p,
                     a: self.a.clamp(ua),
                     b: self.b.clamp(ub),
-                }));
+                };
+                return Ok(Some((point, ja, jb)));
             }
             // 4x4 system: rows = residual components + plane constraint.
             let cols = [ja.du, ja.dv, scale(jb.du, -1.), scale(jb.dv, -1.)];
@@ -87,8 +109,12 @@ impl<'m> Tracer<'m> {
             let Some(x) = solve_small(m, rhs) else {
                 return Ok(None);
             };
-            ua = self.a.clamp([ua[0] + x[0], ua[1] + x[1]]);
-            ub = self.b.clamp([ub[0] + x[2], ub[1] + x[3]]);
+            let next_ua = self.a.clamp([ua[0] + x[0], ua[1] + x[1]]);
+            let next_ub = self.b.clamp([ub[0] + x[2], ub[1] + x[3]]);
+            if self.a.stagnant(next_ua, ua) && self.b.stagnant(next_ub, ub) {
+                return Ok(None);
+            }
+            (ua, ub) = (next_ua, next_ub);
         }
         Ok(None)
     }
@@ -147,7 +173,7 @@ impl<'m> Tracer<'m> {
                 return Ok((out, Some(hit)));
             }
             let next = self.correct(ga, gb, target, dir)?;
-            let Some(next) = next else {
+            let Some((next, next_ja, next_jb)) = next else {
                 h *= 0.5;
                 if h < 1e-9 * self.scale {
                     return Err(unsupported(
@@ -156,7 +182,7 @@ impl<'m> Tracer<'m> {
                 }
                 continue;
             };
-            let Some(next_dir) = self.direction(&next)? else {
+            let Some(next_dir) = Self::direction_from_jets(&next_ja, &next_jb) else {
                 return Err(unsupported(
                     "Tolerant Boolean: surfaces are tangential along the intersection",
                 ));
@@ -382,7 +408,7 @@ impl<'m> Tracer<'m> {
                 let (ga, gb) = (guess(&ja, pt.a), guess(&jb, pt.b));
                 if self.a.inside(ga)
                     && self.b.inside(gb)
-                    && let Some(next) = self.correct(ga, gb, target, d)?
+                    && let Some((next, _, _)) = self.correct(ga, gb, target, d)?
                     && self.inside_both(&next)
                     && self.a.boundary_distance(next.a) >= 1e-4
                     && self.b.boundary_distance(next.b) >= 1e-4
@@ -405,7 +431,8 @@ impl<'m> Tracer<'m> {
         }
         let mut corner = false;
         for (chart, other, other_uv) in [(&self.a, &self.b, pt.b), (&self.b, &self.a, pt.a)] {
-            let other_normal = unit(cross(other.jet(other_uv)?.du, other.jet(other_uv)?.dv));
+            let other_jet = other.jet(other_uv)?;
+            let other_normal = unit(cross(other_jet.du, other_jet.dv));
             for sampled in chart.coedges.iter().flatten() {
                 let curve = &chart.model.edges[sampled.edge].curve;
                 let c = sampled.curve_parameter;

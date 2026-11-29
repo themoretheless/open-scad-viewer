@@ -1,7 +1,7 @@
 #[path = "surface/serialization.rs"]
 #[cfg(feature = "codec")]
 mod serialization;
-use crate::curve::{Curve, basis, bounds, stack_basis_validated, validate_basis, validate_periodic_knots};
+use crate::curve::{Curve, basis, bounds, stack_basis_first_validated, stack_basis_validated, validate_basis, validate_periodic_knots};
 use crate::{Result, check, numeric};
 use math_core::{cross, dot, norm};
 
@@ -27,6 +27,8 @@ pub enum Axis {
 pub enum DerivativeStatus {Available,InsufficientContinuity,Singular}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum DerivativeSide {TwoSided,Left,Right}
+
+type FirstEvaluation = ([f64; 3], Option<([f64; 3], [f64; 3])>);
 
 pub struct Evaluation {
     pub point: [f64; 3],
@@ -216,6 +218,103 @@ impl Surface {
         let scale = self.weights.iter().flatten().copied().fold(0., f64::max);
         self.evaluate_validated_with(domain_u, domain_v, scale, u, v)
     }
+    /// Evaluate only the point and first derivatives on an already validated
+    /// surface. Unlike `evaluate_validated_with`, this does not compute second
+    /// derivatives or curvatures that a surface/surface Newton solve never reads.
+    pub fn evaluate_first_validated_with(
+        &self,
+        domain_u: [f64; 2],
+        domain_v: [f64; 2],
+        scale: f64,
+        u: f64,
+        v: f64,
+    ) -> Result<FirstEvaluation> {
+        self.evaluate_first_validated_impl::<true>(domain_u, domain_v, scale, u, v)
+    }
+    fn evaluate_first_validated_impl<const FIRST: bool>(
+        &self,
+        domain_u: [f64; 2],
+        domain_v: [f64; 2],
+        scale: f64,
+        u: f64,
+        v: f64,
+    ) -> Result<FirstEvaluation> {
+        let bu = stack_basis_first_validated(
+            self.degree_u,
+            &self.knots_u,
+            self.control_points.len(),
+            domain_u,
+            u,
+            self.periodic_u,
+        )?;
+        let bv = stack_basis_first_validated(
+            self.degree_v,
+            &self.knots_v,
+            self.control_points[0].len(),
+            domain_v,
+            v,
+            self.periodic_v,
+        )?;
+        let first_u = bu.base
+            + bu.basis[..bu.len]
+                .iter()
+                .position(|value| *value > 0.)
+                .ok_or_else(|| crate::numeric_err("Empty basis support"))?;
+        let first_v = bv.base
+            + bv.basis[..bv.len]
+                .iter()
+                .position(|value| *value > 0.)
+                .ok_or_else(|| crate::numeric_err("Empty basis support"))?;
+        let origin = &self.control_points[first_u][first_v];
+        let mut homogeneous = [[0.; 4]; 3];
+        let rows = self.control_points.iter().zip(&self.weights).skip(bu.base);
+        let basis_rows = bu.basis[..bu.len].iter().zip(&bu.d1[..bu.len]);
+        for ((basis_u, derivative_u), (cp_row, w_row)) in basis_rows.zip(rows) {
+            let values = cp_row.iter().zip(w_row).skip(bv.base);
+            let basis_columns = bv.basis[..bv.len].iter().zip(&bv.d1[..bv.len]);
+            for ((basis_v, derivative_v), (cp, weight)) in basis_columns.zip(values) {
+                let w_norm = weight / scale;
+                let rel = [cp[0] - origin[0], cp[1] - origin[1], cp[2] - origin[2]];
+                let coefficients = [
+                    basis_u * basis_v * w_norm,
+                    if FIRST { derivative_u * basis_v * w_norm } else { 0. },
+                    if FIRST { basis_u * derivative_v * w_norm } else { 0. },
+                ];
+                for (out, coefficient) in homogeneous.iter_mut().zip(coefficients) {
+                    if coefficient == 0. {
+                        continue;
+                    }
+                    out[3] += coefficient;
+                    out[0] += coefficient * rel[0];
+                    out[1] += coefficient * rel[1];
+                    out[2] += coefficient * rel[2];
+                }
+            }
+        }
+        let [h, hu, hv] = homogeneous;
+        numeric(
+            h[3].is_finite() && h[3] > 0.,
+            "NURBS surface has an invalid rational denominator.",
+        )?;
+        let relative: [f64; 3] = std::array::from_fn(|i| h[i] / h[3]);
+        let point = std::array::from_fn(|i| relative[i] + origin[i]);
+        let du = if FIRST {
+            std::array::from_fn(|i| (hu[i] - hu[3] * relative[i]) / h[3])
+        } else {
+            [0.; 3]
+        };
+        let dv = if FIRST {
+            std::array::from_fn(|i| (hv[i] - hv[3] * relative[i]) / h[3])
+        } else {
+            [0.; 3]
+        };
+        numeric(
+            [point, du, dv].iter().flatten().all(|val| val.is_finite()),
+            "NURBS surface evaluation exceeded finite numeric bounds.",
+        )?;
+        let first = FIRST && bu.continuity.unwrap_or(2) >= 1 && bv.continuity.unwrap_or(2) >= 1;
+        Ok((point, first.then_some((du, dv))))
+    }
     pub fn evaluate_point_validated_with(
         &self,
         domain_u: [f64; 2],
@@ -224,9 +323,8 @@ impl Surface {
         u: f64,
         v: f64,
     ) -> Result<[f64; 3]> {
-        Ok(self
-            .evaluate_jet_validated_with(domain_u, domain_v, scale, u, v)?
-            .point)
+        self.evaluate_first_validated_impl::<false>(domain_u, domain_v, scale, u, v)
+            .map(|result| result.0)
     }
     pub fn evaluate_validated_with(
         &self,

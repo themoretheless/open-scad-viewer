@@ -6,7 +6,7 @@ mod knot_ops;
 #[cfg(feature = "codec")]
 mod serialization;
 use crate::{Result, check, numeric, numeric_err, resource};
-pub use basis::{continuity_meta, stack_basis_validated};
+pub use basis::{continuity_meta, stack_basis_first_validated, stack_basis_validated};
 pub use basis::{Basis, LocalBasis, basis, basis_funs_ders, find_span, find_span_hinted};
 pub use decompose::Segment;
 pub use evaluator::{CurveEvaluator, CurveSampler};

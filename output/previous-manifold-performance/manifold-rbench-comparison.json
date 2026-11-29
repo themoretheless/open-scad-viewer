@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "ok": false,
+  "maxRegression": 0.15,
+  "environment": {
+    "arch": "aarch64",
+    "os": "macos"
+  },
+  "cases": [
+    {
+      "id": "manifold-core/kernels/check/icosphere-1280",
+      "baselineNs": 484916.671875,
+      "currentNs": 430650.0703125,
+      "regression": -0.11190912729948088,
+      "ok": true
+    },
+    {
+      "id": "manifold-core/kernels/check/icosphere-5120",
+      "baselineNs": 1978520.875,
+      "currentNs": 1428500,
+      "regression": -0.2779959928398531,
+      "ok": true
+    },
+    {
+      "id": "manifold-core/kernels/metrics/icosphere-5120",
+      "baselineNs": 2402546.875,
+      "currentNs": 1577369.8125,
+      "regression": -0.34345929775043416,
+      "ok": true
+    },
+    {
+      "id": "manifold-core/kernels/repair-conservative/unwelded-icosphere-1280",
+      "baselineNs": 1132250,
+      "currentNs": 701138.03125,
+      "regression": -0.38075687237800837,
+      "ok": true
+    },
+    {
+      "id": "manifold-core/kernels/repair-full/defected-icosphere-1280",
+      "baselineNs": 2692031.25,
+      "currentNs": 1910325.5,
+      "regression": -0.2903776655638749,
+      "ok": true
+    },
+    {
+      "id": "manifold-ops/kernels/boolean-difference/icosphere-320x2",
+      "baselineNs": 17521104,
+      "currentNs": 20864521,
+      "regression": 0.19082227923537243,
+      "ok": false
+    },
+    {
+      "id": "manifold-ops/kernels/boolean-union/icosphere-320x2",
+      "baselineNs": 25767395.5,
+      "currentNs": 20491750,
+      "regression": -0.20474112333161498,
+      "ok": true
+    },
+    {
+      "id": "manifold-ops/kernels/decimate/icosphere-5120-to-1280",
+      "baselineNs": 11456614.5,
+      "currentNs": 8031135.5,
+      "regression": -0.2989957460818814,
+      "ok": true
+    },
+    {
+      "id": "manifold-ops/kernels/hull-mesh/icosphere-5120",
+      "baselineNs": 17514104,
+      "currentNs": 14515249.5,
+      "regression": -0.17122511662600615,
+      "ok": true
+    },
+    {
+      "id": "manifold-ops/kernels/mass-properties/icosphere-5120",
+      "baselineNs": 1105574.21875,
+      "currentNs": 1170893.25,
+      "regression": 0.059081543456984686,
+      "ok": true
+    },
+    {
+      "id": "manifold-ops/kernels/self-intersections/icosphere-5120",
+      "baselineNs": 10330646,
+      "currentNs": 13672583.5,
+      "regression": 0.32349743665594577,
+      "ok": false
+    },
+    {
+      "id": "polygon-core/csg-fixtures/dense-sphere/overlapping-difference-fn32",
+      "baselineNs": 59873833,
+      "currentNs": 54704000,
+      "regression": -0.08634544910461972,
+      "ok": true
+    },
+    {
+      "id": "polygon-core/csg-fixtures/dense-sphere/overlapping-union-fn32",
+      "baselineNs": 85678729.5,
+      "currentNs": 71117167,
+      "regression": -0.1699553971560701,
+      "ok": true
+    },
+    {
+      "id": "polygon-core/csg-fixtures/dense-sphere/separated-union-3x-fn128",
+      "baselineNs": 4273083.375,
+      "currentNs": 3221499.75,
+      "regression": -0.24609480618898527,
+      "ok": true
+    },
+    {
+      "id": "polygon-core/csg-fixtures/medium-csg/panel-minus-64-cylinders-fn32",
+      "baselineNs": 71242999.5,
+      "currentNs": 56997646,
+      "regression": -0.1999544320140535,
+      "ok": true
+    }
+  ]
+}

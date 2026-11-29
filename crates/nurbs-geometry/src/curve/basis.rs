@@ -35,6 +35,28 @@ pub fn stack_basis_validated(
     u: f64,
     periodic: bool,
 ) -> Result<StackBasis> {
+    stack_basis_validated_impl::<true>(p, k, n, domain, u, periodic)
+}
+
+pub fn stack_basis_first_validated(
+    p: usize,
+    k: &[f64],
+    n: usize,
+    domain: [f64; 2],
+    u: f64,
+    periodic: bool,
+) -> Result<StackBasis> {
+    stack_basis_validated_impl::<false>(p, k, n, domain, u, periodic)
+}
+
+fn stack_basis_validated_impl<const SECOND: bool>(
+    p: usize,
+    k: &[f64],
+    n: usize,
+    domain: [f64; 2],
+    u: f64,
+    periodic: bool,
+) -> Result<StackBasis> {
     check(
         u.is_finite() && u >= domain[0] && u <= domain[1],
         "Parameter is outside the active knot domain",
@@ -59,12 +81,16 @@ pub fn stack_basis_validated(
             if left != 0. {
                 next_j += (u - k[i]) / left * b[j];
                 first_j += order_f / left * b[j];
-                second_j += order_f / left * d1[j];
+                if SECOND {
+                    second_j += order_f / left * d1[j];
+                }
             }
             if right != 0. {
                 next_j += (k[i + order + 1] - u) / right * b[j + 1];
                 first_j -= order_f / right * b[j + 1];
-                second_j -= order_f / right * d1[j + 1];
+                if SECOND {
+                    second_j -= order_f / right * d1[j + 1];
+                }
             }
             b[j] = next_j;
             d1[j] = first_j;

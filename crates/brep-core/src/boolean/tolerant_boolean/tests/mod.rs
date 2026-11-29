@@ -126,7 +126,7 @@ fn projection_and_direction_on_a_known_intersection() {
     assert!((norm(dir) - 1.).abs() < 1e-12);
     // The corrector lands on the plane through the target.
     let target = add(pt.p, scale(dir, 0.1));
-    let next = tracer
+    let (next, _, _) = tracer
         .correct(pt.a, pt.b, target, dir)
         .unwrap()
         .expect("corrects");

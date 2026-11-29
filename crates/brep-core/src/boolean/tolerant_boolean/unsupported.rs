@@ -23,7 +23,12 @@ pub(super) fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     ]
 }
 pub(super) fn norm(a: [f64; 3]) -> f64 {
-    a[0].hypot(a[1]).hypot(a[2])
+    let magnitude = a[0].abs().max(a[1].abs()).max(a[2].abs());
+    if magnitude == 0. || !magnitude.is_finite() {
+        return magnitude;
+    }
+    let scaled = scale(a, 1. / magnitude);
+    magnitude * dot(scaled, scaled).sqrt()
 }
 pub(super) fn unit(a: [f64; 3]) -> Option<[f64; 3]> {
     let n = norm(a);
@@ -126,19 +131,27 @@ impl<'m> Chart<'m> {
             uv[1].clamp(self.domain[1][0], self.domain[1][1]),
         ]
     }
+    pub(super) fn stagnant(&self, next: [f64; 2], current: [f64; 2]) -> bool {
+        next.iter()
+            .zip(current)
+            .zip(self.domain)
+            .all(|((next, current), domain)| {
+                (next - current).abs() <= 8. * f64::EPSILON * (domain[1] - domain[0]).max(1.)
+            })
+    }
     pub(super) fn jet(&self, uv: [f64; 2]) -> Result<Jet> {
         let uv = self.clamp(uv);
-        let e = self.surface().evaluate_validated_with(
+        let (p, derivatives) = self.surface().evaluate_first_validated_with(
             self.domain[0],
             self.domain[1],
             self.weight_scale,
             uv[0],
             uv[1],
         )?;
-        let (du, dv) = e.first_derivatives().ok_or_else(|| {
+        let (du, dv) = derivatives.ok_or_else(|| {
             unsupported("Tolerant Boolean: surface derivative undefined at a traced point")
         })?;
-        Ok(Jet { p: e.point, du, dv })
+        Ok(Jet { p, du, dv })
     }
     pub(super) fn point(&self, uv: [f64; 2]) -> Result<[f64; 3]> {
         let uv = self.clamp(uv);
