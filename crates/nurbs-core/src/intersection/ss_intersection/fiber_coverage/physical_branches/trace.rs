@@ -344,6 +344,85 @@ fn qualify(
         .ok_or_else(|| crate::input("Actual physical world/pcurve coefficients remain unproved"))
 }
 
+fn certify_junction_port(
+    previous: &QualifiedFiber,
+    next: &QualifiedFiber,
+    free_axis: FiberAxis,
+    cut: f64,
+    w: &mut Work,
+) -> Result<PhysicalFiberTracePort> {
+    let previous_domain = previous.domain();
+    let next_domain = next.domain();
+    let mut d = previous_domain;
+    for k in 0..4 {
+        d[k] = [
+            previous_domain[k][0].max(next_domain[k][0]),
+            previous_domain[k][1].min(next_domain[k][1]),
+        ];
+        check(
+            d[k][0] <= d[k][1],
+            "Physical junction charts have no common root domain",
+        )?;
+    }
+    d[free_axis.index()] = [cut; 2];
+    let r = previous.source().certify(
+        d,
+        free_axis,
+        FiberLimits {
+            max_rectangles: w.remaining()?.min(100000),
+            preconditioner: Some(
+                previous
+                    .report()
+                    .operator
+                    .as_ref()
+                    .ok_or_else(|| crate::input("Missing physical chart root operator"))?
+                    .preconditioner(),
+            ),
+        },
+    )?;
+    w.used += r.report().rectangles;
+    let selector = r
+        .into_fiber()
+        .ok_or_else(|| crate::input("Shared physical arc root remains unproved"))?;
+    let bounds = point_bounds(&selector)?;
+    check(
+        contained(selector.domain(), previous.domain())
+            && contained(selector.domain(), next.domain())
+            && contained(bounds, previous.domain())
+            && contained(bounds, next.domain()),
+        "Physical junction root is not shared by both original charts",
+    )?;
+    port(selector, w)
+}
+
+fn clip_trace_arc(original: &QualifiedFiber, chart: usize, axis: usize, interval: [f64; 2], w: &mut Work) -> Result<PhysicalFiberTraceArc> {
+    let mut d = original.domain();
+    d[axis] = interval;
+    let r = original.source().certify(
+        d,
+        original.free_axis(),
+        FiberLimits {
+            max_rectangles: w.remaining()?.min(100000),
+            preconditioner: Some(
+                original
+                    .report()
+                    .operator
+                    .as_ref()
+                    .ok_or_else(|| crate::input("Missing physical arc root operator"))?
+                    .preconditioner(),
+            ),
+        },
+    )?;
+    w.used += r.report().rectangles;
+    let inner = r
+        .into_fiber()
+        .ok_or_else(|| crate::input("Original physical arc clipping remains unproved"))?;
+    Ok(PhysicalFiberTraceArc {
+        chart,
+        fiber: inner,
+    })
+}
+
 fn plan(owner: &QualifiedPhysicalFiberBranches, branch: usize) -> Result<Vec<(usize, [f64; 2])>> {
     let b = owner
         .branches()
@@ -425,48 +504,7 @@ pub fn construct_physical_fiber_trace(
         let cut = plan[i - 1].1[1];
         let previous = &atlas.fibers()[plan[i - 1].0];
         let next = &atlas.fibers()[plan[i].0];
-        let previous_domain = previous.domain();
-        let next_domain = next.domain();
-        let mut d = previous_domain;
-        for k in 0..4 {
-            d[k] = [
-                previous_domain[k][0].max(next_domain[k][0]),
-                previous_domain[k][1].min(next_domain[k][1]),
-            ];
-            check(
-                d[k][0] <= d[k][1],
-                "Physical junction charts have no common root domain",
-            )?;
-        }
-        d[axis] = [cut; 2];
-        let r = previous.source().certify(
-            d,
-            b.free_axis,
-            FiberLimits {
-                max_rectangles: w.remaining()?.min(100000),
-                preconditioner: Some(
-                    previous
-                        .report()
-                        .operator
-                        .as_ref()
-                        .ok_or_else(|| crate::input("Missing physical chart root operator"))?
-                        .preconditioner(),
-                ),
-            },
-        )?;
-        w.used += r.report().rectangles;
-        let selector = r
-            .into_fiber()
-            .ok_or_else(|| crate::input("Shared physical arc root remains unproved"))?;
-        let bounds = point_bounds(&selector)?;
-        check(
-            contained(selector.domain(), previous.domain())
-                && contained(selector.domain(), next.domain())
-                && contained(bounds, previous.domain())
-                && contained(bounds, next.domain()),
-            "Physical junction root is not shared by both original charts",
-        )?;
-        ports.push(port(selector, &mut w)?);
+        ports.push(certify_junction_port(previous, next, b.free_axis, cut, &mut w)?);
     }
     ports.push(port(
         owner.vertices()[b.vertices[1]].point().clone(),
@@ -486,31 +524,7 @@ pub fn construct_physical_fiber_trace(
                 && interval[0] < interval[1],
             "Physical trace port clocks collapsed",
         )?;
-        let mut d = original.domain();
-        d[axis] = interval;
-        let r = original.source().certify(
-            d,
-            original.free_axis(),
-            FiberLimits {
-                max_rectangles: w.remaining()?.min(100000),
-                preconditioner: Some(
-                    original
-                        .report()
-                        .operator
-                        .as_ref()
-                        .ok_or_else(|| crate::input("Missing physical arc root operator"))?
-                        .preconditioner(),
-                ),
-            },
-        )?;
-        w.used += r.report().rectangles;
-        let inner = r
-            .into_fiber()
-            .ok_or_else(|| crate::input("Original physical arc clipping remains unproved"))?;
-        let arc = PhysicalFiberTraceArc {
-            chart,
-            fiber: inner,
-        };
+        let arc = clip_trace_arc(original, chart, axis, interval, &mut w)?;
         let ta = tube(&arc, &ports[i], &mut w)?;
         let tb = tube(&arc, &ports[i + 1], &mut w)?;
         let (world, uv) = tube_errors(
