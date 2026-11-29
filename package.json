@@ -3,12 +3,17 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "bin": {
+    "osv": "./bin/osv.mjs"
+  },
   "packageManager": "npm@10.9.9",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/verify-dist.mjs && npm run test:shared-step-dist",
     "mcp": "node --import tsx --import ./src/mcp/registerRawSourceImports.mjs src/mcp/server.ts",
     "codemode": "node --import tsx --import ./src/mcp/registerRawSourceImports.mjs src/mcp/codeModeServer.ts",
+    "cli": "node ./bin/osv.mjs",
+    "opencli:spec": "node ./bin/osv.mjs spec",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.mcp.json",
     "lint": "node scripts/audit-lint.mjs",

@@ -10,6 +10,28 @@ export const CODE_MODE_MAX_LOG_ENTRIES = 64
 export const CODE_MODE_MAX_LOG_CHARS = 16_384
 export const CODE_MODE_MAX_RESULT_BYTES = 1_048_576
 export const CODE_MODE_WORKER_JOIN_TIMEOUT_MS = 1_000
+export const CODE_MODE_STASH_MAX_ENTRIES = 32
+export const CODE_MODE_STASH_MAX_ENTRY_BYTES = 16 * 1024 * 1024
+export const CODE_MODE_STASH_MAX_TOTAL_BYTES = 32 * 1024 * 1024
+export const CODE_MODE_STASH_MAX_KEY_CHARS = 128
+export const CODE_MODE_MAX_SANDBOX_ATTACHMENT_BYTES = 8 * 1024 * 1024
+
+export interface CodeModeStashEntrySummary {
+  readonly key: string
+  readonly sha256: string
+  readonly byte_length: number
+  readonly updated_at: string
+}
+
+export interface CodeModeSandboxAttachment {
+  readonly kind: 'image' | 'resource'
+  readonly tool: string
+  readonly mime_type?: string | undefined
+  readonly uri?: string | undefined
+  readonly byte_length: number
+  readonly text?: string | undefined
+  readonly data_base64?: string | undefined
+}
 
 export interface CodeModeToolDescriptor {
   readonly name: string
@@ -38,6 +60,7 @@ export interface CodeModeSearchOptions {
   readonly domain?: McpToolsetProfile | undefined
   readonly readOnlyOnly?: boolean | undefined
   readonly includeSchemas?: boolean | undefined
+  readonly includeTypeScript?: boolean | undefined
   readonly limit?: number | undefined
 }
 
@@ -92,7 +115,7 @@ export function inferToolDomain(toolName: string): McpToolsetProfile | 'other' {
     return 'direct'
   }
   if (toolName.startsWith('brep_')) return 'direct'
-  if (toolName.startsWith('openscad_')) return 'openscad'
+  if (toolName.startsWith('openscad_') || toolName.startsWith('editor_')) return 'openscad'
   if (toolName.startsWith('rush_')) return 'rush'
   if (toolName === 'cad_drawing_sheet' || toolName === 'cad_iso286_fit') return 'drawing'
   if (toolName.startsWith('cad_') || toolName.startsWith('mesh_')) return 'exchange'

@@ -1,11 +1,12 @@
-# RushGraph — интеграция с LLM (MCP и Code Mode)
+# RushGraph & OpenSCAD Viewer — интеграция с агентами (MCP, Code Mode, OpenCLI)
 
-Пакет предоставляет **два независимых режима подключения** к Claude Desktop, Claude Code, OpenCode, Cursor, VS Code и Codex:
+Пакет предоставляет **три согласованных контура** поверх единого Rust/WASM геометрического ядра (OpenSCAD, Rush, точный NURBS/B-rep, Direct Modeler, обмен STEP AP242 / IGES, чертежи, CAM, CAE и двусторонний мост с браузерным редактором):
 
-1. **Классический MCP (`rush`)** — прямой доступ ко всем 60+ типизированным инструментам (`openscad_*`, `rush_*`, `direct_*`, `cad_*`, `cam_*`, `cae_*`), ресурсам и промптам; поддерживает фильтрацию доменов через `--profiles` (включая пресеты `modeling`, `manufacturing`, `cad`).
-2. **Отдельный Code Mode (`rush-codemode`)** — компактный контур из **2 мета-инструментов** (`cad_code_search` + `cad_code_execute`), исполняющий асинхронный JS-код оркестрации в изолированной песочнице (`node:vm` внутри одноразового Worker без ФС и сети) поверх всего CAD-бэкенда, а также работающий как самостоятельный CLI (`npm run codemode -- search` / `exec`). Экономит ~90% стартового контекста агента.
+1. **Классический MCP (`rush`)** — прямой доступ ко всем 65+ типизированным инструментам (`openscad_*`, `rush_*`, `direct_*`, `brep_*`, `cad_*`, `cam_*`, `cae_*`, `editor_*`), ресурсам и промптам; поддерживает фильтрацию доменов через `--profiles` (включая пресеты `modeling`, `manufacturing`, `cad`).
+2. **Зрелый Code Mode (`rush-codemode`)** — компактный контур из **2 мета-инструментов** (`cad_code_search` + `cad_code_execute`), исполняющий асинхронный **TypeScript / JavaScript** в изолированной песочнице (`node:vm` внутри одноразового Worker без ФС и сети). Поддерживает генерацию компактных `.d.ts`-сигнатур (`include_typescript: true`, ресурс `codemode://types.d.ts`), перехват бинарных вложений внутри скрипта (`cad.callWithAttachments`) и сессионный кэш промежуточных моделей (`cad.stash`). Экономит >90% контекста агента.
+3. **Единый агентский CLI (`./bin/osv.mjs`) + OpenCLI (`opencli.json` и `@jackwener/opencli`)** — мгновенный терминальный запуск без `build:geometry` pre-hook, файловый ввод/вывод (`check`, `export`, `call --set k=@file`), автогенерация контракта OpenCLI Specification (`opencli.json`) и готовые zero-config адаптеры `clis/openscad-viewer/*.ts` для `@jackwener/opencli`.
 
-## Локальный пакет
+## Сборка локального интеграционного пакета
 
 Из корня установленного проекта:
 
@@ -15,64 +16,50 @@ node scripts/package-rush-plugin.mjs
 node scripts/smoke-rush-plugin.mjs
 ```
 
-Результаты находятся в `.local-integrations/`:
+Результаты сохраняются в `.local-integrations/`:
 
-### Классический MCP
-- `rush/` — плагин с `.codex-plugin/plugin.json`, `.claude-plugin/plugin.json`, `launch.mjs`, MCP-конфигурацией и `skills/rush`.
+### 1. Классический MCP
+- `rush/` — плагин с `.codex-plugin/plugin.json`, `.claude-plugin/plugin.json`, `launch.mjs` и `skills/` (`rush`, `rush-codemode`, `openscad-opencli`).
 - `claude-desktop.json`, `claude-code.json`, `cursor.json` — запись `mcpServers.rush`.
 - `vscode.json` — запись `servers.rush` для `.vscode/mcp.json`.
 - `codex.toml` — секция `[mcp_servers.rush]`.
-- `opencode.json` — конфигурация `mcp.rush` (`type: "local"`) + путь к `skills` для OpenCode (`opencode.ai`).
+- `opencode.json` — конфигурация `mcp.rush` (`type: "local"`) + путь к `skills`.
 
-### Отдельный Code Mode (сервер + CLI)
-- `rush/launch-codemode.mjs` и `rush/skills/rush-codemode/SKILL.md` — отдельный лаунчер и инструкция для Code Mode.
-- `claude-desktop-codemode.json`, `claude-code-codemode.json`, `cursor-codemode.json`, `vscode-codemode.json`, `codex-codemode.toml`, `opencode-codemode.json` — готовые конфигурации для подключения **только** Code Mode без загрузки 60+ схем инструментов.
-- Прямой запуск из терминала без MCP-сессии:
+### 2. Code Mode (MCP-сервер + CLI)
+- `rush/launch-codemode.mjs` и `rush/skills/rush-codemode/SKILL.md`.
+- `claude-desktop-codemode.json`, `claude-code-codemode.json`, `cursor-codemode.json`, `vscode-codemode.json`, `codex-codemode.toml`, `opencode-codemode.json`.
+
+### 3. Единый CLI `osv` и OpenCLI
+- `.local-integrations/opencli/opencli.json` — сгенерированный манифест OpenCLI Specification (`1.0.0-alpha.16`) со всеми командами и инструментами.
+- `.local-integrations/opencli/clis/openscad-viewer/` — готовые адаптеры для копирования в `~/.opencli/clis/openscad-viewer` (`@jackwener/opencli`).
+- Быстрый прямой вызов из репозитория:
   ```sh
-  npm run --silent codemode -- search "boolean" --domain direct --schemas
-  npm run --silent codemode -- exec --read-only -e "const c = await tools.openscad_check({ source: 'cube([10,20,5]);', quality: 'full' }); return c.analysis.volume;"
+  ./bin/osv.mjs tools step --domain exchange --dts
+  ./bin/osv.mjs check examples/rush/planetary-spinner.r
+  ./bin/osv.mjs export examples/rush/planetary-spinner.r -o out/spinner.3mf
+  ./bin/osv.mjs editor status
   ```
 
-Объединяйте записи с существующими настройками, не заменяйте весь файл. Не включайте одновременно плагин и отдельную конфигурацию того же сервера. Пакет не устанавливает себя и не изменяет настройки клиентов.
+## Двусторонний мост с живой вкладкой браузера (`localEditorBridge`)
 
-Конфигурации содержат абсолютные пути к Node.js, плагину и проекту. Проект с установленными зависимостями должен оставаться на месте. После переноса запускайте упаковку с новым каталогом назначения: `node scripts/package-rush-plugin.mjs /absolute/new/directory`. Это пакет для установленного checkout, не автономный MCPB с включёнными нативными зависимостями. Архивирование папки не делает её переносимой на другой компьютер.
+При запущенном `npm run dev` (по умолчанию `127.0.0.1:5173`) локальный MCP, Code Mode и CLI (`osv editor ...` / `opencli openscad-viewer ...`) поддерживают:
+- `openscad_editor_status` / `osv editor status` — неразрушающая проверка готовности Vite и активной вкладки.
+- `editor_inspect_state` / `osv editor state` — чтение активного режима (`code` / `solid` / `mesh`), метрик сцены, текущего выделения и Solid `DirectDocument`.
+- `editor_open_document` / `osv editor open <file>` — открытие `OpenSCAD` (`.scad`), `Rush` (`.r`), `DirectDocument` (`.json`) и `STEP` (`.step` AP214/AP242) прямо в активной вкладке с подтверждением загрузки.
+- `editor_capture_viewport` / `osv editor screenshot -o view.png` — снятие PNG-скриншота 3D-сцены (живой `<canvas>` с автоматическим ортографическим резервом, если GPU-буфер не сохранён).
 
-Каждый локальный клиент получает отдельный временный каталог моделей. Документы и нужные экспортированные файлы следует сохранять в проект; каталог MCP исчезает при остановке процесса.
-
-## HTTP для веб-чатов
+## HTTP-сервер (`/mcp` и `/codemode`)
 
 ```sh
-node --import tsx src/mcp/rushGraphHttp.ts
+node --import tsx --import ./src/mcp/registerRawSourceImports.mjs src/mcp/rushGraphHttp.ts
 ```
 
-Адрес на этой машине: `http://127.0.0.1:7433/mcp`. Порт меняется через `RUSH_GRAPH_PORT`. Процесс слушает только loopback. Для веб-клиентов разместите перед ним HTTPS reverse proxy либо согласованный туннель. Веб-клиенту указывается HTTPS URL с путём `/mcp`, а не локальная JSON-конфигурация.
+Слушает только loopback (`http://127.0.0.1:7433`, порт через `RUSH_GRAPH_PORT`, фильтрация доменов через `OPENSCAD_VIEWER_MCP_PROFILES`):
+- `POST /mcp` — stateless доменные инструменты (`rush`, `direct`, `exchange`, `drawing`, `cam`, `cae`).
+- `POST /codemode` — stateless песочница Code Mode с прогретым in-memory мостом и автоочисткой `cad.stash` между запросами.
 
-HTTP-профиль предоставляет `rush_language`, `rush_compile`, `rush_check`, `rush_set_parameters`, `rush_report`, `rush_export`. Описание языка доступно как инструмент и ресурс, чтобы не зависеть от поддержки ресурсов клиентом. Экспорт возвращает встроенный MCP-ресурс STL/3MF/OBJ/PLY/OFF/AMF, до 4 MiB; отображение/скачивание вложения зависит от клиента. Постоянного хранилища и публичных ссылок на файлы нет.
+## Обмен STEP / IGES, Direct Modeler и меш-форматы
 
-HTTP-профиль stateless, без собственной авторизации. Он рассчитан на доверенное подключение через туннель или шлюз доступа. Для публичного многопользовательского размещения требуется настроить аутентификацию на шлюзе, совместимую с целевым клиентом (например OAuth). Не считайте наличие HTTPS авторизацией. Ограничения: 2 одновременных HTTP-запроса, тело до 256 KiB, таймаут 30 секунд; геометрия исполняется в изолированном worker. Запросы с браузерным Origin отклоняются — это серверное MCP-подключение, не прямой fetch из страницы.
-
-Публичный адрес, туннель и OAuth этим пакетом автоматически не создаются. Подключение к аккаунтам ChatGPT/Claude и их ограничениям нужно проверять после выбора размещения.
-
-## Проверки
-
-`node scripts/smoke-rush-plugin.mjs` запускает именно сгенерированную конфигурацию из постороннего рабочего каталога, читает ресурс языка, строит реальную геометрию и проверяет структурированную ошибку ограничения.
-
-`npx vitest run tests/rushGraphHttp.test.ts` проверяет HTTP handshake, обнаружение инструментов, построение, STL-экспорт и ограничения входящих запросов.
-
-## Документация клиентов
-
-- [Claude local MCP](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop)
-- [Claude Code MCP](https://code.claude.com/docs/en/mcp)
-- [Cursor MCP](https://prod.cursor.com/docs/mcp)
-- [VS Code MCP](https://code.visualstudio.com/docs/agent-customization/mcp-servers)
-- [ChatGPT: подключение и проверка](https://developers.openai.com/plugins/deploy/connect-chatgpt)
-
-Наличие инструмента в клиенте не гарантирует, что любая выбранная LLM корректно использует схему. Печатность не гарантируется проверкой выражений; rush_report возвращает ограниченные PNG-превью, если клиент поддерживает изображения.
-
-## Собственное NURBS-ядро
-
-`rush_nurbs_language` передаёт схему и примеры отдельного контракта `rush/nurbs-1`. Расчёт рациональных кривых/поверхностей, редактирование, тесселяция и STL реализованы в проекте на TypeScript. Дополнительный геометрический пакет или Python не нужны. `rush_nurbs_build` возвращает определения, диагностику сетки и PNG; `rush_nurbs_export` — исходный JSON или поддерживаемый формат сетки. STEP и общие B-rep boolean-операции пока не реализованы. Проверка: `npx vitest run tests/nurbsCurve.test.ts tests/nurbsSurface.test.ts tests/nurbsTessellation.test.ts tests/rushGraphNurbs.test.ts tests/rushGraphNurbsMcp.test.ts`.
-
-## Форматы экспорта
-
-`rush_export` и `rush_nurbs_export`: `stl` (ASCII), `stl_binary`, `3mf`, `obj`, `ply`, `off`, `amf`. NURBS также сохраняет исходный `json`. STL/3MF/AMF требуют замкнутую ориентированную сетку. Файл содержит геометрию, без настроек слайсера, текстур и семантики сборки. Максимум 4 МиБ и 100000 треугольников. В панели браузера доступны STL/OBJ и выбор любого формата экспорта. Инструмент `mesh_convert` принимает файл STL/OBJ/PLY/OFF/AMF/3MF в base64 и возвращает его в любом из форматов экспорта.
+- **STEP AP214/AP242 и IGES:** `cad_import_step` (включая конвертацию в `DirectDocument` через `include_direct_document: true`), `cad_export_step` (экспорт точного B-rep `v9` и сборок `DirectDocument` с вложенными группами, shared instances и цветами), `cad_import_iges`, `cad_export_iges`.
+- **Direct Modeler:** `direct_create_document`, `openscad_direct_transaction`, `direct_inspect_document`, `direct_report` (3 ортографических PNG-вида + габариты), `direct_export` (`step`, `stl`, `stl_binary`, `3mf` с сохранением имён тел, групп и цветов, `obj`, `ply`, `off`, `amf`).
+- **Проверки:** `node scripts/smoke-rush-plugin.mjs`, `node node_modules/vitest/vitest.mjs run tests/rushGraphHttp.test.ts tests/mcpCodeMode.test.ts tests/mcpOpenCliAndBridge.test.ts`.

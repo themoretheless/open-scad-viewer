@@ -1,10 +1,11 @@
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { CURRENT_GEOMETRY_MANIFEST_VERSIONS } from '../../src/core/geometryExecution'
 import { createOpenScadHandoffBundle } from '../../src/core/handoffBundle'
 import { emptyDirectDocument, serializeDirectDocument } from '../../src/app/directModeling'
 import { exportDirectStepV9 } from '../../src/kernel/cadNurbsStep'
-import { createBrepBox } from '../../src/kernel/geometry/brep'
+import { createBrepBox, tessellateNurbsBrep } from '../../src/kernel/geometry/brep'
 import { CAE_GUIDE } from '../../src/mcp/caeGuide'
 import { compileRushGraph, RUSH_GRAPH_ASSEMBLY_EXAMPLE, RUSH_GRAPH_UNITS_EXAMPLE } from '../../src/language/rushGraph'
 import { RUSH_GRAPH_NURBS_EXAMPLE, RUSH_GRAPH_NURBS_SURFACE_EXAMPLE } from '../../src/language/rushGraphNurbs'
@@ -50,6 +51,31 @@ export interface CoverageSeedIds {
 }
 
 const sha = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
+
+function buildNativeEditorFixtures(): Record<string, ToolMatrixFixture> {
+  const actions = JSON.parse(
+    readFileSync(new URL('../../forma-studio/src/actions.json', import.meta.url), 'utf8'),
+  ) as Record<string, { parameter?: string; type?: string | string[] }>
+  const out: Record<string, ToolMatrixFixture> = {}
+  for (const [action, spec] of Object.entries(actions)) {
+    const name = 'editor_native_' + action.replace(/[A-Z]/g, c => '_' + c.toLowerCase())
+    if (!spec.parameter) {
+      out[name] = { validArgs: {}, invalidArgs: { extra: 1 } }
+    } else if (Array.isArray(spec.type)) {
+      out[name] = {
+        validArgs: { [spec.parameter]: spec.type[0]! },
+        invalidArgs: { [spec.parameter]: '__invalid_choice__' },
+      }
+    } else if (spec.type === 'boolean') {
+      out[name] = { validArgs: { [spec.parameter]: true }, invalidArgs: { [spec.parameter]: 'not_bool' } }
+    } else if (spec.type === 'integer') {
+      out[name] = { validArgs: { [spec.parameter]: 0 }, invalidArgs: { [spec.parameter]: -1 } }
+    } else {
+      out[name] = { validArgs: { [spec.parameter]: 'cube(1);' }, invalidArgs: { [spec.parameter]: 123 } }
+    }
+  }
+  return out
+}
 
 export function createMockOfficialRuntime(): OfficialOpenScadRuntimeService {
   const exported = new Uint8Array([1, 2, 3, 4])
@@ -201,8 +227,21 @@ const XZ_PATCH = {
 
 export function buildToolFixtures(seed: CoverageSeedIds): Record<string, ToolMatrixFixture> {
   const rushCompiled = compileRushGraph(RUSH_GRAPH_UNITS_EXAMPLE)
-  const boxStep = exportDirectStepV9(createBrepBox([0, 0, 0], [4, 4, 4])).text
+  const boxBrep = createBrepBox([0, 0, 0], [4, 4, 4])
+  const boxTess = tessellateNurbsBrep(boxBrep, 2)
+  const boxStep = exportDirectStepV9(boxBrep).text
   const emptyDoc = serializeDirectDocument(emptyDirectDocument())
+  const populatedDirectDoc = serializeDirectDocument({
+    ...emptyDirectDocument(),
+    bodies: [
+      {
+        id: 'seed-box',
+        name: 'Seed Box',
+        brep: boxBrep,
+        mesh: { positions: Array.from(boxTess.positions), indices: Array.from(boxTess.indices) },
+      },
+    ],
+  })
   const directBoxScript = JSON.stringify({
     version: 1,
     actions: [
@@ -278,6 +317,12 @@ export function buildToolFixtures(seed: CoverageSeedIds): Record<string, ToolMat
       validArgs: { model_id: 'seed:part', port: seed.closedEditorPort },
       invalidArgs: { model_id: 'missing:none', port: seed.closedEditorPort },
     },
+    editor_inspect_state: { validArgs: { port: seed.closedEditorPort }, invalidArgs: { port: 0 } },
+    editor_open_document: {
+      validArgs: { format: 'openscad', content: 'cube(2);', port: seed.closedEditorPort },
+      invalidArgs: { format: 'invalid', content: '', port: 0 },
+    },
+    editor_capture_viewport: { validArgs: { port: seed.closedEditorPort }, invalidArgs: { port: 0 } },
     openscad_export_handoff_bundle: { validArgs: { model_id: 'seed:part' }, invalidArgs: { model_id: 'missing:none' } },
     openscad_import_handoff_bundle: {
       validArgs: {
@@ -377,6 +422,14 @@ export function buildToolFixtures(seed: CoverageSeedIds): Record<string, ToolMat
     },
     direct_create_document: { validArgs: { units: 'mm' }, invalidArgs: { units: 'lightyear' } },
     direct_inspect_document: { validArgs: { document: emptyDoc }, invalidArgs: { document: '{bad' } },
+    direct_export: {
+      validArgs: { document: populatedDirectDoc, format: 'stl' },
+      invalidArgs: { document: '{bad', format: 'stl' },
+    },
+    direct_report: {
+      validArgs: { document: populatedDirectDoc },
+      invalidArgs: { document: '{bad' },
+    },
     sketch_solve: {
       validArgs: {
         points: [
@@ -404,6 +457,10 @@ export function buildToolFixtures(seed: CoverageSeedIds): Record<string, ToolMat
       invalidArgs: { a: { step_text: 'BAD_STEP_HEADER' }, b: { step_text: 'BAD_STEP_HEADER' } },
     },
     cad_import_step: { validArgs: { step_text: boxStep }, invalidArgs: { step_text: 'INVALID_STEP_TEXT' } },
+    cad_export_step: {
+      validArgs: { model: { nurbs_document: BREP_BOX_DOC([0, 0, 0], [2, 2, 2]) } },
+      invalidArgs: { model: { step_text: 'INVALID_STEP_TEXT' }, direct_document: '{}' },
+    },
     cad_export_iges: {
       validArgs: { model: { nurbs_document: BREP_BOX_DOC([0, 0, 0], [2, 2, 2]) } },
       invalidArgs: { model: { iges_text: 'INVALID_IGES_TEXT' } },
@@ -445,6 +502,7 @@ export function buildToolFixtures(seed: CoverageSeedIds): Record<string, ToolMat
       invalidArgs: { nodes_mm: [], members: [], restrained: [], forces_n: [], moments_nmm: [] },
     },
     cae_printed_solid_analyze: { validArgs: CAE_GUIDE.examples.printed_solid, invalidArgs: { nodes_mm: [] } },
+    ...buildNativeEditorFixtures(),
   }
 }
 

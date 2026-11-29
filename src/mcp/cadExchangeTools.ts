@@ -9,6 +9,7 @@ import {
 import { warmGeometryKernel } from '../kernel/geometry/kernel'
 import { inspectNurbsMesh, type NurbsMesh } from '../kernel/geometry/tessellation'
 import { brepSourceInputSchema, resolveBrepFromInput } from './brepInputHelper'
+import { registerCadExportStepTool, stepTextToDirectDocumentJson } from './cadStepExportTool'
 import { ensureRawSourceLoader } from './ensureRawSourceLoader'
 import { toolOutputSchema } from './createServer/officialToolInputSchema'
 import { errorResult, textResult } from './createServer/persistedFailureStatus'
@@ -48,6 +49,7 @@ const importMeshOptionsSchema = {
   include_mesh_preview: z.boolean().optional(),
   tessellation_segments: z.number().int().min(2).max(32).optional(),
   export_mesh_format: z.enum(MESH_EXPORT_FORMATS).optional(),
+  include_direct_document: z.boolean().optional(),
 }
 
 type EmbeddedResourceBlock = { type: 'resource'; resource: { uri: string; mimeType: string; blob: string } }
@@ -256,6 +258,7 @@ function registerCadImportStepTool(server: McpServer): void {
           topology: topologySummarySchema,
           mesh_preview: meshPreviewSummarySchema.nullable(),
           exported_byte_length: z.number().int().nonnegative().nullable(),
+          direct_document: z.string().optional(),
         }),
       ),
       annotations,
@@ -266,20 +269,34 @@ function registerCadImportStepTool(server: McpServer): void {
         const wantMesh = input.include_mesh_preview === true || input.export_mesh_format !== undefined
         const segments = input.tessellation_segments ?? 4
         const exportFormat = input.export_mesh_format
+        const attachDirectDoc = async (base: Awaited<ReturnType<typeof importDirectBrepStepResult>>) => {
+          if (!input.include_direct_document) return base
+          const directDocument = await stepTextToDirectDocumentJson(input.step_text)
+          const structured = { ...base.structuredContent, direct_document: directDocument }
+          const nonText = base.content.filter(item => item.type !== 'text')
+          return {
+            structuredContent: structured,
+            content: [{ type: 'text' as const, text: JSON.stringify(structured) }, ...nonText],
+          }
+        }
         try {
-          return await importDirectBrepStepResult(input.step_text, {
-            wantMesh,
-            segments,
-            ...(exportFormat !== undefined ? { exportFormat } : {}),
-          })
+          return await attachDirectDoc(
+            await importDirectBrepStepResult(input.step_text, {
+              wantMesh,
+              segments,
+              ...(exportFormat !== undefined ? { exportFormat } : {}),
+            }),
+          )
         } catch (primaryError) {
           if (!/\b(TESSELLATED_SHAPE_REPRESENTATION|TRIANGULATED_FACE_SET)\b/i.test(input.step_text)) {
             throw primaryError
           }
-          return await importTessellatedStepResult(input.step_text, {
-            wantMesh,
-            ...(exportFormat !== undefined ? { exportFormat } : {}),
-          })
+          return await attachDirectDoc(
+            await importTessellatedStepResult(input.step_text, {
+              wantMesh,
+              ...(exportFormat !== undefined ? { exportFormat } : {}),
+            }),
+          )
         }
       } catch (error) {
         return errorResult(
@@ -447,6 +464,7 @@ function registerCadExportIgesTool(server: McpServer): void {
 
 export function registerCadExchangeTools(server: McpServer): void {
   registerCadImportStepTool(server)
+  registerCadExportStepTool(server)
   registerCadImportIgesTool(server)
   registerCadExportIgesTool(server)
 }

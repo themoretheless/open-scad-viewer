@@ -92,6 +92,13 @@ export function useWorkspaceModes(options: UseWorkspaceModesOptions) {
     else showMesh()
   }
 
+  function openSolidDocument(seed: DirectDocument) {
+    cancelSolidBuild()
+    groupEdit.value = null
+    editorOpen.value = false
+    showSolid(seed)
+  }
+
   /** Builds one group's own source and hands the bodies back tagged with its name. */
   async function buildSolidGroup(request: GroupSourceRequest) {
     if (solidBuilding.value) return false
@@ -192,6 +199,7 @@ export function useWorkspaceModes(options: UseWorkspaceModesOptions) {
     cancelSolidBuild,
     openGroupEditor,
     openWorkspaceMode,
+    openSolidDocument,
     buildSolidGroup,
     buildSolidFromSource,
     bringCodeToMesh,

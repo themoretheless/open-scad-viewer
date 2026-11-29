@@ -1,3 +1,4 @@
+import * as nodeModule from 'node:module'
 import { inspect } from 'node:util'
 import vm from 'node:vm'
 import { parentPort, workerData } from 'node:worker_threads'
@@ -11,6 +12,16 @@ interface WorkerBootstrapData {
   readonly maxResultBytes: number
   readonly cpuSliceMs: number
 }
+
+type SandboxRpcOp =
+  | 'call'
+  | 'readResource'
+  | 'search'
+  | 'stash_put'
+  | 'stash_get'
+  | 'stash_list'
+  | 'stash_delete'
+  | 'stash_clear'
 
 type HostReplyMessage =
   | { readonly kind: 'reply'; readonly callId: number; readonly ok: true; readonly value: unknown }
@@ -66,7 +77,7 @@ port.on('message', (msg: HostReplyMessage) => {
   }
 })
 
-function requestHost(op: 'call' | 'readResource' | 'search', payload: Record<string, unknown>): Promise<unknown> {
+function requestHost(op: SandboxRpcOp, payload: Record<string, unknown>): Promise<unknown> {
   const callId = nextCallId++
   return new Promise((resolve, reject) => {
     pendingCalls.set(callId, { resolve, reject })
@@ -74,25 +85,35 @@ function requestHost(op: 'call' | 'readResource' | 'search', payload: Record<str
   })
 }
 
-const callTool = (name: string, args: Record<string, unknown> = {}) => {
+const callTool = (name: string, args: Record<string, unknown> = {}, includeAttachments = false) => {
   if (typeof name !== 'string' || name.length === 0) {
     return Promise.reject(new TypeError('Tool name must be a non-empty string'))
   }
   if (args !== undefined && (typeof args !== 'object' || args === null || Array.isArray(args))) {
     return Promise.reject(new TypeError(`Arguments for "${name}" must be a plain object`))
   }
-  return requestHost('call', { name, args: args ?? {} })
+  return requestHost('call', { name, args: args ?? {}, includeAttachments })
 }
 
 const toolsMap: Record<string, (args?: Record<string, unknown>) => Promise<unknown>> = Object.create(null)
 for (const toolName of bootstrap.toolNames) {
-  toolsMap[toolName] = (args: Record<string, unknown> = {}) => callTool(toolName, args)
+  toolsMap[toolName] = (args: Record<string, unknown> = {}) => callTool(toolName, args, false)
 }
 Object.freeze(toolsMap)
 
+const stashApi = Object.freeze({
+  put: (key: string, value: unknown) => requestHost('stash_put', { key, value }),
+  get: (key: string) => requestHost('stash_get', { key }),
+  list: () => requestHost('stash_list', {}),
+  delete: (key: string) => requestHost('stash_delete', { key }),
+  clear: () => requestHost('stash_clear', {}),
+})
+
 const cadApi = Object.freeze({
-  call: callTool,
+  call: (name: string, args: Record<string, unknown> = {}) => callTool(name, args, false),
+  callWithAttachments: (name: string, args: Record<string, unknown> = {}) => callTool(name, args, true),
   tools: toolsMap,
+  stash: stashApi,
   readResource: (uri: string) => {
     if (typeof uri !== 'string' || uri.length === 0) {
       return Promise.reject(new TypeError('Resource URI must be a non-empty string'))
@@ -131,9 +152,27 @@ const context = vm.createContext(
   },
 )
 
+const nativeStripTypes = (
+  nodeModule as {
+    stripTypeScriptTypes?: (code: string, options?: { mode?: 'strip' | 'transform' }) => string
+  }
+).stripTypeScriptTypes
+
+function transpileCodeModeSource(userCode: string): string {
+  const wrapped = `'use strict';\n(async () => {\n${userCode}\n})()`
+  if (typeof nativeStripTypes === 'function') {
+    try {
+      return nativeStripTypes(wrapped, { mode: 'strip' })
+    } catch {
+      return wrapped
+    }
+  }
+  return wrapped
+}
+
 try {
-  const wrappedSource = `'use strict';\n(async () => {\n${bootstrap.code}\n})()`
-  const script = new vm.Script(wrappedSource, { filename: 'codemode-script.js' })
+  const executableSource = transpileCodeModeSource(bootstrap.code)
+  const script = new vm.Script(executableSource, { filename: 'codemode-script.ts' })
   const promise = script.runInContext(context, { timeout: bootstrap.cpuSliceMs }) as Promise<unknown>
   const rawResult = await promise
   const normalized = rawResult === undefined ? null : JSON.parse(JSON.stringify(rawResult))

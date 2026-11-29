@@ -1,0 +1,65 @@
+{
+  "inspect": {},
+  "setSource": {
+    "parameter": "source",
+    "type": "string"
+  },
+  "renderFull": {},
+  "openWorkspaceMode": {
+    "parameter": "mode",
+    "type": [
+      "solid",
+      "mesh"
+    ]
+  },
+  "toggleEditor": {},
+  "setSelectionMode": {
+    "parameter": "mode",
+    "type": [
+      "point",
+      "face",
+      "object"
+    ]
+  },
+  "toggleGrid": {},
+  "toggleProjection": {},
+  "setDisplayMode": {
+    "parameter": "mode",
+    "type": [
+      "shaded",
+      "edges",
+      "xray"
+    ]
+  },
+  "selectDockTab": {
+    "parameter": "tab",
+    "type": [
+      "scene",
+      "inspect"
+    ]
+  },
+  "closeDock": {},
+  "toggleDock": {},
+  "openCommandPalette": {},
+  "openExportDialog": {},
+  "dismiss": {},
+  "fitView": {},
+  "resetView": {},
+  "previousView": {},
+  "runGeometryAnalysis": {},
+  "setAutoRender": {
+    "parameter": "enabled",
+    "type": "boolean"
+  },
+  "selectMesh": {
+    "parameter": "index",
+    "type": "integer"
+  },
+  "clearSelection": {},
+  "toggleIsolate": {},
+  "focusSelection": {},
+  "exportStl": {},
+  "pickOpenFile": {},
+  "pickSaveFile": {},
+  "saveStl": {}
+}

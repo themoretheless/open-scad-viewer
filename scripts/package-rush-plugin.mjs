@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, writeFileSync, existsSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -92,4 +93,17 @@ json('opencode-codemode.json', {
   },
 })
 
-console.log(`RushGraph local MCP + Code Mode client snippets: ${destination}`)
+// 3. OpenCLI integration pack (@jackwener/opencli adapters + OpenCLI Specification manifest)
+const openCliTarget = join(destination, 'opencli')
+cpSync(join(project, 'integrations/opencli'), openCliTarget, { recursive: true })
+writeFileSync(
+  join(openCliTarget, 'clis/openscad-viewer/project-root.json'),
+  JSON.stringify({ projectRoot: project }, null, 2) + '\n',
+)
+execFileSync(process.execPath, [join(project, 'bin/osv.mjs'), 'spec', '-o', join(openCliTarget, 'opencli.json')], {
+  cwd: project,
+  env: { ...process.env, RUSH_GRAPH_PROJECT_ROOT: project },
+  stdio: 'ignore',
+})
+
+console.log(`RushGraph local MCP + Code Mode + OpenCLI client snippets: ${destination}`)

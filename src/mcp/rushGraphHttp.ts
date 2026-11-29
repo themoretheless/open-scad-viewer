@@ -2,9 +2,9 @@ import { createServer } from 'node:http'
 import { pathToFileURL } from 'node:url'
 import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server'
 import { defaultGeometryBuildEngine } from '../kernel/geometryBuildEngine'
-import { createCodeModeMcpServer } from './codeMode/createCodeModeServer'
+import { CodeModeBackendBridge } from './codeMode/backendBridge'
+import { createCodeModeFrontServer } from './codeMode/createCodeModeServer'
 import { DirectGeometrySupervisor } from './directGeometrySupervisor'
-import { DuckDbModelStore } from './duckdbModelStore'
 import { HeadlessGeometryService } from './geometryService'
 import { registerStatelessDomainTools } from './registerStatelessDomainTools'
 import { RUSH_GRAPH_INSTRUCTIONS } from './rushGraphInstructions'
@@ -20,6 +20,15 @@ export function createRushGraphHttpServer(options: RushGraphHttpOptions = {}) {
   const maxBodyBytes = options.maxBodyBytes ?? 262_144
   const runtime = new DirectGeometrySupervisor()
   const geometry = new HeadlessGeometryService(defaultGeometryBuildEngine, runtime)
+  let warmCodeModeBridgePromise: Promise<CodeModeBackendBridge> | null = null
+  const getWarmStatelessBridge = () => {
+    warmCodeModeBridgePromise ??= (async () => {
+      const backend = new McpServer({ name: 'rush-codemode-backend', version: '0.1.0' })
+      registerStatelessDomainTools(backend, geometry, options.toolsetProfiles)
+      return CodeModeBackendBridge.connect(backend)
+    })()
+    return warmCodeModeBridgePromise
+  }
   let active = 0
 
   const httpServer = createServer(async (req, res) => {
@@ -62,16 +71,10 @@ export function createRushGraphHttpServer(options: RushGraphHttpOptions = {}) {
         chunks.push(Buffer.from(chunk))
       }
       if (req.url === '/codemode') {
-        const ephemeralStore = await DuckDbModelStore.open(':memory:')
-        const codeMode = await createCodeModeMcpServer({
-          store: ephemeralStore,
-          geometry,
-          ...(options.toolsetProfiles !== undefined ? { backendProfiles: options.toolsetProfiles } : {}),
-        })
-        server = codeMode.server
+        const bridge = await getWarmStatelessBridge()
+        server = createCodeModeFrontServer(bridge)
         closeExtra = async () => {
-          await codeMode.close()
-          await ephemeralStore.close()
+          bridge.stash.clear()
         }
       } else {
         const instructions = [
@@ -113,6 +116,7 @@ export function createRushGraphHttpServer(options: RushGraphHttpOptions = {}) {
   })
 
   httpServer.once('close', () => {
+    void warmCodeModeBridgePromise?.then(bridge => bridge.close()).catch(() => {})
     void runtime.close()
   })
   return httpServer

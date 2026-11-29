@@ -20,7 +20,7 @@ lines.on('line', line => {
     if (item) { pending.delete(value.id); value.error ? item.reject(new Error(JSON.stringify(value.error))) : item.resolve(value.result) }
   } catch (error) { abort(error) }
 })
-const timeout = setTimeout(() => { abort(new Error('MCP smoke timed out')); child.kill() }, 30000)
+const timeout = setTimeout(() => { abort(new Error('MCP smoke timed out')); child.kill() }, 60000)
 const call = (method, params) => new Promise((resolve, reject) => {
   const id = ++next
   pending.set(id, { resolve, reject })
@@ -64,7 +64,9 @@ try {
   const built = checked.structuredContent
   const rejected = await call('tools/call', { name: 'rush_set_parameters', arguments: { document: built.document, expected_document_sha256: built.document_sha256, updates: [{ id: 'wall', value: 0.6 }] } })
   if (!rejected.isError || rejected.structuredContent.error.code !== 'constraint_failed') throw new Error('Constraint validation failed')
-  console.log('PASS: generated launcher, MCP handshake, language resource, real geometry (1600 mm3), three PNG views, solved sketch (600 mm3), structured constraint error, actual assembly overlap (200 mm3), closed loft (4666.67 mm3).')
+  const openCliSpec = JSON.parse(readFileSync(resolve(folder, 'opencli/opencli.json'), 'utf8'))
+  if (openCliSpec.opencliVersion !== '1.0.0-alpha.16' || !Array.isArray(openCliSpec.commands)) throw new Error('OpenCLI spec missing or invalid')
+  console.log('PASS: generated launcher, MCP handshake, OpenCLI spec, language resource, real geometry (1600 mm3), three PNG views, solved sketch (600 mm3), structured constraint error, actual assembly overlap (200 mm3), closed loft (4666.67 mm3).')
 } finally {
   clearTimeout(timeout)
   lines.close()

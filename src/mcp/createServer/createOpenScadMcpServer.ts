@@ -6,6 +6,7 @@ import { McpServer, SUPPORTED_PROTOCOL_VERSIONS } from '@modelcontextprotocol/se
 import { OfficialArtifactCache } from '../officialArtifactCache'
 import { OfficialOpenScadRuntimeSupervisor } from '../officialOpenScadRuntimeService'
 import { assertGeometryManifestArchive } from '../engineManifest'
+import { registerLiveEditorTools } from '../liveEditorTools'
 import { hasProfile } from '../toolsetProfiles'
 
 import { registerCatalogTools } from './register/registerCatalogTools'
@@ -76,6 +77,9 @@ export function createOpenScadMcpServer(options: CreateOpenScadMcpServerOptions)
     registerHandoffTools(ctx)
     registerStaticResources(ctx)
     registerTemplateResources(ctx)
+  }
+  if (options.localEditor) {
+    registerLiveEditorTools(server)
   }
   registerPrompts(ctx)
   installRequestLifecycle(ctx)

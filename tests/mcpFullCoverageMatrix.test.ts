@@ -1,4 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import Ajv2020 from 'ajv/dist/2020'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { InMemoryTransport, type JSONRPCMessage } from '@modelcontextprotocol/server'
@@ -38,8 +41,21 @@ describe('MCP full-coverage matrix (100% tools, resources, templates, prompts)',
   let clientTransport: InMemoryTransport
   let request: (method: string, params?: Record<string, unknown>, allowRpcError?: boolean) => Promise<JsonRpcResponse>
   let seedIds: CoverageSeedIds
+  let nativeSockDir: string
+  let nativeSockServer: ReturnType<typeof createServer>
 
   beforeAll(async () => {
+    nativeSockDir = mkdtempSync(join(tmpdir(), 'osv-native-'))
+    const sockPath = join(nativeSockDir, 'native.sock')
+    nativeSockServer = createServer(socket => {
+      socket.once('data', () => {
+        socket.write(JSON.stringify({ result: { ok: true } }) + '\n')
+        socket.end()
+      })
+    })
+    await new Promise<void>(resolve => nativeSockServer.listen(sockPath, resolve))
+    process.env.OPENSCAD_NATIVE_EDITOR_SOCK = sockPath
+
     await warmGeometryKernel()
     store = await DuckDbModelStore.open(':memory:')
     server = createRushGraphMcpServer({
@@ -113,6 +129,9 @@ describe('MCP full-coverage matrix (100% tools, resources, templates, prompts)',
   }, 45_000)
 
   afterAll(async () => {
+    delete process.env.OPENSCAD_NATIVE_EDITOR_SOCK
+    await new Promise<void>(resolve => nativeSockServer?.close(() => resolve()))
+    if (nativeSockDir) rmSync(nativeSockDir, { recursive: true, force: true })
     await server?.close()
     await clientTransport?.close()
     await store?.close()
@@ -167,7 +186,7 @@ describe('MCP full-coverage matrix (100% tools, resources, templates, prompts)',
         expect(invalidRejected, `${tool.name} invalidArgs must fail cleanly`).toBe(true)
       }
     }
-  }, 60_000)
+  }, 90_000)
 
   it('covers 100% of static resources, resource templates, and prompts', async () => {
     const resources = ((await request('resources/list')).result?.resources ?? []) as Array<{ uri: string }>

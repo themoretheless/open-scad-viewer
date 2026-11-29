@@ -1,12 +1,16 @@
 import { InMemoryTransport, type JSONRPCMessage, type McpServer } from '@modelcontextprotocol/server'
 import { InvalidToolInputError } from '../publicError'
 import type { McpToolsetProfile } from '../toolsetProfiles'
+import { CodeModeSessionStash } from './sessionStash'
+import { renderCodeModeTypeScriptDeclarations } from './typescriptDeclarations'
 import {
   CODE_MODE_MAX_QUERY_CHARS,
+  CODE_MODE_MAX_SANDBOX_ATTACHMENT_BYTES,
   inferToolDomain,
   type CodeModeAttachmentSummary,
   type CodeModeRawAttachment,
   type CodeModeResourceDescriptor,
+  type CodeModeSandboxAttachment,
   type CodeModeSearchOptions,
   type CodeModeToolDescriptor,
 } from './types'
@@ -40,6 +44,23 @@ export interface BackendToolInvokeOutcome {
   readonly errorCode?: string | undefined
   readonly attachments: readonly CodeModeAttachmentSummary[]
   readonly rawAttachments: readonly CodeModeRawAttachment[]
+  readonly sandboxAttachments: readonly CodeModeSandboxAttachment[]
+}
+
+function toDescriptor(tool: ListedToolWire, includeSchemas: boolean): CodeModeToolDescriptor {
+  return {
+    name: tool.name,
+    domain: inferToolDomain(tool.name),
+    ...(tool.title !== undefined ? { title: tool.title } : {}),
+    description: tool.description ?? '',
+    readOnly: tool.annotations?.readOnlyHint === true,
+    destructive: tool.annotations?.destructiveHint === true,
+    idempotent: tool.annotations?.idempotentHint === true,
+    inputProperties: Object.keys(tool.inputSchema?.properties ?? {}),
+    requiredProperties: [...(tool.inputSchema?.required ?? [])],
+    ...(includeSchemas && tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
+    ...(includeSchemas && tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
+  }
 }
 
 /**
@@ -47,6 +68,7 @@ export interface BackendToolInvokeOutcome {
  * reuses exact Zod schemas, execution descriptors, and host isolation contracts.
  */
 export class CodeModeBackendBridge {
+  readonly stash = new CodeModeSessionStash()
   private clientTransport: InMemoryTransport | null = null
   private nextId = 1
   private readonly pending = new Map<number, (reply: JsonRpcReply) => void>()
@@ -138,6 +160,14 @@ export class CodeModeBackendBridge {
     return this.cachedResources
   }
 
+  async renderFullTypeScriptSdk(signal?: AbortSignal): Promise<string> {
+    const rawTools = await this.listToolsRaw(signal)
+    return renderCodeModeTypeScriptDeclarations(
+      rawTools.map(tool => toDescriptor(tool, true)),
+      true,
+    )
+  }
+
   async searchCatalog(options: CodeModeSearchOptions = {}, signal?: AbortSignal) {
     const query = (options.query ?? '').trim().toLowerCase()
     if (query.length > CODE_MODE_MAX_QUERY_CHARS) {
@@ -169,19 +199,15 @@ export class CodeModeBackendBridge {
     })
     const limit = Math.min(Math.max(options.limit ?? 25, 1), 100)
     const includeSchemas = options.includeSchemas === true
-    const tools: CodeModeToolDescriptor[] = filtered.slice(0, limit).map(tool => ({
-      name: tool.name,
-      domain: inferToolDomain(tool.name),
-      ...(tool.title !== undefined ? { title: tool.title } : {}),
-      description: tool.description ?? '',
-      readOnly: tool.annotations?.readOnlyHint === true,
-      destructive: tool.annotations?.destructiveHint === true,
-      idempotent: tool.annotations?.idempotentHint === true,
-      inputProperties: Object.keys(tool.inputSchema?.properties ?? {}),
-      requiredProperties: [...(tool.inputSchema?.required ?? [])],
-      ...(includeSchemas && tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
-      ...(includeSchemas && tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
-    }))
+    const includeTypeScript = options.includeTypeScript === true
+    const sliced = filtered.slice(0, limit)
+    const tools: CodeModeToolDescriptor[] = sliced.map(tool => toDescriptor(tool, includeSchemas))
+    const typescriptDeclarations = includeTypeScript
+      ? renderCodeModeTypeScriptDeclarations(
+          sliced.map(tool => toDescriptor(tool, true)),
+          false,
+        )
+      : undefined
     const resources = await this.listResources(signal)
     const matchedResources =
       tokens.length === 0
@@ -196,6 +222,7 @@ export class CodeModeBackendBridge {
       domains: domainCounts,
       tools,
       resources: matchedResources.slice(0, 32),
+      ...(typescriptDeclarations !== undefined ? { typescript_declarations: typescriptDeclarations } : {}),
     }
   }
 
@@ -244,11 +271,22 @@ export class CodeModeBackendBridge {
     }>
     const attachments: CodeModeAttachmentSummary[] = []
     const rawAttachments: CodeModeRawAttachment[] = []
+    const sandboxAttachments: CodeModeSandboxAttachment[] = []
+    let sandboxBytes = 0
     for (const item of content) {
       if (item.type === 'image' && typeof item.data === 'string' && typeof item.mimeType === 'string') {
         const byteLength = Buffer.from(item.data, 'base64').byteLength
         attachments.push({ kind: 'image', tool: name, mime_type: item.mimeType, byte_length: byteLength })
         rawAttachments.push({ type: 'image', data: item.data, mimeType: item.mimeType })
+        const canInline = sandboxBytes + byteLength <= CODE_MODE_MAX_SANDBOX_ATTACHMENT_BYTES
+        if (canInline) sandboxBytes += byteLength
+        sandboxAttachments.push({
+          kind: 'image',
+          tool: name,
+          mime_type: item.mimeType,
+          byte_length: byteLength,
+          ...(canInline ? { data_base64: item.data } : {}),
+        })
       } else if (item.type === 'resource' && item.resource) {
         const byteLength =
           typeof item.resource.blob === 'string'
@@ -260,6 +298,17 @@ export class CodeModeBackendBridge {
           uri: item.resource.uri,
           ...(item.resource.mimeType !== undefined ? { mime_type: item.resource.mimeType } : {}),
           byte_length: byteLength,
+        })
+        const canInline = sandboxBytes + byteLength <= CODE_MODE_MAX_SANDBOX_ATTACHMENT_BYTES
+        if (canInline) sandboxBytes += byteLength
+        sandboxAttachments.push({
+          kind: 'resource',
+          tool: name,
+          uri: item.resource.uri,
+          ...(item.resource.mimeType !== undefined ? { mime_type: item.resource.mimeType } : {}),
+          byte_length: byteLength,
+          ...(canInline && typeof item.resource.blob === 'string' ? { data_base64: item.resource.blob } : {}),
+          ...(canInline && typeof item.resource.text === 'string' ? { text: item.resource.text } : {}),
         })
         if (typeof item.resource.blob === 'string') {
           rawAttachments.push({
@@ -297,11 +346,12 @@ export class CodeModeBackendBridge {
           return textBlock
         }
       })()
-    return { ok: !isError, value, errorCode, attachments, rawAttachments }
+    return { ok: !isError, value, errorCode, attachments, rawAttachments, sandboxAttachments }
   }
 
   async close(): Promise<void> {
     this.pending.clear()
+    this.stash.clear()
     await Promise.allSettled([this.backendServer.close(), this.clientTransport?.close()])
     this.clientTransport = null
   }

@@ -4,6 +4,7 @@ import { registerCadExchangeTools } from './cadExchangeTools'
 import { registerCaeTools } from './caeTools'
 import { registerCamTools } from './camTools'
 import { registerCadDomainPrompts } from './createServer/register/registerPrompts'
+import { registerDirectExportTools } from './directExportTools'
 import { registerDirectModelingTools } from './directModelingTools'
 import { registerDrawingTools } from './drawingTools'
 import type { McpGeometryService } from './geometryService'
@@ -29,6 +30,7 @@ export function registerStatelessDomainTools(
   if (hasProfile(profiles, 'direct')) {
     registerDirectTransactionTool(staticServer)
     registerDirectModelingTools(staticServer)
+    registerDirectExportTools(staticServer)
     registerBrepDiagnosticTools(staticServer)
   }
   if (hasProfile(profiles, 'exchange')) {

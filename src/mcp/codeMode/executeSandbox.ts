@@ -20,14 +20,27 @@ import {
   type CodeModeToolCallTrace,
 } from './types'
 
+type SandboxRpcOp =
+  | 'call'
+  | 'readResource'
+  | 'search'
+  | 'stash_put'
+  | 'stash_get'
+  | 'stash_list'
+  | 'stash_delete'
+  | 'stash_clear'
+
 interface WorkerRpcMessage {
   readonly kind: 'rpc'
   readonly callId: number
-  readonly op: 'call' | 'readResource' | 'search'
+  readonly op: SandboxRpcOp
   readonly name?: string
   readonly args?: Record<string, unknown>
+  readonly includeAttachments?: boolean
   readonly uri?: string
   readonly options?: Record<string, unknown>
+  readonly key?: string
+  readonly value?: unknown
 }
 
 interface WorkerDoneMessage {
@@ -51,7 +64,10 @@ interface RpcDispatchContext {
   readonly attachments: CodeModeAttachmentSummary[]
   readonly rawAttachments: CodeModeRawAttachment[]
   callCounter: number
+  stashCounter: number
 }
+
+const MAX_STASH_OPS_PER_SCRIPT = 64
 
 async function terminateWorkerBounded(worker: Worker): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -80,7 +96,54 @@ function extractPublicErrorMessage(value: unknown, fallbackTool: string): string
   return `Tool "${fallbackTool}" returned an error`
 }
 
+function dispatchStashRpc(ctx: RpcDispatchContext, msg: WorkerRpcMessage): void {
+  ctx.stashCounter++
+  if (ctx.stashCounter > MAX_STASH_OPS_PER_SCRIPT) {
+    ctx.worker.postMessage({
+      kind: 'reply',
+      callId: msg.callId,
+      ok: false,
+      message: `Exceeded session stash operation budget (${MAX_STASH_OPS_PER_SCRIPT}).`,
+    })
+    return
+  }
+  const mutating = msg.op === 'stash_put' || msg.op === 'stash_delete' || msg.op === 'stash_clear'
+  if (ctx.readOnly && mutating) {
+    ctx.worker.postMessage({
+      kind: 'reply',
+      callId: msg.callId,
+      ok: false,
+      message: `Session stash mutation "${msg.op}" is blocked in readOnly Code Mode execution.`,
+    })
+    return
+  }
+  try {
+    const value =
+      msg.op === 'stash_put'
+        ? ctx.bridge.stash.put(String(msg.key ?? ''), msg.value)
+        : msg.op === 'stash_get'
+          ? ctx.bridge.stash.get(String(msg.key ?? ''))
+          : msg.op === 'stash_list'
+            ? ctx.bridge.stash.list()
+            : msg.op === 'stash_delete'
+              ? ctx.bridge.stash.delete(String(msg.key ?? ''))
+              : ctx.bridge.stash.clear()
+    ctx.worker.postMessage({ kind: 'reply', callId: msg.callId, ok: true, value })
+  } catch (error) {
+    ctx.worker.postMessage({
+      kind: 'reply',
+      callId: msg.callId,
+      ok: false,
+      message: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
 async function dispatchWorkerRpc(ctx: RpcDispatchContext, msg: WorkerRpcMessage): Promise<void> {
+  if (msg.op.startsWith('stash_')) {
+    dispatchStashRpc(ctx, msg)
+    return
+  }
   const stepStarted = performance.now()
   ctx.callCounter++
   const step = ctx.callCounter
@@ -110,9 +173,12 @@ async function dispatchWorkerRpc(ctx: RpcDispatchContext, msg: WorkerRpcMessage)
         ctx.attachments.push(...outcome.attachments)
         ctx.rawAttachments.push(...outcome.rawAttachments)
       }
+      const replyValue = msg.includeAttachments
+        ? { data: outcome.value, attachments: outcome.sandboxAttachments }
+        : outcome.value
       ctx.worker.postMessage(
         outcome.ok
-          ? { kind: 'reply', callId: msg.callId, ok: true, value: outcome.value }
+          ? { kind: 'reply', callId: msg.callId, ok: true, value: replyValue }
           : {
               kind: 'reply',
               callId: msg.callId,
@@ -141,6 +207,7 @@ async function dispatchWorkerRpc(ctx: RpcDispatchContext, msg: WorkerRpcMessage)
         domain: typeof rawOpts.domain === 'string' ? (rawOpts.domain as McpToolsetProfile) : undefined,
         readOnlyOnly: ctx.readOnly ? true : Boolean(rawOpts.read_only_only ?? rawOpts.readOnlyOnly),
         includeSchemas: Boolean(rawOpts.include_schemas ?? rawOpts.includeSchemas),
+        includeTypeScript: Boolean(rawOpts.include_typescript ?? rawOpts.includeTypeScript),
         limit: typeof rawOpts.limit === 'number' ? rawOpts.limit : undefined,
       },
       ctx.signal,
@@ -169,7 +236,7 @@ async function dispatchWorkerRpc(ctx: RpcDispatchContext, msg: WorkerRpcMessage)
 }
 
 /**
- * Execute an untrusted JavaScript orchestration snippet inside a disposable
+ * Execute an untrusted TypeScript/JavaScript orchestration snippet inside a disposable
  * `node:vm` + Worker sandbox with strict wall-clock, memory, and call-count budgets.
  */
 export async function executeCodeModeScript(
@@ -228,6 +295,7 @@ export async function executeCodeModeScript(
     attachments: [],
     rawAttachments: [],
     callCounter: 0,
+    stashCounter: 0,
   }
   let deadlineTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -250,7 +318,8 @@ export async function executeCodeModeScript(
     })
     if (!done.ok) {
       throw new InvalidToolInputError(`Code Mode execution error: ${done.message ?? 'Unknown script failure'}`, {
-        nextAction: 'Inspect the script syntax or tool arguments via cad_code_search(include_schemas: true) and retry.',
+        nextAction:
+          'Inspect the script syntax or tool signatures via cad_code_search(include_typescript: true) and retry.',
       })
     }
     return {

@@ -185,7 +185,7 @@ const mechanicalGeneratorOpen = ref(false)
 const skadisBoxOpen = ref(false)
 const {
   directModelerOpen, meshModelerOpen, solidSeedDocument, meshSeedDocument, editorOpen, workspaceMode, solidBuilding, solidAppendBodies, groupEdit, cancelSolidBuild,
-  openGroupEditor, openWorkspaceMode, buildSolidGroup, buildSolidFromSource, bringCodeToMesh, bringCodeToSolid, openMeshFromSolid, meshToSolid, continueMainEditInSolid
+  openGroupEditor, openWorkspaceMode, openSolidDocument, buildSolidGroup, buildSolidFromSource, bringCodeToMesh, bringCodeToSolid, openMeshFromSolid, meshToSolid, continueMainEditInSolid
 } = useWorkspaceModes({ code, fileName, lang, error, sceneMeshes: () => sceneMeshes.value })
 // Incremented to ask the Solid workspace to open its own command palette.
 const solidPaletteRequest = ref(0)
@@ -610,22 +610,19 @@ async function loadEditorDocument(example: string, nextFileName: string) {
   editor.focus({ preventScroll: true })
 }
 
-useLocalEditorBridge(async model => {
-  if (workspaceConflict.value || workspacePersistenceStatus.value === 'error' || isRestoringWorkspace()
-    || editor.isComposing() || groupEdit.value || workspaceSourceByteLength(model.source) > MAX_WORKSPACE_SOURCE_LENGTH) return false
-  const name = withSourceExtension(model.name, model.source)
-  const extension = name.slice(name.lastIndexOf('.'))
-  const nextFileName = truncateWellFormed(name.slice(0, -extension.length), MAX_WORKSPACE_FILE_NAME_LENGTH - extension.length) + extension
-  functionReferenceOpen.value = false
-  exampleGalleryOpen.value = false
-  mechanicalGeneratorOpen.value = false
-  skadisBoxOpen.value = false
-  editorOpen.value = true
-  dockOpen.value = true
-  dockTab.value = 'parameters'
-  await loadEditorDocument(model.source, nextFileName)
-  doRender('full')
-  return true
+useLocalEditorBridge({
+  canReplaceDocument: () => !workspaceConflict.value && workspacePersistenceStatus.value !== 'error' && !isRestoringWorkspace() && !editor.isComposing() && !groupEdit.value,
+  openSourceInEditor: async (nextSource, nextFileName, language) => {
+    functionReferenceOpen.value = false; exampleGalleryOpen.value = false; mechanicalGeneratorOpen.value = false; skadisBoxOpen.value = false
+    directModelerOpen.value = false; meshModelerOpen.value = false; editorOpen.value = true; dockOpen.value = true
+    dockTab.value = language === 'rush' ? 'params' : 'parameters'
+    await loadEditorDocument(nextSource, nextFileName)
+    doRender('full')
+  },
+  openSolidInEditor: doc => { functionReferenceOpen.value = false; exampleGalleryOpen.value = false; openSolidDocument(doc) },
+  readWorkspaceState: () => ({ mode: directModelerOpen.value ? 'solid' : meshModelerOpen.value ? 'mesh' : 'code', editorOpen: editorOpen.value, fileName: fileName.value, source: code.value, rendering: rendering.value, renderedQuality: renderedQuality.value, error: error.value, warnings: warnings.value, meshCount: meshCount.value, triangleCount: triangleCount.value, volume: volume.value, surfaceArea: surfaceArea.value, selectedMeshIndex: selectedMesh.value, selectedIndices: mainSelectedIndices.value, isolated: isolated.value, selectedHit: selectedHit.value }),
+  getCanvas: () => canvasRef.value,
+  getSceneMeshes: () => sceneMeshes.value,
 })
 
 async function loadExample(id: string) {

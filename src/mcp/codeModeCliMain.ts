@@ -26,6 +26,7 @@ export type CodeModeCliCommand =
       readonly query?: string
       readonly domain?: McpToolsetProfile
       readonly includeSchemas: boolean
+      readonly includeTypeScript: boolean
       readonly readOnlyOnly: boolean
       readonly limit: number
       readonly backendProfiles?: ReadonlySet<McpToolsetProfile>
@@ -64,6 +65,7 @@ export function parseCodeModeCliArgs(
   let query: string | undefined
   let domain: McpToolsetProfile | undefined
   let includeSchemas = false
+  let includeTypeScript = false
   let readOnly = false
   let limit = 25
   let inlineCode: string | undefined
@@ -90,6 +92,7 @@ export function parseCodeModeCliArgs(
       }
       domain = val as McpToolsetProfile
     } else if (arg === '--schemas') includeSchemas = true
+    else if (arg === '--dts' || arg === '--typescript') includeTypeScript = true
     else if (arg === '--read-only') readOnly = true
     else if (arg === '--limit') {
       const val = Number(rest[++i])
@@ -136,6 +139,7 @@ export function parseCodeModeCliArgs(
       ...(query !== undefined ? { query } : {}),
       ...(domain !== undefined ? { domain } : {}),
       includeSchemas,
+      includeTypeScript,
       readOnlyOnly: readOnly,
       limit,
       ...(backendProfiles ? { backendProfiles } : {}),
@@ -186,6 +190,7 @@ async function runOneShotCli(cmd: Exclude<CodeModeCliCommand, { kind: 'serve' | 
         query: cmd.query,
         domain: cmd.domain,
         includeSchemas: cmd.includeSchemas,
+        includeTypeScript: cmd.includeTypeScript,
         readOnlyOnly: cmd.readOnlyOnly,
         limit: cmd.limit,
       })
@@ -259,6 +264,10 @@ export async function runCodeModeStdioServer(options: {
 }
 
 export async function main(): Promise<void> {
+  process.stdout.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EPIPE') return
+    throw err
+  })
   let command: CodeModeCliCommand
   try {
     command = parseCodeModeCliArgs(process.argv.slice(2))

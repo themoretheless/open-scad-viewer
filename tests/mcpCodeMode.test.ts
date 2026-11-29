@@ -213,8 +213,14 @@ describe('Standalone Code Mode server, sandbox isolation, HTTP /codemode, and pl
       query: 'gear',
       domain: 'rush',
       includeSchemas: true,
+      includeTypeScript: false,
       readOnlyOnly: false,
       limit: 25,
+    })
+    expect(parseCodeModeCliArgs(['search', 'step', '--dts'])).toMatchObject({
+      kind: 'search',
+      query: 'step',
+      includeTypeScript: true,
     })
     expect(
       parseCodeModeCliArgs(['exec', '-e', 'return 42', '--input', '{"x":1}', '--read-only', '--max-calls', '4']),
@@ -266,11 +272,74 @@ describe('Standalone Code Mode server, sandbox isolation, HTTP /codemode, and pl
       })
       const openCodeMcp = JSON.parse(readFileSync(join(tempOut, 'opencode.json'), 'utf8'))
       const openCodeCodeMode = JSON.parse(readFileSync(join(tempOut, 'opencode-codemode.json'), 'utf8'))
+      const openCliSpec = JSON.parse(readFileSync(join(tempOut, 'opencli/opencli.json'), 'utf8'))
+      const openCliRoot = JSON.parse(
+        readFileSync(join(tempOut, 'opencli/clis/openscad-viewer/project-root.json'), 'utf8'),
+      )
       expect(openCodeMcp.mcp.rush.type).toBe('local')
       expect(openCodeMcp.mcp.rush.environment.RUSH_GRAPH_PROJECT_ROOT).toBe(repositoryRoot)
       expect(openCodeCodeMode.mcp['rush-codemode'].command[1]).toContain('launch-codemode.mjs')
+      expect(openCliSpec.opencliVersion).toBe('1.0.0-alpha.16')
+      expect(openCliRoot.projectRoot).toBe(repositoryRoot)
     } finally {
       rmSync(tempOut, { recursive: true, force: true })
     }
   }, 25_000)
+
+  it('supports TypeScript syntax, .d.ts signature search, cad.callWithAttachments pipelines, and cad.stash', async () => {
+    const { request, callTool } = await connectCodeMode()
+
+    const dtsResource = (await request('resources/read', { uri: 'codemode://types.d.ts' })) as {
+      contents: Array<{ text: string; mimeType?: string }>
+    }
+    expect(dtsResource.contents[0]!.mimeType).toBe('text/typescript')
+    expect(dtsResource.contents[0]!.text).toContain('declare namespace tools {')
+    expect(dtsResource.contents[0]!.text).toContain('function cad_export_step(')
+
+    const dtsSearch = await callTool('cad_code_search', {
+      query: 'cad_iso286_fit',
+      include_typescript: true,
+    })
+    expect(dtsSearch.isError).not.toBe(true)
+    expect(String(dtsSearch.structuredContent.typescript_declarations)).toContain('function cad_iso286_fit(')
+
+    const tsPipeline = await callTool('cad_code_execute', {
+      code: [
+        'interface FitReport { fit: string; watertight: boolean; stashedBytes: number }',
+        'const fit = await tools.cad_iso286_fit({ nominal_diameter_mm: 16, hole_zone: "H7" as const, shaft_zone: "g6" });',
+        'const compiled = await tools.rush_frontend_compile({ source: "// @rush/1\\nshow box([6mm, 4mm, 2mm])" });',
+        'const exported = await cad.callWithAttachments("rush_export", { document: compiled.document, format: "stl_binary" });',
+        'const stlBase64: string = exported.attachments[0]!.data_base64!;',
+        'const mesh = await tools.mesh_inspect({ target: { file_name: "box.stl", data_base64: stlBase64 } });',
+        'const saved = await cad.stash.put("box-doc", compiled.document);',
+        'const report: FitReport = { fit: fit.fit_type, watertight: mesh.watertight, stashedBytes: saved.byte_length };',
+        'return report;',
+      ].join('\n'),
+    })
+    expect(tsPipeline.isError).not.toBe(true)
+    expect(tsPipeline.structuredContent.result).toMatchObject({
+      fit: 'clearance',
+      watertight: true,
+    })
+    expect(Number((tsPipeline.structuredContent.result as { stashedBytes: number }).stashedBytes)).toBeGreaterThan(20)
+
+    const turnTwo = await callTool('cad_code_execute', {
+      read_only: true,
+      code: [
+        'const doc = await cad.stash.get<Record<string, unknown>>("box-doc");',
+        'const entries = await cad.stash.list();',
+        'const checked = await tools.rush_check({ document: doc! });',
+        'return { count: entries.length, volume: checked.analysis.volume };',
+      ].join('\n'),
+    })
+    expect(turnTwo.isError).not.toBe(true)
+    expect(turnTwo.structuredContent.result).toEqual({ count: 1, volume: 48 })
+
+    const blockedStashWrite = await callTool('cad_code_execute', {
+      read_only: true,
+      code: 'return await cad.stash.put("illegal", { a: 1 });',
+    })
+    expect(blockedStashWrite.isError).toBe(true)
+    expect(String((blockedStashWrite.structuredContent.error as { message: string }).message)).toContain('readOnly')
+  }, 30_000)
 })

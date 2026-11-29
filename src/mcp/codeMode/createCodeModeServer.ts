@@ -23,19 +23,23 @@ import {
   CODE_MODE_MAX_QUERY_CHARS,
   CODE_MODE_MAX_TIMEOUT_MS,
   CODE_MODE_MAX_TOOL_CALLS,
+  CODE_MODE_STASH_MAX_ENTRIES,
+  CODE_MODE_STASH_MAX_TOTAL_BYTES,
 } from './types'
 
-export const CODE_MODE_INSTRUCTIONS = `Code Mode exposes the entire OpenSCAD / Rush / B-rep / STEP / CAM / CAE backend through just two compact tools:
-1. Call cad_code_search(query?, domain?, include_schemas?) first to discover tool names, required properties, JSON Schemas, and MCP resource URIs without loading 60+ tool schemas upfront.
-2. Call cad_code_execute(code, input?) to run an async JavaScript orchestration script inside an isolated sandbox.
+export const CODE_MODE_INSTRUCTIONS = `Code Mode exposes the entire OpenSCAD / Rush / B-rep / STEP / CAM / CAE / Live-Editor backend through just two compact tools:
+1. Call cad_code_search(query?, domain?, include_typescript?) first to discover tool names, compact TypeScript signatures (.d.ts), optional JSON Schemas, and MCP resource URIs without loading 65+ tool schemas upfront.
+2. Call cad_code_execute(code, input?) to run an async TypeScript or JavaScript orchestration script inside an isolated sandbox.
 
 Sandbox globals available inside cad_code_execute:
-- await cad.call(toolName, args) or await tools.<toolName>(args) — invoke any backend tool and receive its structured JSON output (throws on tool isError; err.toolError holds structured diagnostics).
-- await cad.readResource(uri) — read any MCP resource (e.g. "openscad://language/rush-1", "direct://schema", "cae://guide", "openscad://capabilities").
-- await cad.search({ query, domain, include_schemas }) — inspect tool contracts inside code.
+- await tools.<toolName>(args) or await cad.call(toolName, args) — invoke any backend tool and receive its structured JSON output (throws on tool isError; err.toolError holds structured diagnostics).
+- await cad.callWithAttachments(toolName, args) — returns { data, attachments } including base64/text payloads (e.g. STL/3MF/STEP/PNG) so one script can chain export -> mesh_inspect -> cam_slice_gcode.
+- await cad.stash.put(key, value) / get(key) / list() / delete(key) / clear() — bounded session scratchpad to keep multi-megabyte DirectDocument / STEP / mesh intermediates across cad_code_execute turns off the prompt.
+- await cad.readResource(uri) — read any MCP resource (e.g. "openscad://language/rush-1", "direct://schema", "cae://guide", "codemode://types.d.ts").
+- await cad.search({ query, domain, include_typescript, include_schemas }) — inspect tool contracts inside code.
 - input — frozen JSON object passed via cad_code_execute.input.
 - console.log(...) — bounded execution logs returned in logs[].
-Return a JSON-serializable summary from your script (e.g. \`return { volume: check.analysis.volume }\`) so intermediate meshes, STEP text, or multi-step parameter loops stay inside the sandbox instead of bloating your context window.`
+Return a concise JSON-serializable summary from your script instead of dumping large intermediate meshes or STEP text into context.`
 
 const staticToolRegistration = createStaticToolRegistration()
 const codeModeErrorSchema = z.object({ error: toolErrorSchema })
@@ -70,6 +74,7 @@ const searchOutputSchema = codeModeOutputSchema(
         mimeType: z.string().optional(),
       }),
     ),
+    typescript_declarations: z.string().optional(),
   }),
 )
 
@@ -106,13 +111,14 @@ function registerCodeModeTools(staticServer: McpServer, bridge: CodeModeBackendB
     {
       title: 'Search CAD / OpenSCAD / Rush / CAM / CAE capabilities',
       description:
-        'Search available backend tools and MCP resources by keyword or domain. Set include_schemas=true to retrieve full JSON Schemas only for the tools you plan to call in cad_code_execute.',
+        'Search available backend tools and MCP resources by keyword or domain. Set include_typescript=true for compact .d.ts signatures (token-optimal) or include_schemas=true for full JSON Schemas.',
       inputSchema: z
         .object({
           query: z.string().max(CODE_MODE_MAX_QUERY_CHARS).optional(),
           domain: z.enum(MCP_TOOLSET_PROFILES).optional(),
           read_only_only: z.boolean().optional(),
           include_schemas: z.boolean().default(false),
+          include_typescript: z.boolean().default(false),
           limit: z.number().int().min(1).max(100).default(25),
         })
         .strict(),
@@ -127,6 +133,7 @@ function registerCodeModeTools(staticServer: McpServer, bridge: CodeModeBackendB
             domain: input.domain,
             readOnlyOnly: input.read_only_only,
             includeSchemas: input.include_schemas,
+            includeTypeScript: input.include_typescript,
             limit: input.limit,
           },
           context.mcpReq.signal,
@@ -141,9 +148,9 @@ function registerCodeModeTools(staticServer: McpServer, bridge: CodeModeBackendB
   staticServer.registerTool(
     'cad_code_execute',
     {
-      title: 'Execute sandboxed CAD orchestration JavaScript',
+      title: 'Execute sandboxed CAD orchestration TypeScript / JavaScript',
       description:
-        'Run an async JavaScript snippet in an isolated VM worker with cad.call(tool, args), tools.<name>(args), cad.readResource(uri), cad.search(...), and input. Keeps intermediate geometry/artifacts off the prompt.',
+        'Run an async TypeScript or JavaScript snippet in an isolated VM worker with tools.<name>(args), cad.callWithAttachments(tool, args), cad.stash, cad.readResource(uri), and input.',
       inputSchema: z
         .object({
           code: z.string().min(1).max(CODE_MODE_MAX_CODE_CHARS),
@@ -187,13 +194,13 @@ function registerCodeModeTools(staticServer: McpServer, bridge: CodeModeBackendB
   )
 }
 
-function registerCodeModeMetadata(server: McpServer): void {
+function registerCodeModeMetadata(server: McpServer, bridge: CodeModeBackendBridge): void {
   server.registerResource(
     'codemode_guide',
     'codemode://guide',
     {
       title: 'Code Mode sandbox API and examples',
-      description: 'Reference for cad.call, tools.*, cad.readResource, budgets, and multi-step CAD scripts.',
+      description: 'Reference for tools.*, cad.callWithAttachments, cad.stash, TypeScript execution, and budgets.',
       mimeType: 'application/json',
       cacheHint: { ttlMs: CACHE_FIVE_MINUTES, cacheScope: 'private' },
     },
@@ -204,6 +211,8 @@ function registerCodeModeMetadata(server: McpServer): void {
           mimeType: 'application/json',
           text: JSON.stringify({
             schema: 'openscad-viewer/code-mode-v1',
+            typescript_supported: true,
+            types_resource_uri: 'codemode://types.d.ts',
             instructions: CODE_MODE_INSTRUCTIONS,
             limits: {
               max_code_chars: CODE_MODE_MAX_CODE_CHARS,
@@ -211,19 +220,43 @@ function registerCodeModeMetadata(server: McpServer): void {
               default_tool_calls: CODE_MODE_DEFAULT_TOOL_CALLS,
               max_timeout_ms: CODE_MODE_MAX_TIMEOUT_MS,
               default_timeout_ms: CODE_MODE_DEFAULT_TIMEOUT_MS,
+              stash_max_entries: CODE_MODE_STASH_MAX_ENTRIES,
+              stash_max_total_bytes: CODE_MODE_STASH_MAX_TOTAL_BYTES,
             },
             examples: {
               rush_compile_and_check: [
-                'const compiled = await tools.rush_frontend_compile({ source: input.source });',
+                'const compiled = await tools.rush_frontend_compile({ source: String(input.source) });',
                 'const checked = await tools.rush_check({ document: compiled.document });',
                 'return { volume_mm3: checked.analysis.volume, bounds: checked.analysis.bounds, checks: checked.checks };',
               ].join('\n'),
-              openscad_sweep_and_export: [
-                'const check = await tools.openscad_check({ source: "cube([10, 20, 5]);", quality: "full" });',
-                'return { volume: check.analysis.volume, triangles: check.analysis.triangle_count };',
+              export_and_slice_pipeline: [
+                'const exp = await cad.callWithAttachments("rush_export", { document: input.doc, format: "stl_binary" });',
+                'const stlBase64 = exp.attachments[0]?.data_base64!;',
+                'const mesh = await tools.mesh_inspect({ target: { file_name: "part.stl", data_base64: stlBase64 } });',
+                'return { watertight: mesh.watertight, volume_mm3: mesh.volume_mm3 };',
               ].join('\n'),
             },
           }),
+        },
+      ],
+    }),
+  )
+
+  server.registerResource(
+    'codemode_types',
+    'codemode://types.d.ts',
+    {
+      title: 'Code Mode full TypeScript declarations (.d.ts)',
+      description: 'Ambient TypeScript signatures for cad.*, cad.stash.*, and every active backend tool.',
+      mimeType: 'text/typescript',
+      cacheHint: { ttlMs: CACHE_FIVE_MINUTES, cacheScope: 'private' },
+    },
+    async (uri, context) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: 'text/typescript',
+          text: await bridge.renderFullTypeScriptSdk(context.mcpReq.signal),
         },
       ],
     }),
@@ -233,7 +266,7 @@ function registerCodeModeMetadata(server: McpServer): void {
     'codemode_cad_workflow',
     {
       title: 'Author and validate CAD geometry in Code Mode',
-      description: 'Discover schemas via cad_code_search and batch compile/check/inspect steps in cad_code_execute.',
+      description: 'Discover TypeScript signatures via cad_code_search and batch CAD steps in cad_code_execute.',
       argsSchema: z.object({ goal: z.string().min(1).max(2_048) }),
     },
     ({ goal }) => ({
@@ -242,7 +275,7 @@ function registerCodeModeMetadata(server: McpServer): void {
           role: 'user' as const,
           content: {
             type: 'text' as const,
-            text: `Complete this CAD engineering task using Code Mode: ${goal}\n1. Call cad_code_search with relevant keywords and include_schemas=true for the exact tools you need.\n2. Run one cad_code_execute script that compiles, validates geometry/clearances, and returns a concise JSON report.`,
+            text: `Complete this CAD engineering task using Code Mode: ${goal}\n1. Call cad_code_search with relevant keywords and include_typescript=true for the exact tools you need.\n2. Run a TypeScript/JS cad_code_execute script that compiles, validates geometry/clearances, stashes large intermediates in cad.stash if multi-turn, and returns a concise JSON report.`,
           },
         },
       ],
@@ -258,6 +291,47 @@ export interface CreateCodeModeServerOptions {
   readonly backendProfiles?: ReadonlySet<McpToolsetProfile>
   readonly onRequestSettled?: (requestId: RequestId) => void
   readonly onRequestCancelled?: (requestId: RequestId) => void
+}
+
+/** Attach a lightweight 2-tool Code Mode MCP front server to an already connected backend bridge. */
+export function createCodeModeFrontServer(
+  bridge: CodeModeBackendBridge,
+  lifecycle?: {
+    store: ModelStore
+    onRequestSettled: (requestId: RequestId) => void
+    onRequestCancelled?: (requestId: RequestId) => void
+  },
+): McpServer {
+  const server = new McpServer(
+    {
+      name: 'open-scad-viewer-codemode',
+      version: '0.1.0',
+      description:
+        'Token-efficient Code Mode sandbox (search + TS/JS execution) over OpenSCAD, Rush, B-rep, CAM, and CAE.',
+    },
+    {
+      supportedProtocolVersions: ['2026-07-28', ...SUPPORTED_PROTOCOL_VERSIONS],
+      instructions: CODE_MODE_INSTRUCTIONS,
+      cacheHints: {
+        'server/discover': { ttlMs: CACHE_FIVE_MINUTES, cacheScope: 'private' },
+        'tools/list': { ttlMs: CACHE_FIVE_MINUTES, cacheScope: 'private' },
+        'prompts/list': { ttlMs: CACHE_FIVE_MINUTES, cacheScope: 'private' },
+      },
+    },
+  )
+  registerCodeModeTools(staticToolRegistration(server), bridge)
+  registerCodeModeMetadata(server, bridge)
+  if (lifecycle) {
+    installRequestLifecycle({
+      options: {
+        store: lifecycle.store,
+        onRequestSettled: lifecycle.onRequestSettled,
+        ...(lifecycle.onRequestCancelled ? { onRequestCancelled: lifecycle.onRequestCancelled } : {}),
+      },
+      server,
+    } as unknown as McpServerContext)
+  }
+  return server
 }
 
 /**
@@ -279,35 +353,16 @@ export async function createCodeModeMcpServer(options: CreateCodeModeServerOptio
     ...(options.backendProfiles !== undefined ? { toolsetProfiles: options.backendProfiles } : {}),
   })
   const bridge = await CodeModeBackendBridge.connect(backendServer)
-  const server = new McpServer(
-    {
-      name: 'open-scad-viewer-codemode',
-      version: '0.1.0',
-      description:
-        'Token-efficient Code Mode sandbox (search + JS execution) over OpenSCAD, Rush, B-rep, CAM, and CAE.',
-    },
-    {
-      supportedProtocolVersions: ['2026-07-28', ...SUPPORTED_PROTOCOL_VERSIONS],
-      instructions: CODE_MODE_INSTRUCTIONS,
-      cacheHints: {
-        'server/discover': { ttlMs: CACHE_FIVE_MINUTES, cacheScope: 'private' },
-        'tools/list': { ttlMs: CACHE_FIVE_MINUTES, cacheScope: 'private' },
-        'prompts/list': { ttlMs: CACHE_FIVE_MINUTES, cacheScope: 'private' },
-      },
-    },
+  const server = createCodeModeFrontServer(
+    bridge,
+    options.onRequestSettled
+      ? {
+          store: options.store,
+          onRequestSettled: options.onRequestSettled,
+          ...(options.onRequestCancelled ? { onRequestCancelled: options.onRequestCancelled } : {}),
+        }
+      : undefined,
   )
-  registerCodeModeTools(staticToolRegistration(server), bridge)
-  registerCodeModeMetadata(server)
-  if (options.onRequestSettled) {
-    installRequestLifecycle({
-      options: {
-        store: options.store,
-        onRequestSettled: options.onRequestSettled,
-        ...(options.onRequestCancelled ? { onRequestCancelled: options.onRequestCancelled } : {}),
-      },
-      server,
-    } as unknown as McpServerContext)
-  }
   return {
     server,
     bridge,
