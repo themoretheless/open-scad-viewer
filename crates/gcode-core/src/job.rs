@@ -102,6 +102,29 @@ pub(crate) fn emit_job_body(
     emit_job_widths(layers, &[], job, out)
 }
 
+fn write_job_start(job: &JobProfile, out: &mut impl Write) -> Result<()> {
+    let flavor = job.flavor;
+    writeln!(
+        out,
+        "; {JOB_DIALECT}\n;FLAVOR:{}\n; Machine job: heating and retract enabled; not a LAN upload certificate\n;FILAMENT_DIAMETER_MM:{}\n;NOZZLE_TEMP_C:{}\n;BED_TEMP_C:{}\n;EST_TIME_S:0",
+        flavor.header_label(), job.machine.filament_diameter_mm, job.nozzle_temp_c, job.bed_temp_c
+    )
+    .map_err(output_limit)?;
+    for command in flavor.heat_commands(job) {
+        writeln!(out, "{command}").map_err(output_limit)?;
+    }
+    if job.home_axes {
+        writeln!(out, "G28").map_err(output_limit)?;
+    }
+    for command in flavor.prologue() {
+        writeln!(out, "{command}").map_err(output_limit)?;
+    }
+    if job.fan_speed > 0 {
+        writeln!(out, "M106 S{}", job.fan_speed).map_err(output_limit)?;
+    }
+    Ok(())
+}
+
 /// Shared job writer. `widths[l][p]`, when present, holds one extrusion width per
 /// segment of path `p` in layer `l`; an empty table means the nominal line width.
 pub(crate) fn emit_job_widths(
@@ -120,24 +143,7 @@ pub(crate) fn emit_job_widths(
     let retract_f = job.retract_feedrate_mm_s * 60.0;
     let unretract_f = job.unretract_feedrate_mm_s * 60.0;
     let flavor = job.flavor;
-    writeln!(
-        out,
-        "; {JOB_DIALECT}\n;FLAVOR:{}\n; Machine job: heating and retract enabled; not a LAN upload certificate\n;FILAMENT_DIAMETER_MM:{}\n;NOZZLE_TEMP_C:{}\n;BED_TEMP_C:{}\n;EST_TIME_S:0",
-        flavor.header_label(), machine.filament_diameter_mm, job.nozzle_temp_c, job.bed_temp_c
-    )
-    .map_err(output_limit)?;
-    for command in flavor.heat_commands(job) {
-        writeln!(out, "{command}").map_err(output_limit)?;
-    }
-    if job.home_axes {
-        writeln!(out, "G28").map_err(output_limit)?;
-    }
-    for command in flavor.prologue() {
-        writeln!(out, "{command}").map_err(output_limit)?;
-    }
-    if job.fan_speed > 0 {
-        writeln!(out, "M106 S{}", job.fan_speed).map_err(output_limit)?;
-    }
+    write_job_start(job, out)?;
     let mut e = 0.0;
     let mut written_units = 0i64;
     let mut ebuf = String::with_capacity(24);
