@@ -338,83 +338,9 @@ fn expected(
     Ok(Some(build.finish()?))
 }
 mod binding;
-fn profile_join(a: &Curve, b: &Curve, order: usize, max: u64) -> Result<(bool, u64)> {
-    use cad_predicates::*;
-    let values = a
-        .control_points
-        .iter()
-        .zip(&a.weights)
-        .rev()
-        .chain(b.control_points.iter().zip(&b.weights))
-        .flat_map(|(p, w)| [p[0], p[1], p[2], *w])
-        .map(|v| AuthoredScalar::Binary64Bits(v.to_bits()))
-        .collect();
-    let source = SourceArena::authored("original-open-fiber-profile-jets", 1, values)
-        .map_err(|e| Error::new("BREP_FIBER_INVALID", e.to_string()))?;
-    let n = a.control_points.len();
-    let controls = (0..n + b.control_points.len())
-        .map(|i| std::array::from_fn(|k| source.leaf(i * 4 + k).unwrap()))
-        .collect::<Vec<_>>();
-    let tolerance = ToleranceContext::default_valid();
-    let mut context = PredicateContext::new(
-        &source,
-        &tolerance,
-        Limits {
-            max_work: max.min(MAX_WORK),
-            ..Default::default()
-        },
-        None,
-    );
-    let p = rational_bezier_geometric_endpoint_identity(
-        &mut context,
-        &controls[..n],
-        &controls[n..],
-        order,
-    )
-    .map_err(|e| Error::new("BREP_FIBER_INVALID", e.to_string()))?;
-    Ok((p.outcome == BezierIdentity::Equal, p.work_used))
-}
-fn motion_join(
-    a: &RationalPiece,
-    b: &RationalPiece,
-    order: usize,
-    max: u64,
-) -> Result<(bool, u64)> {
-    use cad_predicates::*;
-    let values = a
-        .controls
-        .iter()
-        .zip(&a.weights)
-        .chain(b.controls.iter().zip(&b.weights))
-        .flat_map(|(p, w)| p.iter().flatten().copied().chain(std::iter::once(*w)))
-        .map(|v| AuthoredScalar::Binary64Bits(v.to_bits()))
-        .collect();
-    let source = SourceArena::authored("original-open-fiber-motion-jets", 1, values)
-        .map_err(|e| Error::new("BREP_FIBER_INVALID", e.to_string()))?;
-    let controls = (0..a.controls.len() + b.controls.len())
-        .map(|i| std::array::from_fn(|k| source.leaf(i * 13 + k).unwrap()))
-        .collect::<Vec<_>>();
-    let tolerance = ToleranceContext::default_valid();
-    let mut context = PredicateContext::new(
-        &source,
-        &tolerance,
-        Limits {
-            max_work: max.min(MAX_WORK),
-            ..Default::default()
-        },
-        None,
-    );
-    let p = binary_affine_pose_endpoint_jets(
-        &mut context,
-        &controls[..a.controls.len()],
-        &controls[a.controls.len()..],
-        order,
-    )
-    .map_err(|e| Error::new("BREP_FIBER_INVALID", e.to_string()))?;
-    Ok((p.outcome == BezierIdentity::Equal, p.work_used))
-}
-/// The original fibered sweep: profile loops, the material cap with its trims,
-/// and the motion origin and pieces.
+mod smoothness;
+use smoothness::inspect_jets;
+
 #[derive(Clone, Copy)]
 pub struct FiberedSource<'a> {
     pub profiles: &'a [Vec<Curve>],
@@ -431,13 +357,7 @@ pub fn construct_fibered_body(
     tolerance_uv: f64,
     l: FiberedBodyLimits,
 ) -> Result<FiberedBodyAttempt> {
-    inspect(
-        source,
-        proposal,
-        tolerance_uv,
-        l,
-        None,
-    )
+    inspect(source, proposal, tolerance_uv, l, None)
 }
 /// Supplied geometry is never repaired or replaced. Verification reproduces
 /// expected original coefficient/incidence rows under its explicit row budget.
@@ -448,30 +368,20 @@ pub fn verify_fibered_body(
     l: FiberedBodyLimits,
     model: &Model,
 ) -> Result<FiberedBodyAttempt> {
-    inspect(
-        source,
-        proposal,
-        tolerance_uv,
-        l,
-        Some(model),
-    )
+    inspect(source, proposal, tolerance_uv, l, Some(model))
 }
-fn inspect(
+fn validate_source(
     source: FiberedSource<'_>,
     proposal: fibered_volume::Proposal,
     tolerance_uv: f64,
     l: FiberedBodyLimits,
-    supplied: Option<&Model>,
-) -> Result<FiberedBodyAttempt> {
+) -> Result<()> {
     let FiberedSource {
         profiles,
         material,
         origin,
         motion,
     } = source;
-    if let Some(m) = supplied {
-        m.validate()?;
-    }
     material.surface.validate()?;
     if !(1..=16).contains(&profiles.len())
         || material.trims.len() != profiles.len()
@@ -525,21 +435,35 @@ fn inspect(
             exact_work: 0,
         },
     )?;
-    let mut r = empty();
+    Ok(())
+}
+
+fn inspect_material(
+    source: FiberedSource<'_>,
+    tolerance_uv: f64,
+    l: FiberedBodyLimits,
+    r: &mut FiberedBodyReport,
+) -> Result<Option<&'static str>> {
+    let FiberedSource {
+        profiles,
+        material,
+        motion,
+        ..
+    } = source;
     if profiles
         .iter()
         .flatten()
         .chain(material.trims.iter().flatten())
         .any(|c| !bezier(c))
     {
-        return Ok(refused(r, "original-fiber-bezier-binding-unproved"));
+        return Ok(Some("original-fiber-bezier-binding-unproved"));
     }
     let spans = profiles.iter().map(Vec::len).sum::<usize>();
     if spans * motion.len() + 2 > MAX_FACES {
-        return Ok(refused(r, "original-fiber-face-limit"));
+        return Ok(Some("original-fiber-face-limit"));
     }
     if l.material_pairs == 0 || l.material_cells == 0 || l.material_domain_cells == 0 {
-        return Ok(refused(r, "original-fiber-material-work-limit"));
+        return Ok(Some("original-fiber-material-work-limit"));
     }
     let domain = domains(&material.surface);
     if material
@@ -549,7 +473,7 @@ fn inspect(
         .flat_map(|c| &c.control_points)
         .any(|p| (0..2).any(|k| p[k] < domain[k][0] || p[k] > domain[k][1]))
     {
-        return Ok(refused(r, "original-material-natural-domain-unproved"));
+        return Ok(Some("original-material-natural-domain-unproved"));
     }
     let trim = nurbs_core::trim_region_audit::inspect(
         &material.trims,
@@ -563,21 +487,23 @@ fn inspect(
         && trim.winding.iter().skip(1).all(|v| *v == Some(-1));
     r.audits.material = Some(trim);
     if !valid {
-        return Ok(refused(r, "original-fiber-material-unproved"));
+        return Ok(Some("original-fiber-material-unproved"));
     }
     for (wire, trims) in profiles.iter().zip(&material.trims) {
         for (curve, uv) in wire.iter().zip(trims) {
             if r.work.profile_cells == l.profile_cells {
-                return Ok(refused(r, "original-profile-regularity-work-limit"));
+                return Ok(Some("original-profile-regularity-work-limit"));
             }
-            let regular =
-                nurbs_core::curve_regularity::inspect(curve, l.profile_cells - r.work.profile_cells)?;
+            let regular = nurbs_core::curve_regularity::inspect(
+                curve,
+                l.profile_cells - r.work.profile_cells,
+            )?;
             r.work.profile_cells += regular.cells;
             if !regular.spanwise_regular {
-                return Ok(refused(r, "original-profile-regularity-unproved"));
+                return Ok(Some("original-profile-regularity-unproved"));
             }
             if r.work.source_trace_work == l.source_trace_work {
-                return Ok(refused(r, "original-profile-carrier-work-limit"));
+                return Ok(Some("original-profile-carrier-work-limit"));
             }
             let proof = nurbs_core::curve_surface_agreement::verify_exact(
                 curve,
@@ -587,13 +513,38 @@ fn inspect(
                 l.source_trace_work - r.work.source_trace_work,
             )?;
             let Some(p) = proof else {
-                return Ok(refused(r, "original-profile-carrier-binding-unproved"));
+                return Ok(Some("original-profile-carrier-binding-unproved"));
             };
             r.work.source_trace_work += p.work_used;
             if p.outcome != cad_predicates::BezierIdentity::Equal {
-                return Ok(refused(r, "original-profile-carrier-binding-unproved"));
+                return Ok(Some("original-profile-carrier-binding-unproved"));
             }
         }
+    }
+    Ok(None)
+}
+
+fn inspect(
+    source: FiberedSource<'_>,
+    proposal: fibered_volume::Proposal,
+    tolerance_uv: f64,
+    l: FiberedBodyLimits,
+    supplied: Option<&Model>,
+) -> Result<FiberedBodyAttempt> {
+    let FiberedSource {
+        profiles,
+        material,
+        origin,
+        motion,
+    } = source;
+    if let Some(m) = supplied {
+        m.validate()?;
+    }
+    validate_source(source, proposal, tolerance_uv, l)?;
+    let mut r = empty();
+    let spans = profiles.iter().map(Vec::len).sum::<usize>();
+    if let Some(reason) = inspect_material(source, tolerance_uv, l, &mut r)? {
+        return Ok(refused(r, reason));
     }
     let volume = fibered_volume::certify(&material.surface, origin, motion, proposal, l.volume)?;
     let proven = volume.embedding_certified
@@ -681,92 +632,8 @@ fn inspect(
         ));
     }
     if l.order > 0 {
-        for pair in motion.windows(2) {
-            let (ok, work) = motion_join(
-                &pair[0],
-                &pair[1],
-                l.order,
-                l.smoothness_work - r.work.smoothness_work,
-            )?;
-            r.work.smoothness_work += work;
-            r.work.inspected_motion_joins += 1;
-            if !ok {
-                return Ok(refused(r, "original-multipiece-motion-jets-unproved"));
-            }
-        }
-        if r.audits.volume
-            .as_ref()
-            .unwrap()
-            .endpoint_height_flat_orders
-            .unwrap()
-            .iter()
-            .any(|k| *k < l.order)
-        {
-            return Ok(refused(r, "original-cap-normal-jets-unproved"));
-        }
-        for wire in profiles {
-            for i in 0..wire.len() {
-                let (ok, work) = profile_join(
-                    &wire[i],
-                    &wire[(i + 1) % wire.len()],
-                    l.order,
-                    l.smoothness_work - r.work.smoothness_work,
-                )?;
-                r.work.smoothness_work += work;
-                r.work.inspected_profile_joins += 1;
-                if !ok {
-                    return Ok(refused(r, "original-profile-geometric-jets-unproved"));
-                }
-            }
-        }
-        let face_reverse = |face| {
-            model.shells[0]
-                .faces
-                .iter()
-                .find(|u| u.face == face)
-                .unwrap()
-                .reversed
-        };
-        for (end, cap) in [(0, cap0), (1, cap1)] {
-            let expected_sign = if end == 0 { -direction } else { direction };
-            let Some(raw) = normal_sign(
-                &model.faces[cap].surface,
-                domains(&model.faces[cap].surface),
-                None,
-                proposal.world_rows[2],
-                &mut r,
-                l.normal_cells,
-            )?
-            else {
-                return Ok(refused(r, "complete-cap-normal-unproved"));
-            };
-            if raw * (if face_reverse(cap) { -1 } else { 1 }) != expected_sign {
-                return Ok(refused(r, "complete-cap-normal-orientation-unproved"));
-            }
-            let start = if end == 0 {
-                0
-            } else {
-                spans * (motion.len() - 1)
-            };
-            for face in start..start + spans {
-                let s = &model.faces[face].surface;
-                let mut domain = domains(s);
-                domain[1] = [end as f64; 2];
-                let Some(raw) = normal_sign(
-                    s,
-                    domain,
-                    Some(end),
-                    proposal.world_rows[2],
-                    &mut r,
-                    l.normal_cells,
-                )?
-                else {
-                    return Ok(refused(r, "complete-cap-wall-normal-unproved"));
-                };
-                if raw * (if face_reverse(face) { -1 } else { 1 }) != expected_sign {
-                    return Ok(refused(r, "complete-cap-wall-oriented-regularity-unproved"));
-                }
-            }
+        if let Some(reason) = inspect_jets(source, &model, [cap0, cap1], proposal, l, &mut r)? {
+            return Ok(refused(r, reason));
         }
     }
     // Exact binding transfers the SAME original global embedding/material
