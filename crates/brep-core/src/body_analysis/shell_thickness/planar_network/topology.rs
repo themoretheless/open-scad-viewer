@@ -184,7 +184,11 @@ fn discover(
             edges[edge].uses.push(address);
         }
     }
-    let mut neighbors = vec![Vec::new(); sources.len()];
+    exposed_boundaries(edges, sources.len())
+}
+
+fn exposed_boundaries(edges: Vec<Edge>, patch_count: usize) -> Result<Vec<Boundary>> {
+    let mut neighbors = vec![Vec::new(); patch_count];
     let mut exposed = Vec::new();
     for e in edges {
         if e.uses.len() == 1 {
@@ -197,13 +201,16 @@ fn discover(
         }
     }
     let mut visited = BTreeSet::new();
+    if patch_count == 0 {
+        return Err(refused("Planar patch sheet has no exposed boundary"));
+    }
     let mut pending = vec![0];
     while let Some(p) = pending.pop() {
         if visited.insert(p) {
             pending.extend(neighbors[p].iter().copied());
         }
     }
-    if visited.len() != sources.len() {
+    if visited.len() != patch_count {
         return Err(refused(
             "Original patch sheet must be one connected boundary-owned network",
         ));
