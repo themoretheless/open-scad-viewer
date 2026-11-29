@@ -309,6 +309,16 @@ struct ProvedRoot {
     support_uv_bounds: [[f64; 2]; 2],
     crossing_sign: Option<i8>,
 }
+fn saved_vertex_error(point: [f64; 3], position_bounds: [[f64; 2]; 3]) -> Result<f64> {
+    use nurbs_core::interval_eval::Interval as I;
+    let mut squared = I::point(0.);
+    for k in 0..3 {
+        let delta =
+            I::point(point[k]).sub(I::new(position_bounds[k][0], position_bounds[k][1])?)?;
+        squared = squared.add(delta.mul(delta)?)?;
+    }
+    Ok(squared.hi.max(0.).sqrt().next_up())
+}
 fn partition_at_proved_root(
     source: &Model,
     edge_id: usize,
@@ -322,7 +332,6 @@ fn partition_at_proved_root(
         support_uv_bounds,
         crossing_sign,
     } = root;
-    use nurbs_core::interval_eval::Interval as I;
     if root_cells >= max_cells {
         return Err(unresolved("Root query exhausted the shared work budget"));
     }
@@ -396,13 +405,7 @@ fn partition_at_proved_root(
     // Certify the saved common vertex, which knot insertion may round
     // differently from an independent evaluation of the same rational point.
     let point = result.model.vertices[result.vertex].point;
-    let mut squared = I::point(0.);
-    for k in 0..3 {
-        let delta =
-            I::point(point[k]).sub(I::new(position_bounds[k][0], position_bounds[k][1])?)?;
-        squared = squared.add(delta.mul(delta)?)?;
-    }
-    let error_upper = squared.hi.max(0.).sqrt().next_up();
+    let error_upper = saved_vertex_error(point, position_bounds)?;
     let tolerance = source
         .1
         .local_tolerances_mm
@@ -512,18 +515,9 @@ pub fn partition_all_at_face(
             return Err(unresolved("Shared root partition lost endpoint ownership"));
         }
         for (k, &root_index) in coverage.eligible.iter().enumerate() {
-            use nurbs_core::interval_eval::Interval as I;
             let saved = split.model().vertices[split.vertices()[k]].point;
             let root = &coverage.roots[root_index].root;
-            let mut squared = I::point(0.);
-            for axis in 0..3 {
-                let delta = I::point(saved[axis]).sub(I::new(
-                    root.position_bounds[axis][0],
-                    root.position_bounds[axis][1],
-                )?)?;
-                squared = squared.add(delta.mul(delta)?)?;
-            }
-            let error = squared.hi.max(0.).sqrt().next_up();
+            let error = saved_vertex_error(saved, root.position_bounds)?;
             if !error.is_finite() || error > tolerance {
                 return Err(unresolved(
                     "Actual saved endpoint is not bounded to its original retained root",
