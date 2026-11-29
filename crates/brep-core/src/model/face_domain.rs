@@ -499,7 +499,16 @@ fn face_pcurves(
             wire_pcurves(&face.surface, wire)?
         });
     }
-    let periodic = explicit && (face.surface.periodic_u || face.surface.periodic_v);
+    let axes = [face.surface.periodic_u, face.surface.periodic_v];
+    let periodic = axes.contains(&true) && (explicit || {
+        // A complete authored coedge can also carry a hole across the seam.
+        let domain = crate::boolean_robustness::surface_uv_domains(&face.surface);
+        loops[1..].iter().flatten().flat_map(|curve| &curve.control_points).any(|p| {
+            axes.iter().enumerate().any(|(axis, &wraps)| {
+                wraps && (p[axis] < domain[axis][0] || p[axis] > domain[axis][1])
+            })
+        })
+    });
     if periodic {
         paired_chart_seam::open(model, face, &mut loops)?;
     }

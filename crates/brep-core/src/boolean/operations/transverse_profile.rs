@@ -6,6 +6,7 @@ use num_rational::BigRational as Q;
 use num_traits::{ToPrimitive, Zero};
 use nurbs_core::ss_intersection as ss;
 
+
 pub type ProfileBoundary = brep_topology::Model<&'static str, Surface, usize, [[f64; 2]; 3]>;
 fn unproved(s: &str) -> Error {
     Error::new("BREP_TRANSVERSE_PROFILE_UNPROVED", s)
@@ -112,19 +113,23 @@ fn q(x: f64) -> Q {
 // Positive rational Bernstein weights and the ordered poles give strictly
 // decreasing X and strictly increasing Y. Reflection gives the other shores.
 fn extent(radius: &Q, weight: &Q, y: &Q) -> [Q; 2] {
+    extent_with_precision::<32>(radius, weight, y)
+}
+
+fn extent_with_precision<const BITS: u32>(radius: &Q, weight: &Q, y: &Q) -> [Q; 2] {
     if y >= radius {
         return [Q::zero(), Q::zero()];
     }
     let evaluate = |i: u64| {
         let t = Q::from_integer(i.into());
-        let u = Q::from_integer(((1u64 << 32) - i).into());
+        let u = Q::from_integer(((1u64 << BITS) - i).into());
         let mid = weight * &u * &t * Q::from_integer(2.into());
         let a = &u * &u;
         let b = &t * &t;
         let d = &a + &b + &mid;
         ((a + &mid) * radius, (b + mid) * radius, d)
     };
-    let (mut lo, mut hi) = (0, 1u64 << 32);
+    let (mut lo, mut hi) = (0, 1u64 << BITS);
     while hi - lo > 1 {
         let m = (lo + hi) / 2;
         let (_, v, d) = evaluate(m);
@@ -155,11 +160,15 @@ fn measure(a: &Profile, b: &Profile, tolerance: f64) -> Result<[f64; 2]> {
         let z = extent(&rb, &wb, y);
         std::array::from_fn::<_, 2, _>(|i| &x[i] * (&z[i] - &cap).max(Q::zero()))
     };
-    let mut samples = vec![area(&Q::zero()), area(&rb)];
+    integrate_nested_sections(&rb,4,tolerance,area)
+}
+
+fn integrate_nested_sections(limit:&Q,symmetry:u8,tolerance:f64,area:impl Fn(&Q)->[Q;2])->Result<[f64;2]> {
+    let mut samples = vec![area(&Q::zero()), area(limit)];
     for _ in 0..16 {
         let n = samples.len() - 1;
-        let step = &rb / Q::from_integer(n.into());
-        let scale = &step * Q::from_integer(4.into());
+        let step = limit / Q::from_integer(n.into());
+        let scale = &step * Q::from_integer(symmetry.into());
         // Outward conversion before summation avoids rational denominator
         // growth across unrelated algebraic-profile samples.
         let mut bounds = [0.0_f64; 2];
@@ -278,36 +287,8 @@ impl TransverseProfileSolid {
     }
 }
 
-/// Four oriented boundary patches. The upper trim arcs are original
-/// surface intersections selected by x sign, ending on the lower cap.
-/// Each pcurve indexes its world edge projected to its incident carrier.
-pub fn intersect_capped_transverse_profiles(
-    a: &Model,
-    b: &Model,
-    tolerance: f64,
-) -> Result<Option<TransverseProfileSolid>> {
-    if !tolerance.is_finite() || tolerance <= 0. {
-        return Err(unproved("Invalid volume tolerance"));
-    }
-    a.validate()?;
-    b.validate()?;
-    let (Some(pa), Some(pb)) = (profile(a, true)?, profile(b, false)?) else {
-        return Ok(None);
-    };
-    if !(pa.radius > pb.radius
-        && 0. < pa.ends[0]
-        && pa.ends[0] < pb.radius
-        && pa.ends[1] > pb.radius
-        && pb.ends[0] < -pa.radius
-        && pb.ends[1] > pa.radius)
-    {
-        return Ok(None);
-    }
-    let (wall, roof, base) = (
-        &a.faces[pa.wall].surface,
-        &b.faces[pb.wall].surface,
-        &a.faces[pa.cap].surface,
-    );
+type ProfilePorts=[[[f64;2];3];4];
+fn traced_profile_ports(wall:&Surface,roof:&Surface)->Result<Option<ProfilePorts>> {
     let sources = ss::FiberSources::new(wall, roof)?;
     let discovery = ss::discover_quotient_fiber_surfaces(
         &sources,
@@ -378,6 +359,62 @@ pub fn intersect_capped_transverse_profiles(
     if sides[0] == sides[1] || sides.contains(&None) {
         return Ok(None);
     }
+    Ok(Some(vertices.map(|v|v.expect("four distinct profile ports"))))
+}
+fn monotone_profile_ports(pa:&Profile,pb:&Profile)->Result<Option<ProfilePorts>> {
+    // With positive rational weights both coordinates of one quadrant are
+    // strictly monotone in opposite directions. Reflecting the unique roof
+    // point at z=cap gives precisely two y ports. For each, the vertical
+    // quadrant has one x root on either side (ra>rb). The two positive and
+    // negative x walls cannot meet anywhere in this y range.
+    let ymax=extent(&q(pb.radius),&q(pb.weight),&q(pa.ends[0]));
+    let xmax=[extent(&q(pa.radius),&q(pa.weight),&ymax[1])[0].clone(),
+              extent(&q(pa.radius),&q(pa.weight),&ymax[0])[1].clone()];
+    if xmax[0]<=Q::zero() || ymax[0]<=Q::zero() {return Ok(None)}
+    let outward=|bounds:[Q;2]|->Result<[f64;2]> {
+        Ok([bounds[0].to_f64().ok_or_else(||unproved("Profile port overflow"))?.next_down(),
+            bounds[1].to_f64().ok_or_else(||unproved("Profile port overflow"))?.next_up()])
+    };
+    let x=outward(xmax)?;let y=outward(ymax)?;
+    let neg=|p:[f64;2]|[-p[1],-p[0]];
+    let z=[pa.ends[0];2];
+    Ok(Some([[neg(x),neg(y),z],[x,neg(y),z],[x,y,z],[neg(x),y,z]]))
+}
+
+/// Four oriented boundary patches. The upper trim arcs are original
+/// surface intersections selected by x sign, ending on the lower cap.
+/// Each pcurve indexes its world edge projected to its incident carrier.
+pub fn intersect_capped_transverse_profiles(
+    a: &Model,
+    b: &Model,
+    tolerance: f64,
+) -> Result<Option<TransverseProfileSolid>> {
+    if !tolerance.is_finite() || tolerance <= 0. {
+        return Err(unproved("Invalid volume tolerance"));
+    }
+    a.validate()?;
+    b.validate()?;
+    let (Some(pa), Some(pb)) = (profile(a, true)?, profile(b, false)?) else {
+        return Ok(None);
+    };
+    if !(pa.radius > pb.radius
+        && 0. < pa.ends[0]
+        && pa.ends[0] < pb.radius
+        && pa.ends[1] > pb.radius
+        && pb.ends[0] < -pa.radius
+        && pb.ends[1] > pa.radius)
+    {
+        return Ok(None);
+    }
+    let (wall, roof, base) = (
+        &a.faces[pa.wall].surface,
+        &b.faces[pb.wall].surface,
+        &a.faces[pa.cap].surface,
+    );
+    let vertices=match traced_profile_ports(wall,roof)? {
+        Some(ports)=>ports,
+        None=>match monotone_profile_ports(&pa,&pb)? {Some(ports)=>ports,None=>return Ok(None)},
+    };
     // For every |y| below the roof/cap crossing the wall width is positive
     // (ra > rb), the roof is a single upper graph, and the cap is flat.
     // At each extreme y the rectangle collapses in z onto one shared line.
@@ -404,7 +441,6 @@ pub fn intersect_capped_transverse_profiles(
     let mut topology = ProfileBoundary {
         vertices: vertices
             .into_iter()
-            .flatten()
             .map(|point| Vertex { point })
             .collect(),
         edges: edges
@@ -462,3 +498,21 @@ pub fn intersect_capped_transverse_profiles(
 
 mod material;
 pub use material::{ProfileMaterial, ProfileMaterialBody};
+mod half_cut;
+mod half_cut_volume;
+mod inclined_section;
+mod crossed;
+
+mod placement;
+pub use placement::PlacedTransverseProfile;
+
+mod independent;
+pub use independent::{IndependentAxialSplit,IndependentDeepPocket,IndependentSidePocket,IndependentProfileIntersection,profile_box_section_loop,SectionCarrier,SectionCorner,independent_box_intersection_volume,independent_profile_intersection_volume,intersect_independent_profiles};
+
+mod independent_ports;
+mod tangent_box;
+pub use tangent_box::{box_section_uv_bounds,box_section_edge_bounds,symmetric_box_sections,replay_separated_box_sections,union_box_sections,canonical_box_volume,subtract_box_section_probe,intersect_box_section_probe};
+mod lateral_section;
+pub use independent_ports::{IndependentCapContact,EndCutSlab,clip_end_cut_intervals,rebuild_end_cut_intervals,clip_end_cut_slab,intersect_end_cut_pocket,end_cut_source_volume,profile_end_cut_topology,profile_end_cut_region,profile_end_cut_difference,profile_end_cut_intersection,intersect_profile_end_cut,profile_box_wall_segments,profile_box_side_ports,profile_cap_trim_point,profile_cavity_boolean,contained_profile_boolean,independent_profile_cap_contacts,independent_profile_cap_ports};
+
+pub(crate) use independent_ports::certify_profile_containment;

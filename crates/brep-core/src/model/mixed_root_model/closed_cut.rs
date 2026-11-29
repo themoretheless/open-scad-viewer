@@ -416,7 +416,7 @@ pub fn split_closed_contour_candidate(
 mod classification;
 pub use classification::{CutRectangleLimits, CutRectangleReport};
 mod material;
-pub use material::{CutMaterialLimits, QualifiedCutMaterialRectangle};
+pub use material::{QualifiedMixedContourRectangle, qualify_mixed_contour_boolean_rectangle, CutMaterialLimits, QualifiedCutMaterialRectangle};
 
 mod jordan;
 pub use jordan::{RetainedFaceMap, PairedRootSolidAdmission, QualifiedPairedRootSolid, QualifiedRootBoolean, SeparatedRootBoolean, QualifiedRootShellForest, RootRelationKind, RootRelationLimits, RootRelationWork, QualifiedRootRelation, RootDisjointBodyAssembly, RootShellSubtraction, RootCavityLimits, RootCavityCoverageWork, QualifiedRootCavitySolid, RootSurfaceMaterialLimits, QualifiedRootSurfaceMaterialBox, RootMaterialBoxLimits, RootMaterialBoxWork, QualifiedRootMaterialBox, RootSolidPointLimits, RootSolidPointReport, RootSolidRayReport, RootBoundaryVolumeLimits, RootBoundaryVolumeReport, PairedBooleanPatches, QualifiedPairedRootBoundary, QualifiedArrangementMaterialRectangle, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, QualifiedCensusMaterialRectangle, SingularFacePair, InteriorCensusAnchor, InteriorCensusLimits, QualifiedInteriorSsCensus, qualify_interior_ss_census, InteriorLoopLimits, QualifiedInteriorSsLoop, qualify_paired_interior_loop, qualify_loop_neighborhoods, ClosedSsBooleanLimits, ClosedSsCensusLimits};

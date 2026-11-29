@@ -629,7 +629,7 @@ pub use corner_patch_body::{CornerPatchBody,propose_corner_patch_body,propose_cl
 mod nurbs_edge_transition;
 pub use nurbs_edge_transition::{
     CircularRimPatch, NurbsEdgeTransition, circular_rim_g2_patch, closed_rim_vertex_cycle,
-    prepare_circular_rim_g2, propose_nurbs_edge_transition, rim_contact_line_root,
+    prepare_circular_rim_g2, propose_nurbs_edge_transition, rim_contact_line_root, rim_line_contact, RimLineContact,
     rim_contact_on_affine_plane,
 };
 mod circular_rim_body;

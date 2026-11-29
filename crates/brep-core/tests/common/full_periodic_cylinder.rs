@@ -1,7 +1,8 @@
 use brep_core::{Model, TopologyIds};
 use brep_topology::{Body, Coedge, Edge, Face, FaceUse, Loop, Shell, Vertex};
 use nurbs_core::{curve::Curve, surface::Surface};
-pub fn source() -> Model {
+pub fn source() -> Model { source_with_weight(std::f64::consts::FRAC_1_SQRT_2) }
+fn source_with_weight(weight:f64) -> Model {
     let points = [
         [1., 0.],
         [1., 1.],
@@ -23,7 +24,7 @@ pub fn source() -> Model {
                 if i % 2 == 0 {
                     1.
                 } else {
-                    std::f64::consts::FRAC_1_SQRT_2
+                    weight
                 }
             })
             .collect(),
@@ -151,4 +152,52 @@ pub fn orthogonal_cylinders() -> [brep_core::Model; 2] {
         [0., 0., 1., 0.], [0., 1., 0., 0.], [-1., 0., 0., 0.], [0., 0., 0., 1.],
     ]).unwrap();
     [a,b]
+}
+
+// A half-weight quadrant has a dyadic point (72/64,9/64) at u=1/9
+// after scaling the profile radius to 73/64. The section y=x/8
+// intersects its wall exactly on the plane y=9/64.
+pub fn exact_ridge_pair() -> [Model;2] {
+    let a=brep_core::transform::affine(&source_with_weight(0.5),[
+        [73./64.,0.,0.,0.],[0.,73./64.,0.,0.],[0.,0.,1.,0.25],[0.,0.,0.,1.]
+    ]).unwrap();
+    let [_,bt]=orthogonal_cylinders();
+    let b=brep_core::transform::affine(&bt,[
+        [1.,0.,0.,0.],[0.,0.75,0.,0.],[0.,0.,0.75,0.],[0.,0.,0.,1.]
+    ]).unwrap();
+    [a,b]
+}
+
+pub fn exact_pocket_pair() -> [Model;2] {
+    let stock=source_with_weight(1.);
+    let a=brep_core::transform::affine(&stock,[
+        [6.5625,0.,0.,0.],[0.,6.5625,0.,0.],[0.,0.,8.,1.75],[0.,0.,0.,1.]
+    ]).unwrap();
+    let b=brep_core::transform::affine(&stock,[
+        [3.,0.,16.,-16.],[0.,5.,0.,0.],[-4.,0.,12.,-12.],[0.,0.,0.,1.]
+    ]).unwrap();
+    [a,b]
+}
+
+/// Unit weights give polynomial quadrants (1-t²,2t-t²). At t=5/8
+/// on A and t=1/2 on B the y coordinates and the cap-tangent slopes agree.
+pub fn tangent_cap_pair(height: f64) -> [Model;2] {
+    tangent_cap_pair_with_depth(height,2.)
+}
+
+pub fn tangent_cap_pair_with_depth(height: f64, depth: f64) -> [Model;2] {
+    let stock=source_with_weight(1.);
+    let a=brep_core::transform::affine(&stock,[
+        [48.,0.,0.,0.],[0.,48.,0.,0.],[0.,0.,depth/2.,height],[0.,0.,0.,1.]
+    ]).unwrap();
+    let b=brep_core::transform::affine(&stock,[
+        [33.,0.,96.,-96.],[0.,55.,0.,0.],[-44.,0.,72.,-72.],[0.,0.,0.,1.]
+    ]).unwrap();
+    [a,b]
+}
+
+pub fn round_slab(radius:f64,lo:f64,hi:f64)->Model {
+    brep_core::transform::affine(&source(),[
+        [radius,0.,0.,0.],[0.,radius,0.,0.],[0.,0.,(hi-lo)/2.,lo],[0.,0.,0.,1.]
+    ]).unwrap()
 }

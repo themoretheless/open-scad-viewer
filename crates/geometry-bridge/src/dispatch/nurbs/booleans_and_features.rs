@@ -3,6 +3,9 @@ use crate::*;
 mod profile_material;
 
 pub(super) const OPS: &[&str] = &[
+    "brep_nurbs_profile_cap_contacts",
+    "brep_nurbs_profile_cap_trim_point",
+    "brep_nurbs_pocket_edge_bounds",
     "brep_nurbs_push_face",
     "brep_nurbs_shell",
     "brep_nurbs_exact_analytic_shell",
@@ -29,6 +32,24 @@ pub(super) const OPS: &[&str] = &[
 
 pub(super) fn handle(op: &str, v: Value) -> Result<Value> {
     match op {
+        "brep_nurbs_profile_cap_trim_point" => {
+            let point = brep_core::operations::profile_cap_trim_point(
+                &field(&v,"a")?, &field(&v,"b")?, field(&v,"cap")?,
+                field(&v,"contact")?, field(&v,"parameter")?,
+            )?;
+            Ok(value_codec::json!({"point":point}))
+        }
+        "brep_nurbs_profile_cap_contacts" => {
+            let a=field(&v,"a")?;
+            let b=field(&v,"b")?;
+            let caps=brep_core::operations::independent_profile_cap_contacts(&a,&b)?
+                .ok_or_else(||input("Unsupported cap contact profile placement"))?;
+            let result=caps.map(|contacts|contacts.into_iter().map(|c|value_codec::json!({
+                "point":c.point,"multiplicity":c.multiplicity,"nextWallContact":c.next_wall_contact,"nextRimContact":c.next_rim_contact,"rimInsideSecond":c.rim_inside_second,"branchInsideFirst":c.branch_inside_first
+            })).collect::<Vec<_>>());
+            Ok(value_codec::json!({"caps":result}))
+        }
+        "brep_nurbs_pocket_edge_bounds" => profile_material::pocket_edge_bounds(&v),
         "brep_nurbs_push_face" => encode(brep_core::operations::push_planar_face(
             &field(&v, "model")?,
             field(&v, "face")?,
@@ -251,18 +272,36 @@ fn handle_boolean(op: &str, v: &Value) -> Result<Value> {
             }
             let error:f64=field(v,"volumeErrorMm3")?;
             if !error.is_finite() || error<=0. { return Err(input("Volume error must be positive and finite")); }
-            if operation_str(v)? != "intersection" || profile_material::retained(&v["a"]) || profile_material::retained(&v["b"]) {
+            if [&v["a"], &v["b"]].iter().all(|m| m["representation"].as_str().is_none())
+                && [&v["a"], &v["b"]].iter().any(|m| m["shells"].as_array().is_some_and(|s| s.len() == 2)) {
+                let (a,b): (brep_core::Model, brep_core::Model) = (field(v,"a")?, field(v,"b")?);
+                for (cavity, operand, first) in [(&a,&b,true),(&b,&a,false)] {
+                    if let Some((model,volume)) = brep_core::operations::profile_cavity_boolean(cavity,operand,operation_str(v)?,first,error)? {
+                        return Ok(value_codec::json!({"model":model,"volumeBoundsMm3":volume}));
+                    }
+                }
+            }
+            if let Some(result)=profile_material::end_cut_boolean(v,error)? {return Ok(result);}
+            if operation_str(v)? != "intersection" || profile_material::retained(&v["a"]) || profile_material::retained(&v["b"]) || profile_material::independent(&v["a"]) || profile_material::independent(&v["b"]) {
                 return profile_material::apply(v,error);
             }
-            let (a,b)=(field(v,"a")?,field(v,"b")?);
+            let (a,b):(brep_core::Model,brep_core::Model)=(field(v,"a")?,field(v,"b")?);
             let Some(cut)=brep_core::operations::intersect_with_algebraic_cap(&a,&b,1e-8,100_000)? else {
                 for (vertical, transverse) in [(&a,&b),(&b,&a)] {
-                    if let Some(body) = brep_core::operations::intersect_capped_transverse_profiles(vertical, transverse, error)? {
+                    if let Some(body) = brep_core::operations::PlacedTransverseProfile::intersect(vertical, transverse, error)? {
                         return Ok(value_codec::json!({"model":{"representation":"implicitProfileBoundary",
                             "topology":body.topology(),"verticalSource":vertical,"transverseSource":transverse},
                             "volumeBoundsMm3":body.volume_bounds()}));
                     }
                 }
+                for (first,second) in [(&a,&b),(&b,&a)] {
+                    if let Some(body)=profile_material::independent_pair(first,second,error)? {
+                        return Ok(value_codec::json!({"model":{"representation":"independentProfileBoundary",
+                            "topology":body.topology,"verticalSource":first,"transverseSource":second},
+                            "volumeBoundsMm3":body.volume_bounds}));
+                    }
+                }
+                if let Some(value)=profile_material::contained_pair(&a,&b,"intersection",error)? {return Ok(value);}
                 return Err(input("No qualified transverse ruled cap boundary"));
             };
             let volume=cut.volume_bounds(brep_core::closed_solid::VolumeLimits {

@@ -32,8 +32,10 @@ const compress=chunk=>brotliCompressSync(chunk,{params:{[constants.BROTLI_PARAM_
 // The synchronous decoder accepts at most 4 MiB compressed / 16 MiB decoded per stream. Split recursively
 // instead of weakening that bound; the host concatenates decoded streams.
 const bounded=chunk=>{
-  const compressed=compress(chunk)
-  if(chunk.length<=16*1024*1024&&compressed.length<=4*1024*1024)return [{chunk,compressed}]
+  if(chunk.length<=16*1024*1024){
+    const compressed=compress(chunk)
+    if(compressed.length<=4*1024*1024)return [{chunk,compressed}]
+  }
   const middle=Math.ceil(chunk.length/2)
   return [...bounded(chunk.subarray(0,middle)),...bounded(chunk.subarray(middle))]
 }

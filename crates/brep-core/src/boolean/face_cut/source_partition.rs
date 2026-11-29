@@ -250,6 +250,7 @@ fn install(
 
 #[path = "source_partition/material.rs"]
 mod material;
+pub(crate) use material::ArcCover;
 pub use material::{BoundaryFlux, BoundaryFluxRefinement, OrientedShells, PartitionVolume, PartitionMaterial, OperandIndex, SewnProjection, SewnTopology};
 
 pub(crate) fn control_bounds(surface: &crate::Surface) -> Result<[[f64; 2]; 3]> {

@@ -2,7 +2,7 @@
 use super::*;
 type Box2 = [[Q; 2]; 2];
 
-pub(super) struct ArcCover {
+pub(crate) struct ArcCover {
     periods: [Option<Q>; 2],
     extent: Box2,
     boxes: Vec<Box2>,
@@ -73,6 +73,41 @@ fn rim_boxes(curve: &crate::Curve, mut clocks: [[Q; 2]; 2]) -> Option<Vec<Box2>>
 }
 
 impl ArcCover {
+    pub(crate) fn mixed_loop(
+        topology: &crate::mixed_root_model::MixedTopology, wire: usize,
+        surface: &crate::Surface, subdivisions: usize, geometry: ss::OriginalSsCurveLimits,
+    ) -> Result<Option<Self>> {
+        let mut boxes = Vec::new();
+        for c in &topology.loops[wire].coedges {
+            let (carrier, clocks) = match &c.pcurve {
+                MixedPcurve::Root(p) => {
+                    let MixedEdge::Root(root) = &topology.edges[c.edge].curve else { return Ok(None) };
+                    let source = root.curve().source();
+                    if [source.first(), source.second()].get(p.support) != Some(&surface)
+                        || c.trim().is_some() || p.reversed != c.reversed { return Ok(None) }
+                    let mut parts = root.enclose_subarcs(subdivisions, geometry)?;
+                    if c.reversed { parts.reverse(); }
+                    boxes.extend(parts.into_iter().map(|b| {
+                        [b.uv[2*p.support], b.uv[2*p.support+1]].map(|r| r.map(|x| Q::from_float(x).unwrap()))
+                    }));
+                    continue;
+                }
+                MixedPcurve::RestrictedRim(r) => {
+                    let mut clocks = r.clocks().clone();
+                    if c.reversed { clocks.reverse(); }
+                    (r.carrier(), clocks)
+                }
+                MixedPcurve::Rational(r) => {
+                    let range = c.trim().map_or_else(|| r.domain(), |t| t.pcurve_parameter);
+                    (r, range.map(|x| { let v = Q::from_float(x).unwrap(); [v.clone(), v] }))
+                }
+            };
+            let Some(parts) = rim_boxes(carrier, clocks) else { return Ok(None) };
+            boxes.extend(parts);
+        }
+        Self::on_surface(boxes, surface)
+    }
+
     pub(super) fn build(
         material: &PartitionMaterial<'_>,
         wire: &Loop<TargetProjection>,
@@ -259,12 +294,32 @@ impl ArcCover {
                 }
                 extent[k][0] = extent[k][0].clone().min(boxes[i][k][0].clone());
                 extent[k][1] = extent[k][1].clone().max(boxes[i][k][1].clone());
-                // This component and its lattice translates must be disjoint.
-                if period
-                    .as_ref()
-                    .is_some_and(|p| &extent[k][1] - &extent[k][0] >= *p)
-                {
-                    return Ok(None);
+            }
+        }
+        // Wide diagonal loops can have overlapping bounding rectangles in
+        // adjacent charts while their physical trim boundaries stay disjoint.
+        let wide = periods.iter().enumerate().any(|(k, p)| {
+            p.as_ref()
+                .is_some_and(|period| &extent[k][1] - &extent[k][0] >= *period)
+        });
+        if wide {
+            let zero = Q::from_integer(0.into());
+            for (i, a) in boxes.iter().enumerate() {
+                for b in &boxes[i..] {
+                    let mut nonzero = false;
+                    let overlaps = (0..2).all(|k| {
+                        if let Some(p) = &periods[k] {
+                            let lo = ((&a[k][0] - &b[k][1]) / p).ceil();
+                            let hi = ((&a[k][1] - &b[k][0]) / p).floor();
+                            nonzero |= lo < zero || hi > zero;
+                            lo <= hi
+                        } else {
+                            a[k][0] <= b[k][1] && b[k][0] <= a[k][1]
+                        }
+                    });
+                    if overlaps && nonzero {
+                        return Ok(None);
+                    }
                 }
             }
         }
@@ -289,28 +344,37 @@ impl ArcCover {
         }))
     }
 
-    pub(super) fn inside(&self, query: &Box2) -> Option<bool> {
+    pub(crate) fn inside(&self, query: &Box2) -> Option<bool> {
         if self.periods.iter().all(Option::is_none) {
             return self.inside_lift(query);
         }
-        let mut lifted = query.clone();
+        let mut query = query.clone();
+        let mut shifts: [Vec<Q>; 2] = std::array::from_fn(|_| vec![Q::from_integer(0.into())]);
         for (k, period) in self.periods.iter().enumerate() {
             if let Some(p) = period {
-                let low = ((&self.extent[k][0] - &query[k][1]) / p).ceil();
+                // Any interval at least one period wide covers the whole circle.
+                query[k][1] = query[k][1].clone().min(&query[k][0] + p);
+                let mut low = ((&self.extent[k][0] - &query[k][1]) / p).ceil();
                 let high = ((&self.extent[k][1] - &query[k][0]) / p).floor();
                 if low > high {
                     return Some(false);
                 }
-                if low != high {
-                    return None;
-                }
-                let shift = low * p;
-                for endpoint in &mut lifted[k] {
-                    *endpoint += &shift;
+                shifts[k].clear();
+                while low <= high {
+                    shifts[k].push(&low * p);
+                    low += Q::from_integer(1.into());
                 }
             }
         }
-        self.inside_lift(&lifted)
+        let mut inside = false;
+        for u in &shifts[0] {
+            for v in &shifts[1] {
+                let shift = [u, v];
+                let lifted = std::array::from_fn(|k| query[k].each_ref().map(|x| x + shift[k]));
+                inside |= self.inside_lift(&lifted)?;
+            }
+        }
+        Some(inside)
     }
 
     fn inside_lift(&self, query: &Box2) -> Option<bool> {
@@ -436,6 +500,99 @@ mod tests {
         }
         let winding = vec![rect(0, 4, 4, 4), rect(4, 8, 4, 4)];
         assert!(ArcCover::on_surface(winding, surface).unwrap().is_none());
+    }
+
+    #[test]
+    fn wide_diagonal_loop_checks_each_periodic_copy() {
+        let q = |n: i32| Q::new(n.into(), 4.into());
+        let rim = |a: [i32; 2], b: [i32; 2]| {
+            std::array::from_fn(|k| [q(a[k].min(b[k])), q(a[k].max(b[k]))])
+        };
+        let mut polygon: Vec<_> = (0..=52).map(|x| [x, x]).collect();
+        polygon.extend((0..=52).rev().map(|x| [x, x + 4]));
+        let edges = polygon
+            .iter()
+            .zip(polygon.iter().cycle().skip(1))
+            .map(|(&a, &b)| rim(a, b))
+            .collect();
+        let cover = ArcCover::from_boxes(edges, [Some(q(16)), None])
+            .unwrap()
+            .unwrap();
+        for x in [-14, 2, 18, 50] {
+            for y in [4, 20, 36, 52] {
+                assert_eq!(cover.inside(&rim([x, y], [x, y])), Some(true));
+            }
+            assert_eq!(cover.inside(&rim([x, 10], [x, 10])), Some(false));
+            assert_eq!(cover.inside(&rim([x, 18], [x, 18])), None);
+        }
+        // Both coordinates wrap. Translates along each axis are clear;
+        // changing the lattice can introduce a purely diagonal collision.
+        let edges = || {
+            polygon
+                .iter()
+                .zip(polygon.iter().cycle().skip(1))
+                .map(|(&a, &b)| rim(a, b))
+                .collect()
+        };
+        let cylinder = cylinder::source();
+        let circle = &cylinder.faces[0].surface;
+        let ring: Vec<_> = circle.control_points.iter().map(|row| &row[0]).collect();
+        let surface = crate::Surface {
+            degree_u: 2,
+            degree_v: 2,
+            periodic_u: true,
+            periodic_v: true,
+            knots_u: circle.knots_u.iter().map(|k| 2. * k).collect(),
+            knots_v: circle.knots_u.iter().map(|k| 3. * k).collect(),
+            control_points: ring
+                .iter()
+                .map(|u| {
+                    ring.iter()
+                        .map(|v| vec![(3. + v[0]) * u[0], (3. + v[0]) * u[1], v[1]])
+                        .collect()
+                })
+                .collect(),
+            weights: circle
+                .weights
+                .iter()
+                .map(|u| circle.weights.iter().map(|v| u[0] * v[0]).collect())
+                .collect(),
+        };
+        let torus = ArcCover::on_surface(edges(), &surface).unwrap().unwrap();
+        for point in polygon.iter() {
+            let u = (point[0] as f64 / 4.).rem_euclid(8.);
+            let v = (point[1] as f64 / 4.).rem_euclid(12.);
+            let xyz = surface.evaluate(u, v).unwrap().point;
+            assert!(((xyz[0].hypot(xyz[1]) - 3.).powi(2) + xyz[2] * xyz[2] - 1.).abs() < 1e-12);
+        }
+        for du in [-32, 0, 32] {
+            for dv in [-48, 0, 48] {
+                let point = [2 + du, 4 + dv];
+                assert_eq!(torus.inside(&rim(point, point)), Some(true));
+                let outside = [2 + du, 10 + dv];
+                assert_eq!(torus.inside(&rim(outside, outside)), Some(false));
+            }
+        }
+        assert_eq!(torus.inside(&rim([2, 4], [98, 4])), None);
+        assert!(
+            ArcCover::from_boxes(edges(), [Some(q(32)), Some(q(32))])
+                .unwrap()
+                .is_none()
+        );
+        // Widen the strip until the boundary touches its translated copy.
+        for vertex in &mut polygon[53..] {
+            vertex[1] += 12;
+        }
+        let touching = polygon
+            .iter()
+            .zip(polygon.iter().cycle().skip(1))
+            .map(|(&a, &b)| rim(a, b))
+            .collect();
+        assert!(
+            ArcCover::from_boxes(touching, [Some(q(16)), None])
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

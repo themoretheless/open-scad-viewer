@@ -8,14 +8,22 @@ import {cachedWasmOptimization} from './wasm-opt-cache.mjs'
 // the 8 MB ceiling browsers place on main-thread instantiation. Required, so every build of a
 // fingerprinted artifact produces the same bytes on every machine.
 const wasmOpt=fileURLToPath(new URL('../node_modules/binaryen/bin/wasm-opt',import.meta.url))
-export function optimizeWasm(file, {nativePath = process.env.OSV_WASM_OPT_NATIVE} = {}) {
+export function optimizeWasm(file, {nativePath = process.env.OSV_WASM_OPT_NATIVE, maximumBytes = Infinity} = {}) {
   if(!existsSync(wasmOpt))throw new Error('wasm-opt (binaryen) is required to build the kernels: run `npm ci`.')
   const driver = optimizerDriver(nativePath)
   const input = readFileSync(file)
-  const flags = ['-Oz', '--enable-bulk-memory', '--enable-sign-ext', '--enable-nontrapping-float-to-int',
+  const features = ['--enable-bulk-memory', '--enable-sign-ext', '--enable-nontrapping-float-to-int',
     '--enable-mutable-globals', '--enable-reference-types', '--enable-multivalue']
-  return cachedWasmOptimization({ input, tool: readFileSync(driver.path), flags,
-    cacheDir: join(dirname(file), '.osv-wasm-opt-cache'), optimize: () => optimizeSnapshot(input, flags, driver) })
+  const tool = readFileSync(driver.path)
+  const cacheDir = join(dirname(file), '.osv-wasm-opt-cache')
+  const optimize = (input, flags) => cachedWasmOptimization({input, tool, flags, cacheDir,
+    optimize: () => optimizeSnapshot(input, flags, driver)})
+  const bytes = optimize(input, ['-Oz', ...features])
+  if (bytes.length <= maximumBytes) return bytes
+  // Compact locals and instruction encodings before enforcing the package's decoded-size limit.
+  const compact = optimize(bytes, [...features, '--coalesce-locals-learning', '--reorder-functions',
+    '--reorder-locals', '--optimize-stack-ir'])
+  return compact.length < bytes.length ? compact : bytes
 }
 
 function optimizerDriver(nativePath) {

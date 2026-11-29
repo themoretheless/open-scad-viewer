@@ -52,7 +52,7 @@ pub(super) fn evaluate(p: &[Q], x: &Q, w: &mut Work) -> Result<Q> {
     }
     Ok(value)
 }
-fn derivative(p: &[Q], w: &mut Work) -> Result<Vec<Q>> {
+pub(super) fn derivative(p: &[Q], w: &mut Work) -> Result<Vec<Q>> {
     p.iter()
         .enumerate()
         .skip(1)

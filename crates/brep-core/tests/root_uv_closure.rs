@@ -607,11 +607,13 @@ fn square_tube(tube: &Surface) -> brep_core::Model {
         periodic: true,
     };
     let line = |a, b| Curve::from_polyline(vec![a, b]).unwrap();
-    model.vertices[0].point = [0.; 3];
-    model.vertices[1].point = [0., 1., 0.];
-    model.edges[0].curve = ring(0.);
-    model.edges[1].curve = ring(1.);
-    model.edges[2].curve = line(vec![0., 0., 0.], vec![0., 1., 0.]);
+    for (index, y) in [(0, 0.), (1, 1.)] {
+        let rim = ring(y);
+        let start = rim.evaluate(rim.domain()[0]).unwrap().point;
+        model.vertices[index].point = [start[0], start[1], start[2]];
+        model.edges[index].curve = rim;
+    }
+    model.edges[2].curve = line(model.vertices[0].point.to_vec(), model.vertices[1].point.to_vec());
     model.faces[0].surface = tube.clone();
     let square = [[0., 0.], [0., 1.], [1., 1.], [1., 0.]];
     for (index, coedge) in model.loops[0].coedges.iter_mut().enumerate() {
@@ -664,9 +666,12 @@ fn add_square_tube_pocket(model: &mut brep_core::Model, axial: [f64; 2]) {
         }
         if id == opening_loop {
             // The wall face uses the opposite shell orientation from its UV chart.
+            // Along this diagonal wall, v advances by (dx + dz) / 8.
+            // Keep a continuous lift through the actual seam of this fixture.
+            let [seam_x, _, seam_z] = model.vertices[0].point;
             let uv = |id: usize| {
                 let [x, y, z] = model.vertices[id].point;
-                vec![y, (x + z) / 8.]
+                vec![y, ((x - seam_x) + (z - seam_z)) / 8.]
             };
             for coedge in &mut wire.coedges {
                 let [a, b] = model.edges[coedge.edge].vertices;
@@ -1432,7 +1437,7 @@ fn an_original_pocket_rim_crosses_the_same_seam_as_the_ss_contour() {
         let basis = ss::qualify_ss_groebner_basis(&ideal, Default::default()).unwrap();
         let system = ss::qualify_ss_deflated_system(&basis, Default::default()).unwrap();
         let fiber = ss::qualify_deflated_ss_fiber(
-            &system, [[0.02, 0.98], range, [0.2, 0.6], [0.2, 0.8]], axis, Default::default(),
+            &system, [[0.01, 0.99], range, [0.2, 0.6], [0.2, 0.8]], axis, Default::default(),
         ).unwrap();
         let report = format!("{:?}", fiber.report());
         Arc::new(ss::OriginalSsRootCurve::from_deflated(fiber.into_fiber().unwrap_or_else(|| panic!("{report}"))))
@@ -1581,7 +1586,7 @@ fn native_ss_contour_splits_a_planar_hole_rim() {
     for (index, event) in events {
         assert_eq!(event.contour_edge, 2);
         assert!(Arc::ptr_eq(split.edges()[index].curve(), &native));
-        assert!(split.edges()[index].end().point().same_selector(event.point()));
+        assert!(split.edges()[index].end().point().same_selector(event.witness.point()));
         assert_eq!(split.edges()[index].end().parameter_bounds(), event.contour_clock());
     }
     split.reverify().unwrap();
@@ -1609,7 +1614,7 @@ fn four_crossings_on_one_rim_create_two_inner_faces() {
         &stock, face, &contour, 0, [0.3, 0.5], Default::default(),
     ).unwrap();
     assert_eq!(cut.inside_faces().len(), 2);
-    let topology = cut.model().topology();
+    let topology = cut.model.topology();
     assert_eq!(topology.faces.len(), stock.model().faces.len() + 2);
     assert_eq!(topology.euler_characteristic(), stock.model().euler_characteristic());
     assert!(topology.boundary_edges().is_empty());
@@ -1621,13 +1626,13 @@ fn four_crossings_on_one_rim_create_two_inner_faces() {
     let x = 0.1_f64;
     let expected = r * r * (x / r).acos() - x * (r * r - x * x).sqrt();
     for &face in cut.inside_faces() {
-        let flux = cut.model().signed_trim_face_flux(face, 1e-8, limits).unwrap();
+        let flux = cut.model.signed_trim_face_flux(face, 1e-8, limits).unwrap();
         let [lo, hi] = flux.signed_bounds.expect("inner component flux");
         assert!(flux.accuracy_proven && lo <= expected && expected <= hi, "{flux:?}");
     }
     assert!(mixed::split_closed_contour_candidate(
         &stock, face, &contour, 0, [0.3, 0.5], Default::default(),
-    ).unwrap_err().message.contains("requires one inner face"));
+    ).err().expect("crossed hole must reject single inner face").message.contains("requires one inner face"));
 }
 
 #[test]

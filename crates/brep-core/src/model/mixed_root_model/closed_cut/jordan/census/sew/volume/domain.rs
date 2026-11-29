@@ -15,7 +15,11 @@ pub(super) struct Domains {
     area_only: bool,
 }
 
+type ArcCover = crate::boolean::face_cut::source_partition::ArcCover;
+
 struct FluxDomain {
+    mixed: Vec<(bool, ArcCover)>,
+    mixed_outer: bool,
     root_outer: bool,
     wires: Vec<FluxWire>,
     periodic_root_face: Option<PeriodicRootDomain>,
@@ -214,11 +218,24 @@ impl Domains {
             let mut root_bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
             let mut root_outer = false;
             let mut wires = Vec::new();
+            let mut mixed = Vec::new();
+            let mut mixed_outer = false;
             let mut rational = Vec::new();
             let mut face_bands = Vec::new();
             let mut explicit_rational_trim = false;
             for l in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
                 let wire = &t.loops[l].coedges;
+                if wire.iter().any(|c| matches!(c.pcurve, MixedPcurve::RestrictedRim(_))) ||
+                    (wire.iter().any(|c| matches!(c.pcurve, MixedPcurve::Root(_))) &&
+                     wire.iter().any(|c| matches!(c.pcurve, MixedPcurve::Rational(_)))) {
+                    let Some(cover) = ArcCover::mixed_loop(t, l, surface, limits.arc_subdivisions, limits.geometry)?
+                        else { return Ok(None) };
+                    let outer = l == face.outer;
+                    mixed.push((outer, cover));
+                    mixed_outer |= outer;
+                    root_outer |= outer;
+                    continue;
+                }
                 if matches!(wire[0].pcurve, MixedPcurve::Rational(_)) {
                     let mut curves = Vec::new();
                     for c in wire {
@@ -270,7 +287,7 @@ impl Domains {
                 )?);
             }
             let periodic_root_face = if periodic_face && !wires.is_empty() {
-                Some(PeriodicRootDomain::new(surface, &wires, root_outer, t.tolerance_mm, limits.winding)?)
+                Some(PeriodicRootDomain::new(surface, &wires, root_outer && !mixed_outer, t.tolerance_mm, limits.winding)?)
             } else {
                 None
             };
@@ -313,13 +330,14 @@ impl Domains {
                     }).transpose()?
                 }
             };
-            roots.push(if root_outer && !periodic_face {
+            roots.push(if root_outer && !mixed_outer && !periodic_face {
                 root_bounds
             } else {
                 rational_bounds
             });
             domains.push(FluxDomain {
                 root_outer,
+                mixed, mixed_outer,
                 wires,
                 periodic_root_face,
                 bands: face_bands,
@@ -346,6 +364,13 @@ impl Domains {
         out: &mut RootBoundaryVolumeReport,
     ) -> Result<Option<bool>> {
         let domain = &mut self.faces[face];
+        if !domain.mixed.is_empty() {
+            let query = rectangle.map(|r| r.map(|v| num_rational::BigRational::from_float(v).unwrap()));
+            for (outer, cover) in &domain.mixed {
+                let Some(inside) = cover.inside(&query) else { return Ok(None) };
+                if inside != *outer { return Ok(Some(false)); }
+            }
+        }
         let rational = domain.classify_rational(rectangle, self.area_only)?;
         if rational != Some(true) {
             return Ok(rational);
@@ -383,7 +408,7 @@ impl Domains {
                 else {
                     return Ok(None);
                 };
-                if domain.root_outer && i == 0 {
+                if domain.root_outer && !domain.mixed_outer && i == 0 {
                     if w == 0 {
                         inside = false;
                         break;
@@ -421,6 +446,13 @@ impl Domains {
         out: &mut RootBoundaryVolumeReport,
     ) -> Result<Option<bool>> {
         let domain = &mut self.faces[face];
+        if !domain.mixed.is_empty() {
+            let query = rectangle.map(|r| r.map(|v| num_rational::BigRational::from_float(v).unwrap()));
+            for (outer, cover) in &domain.mixed {
+                let Some(inside) = cover.inside(&query) else { return Ok(None) };
+                if inside != *outer { return Ok(Some(false)); }
+            }
+        }
         let rational = domain.classify_rational(rectangle, self.area_only)?;
         if rational != Some(true) {
             return Ok(rational);
@@ -455,7 +487,7 @@ impl Domains {
             let Ok(w) = wire.winding(rectangle, limits.winding) else {
                 return Ok(None);
             };
-            if domain.root_outer && i == 0 {
+            if domain.root_outer && !domain.mixed_outer && i == 0 {
                 if w == 0 {
                     inside = false;
                     break;

@@ -9,6 +9,7 @@ use nurbs_core::{interval_eval::Interval as I, surface_flux, trim_domain::Locati
 mod flux_cells;
 #[path = "target_arc_cover.rs"]
 mod target_arc_cover;
+pub(crate) use target_arc_cover::ArcCover;
 use flux_cells::Sampling;
 
 pub struct BoundaryFlux {

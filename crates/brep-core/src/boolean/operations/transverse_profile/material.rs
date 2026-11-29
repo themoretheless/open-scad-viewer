@@ -41,7 +41,18 @@ impl Profile {
         if point[axis] < lo || point[axis] > hi {
             return -1;
         }
-        let (x, y, r) = (q(point[2 - axis].abs()), q(point[1].abs()), q(self.radius));
+        let quadrant = self.quadrant_location(q(point[2 - axis].abs()), q(point[1].abs()));
+        if quadrant <= 0 {
+            return quadrant;
+        }
+        if point[axis] == lo || point[axis] == hi {
+            0
+        } else {
+            1
+        }
+    }
+    pub(super) fn quadrant_location(&self, x: Q, y: Q) -> i8 {
+        let r = q(self.radius);
         if x > r || y > r {
             return -1;
         }
@@ -57,26 +68,74 @@ impl Profile {
                 return 0;
             }
         }
-        if point[axis] == lo || point[axis] == hi {
-            0
-        } else {
-            1
-        }
+        1
     }
-    fn volume_enclosure(&self) -> Result<[Q; 2]> {
+    pub(super) fn volume_enclosure(&self, tolerance: f64) -> Result<[Q; 2]> {
+        if self.weight==1. {
+            // Polynomial quadrant x=r(1-t²), y=r(2t-t²). Four times
+            // the integral of x dy gives the exact section area 10r²/3.
+            let r=q(self.radius);
+            let volume=q(10.)*&r*&r*(q(self.ends[1])-q(self.ends[0]))/q(3.);
+            return Ok([volume.clone(),volume]);
+        }
         // On each rational quadrant, (X²+Y²)/r² differs from one by
         // (4w²-2)t²(1-t)² / D², D >= min(1,w). The exact profile disk
         // is therefore sandwiched between two concentric circular disks.
         let w = q(self.weight);
         let delta = q(4.) * &w * &w - q(2.);
-        let min = w.min(q(1.));
+        let min = w.clone().min(q(1.));
         let deviation = delta / (q(16.) * &min * &min);
         let scale = q(self.radius) * q(self.radius) * (q(self.ends[1]) - q(self.ends[0]));
         let pi = std::f64::consts::PI;
-        Ok([
+        let disk = [
             &scale * q(pi.next_down()) * (q(1.) + deviation.clone().min(Q::zero())).max(Q::zero()),
             scale * q(pi.next_up()) * (q(1.) + deviation.max(Q::zero())),
-        ])
+        ];
+        if &disk[1] - &disk[0] <= q(tolerance) {
+            return Ok(disk);
+        }
+        // At every positive-weight de Casteljau subdivision, the chord
+        // underestimates the convex quadrant. The control polygon bounds
+        // it from outside. The area between the two is one triangle.
+        let r = q(self.radius);
+        let mut arcs = vec![[
+            [r.clone(), q(0.), q(1.)],
+            [&r * &w, &r * &w, w.clone()],
+            [q(0.), r, q(1.)],
+        ]];
+        let factor = q(2.) * (q(self.ends[1]) - q(self.ends[0]));
+        let midpoint = |a: &[Q; 3], b: &[Q; 3]| std::array::from_fn(|i| (&a[i] + &b[i]) / q(2.));
+        let cross = |a: &[Q; 3], b: &[Q; 3]| (&a[0] * &b[1] - &a[1] * &b[0]) / (&a[2] * &b[2]);
+        for _ in 0..16 {
+            let mut sum = [0.0_f64; 2];
+            for [a, b, c] in &arcs {
+                let lo = (&factor * cross(a, c))
+                    .to_f64()
+                    .ok_or_else(|| unproved("Quadrant area overflow"))?;
+                let hi = (&factor * (cross(a, b) + cross(b, c)))
+                    .to_f64()
+                    .ok_or_else(|| unproved("Quadrant area overflow"))?;
+                sum = [
+                    (sum[0] + lo.next_down()).next_down(),
+                    (sum[1] + hi.next_up()).next_up(),
+                ];
+            }
+            if (sum[1] - sum[0]).next_up() <= tolerance {
+                return Ok(sum.map(q));
+            }
+            let mut next = Vec::with_capacity(arcs.len() * 2);
+            for [a, b, c] in arcs {
+                let ab = midpoint(&a, &b);
+                let bc = midpoint(&b, &c);
+                let mid = midpoint(&ab, &bc);
+                next.push([a, ab, mid.clone()]);
+                next.push([mid, bc, c]);
+            }
+            arcs = next;
+        }
+        Err(unproved(
+            "Rational profile volume exceeds subdivision budget",
+        ))
     }
 }
 impl TransverseProfileSolid {
@@ -117,45 +176,15 @@ impl TransverseProfileSolid {
         material: ProfileMaterial,
         tolerance: f64,
     ) -> Result<ProfileMaterialBody> {
-        if !tolerance.is_finite() || tolerance <= 0. {
-            return Err(unproved("Invalid volume tolerance"));
-        }
         let mask = material.bits();
-        let va = self.vertical.volume_enclosure()?;
-        let vb = self.transverse.volume_enclosure()?;
-        let a = i32::from(mask & 1 != 0);
-        let b = i32::from(mask & 2 != 0);
-        let correction = i32::from(mask & 4 != 0) - a - b;
-        let mut common = self.volume;
-        if correction != 0 && (common[1] - common[0]) * f64::from(correction.abs()) >= tolerance {
-            common = measure(
-                &self.vertical,
-                &self.transverse,
-                tolerance / (2. * f64::from(correction.abs())),
-            )?;
-        }
-        let mut volume = [0.; 2];
-        if mask != 0 {
-            for j in 0..2 {
-                let k = if correction < 0 { 1 - j } else { j };
-                let value = &va[j] * q(f64::from(a))
-                    + &vb[j] * q(f64::from(b))
-                    + q(common[k]) * q(f64::from(correction));
-                let v = value
-                    .to_f64()
-                    .ok_or_else(|| unproved("Material volume overflow"))?;
-                volume[j] = if j == 0 {
-                    v.next_down().max(0.)
-                } else {
-                    v.next_up()
-                };
-            }
-            if volume[0] <= 0. || (volume[1] - volume[0]).next_up() > tolerance {
-                return Err(unproved(
-                    "Material volume not qualified at requested tolerance",
-                ));
-            }
-        }
+        let volume = selected_volume(
+            &self.vertical,
+            &self.transverse,
+            self.volume,
+            material,
+            tolerance,
+            |tol| measure(&self.vertical, &self.transverse, tol),
+        )?;
         let mut result = self.topology.clone();
         result.vertices.clear();
         result.edges.clear();
@@ -311,4 +340,50 @@ impl TransverseProfileSolid {
         });
         Ok(())
     }
+}
+
+pub(super) fn selected_volume(
+    vertical: &Profile,
+    transverse: &Profile,
+    mut common: [f64; 2],
+    material: ProfileMaterial,
+    tolerance: f64,
+    refine: impl FnOnce(f64) -> Result<[f64; 2]>,
+) -> Result<[f64; 2]> {
+    if !tolerance.is_finite() || tolerance <= 0. {
+        return Err(unproved("Invalid volume tolerance"));
+    }
+    let mask = material.bits();
+    let va = vertical.volume_enclosure(tolerance / 8.)?;
+    let vb = transverse.volume_enclosure(tolerance / 8.)?;
+    let a = i32::from(mask & 1 != 0);
+    let b = i32::from(mask & 2 != 0);
+    let correction = i32::from(mask & 4 != 0) - a - b;
+
+    if correction != 0 && (common[1] - common[0]) * f64::from(correction.abs()) >= tolerance {
+        common = refine(tolerance / (2. * f64::from(correction.abs())))?;
+    }
+    let mut volume = [0.; 2];
+    if mask != 0 {
+        for j in 0..2 {
+            let k = if correction < 0 { 1 - j } else { j };
+            let value = &va[j] * q(f64::from(a))
+                + &vb[j] * q(f64::from(b))
+                + q(common[k]) * q(f64::from(correction));
+            let v = value
+                .to_f64()
+                .ok_or_else(|| unproved("Material volume overflow"))?;
+            volume[j] = if j == 0 {
+                v.next_down().max(0.)
+            } else {
+                v.next_up()
+            };
+        }
+        if volume[0] <= 0. || (volume[1] - volume[0]).next_up() > tolerance {
+            return Err(unproved(
+                "Material volume not qualified at requested tolerance",
+            ));
+        }
+    }
+    Ok(volume)
 }

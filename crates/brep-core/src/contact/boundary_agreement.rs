@@ -226,7 +226,7 @@ pub fn verify_exact(model: &Model, max_work: u64) -> Result<ExactReport> {
 }
 
 /// Verify edge lifts using the declared active intervals of shared carriers.
-pub(crate) fn verify_exact_active_edges(model: &Model, max_work: u64) -> Result<ExactReport> {
+pub fn verify_exact_active_edges(model: &Model, max_work: u64) -> Result<ExactReport> {
     model.validate_active_edge_geometry()?;
     verify_exact_validated(model, max_work)
 }

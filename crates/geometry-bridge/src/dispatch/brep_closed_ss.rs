@@ -1183,3 +1183,66 @@ fn mixed_partition_result(v: &Value, opposite: bool, tolerance: f64, tolerance_u
 #[path = "section_boolean.rs"]
 mod section_transport;
 pub(super) use section_transport::section_boolean;
+
+/// Rebuild an authored cycle from its original span charts, then cut and measure
+/// the bounded face. Chart proposals are verified by the native SS solver.
+pub(super) fn split_crossed_hole(v: Value) -> Result<Value> {
+    use brep_core::{closed_solid, mixed_root_model as mixed};
+    use nurbs_core::ss_intersection as ss;
+    use std::sync::Arc;
+
+    let model: brep_core::Model = field(&v, "model")?;
+    let face_id: usize = field(&v, "face")?;
+    let opposing = field(&v, "opposingSurface")?;
+    let tolerance: f64 = field(&v, "toleranceUv")?;
+    let seed = field(&v, "seedUv")?;
+    let mut volume = mixed::RootBoundaryVolumeLimits::default();
+    volume.axis = field(&v, "volumeAxis")?;
+    volume.origin = field(&v, "volumeOrigin")?;
+    volume.absolute_error = field(&v, "volumeError")?;
+    volume.arc_subdivisions = 32;
+    volume.winding_queries = 4096;
+    if tolerance <= 0. || !tolerance.is_finite() || volume.axis > 2 || !volume.origin.is_finite()
+        || !volume.absolute_error.is_finite() || volume.absolute_error <= 0. {
+        return Err(input("Invalid trim measurement policy"));
+    }
+    let charts = v["charts"].as_array().ok_or_else(|| input("Expected ordered SS charts"))?;
+    if !(1..=192).contains(&charts.len()) { return Err(input("Invalid SS chart count")); }
+    let solid = closed_solid::qualify(model, closed_solid_policy(tolerance))?.into_solid()
+        .ok_or_else(|| input("Crossed-hole trim requires a qualified closed solid"))?;
+    let face = solid.model().faces.get(face_id).ok_or_else(|| input("Missing trim face"))?;
+    let source = ss::FiberSources::new(&face.surface, &opposing)?;
+    let mut curves = Vec::new();
+    let mut points = Vec::new();
+    for chart in charts {
+        let axis = match field::<usize>(chart, "axis")? {
+            0 => ss::FiberAxis::FirstU, 1 => ss::FiberAxis::FirstV,
+            2 => ss::FiberAxis::SecondU, 3 => ss::FiberAxis::SecondV,
+            _ => return Err(input("Invalid chart axis")),
+        };
+        let ideal = ss::qualify_original_ss_ideal(&source, field(chart, "spans")?, Default::default())?;
+        let basis = ss::qualify_ss_groebner_basis(&ideal, Default::default())?;
+        let system = ss::qualify_ss_deflated_system(&basis, Default::default())?;
+        let graph = ss::qualify_deflated_ss_fiber(&system, field(chart, "domain")?, axis, Default::default())?
+            .into_fiber().ok_or_else(|| input("Could not certify the proposed SS chart"))?;
+        let curve = Arc::new(ss::OriginalSsRootCurve::from_deflated(graph));
+        points.push(Arc::new(ss::OriginalSsRootPoint::new(curve.clone(), field(chart, "start")?)?));
+        curves.push(curve);
+    }
+    let mut edges = Vec::new();
+    for (i, curve) in curves.iter().enumerate() {
+        let bind = |j: usize| ss::bind_original_ss_port(points[j].clone(), curve.clone(), [0;4], Default::default());
+        edges.push(ss::OriginalSsRootEdge::new(bind(i)?, bind((i+1) % curves.len())?)?);
+    }
+    let wire = ss::OriginalSsRootWire::new(edges)?;
+    let cut = mixed::split_contour_crossing_iso_hole(&solid, face_id, &wire, 0, seed, Default::default())?;
+    let mut measured = Vec::new();
+    for &id in cut.inside_faces() {
+        let flux = cut.model.signed_trim_face_flux(id, tolerance, volume)?;
+        if !flux.accuracy_proven { return Err(input("Trim face flux accuracy is unresolved")); }
+        measured.push(json!({"face":id, "signedFluxBounds":flux.signed_bounds}));
+    }
+    let topology = cut.model.topology();
+    Ok(json!({"insideFaces":measured, "faceCount":topology.faces.len(),
+        "boundaryEdges":topology.boundary_edges().len(), "eulerCharacteristic":topology.euler_characteristic()}))
+}

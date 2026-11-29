@@ -255,4 +255,5 @@ pub use nesting::OrientedShells;
 
 #[path = "material/boundary_flux.rs"]
 mod boundary_flux;
+pub(crate) use boundary_flux::ArcCover;
 pub use boundary_flux::{BoundaryFlux, BoundaryFluxRefinement};

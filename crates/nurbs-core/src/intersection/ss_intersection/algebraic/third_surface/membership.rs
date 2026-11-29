@@ -41,14 +41,52 @@ impl QualifiedSsThirdSurfacePoint {
             (vec![-t.clone(),Q::one()],[t.clone(),t],0)
         };
         let mut w=Work {used:0,limits:limits.algebra};
-        let modulus=poly(&coefficients,&mut w)?;
+        let domain = point.curve().coordinate_domain();
+        let alternate = (0..4).find(|&k| k != source.axis && !has_relation(&source.basis, k, source.axis));
+        let alternate_basis;
+        let mut lift_clock = source.axis;
+        let mut lift_interval = clock_domain;
+        let mut lift_polynomial = coefficients.clone();
+        let mut basis = &source.basis;
+        let mut clock_work = clock_work;
+        if let Some(axis) = alternate.filter(|_| coefficients.len() == 2) {
+            // Several real solutions may share the original clock. Separate them
+            // in another original coordinate and isolate the one on this graph.
+            let mut order = [6, 4, 5, 0, 1, 2, 3];
+            order[3..].rotate_left(axis + 1);
+            (alternate_basis, _) = groebner::basis_for(&source.basis, order, source.limits.max_pairs,
+                source.limits.max_basis, &mut w)?;
+            let relation = alternate_basis.iter().find(|p| !p.is_zero() &&
+                p.terms.keys().all(|e| (0..7).all(|k| k == axis || e[k] == 0)))
+                .ok_or_else(|| crate::input("No separating coordinate polynomial on third surface"))?;
+            let degree = relation.terms.keys().map(|e| e[axis]).max().unwrap();
+            check(degree <= limits.clock.max_degree, "Separating coordinate degree exceeds clock allowance")?;
+            lift_polynomial = vec![Q::zero(); degree + 1];
+            for (e, c) in &relation.terms { lift_polynomial[e[axis]] = c.clone(); }
+            let mut clock_limits = limits.clock;
+            clock_limits.max_operations -= clock_work;
+            let isolated = super::super::super::root_curve::QualifiedSsAlgebraicClock::qualify(
+                lift_polynomial.clone(), domain[axis].map(|x| Q::from_float(x).unwrap()), clock_limits)?;
+            clock_work += isolated.operations();
+            clock_limits.max_operations = limits.clock.max_operations - clock_work;
+            let enclosure = isolated.enclose(limits.bisections, clock_limits)?;
+            clock_work += enclosure.operations;
+            lift_interval = enclosure.bounds;
+            lift_clock = axis;
+            basis = &alternate_basis;
+        }
+        let modulus=poly(&lift_polynomial,&mut w)?;
         let mut maps=Vec::new();
         for i in 0..6 {
-            maps.push(if i==source.axis {Rat::variable(&mut w)?} else {extract(&source.basis,i,source.axis,&modulus,&mut w)?});
+            maps.push(if i==lift_clock {Rat::variable(&modulus,&mut w)?} else {extract(basis,i,lift_clock,&modulus,&mut w)?});
         }
         let mut bounds:Vec<[Q;2]>=Vec::new();
-        for map in &maps {bounds.push(map.enclose(&clock_domain,&mut w)?);}
-        let domain=point.curve().coordinate_domain();
+        for map in &maps {bounds.push(map.enclose(&lift_interval,&mut w)?);}
+        if lift_clock != source.axis {
+            let original_value = -&coefficients[0] / &coefficients[1];
+            check(bounds[source.axis] == [original_value.clone(), original_value],
+                "Separated solution does not recover the owned original clock")?;
+        }
         for k in 0..6 {
             let allowed=if k<4 {[Q::from_float(domain[k][0]).unwrap().max(Q::zero()),Q::from_float(domain[k][1]).unwrap().min(Q::one())]} else {[Q::zero(),Q::one()]};
             check(allowed[0]<=bounds[k][0] && bounds[k][1]<=allowed[1],"Lifted third point leaves the original SS graph or finite third span")?;

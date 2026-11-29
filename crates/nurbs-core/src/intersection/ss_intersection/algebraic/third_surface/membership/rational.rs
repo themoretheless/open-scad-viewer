@@ -8,7 +8,12 @@ fn reduce(p:U,m:&U,w:&mut Work)->Result<U> {groebner::normal_form(&p,&[m.clone()
 pub(super) struct Rat {pub n:U,d:U}
 impl Rat {
     fn constant(c:Q,w:&mut Work)->Result<Self> {Ok(Self {n:poly(&[c],w)?,d:poly(&[Q::one()],w)?})}
-    pub fn variable(w:&mut Work)->Result<Self> {Ok(Self {n:poly(&[Q::zero(),Q::one()],w)?,d:poly(&[Q::one()],w)?})}
+    pub fn variable(modulus: &U, w: &mut Work) -> Result<Self> {
+        // A linear clock equation fixes the coordinate exactly, even when
+        // its rational value has no finite binary representation.
+        let n = reduce(poly(&[Q::zero(), Q::one()], w)?, modulus, w)?;
+        Ok(Self { n, d: poly(&[Q::one()], w)? })
+    }
     fn mul(&self,b:&Self,m:&U,w:&mut Work)->Result<Self> {
         let n=reduce(self.n.product(&b.n,w)?,m,w)?;let d=reduce(self.d.product(&b.d,w)?,m,w)?;
         check(!d.is_zero(),"Third-point modular denominator vanished")?;Ok(Self {n,d})

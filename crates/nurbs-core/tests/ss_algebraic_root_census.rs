@@ -18,7 +18,7 @@ fn closed_census_includes_repeated_endpoint_and_interior_roots_once() {
         p=product(&p,&[-root,Q::one()]);
     }
     let census=isolate(p.clone(),[q(0,1),q(1,1)]);
-    assert_eq!(census.roots().len(),4);
+    assert_eq!(census.roots().iter().map(|r|r.multiplicity().unwrap()).collect::<Vec<_>>(),[2,1,3,1]);
     for (clock,value) in census.roots().iter().zip([q(0,1),q(1,4),q(1,2),q(1,1)]) {
         assert_eq!(clock.polynomial(),p);
         assert!(clock.equals_rational(&value,Default::default()).unwrap().0);
@@ -37,6 +37,7 @@ fn irrational_multiple_root_and_exact_midpoint_are_both_retained() {
     let p=product(&[q(1,1),q(0,1),q(-16,1),q(0,1),q(64,1)],&[q(-1,2),q(1,1)]);
     let census=isolate(p,[q(0,1),q(1,1)]);
     assert_eq!(census.roots().len(),2);
+    assert_eq!(census.roots().iter().map(|r|r.multiplicity().unwrap()).collect::<Vec<_>>(),[2,1]);
     let expected=ss::QualifiedSsAlgebraicClock::from_binary(&[-1.,0.,8.],[0.34,0.38],Default::default()).unwrap();
     assert!(census.roots()[0].equals_clock(&expected,Default::default()).unwrap().0);
     assert!(census.roots()[1].equals_rational(&q(1,2),Default::default()).unwrap().0);

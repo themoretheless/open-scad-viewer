@@ -257,8 +257,14 @@ fn isolate_shells(model: &Model, ids: &[usize], reverse_uses: bool) -> Result<Mo
 }
 
 fn supported_cavity_containment(model: &Model, outer: usize, inner: usize) -> Result<bool> {
+    let single_cavity=model.bodies.iter().any(|body|body.outer_shell==outer && body.inner_shells.as_slice()==[inner]);
     let outer = isolated_outward_shell(model, outer, false)?;
     let inner = isolated_outward_shell(model, inner, true)?;
+    if single_cavity
+        && inner.faces.len()==3 && outer.faces.len()==3
+        && crate::operations::certify_profile_containment(&inner,&outer).unwrap_or(false) {
+        return Ok(true);
+    }
     if box_containment::verify(&outer, &inner, model.tolerance_mm)? {
         return Ok(true);
     }

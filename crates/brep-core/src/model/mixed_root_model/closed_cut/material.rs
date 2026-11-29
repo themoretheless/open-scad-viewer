@@ -78,3 +78,44 @@ impl ClosedCutCandidate {
         })
     }
 }
+
+/// Whole-cell evidence on an original face bounded by a mixed SS contour.
+pub struct QualifiedMixedContourRectangle {
+    winding: ss::QualifiedOriginalSsWinding,
+    material: QualifiedBooleanFaceBox,
+}
+
+impl QualifiedMixedContourRectangle {
+    pub fn material(&self) -> &QualifiedBooleanFaceBox { &self.material }
+    pub fn reverify(&self) -> Result<()> {
+        self.winding.reverify()?;
+        self.material.reverify()
+    }
+}
+
+pub fn qualify_mixed_contour_boolean_rectangle(
+    query: closed_solid::BooleanFace<'_>, contour: &ss::OriginalSsRootWire,
+    supports: &[usize], rectangle: [[f64;2];2], directions: &[[f64;3]],
+    winding_limits: ss::OriginalSsWindingLimits, material_limits: BooleanFaceBoxLimits,
+) -> Result<QualifiedMixedContourRectangle> {
+    let owner = match query.side {
+        BooleanSourceSide::First => query.solids[0],
+        BooleanSourceSide::Second => query.solids[1],
+    };
+    let face=owner.model().faces.get(query.face).ok_or_else(||unproved("Missing source face"))?;
+    if contour.edges().is_empty() || contour.edges().len()!=supports.len() {
+        return Err(unproved("Missing mixed contour supports"));
+    }
+    for (edge,&slot) in contour.edges().iter().zip(supports) {
+        let source=edge.curve().source();
+        if [source.first(),source.second()].get(slot).copied()!=Some(&face.surface) {
+            return Err(unproved("Mixed contour support differs from the selected face"));
+        }
+    }
+    let winding=contour.mixed_winding_box(supports,rectangle,winding_limits)?;
+    if !matches!(winding.winding(), -1 | 1) {
+        return Err(unproved("Rectangle is outside the mixed contour"));
+    }
+    let material=closed_solid::qualify_boolean_face_box(query,rectangle,directions,material_limits)?;
+    Ok(QualifiedMixedContourRectangle { winding,material })
+}

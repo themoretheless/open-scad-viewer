@@ -96,6 +96,28 @@ impl QualifiedSsAlgebraicClock {
     pub fn polynomial(&self) -> &[Q] {
         &self.polynomial
     }
+    /// Order of this selected root in the original defining polynomial.
+    pub fn multiplicity(&self) -> Result<usize> {
+        let mut work = Work::new(self.limits)?;
+        let mut factor = self.polynomial.clone();
+        let mut order = 1;
+        while factor.len() > 2 {
+            let derivative = derivative(&factor, &mut work)?;
+            factor = gcd(&factor, &derivative, &mut work)?;
+            if factor.len() < 2 { break; }
+            // Each gcd removes one copy of every distinct root. Any root
+            // of this factor in the isolator must be the selected root.
+            let remains = if self.interval[0] == self.interval[1] {
+                evaluate(&factor, &self.interval[0], &mut work)?.is_zero()
+            } else {
+                let chain = sturm(&factor, &mut work)?;
+                count_open(&chain, &self.interval, &mut work)? == 1
+            };
+            if !remains { break; }
+            order += 1;
+        }
+        Ok(order)
+    }
     pub fn isolating_interval(&self) -> &[Q; 2] {
         &self.interval
     }

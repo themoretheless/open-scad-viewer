@@ -365,7 +365,7 @@ pub fn rim_contact_line_root(
     Ok(rim_line_contact(contact, segment, normal, tolerance)?.map(|root| root.point))
 }
 
-pub(super) struct RimLineContact {
+pub struct RimLineContact {
     pub point: nurbs_intersect::CurvePoint,
     source: Option<RimRootSource>,
 }
@@ -391,7 +391,7 @@ impl RimLineContact {
         self.source.as_ref().map(|source| source.segment)
     }
 
-    pub(super) fn line_interval(&self) -> Option<[f64; 2]> {
+    pub fn line_interval(&self) -> Option<[f64; 2]> {
         self.source.as_ref().map(|source| source.isolation.line_interval)
     }
 
@@ -400,7 +400,7 @@ impl RimLineContact {
     }
 
     /// Replay the original equation before using a root as exact evidence.
-    pub(super) fn reverify(&self) -> Result<bool> {
+    pub fn reverify(&self) -> Result<bool> {
         let Some(source) = &self.source else {
             return Ok(false);
         };
@@ -419,7 +419,7 @@ impl RimLineContact {
     }
 }
 
-pub(super) fn rim_line_contact(
+pub fn rim_line_contact(
     contact: &Curve,
     segment: [[f64; 3]; 2],
     normal: [f64; 3],
