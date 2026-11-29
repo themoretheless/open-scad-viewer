@@ -91,49 +91,8 @@ fn handle(mut v: Value) -> Result<Value> {
         "brep_nurbs_exact_convex_prism_fillet"
         | "brep_nurbs_exact_simple_prism_fillet"
         | "brep_nurbs_exact_annular_fillet"
-        | "brep_nurbs_exact_layered_prism_fillet" => {
-            require_exact_fields(
-                &v,
-                &["op", "model", "edges", "radius"],
-                "exact fillet request",
-            )?;
-            let author = match v["op"].as_str() {
-                Some("brep_nurbs_exact_simple_prism_fillet") => {
-                    brep_core::exact_simple_prism_fillet
-                }
-                Some("brep_nurbs_exact_annular_fillet") => brep_core::exact_annular_fillet,
-                Some("brep_nurbs_exact_layered_prism_fillet") => {
-                    brep_core::exact_layered_prism_fillet
-                }
-                _ => brep_core::exact_convex_prism_fillet,
-            };
-            encode(author(
-                &field(&v, "model")?,
-                &field::<Vec<usize>>(&v, "edges")?,
-                field(&v, "radius")?,
-            )?)
-        }
-        "brep_nurbs_partial_annular_preview" => {
-            require_exact_fields(
-                &v,
-                &["op", "model", "edge", "radius"],
-                "partial annular preview request",
-            )?;
-            let model = brep_core::analytic_features::build_partial_annular_preview(
-                &field(&v, "model")?,
-                field(&v, "edge")?,
-                field(&v, "radius")?,
-            )?;
-            Ok(json!({
-                "model":model,
-                "changeSet":model.1.change_set,
-                "qualification":{
-                    "status":"preview-only", "commitAllowed":false,
-                    "boundaryIntersectionProof":"unqualified",
-                    "transitionContinuityProof":"unqualified"
-                }
-            }))
-        }
+        | "brep_nurbs_exact_layered_prism_fillet" => exact_prism_or_annular_fillet(&v),
+        "brep_nurbs_partial_annular_preview" => partial_annular_preview(&v),
         "brep_nurbs_exact_variable_radius_fillet" => {
             require_exact_fields(
                 &v,
@@ -220,6 +179,51 @@ fn handle(mut v: Value) -> Result<Value> {
         }
         _ => unreachable!("route admits only OPS"),
     }
+}
+
+fn exact_prism_or_annular_fillet(v: &Value) -> Result<Value> {
+    require_exact_fields(
+        v,
+        &["op", "model", "edges", "radius"],
+        "exact fillet request",
+    )?;
+    let author = match v["op"].as_str() {
+        Some("brep_nurbs_exact_simple_prism_fillet") => {
+            brep_core::exact_simple_prism_fillet
+        }
+        Some("brep_nurbs_exact_annular_fillet") => brep_core::exact_annular_fillet,
+        Some("brep_nurbs_exact_layered_prism_fillet") => {
+            brep_core::exact_layered_prism_fillet
+        }
+        _ => brep_core::exact_convex_prism_fillet,
+    };
+    encode(author(
+        &field(v, "model")?,
+        &field::<Vec<usize>>(v, "edges")?,
+        field(v, "radius")?,
+    )?)
+}
+
+fn partial_annular_preview(v: &Value) -> Result<Value> {
+    require_exact_fields(
+        v,
+        &["op", "model", "edge", "radius"],
+        "partial annular preview request",
+    )?;
+    let model = brep_core::analytic_features::build_partial_annular_preview(
+        &field(v, "model")?,
+        field(v, "edge")?,
+        field(v, "radius")?,
+    )?;
+    Ok(json!({
+        "model":model,
+        "changeSet":model.1.change_set,
+        "qualification":{
+            "status":"preview-only", "commitAllowed":false,
+            "boundaryIntersectionProof":"unqualified",
+            "transitionContinuityProof":"unqualified"
+        }
+    }))
 }
 
 pub(crate) fn curve_directional_travel_request(request: &Value) -> Result<Value> {
