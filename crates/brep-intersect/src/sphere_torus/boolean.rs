@@ -491,55 +491,7 @@ fn pair_boolean(
     let mut network = Vec::new();
     let mut free_id = 0;
     for pieces in loops {
-        let mut cuts: Vec<(usize, f64)> = Vec::new();
-        for (index, piece) in pieces.iter().enumerate() {
-            let [lo, hi] = piece.domain();
-            let mut ts = vec![lo];
-            for o in 0..2 {
-                let (mut prev_t, mut prev) = (lo, label(o, point(piece, lo)?)?);
-                for k in 1..=512 {
-                    let t = lo + (hi - lo) * k as f64 / 512.;
-                    let l = label(o, point(piece, t)?)?;
-                    if l != prev {
-                        let (mut x, mut y) = (prev_t, t);
-                        for _ in 0..60 {
-                            let m = 0.5 * (x + y);
-                            if label(o, point(piece, m)?)? == prev {
-                                x = m;
-                            } else {
-                                y = m;
-                            }
-                        }
-                        ts.push(0.5 * (x + y));
-                    }
-                    prev = l;
-                    prev_t = t;
-                }
-            }
-            ts.sort_by(f64::total_cmp);
-            ts.dedup_by(|x, y| (*x - *y).abs() <= 1e-9 * (hi - lo));
-            // A seam cut at the piece end coincides with the next piece's
-            // start; drop it instead of leaving a sliver.
-            cuts.extend(ts.into_iter().filter(|&t| t < hi - 1e-9 * (hi - lo)).map(|t| (index, t)));
-        }
-        // A loop that crosses a rim at a grazing angle flips the patch label
-        // back and forth within rounding; collapse cuts that coincide in 3D
-        // so no sliver piece reaches the arrangement.
-        let mut kept: Vec<((usize, f64), [f64; 3])> = Vec::with_capacity(cuts.len());
-        for &(index, t) in &cuts {
-            let p = point(&pieces[index], t)?;
-            if kept.last().is_some_and(|&(_, q)| dot(sub(p, q), sub(p, q)).sqrt() <= SLIVER) {
-                continue;
-            }
-            kept.push(((index, t), p));
-        }
-        while kept.len() > 2 && {
-            let (a, b) = (kept[0].1, kept[kept.len() - 1].1);
-            dot(sub(a, b), sub(a, b)).sqrt() <= SLIVER
-        } {
-            kept.pop();
-        }
-        let cuts: Vec<(usize, f64)> = kept.into_iter().map(|(c, _)| c).collect();
+        let cuts = pair_patch_cuts(pieces, &label)?;
         if cuts.len() < 2 {
             return Err(refuse("Pair Boolean: a traced loop needs two cuts"));
         }
@@ -657,6 +609,61 @@ fn pair_boolean(
     network_boolean(a_model, b_model, operation, &network, inside, tolerance)
 }
 
+fn pair_patch_cuts(
+    pieces: &[Curve],
+    label: &impl Fn(usize, [f64; 3]) -> Result<usize>,
+) -> Result<Vec<(usize, f64)>> {
+    let mut cuts: Vec<(usize, f64)> = Vec::new();
+    for (index, piece) in pieces.iter().enumerate() {
+        let [lo, hi] = piece.domain();
+        let mut ts = vec![lo];
+        for o in 0..2 {
+            let (mut prev_t, mut prev) = (lo, label(o, point(piece, lo)?)?);
+            for k in 1..=512 {
+                let t = lo + (hi - lo) * k as f64 / 512.;
+                let l = label(o, point(piece, t)?)?;
+                if l != prev {
+                    let (mut x, mut y) = (prev_t, t);
+                    for _ in 0..60 {
+                        let m = 0.5 * (x + y);
+                        if label(o, point(piece, m)?)? == prev {
+                            x = m;
+                        } else {
+                            y = m;
+                        }
+                    }
+                    ts.push(0.5 * (x + y));
+                }
+                prev = l;
+                prev_t = t;
+            }
+        }
+        ts.sort_by(f64::total_cmp);
+        ts.dedup_by(|x, y| (*x - *y).abs() <= 1e-9 * (hi - lo));
+        // A seam cut at the piece end coincides with the next piece's
+        // start; drop it instead of leaving a sliver.
+        cuts.extend(ts.into_iter().filter(|&t| t < hi - 1e-9 * (hi - lo)).map(|t| (index, t)));
+    }
+    // A loop that crosses a rim at a grazing angle flips the patch label
+    // back and forth within rounding; collapse cuts that coincide in 3D
+    // so no sliver piece reaches the arrangement.
+    let mut kept: Vec<((usize, f64), [f64; 3])> = Vec::with_capacity(cuts.len());
+    for &(index, t) in &cuts {
+        let p = point(&pieces[index], t)?;
+        if kept.last().is_some_and(|&(_, q)| dot(sub(p, q), sub(p, q)).sqrt() <= SLIVER) {
+            continue;
+        }
+        kept.push(((index, t), p));
+    }
+    while kept.len() > 2 && {
+        let (a, b) = (kept[0].1, kept[kept.len() - 1].1);
+        dot(sub(a, b), sub(a, b)).sqrt() <= SLIVER
+    } {
+        kept.pop();
+    }
+    Ok(kept.into_iter().map(|(cut, _)| cut).collect())
+}
+
 pub(super) fn inside_cylinder(c: &crate::sphere_cylinder::CanonicalCylinder, p: [f64; 3]) -> Result<bool> {
     let d = sub(p, c.center);
     let z = dot(d, c.axis);
@@ -672,143 +679,5 @@ fn inside_cone(c: &brep_core::intersections::CanonicalCone, p: [f64; 3]) -> Resu
     decide(wall.max(-z).max(z - c.height), "cone")
 }
 
-/// Off-axis cylinder x torus Boolean (cylinder first, torus between the caps).
-pub fn cylinder_torus_boolean(cylinder_model: &Model, torus_model: &Model, operation: &str) -> Result<Model> {
-    use crate::cylinder_torus::{CylinderTorusComponent, intersect_cylinder_torus};
-    use crate::sphere_cylinder::recognize_cylinder;
-    let (Some(cylinder), Some(torus)) = (recognize_cylinder(cylinder_model)?, recognize_torus(torus_model)?) else {
-        return Err(refuse("Cylinder-torus Boolean needs a canonical cylinder and torus"));
-    };
-    let report = intersect_cylinder_torus(cylinder_model, torus_model, Options::default())?;
-    if !report.unresolved.is_empty() {
-        return Err(refuse("Cylinder-torus Boolean: the intersection is not resolved"));
-    }
-    let mut loops = Vec::new();
-    let mut tolerance = 1e-6_f64;
-    for component in &report.components {
-        let CylinderTorusComponent::Traced { pieces, distance_bound, complete, .. } = component else {
-            return Err(refuse("Cylinder-torus Boolean: coaxial pairs belong to brep_core::boolean"));
-        };
-        if !complete {
-            return Err(refuse("Cylinder-torus Boolean: the component set is not certified complete"));
-        }
-        tolerance = tolerance.max(2. * distance_bound);
-        loops.push(pieces.clone());
-    }
-    let inside = |o: usize, p: [f64; 3]| -> Result<bool> {
-        if o == 0 { inside_torus(&torus, p) } else { inside_cylinder(&cylinder, p) }
-    };
-    pair_boolean(
-        cylinder_model,
-        torus_model,
-        operation,
-        super::traced_lift::Other::Cylinder(&cylinder),
-        super::traced_lift::Other::Torus(&torus),
-        TracedLoops {
-            loops: &loops,
-            tolerance,
-            inside: &inside,
-        },
-    )
-}
-
-/// Off-axis frustum x torus Boolean (frustum first, torus between the caps).
-pub fn cone_torus_boolean(cone_model: &Model, torus_model: &Model, operation: &str) -> Result<Model> {
-    use crate::cone_torus::{ConeTorusComponent, intersect_cone_torus};
-    use brep_core::intersections::recognize_cone;
-    let (Some(cone), Some(torus)) = (recognize_cone(cone_model)?, recognize_torus(torus_model)?) else {
-        return Err(refuse("Cone-torus Boolean needs a canonical frustum and torus"));
-    };
-    let report = intersect_cone_torus(cone_model, torus_model, Options::default())?;
-    if !report.unresolved.is_empty() {
-        return Err(refuse("Cone-torus Boolean: the intersection is not resolved"));
-    }
-    let mut loops = Vec::new();
-    let mut tolerance = 1e-6_f64;
-    for component in &report.components {
-        let ConeTorusComponent::Traced { pieces, distance_bound, complete, .. } = component else {
-            return Err(refuse("Cone-torus Boolean: coaxial pairs belong to brep_core::boolean"));
-        };
-        if !complete {
-            return Err(refuse("Cone-torus Boolean: the component set is not certified complete"));
-        }
-        tolerance = tolerance.max(2. * distance_bound);
-        loops.push(pieces.clone());
-    }
-    let inside = |o: usize, p: [f64; 3]| -> Result<bool> {
-        if o == 0 { inside_torus(&torus, p) } else { inside_cone(&cone, p) }
-    };
-    pair_boolean(
-        cone_model,
-        torus_model,
-        operation,
-        super::traced_lift::Other::Cone(&cone),
-        super::traced_lift::Other::Torus(&torus),
-        TracedLoops {
-            loops: &loops,
-            tolerance,
-            inside: &inside,
-        },
-    )
-}
-
-/// Tilted or off-axis torus x torus Boolean.
-pub fn torus_torus_boolean(
-    first_model: &Model,
-    second_model: &Model,
-    operation: &str,
-) -> Result<Model> {
-    use crate::torus_torus::{TorusTorusComponent, intersect_torus_torus};
-    let (Some(first), Some(second)) = (
-        recognize_torus(first_model)?,
-        recognize_torus(second_model)?,
-    ) else {
-        return Err(refuse("Torus-torus Boolean needs two canonical ring tori"));
-    };
-    let report = intersect_torus_torus(first_model, second_model, Options::default())?;
-    if !report.unresolved.is_empty() {
-        return Err(refuse(
-            "Torus-torus Boolean: the intersection is not resolved",
-        ));
-    }
-    let mut loops = Vec::new();
-    let mut tolerance = 1e-6_f64;
-    for component in &report.components {
-        let TorusTorusComponent::Traced {
-            pieces,
-            distance_bound,
-            complete,
-            ..
-        } = component
-        else {
-            return Err(refuse(
-                "Torus-torus Boolean: coaxial pairs belong to brep_core::boolean",
-            ));
-        };
-        if !complete {
-            return Err(refuse(
-                "Torus-torus Boolean: the component set is not certified complete",
-            ));
-        }
-        tolerance = tolerance.max(2. * distance_bound);
-        loops.push(pieces.clone());
-    }
-    if loops.is_empty() {
-        return Err(refuse("Torus-torus Boolean: the tori do not intersect"));
-    }
-    let inside = |o: usize, p: [f64; 3]| -> Result<bool> {
-        inside_torus(if o == 0 { &second } else { &first }, p)
-    };
-    pair_boolean(
-        first_model,
-        second_model,
-        operation,
-        super::traced_lift::Other::Torus(&first),
-        super::traced_lift::Other::Torus(&second),
-        TracedLoops {
-            loops: &loops,
-            tolerance,
-            inside: &inside,
-        },
-    )
-}
+mod torus_pairs;
+pub use torus_pairs::{cone_torus_boolean, cylinder_torus_boolean, torus_torus_boolean};

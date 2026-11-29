@@ -300,7 +300,7 @@ struct Owner {
     authoring: Value,
     replay: Value,
 }
-thread_local! {static OWNERS:std::cell::RefCell<(u64,std::collections::BTreeMap<u64,Owner>)>=std::cell::RefCell::new((0,std::collections::BTreeMap::new()));}
+thread_local! {static OWNERS:std::cell::RefCell<(u64,std::collections::BTreeMap<u64,Owner>)>=const { std::cell::RefCell::new((0,std::collections::BTreeMap::new())) };}
 fn own(
     mut body: Value,
     sections: Option<Value>,

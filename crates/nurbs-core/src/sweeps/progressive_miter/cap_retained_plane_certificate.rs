@@ -142,7 +142,7 @@ fn inspect_refs(points: &[&Vec<f64>], anchors: [usize; 3], max_work: u64) -> Rep
         &source,
         &tolerance,
         Limits {
-            max_work: max_work,
+            max_work,
             ..Limits::default()
         },
         None,

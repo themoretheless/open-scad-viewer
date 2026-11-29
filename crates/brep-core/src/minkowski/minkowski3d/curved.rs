@@ -193,6 +193,10 @@ struct Region {
     atlas: Option<SourceAtlasTopologyReport>,
     prism: Option<prismatic::Data>,
 }
+fn exact_parameter(value: f64) -> Result<Q> {
+    Q::from_float(value).ok_or_else(|| fail("source parameter must be finite"))
+}
+
 fn ratio(q: &Q) -> Ratio {
     [q.numer().to_string(), q.denom().to_string()]
 }

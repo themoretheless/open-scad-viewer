@@ -92,7 +92,7 @@ fn composite(
         require(
             c.degree == degree
                 && (5..=16).contains(&degree)
-                && c.control_points.len() >= degree + 1
+                && c.control_points.len() > degree
                 && c.control_points.len() <= 256
                 && !c.periodic
                 && c.control_points[0].len() == 3
@@ -212,7 +212,7 @@ pub(super) fn build(
         c.validate()?;
         require(
             !c.periodic
-                && c.control_points.len() >= c.degree + 1
+                && c.control_points.len() > c.degree
                 && c.control_points.len() <= 256
                 && c.knots[..=c.degree].iter().all(|&t| t == c.domain()[0])
                 && c.knots[c.control_points.len()..]
