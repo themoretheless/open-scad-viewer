@@ -154,65 +154,10 @@ export async function runGpuMarchingIsosurface(
   return referenceMarchingTetrahedra(grid, fieldValues)
 }
 
-/**
- * Fast CPU-side reference evaluator for Marching Tetrahedra (used for conformance verification).
- */
-export function referenceMarchingTetrahedra(grid: MarchingGrid, fieldValues: Float32Array): MarchingOutput {
-  const [nx, ny, nz] = grid.cells
-  const isoLevel = grid.isoLevel ?? 0.0
-  const row = nx + 1
-  const slice = row * (ny + 1)
-
-  const minX = grid.min[0]
-  const minY = grid.min[1]
-  const minZ = grid.min[2]
-  const stepX = (grid.max[0] - minX) / nx
-  const stepY = (grid.max[1] - minY) / ny
-  const stepZ = (grid.max[2] - minZ) / nz
-
+function createMarchingOutput() {
   const positions: number[] = []
   const normals: number[] = []
   const indices: number[] = []
-  let triCount = 0
-
-  const cv = new Float32Array(8)
-  const cpX = new Float64Array(8)
-  const cpY = new Float64Array(8)
-  const cpZ = new Float64Array(8)
-  const neg = new Int32Array(4)
-  const pos = new Int32Array(4)
-  const vArr = new Float64Array(4)
-  const pX = new Float64Array(4)
-  const pY = new Float64Array(4)
-  const pZ = new Float64Array(4)
-
-  const q0: [number, number, number] = [0, 0, 0]
-  const q1: [number, number, number] = [0, 0, 0]
-  const q2: [number, number, number] = [0, 0, 0]
-  const q3: [number, number, number] = [0, 0, 0]
-
-  function interpInto(i0: number, i1: number, out: [number, number, number]): [number, number, number] {
-    const v0 = vArr[i0]!,
-      v1 = vArr[i1]!
-    const x0 = pX[i0]!,
-      y0 = pY[i0]!,
-      z0 = pZ[i0]!
-    const x1 = pX[i1]!,
-      y1 = pY[i1]!,
-      z1 = pZ[i1]!
-    const d = v1 - v0
-    if (Math.abs(d) < 1e-6) {
-      out[0] = (x0 + x1) * 0.5
-      out[1] = (y0 + y1) * 0.5
-      out[2] = (z0 + z1) * 0.5
-      return out
-    }
-    const t = Math.max(0, Math.min(1, (isoLevel - v0) / d))
-    out[0] = x0 + t * (x1 - x0)
-    out[1] = y0 + t * (y1 - y0)
-    out[2] = z0 + t * (z1 - z0)
-    return out
-  }
 
   function addTri(
     v0: [number, number, number],
@@ -251,11 +196,78 @@ export function referenceMarchingTetrahedra(grid: MarchingGrid, fieldValues: Flo
       nz = 1
     }
 
-    const base = triCount * 3
+    const base = indices.length
     positions.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2])
     normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz)
     indices.push(base, base + 1, base + 2)
-    triCount++
+  }
+
+  function finish(): MarchingOutput {
+    return {
+      positions: new Float32Array(positions),
+      normals: new Float32Array(normals),
+      indices: new Uint32Array(indices),
+      triangleCount: indices.length / 3,
+    }
+  }
+  return { addTri, finish }
+}
+
+/**
+ * Fast CPU-side reference evaluator for Marching Tetrahedra (used for conformance verification).
+ */
+export function referenceMarchingTetrahedra(grid: MarchingGrid, fieldValues: Float32Array): MarchingOutput {
+  const [nx, ny, nz] = grid.cells
+  const isoLevel = grid.isoLevel ?? 0.0
+  const row = nx + 1
+  const slice = row * (ny + 1)
+
+  const minX = grid.min[0]
+  const minY = grid.min[1]
+  const minZ = grid.min[2]
+  const stepX = (grid.max[0] - minX) / nx
+  const stepY = (grid.max[1] - minY) / ny
+  const stepZ = (grid.max[2] - minZ) / nz
+
+  const { addTri, finish } = createMarchingOutput()
+
+  const cv = new Float32Array(8)
+  const cpX = new Float64Array(8)
+  const cpY = new Float64Array(8)
+  const cpZ = new Float64Array(8)
+  const neg = new Int32Array(4)
+  const pos = new Int32Array(4)
+  const vArr = new Float64Array(4)
+  const pX = new Float64Array(4)
+  const pY = new Float64Array(4)
+  const pZ = new Float64Array(4)
+
+  const q0: [number, number, number] = [0, 0, 0]
+  const q1: [number, number, number] = [0, 0, 0]
+  const q2: [number, number, number] = [0, 0, 0]
+  const q3: [number, number, number] = [0, 0, 0]
+
+  function interpInto(i0: number, i1: number, out: [number, number, number]): [number, number, number] {
+    const v0 = vArr[i0]!,
+      v1 = vArr[i1]!
+    const x0 = pX[i0]!,
+      y0 = pY[i0]!,
+      z0 = pZ[i0]!
+    const x1 = pX[i1]!,
+      y1 = pY[i1]!,
+      z1 = pZ[i1]!
+    const d = v1 - v0
+    if (Math.abs(d) < 1e-6) {
+      out[0] = (x0 + x1) * 0.5
+      out[1] = (y0 + y1) * 0.5
+      out[2] = (z0 + z1) * 0.5
+      return out
+    }
+    const t = Math.max(0, Math.min(1, (isoLevel - v0) / d))
+    out[0] = x0 + t * (x1 - x0)
+    out[1] = y0 + t * (y1 - y0)
+    out[2] = z0 + t * (z1 - z0)
+    return out
   }
 
   for (let z = 0; z < nz; z++) {
@@ -354,10 +366,5 @@ export function referenceMarchingTetrahedra(grid: MarchingGrid, fieldValues: Flo
     }
   }
 
-  return {
-    positions: new Float32Array(positions),
-    normals: new Float32Array(normals),
-    indices: new Uint32Array(indices),
-    triangleCount: triCount,
-  }
+  return finish()
 }

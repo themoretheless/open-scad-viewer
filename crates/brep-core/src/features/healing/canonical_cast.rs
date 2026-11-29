@@ -511,35 +511,7 @@ fn check_area_delta(before: f64, after: f64, cap: f64) -> Result<f64> {
     Ok(delta)
 }
 
-/// Cast eligible near-plane faces to exact affine plane carriers.
-///
-/// The input is never mutated. Cylinder/cone faces whose coefficients are
-/// certified within `tolerance_mm` of the classified primitive are annotated
-/// in an `analyticRecognition` stage (geometry unchanged); uncertified
-/// cylinder/cone targets and subcurve coedge trims are typed unsupported
-/// refusals. Existing exact affine planes and already
-/// analytic rotational faces are left untouched, making replay idempotent.
-pub fn cast_canonical_surfaces(model: &Model, budget: CanonicalCastBudget) -> Result<HealingRun> {
-    if !budget.tolerance_mm.is_finite()
-        || budget.tolerance_mm <= 0.
-        || !budget.area_delta_cap_mm2.is_finite()
-        || budget.area_delta_cap_mm2 < 0.
-        || !(1..=4096).contains(&budget.max_candidates)
-        || !(1..=4096).contains(&budget.ransac_iterations)
-        || !(1..=1_000_000).contains(&budget.max_agreement_cells)
-    {
-        return Err(fail(
-            CANONICAL_CAST_BUDGET,
-            "Require positive finite tolerance, non-negative area cap and bounded candidate/RANSAC/projection work",
-        ));
-    }
-    model.validate().map_err(|error| {
-        fail(
-            CANONICAL_CAST_VALIDATION,
-            format!("Invalid source model: {}", error.message),
-        )
-    })?;
-
+fn classify_candidates(model: &Model, budget: CanonicalCastBudget) -> Result<(Vec<usize>, Vec<HealingStageSkip>)> {
     let mut candidates = Vec::new();
     let mut annotations = Vec::new();
     for face in 0..model.faces.len() {
@@ -582,7 +554,39 @@ pub fn cast_canonical_surfaces(model: &Model, budget: CanonicalCastBudget) -> Re
             ),
         ));
     }
+    Ok((candidates, annotations))
+}
 
+/// Cast eligible near-plane faces to exact affine plane carriers.
+///
+/// The input is never mutated. Cylinder/cone faces whose coefficients are
+/// certified within `tolerance_mm` of the classified primitive are annotated
+/// in an `analyticRecognition` stage (geometry unchanged); uncertified
+/// cylinder/cone targets and subcurve coedge trims are typed unsupported
+/// refusals. Existing exact affine planes and already
+/// analytic rotational faces are left untouched, making replay idempotent.
+pub fn cast_canonical_surfaces(model: &Model, budget: CanonicalCastBudget) -> Result<HealingRun> {
+    if !budget.tolerance_mm.is_finite()
+        || budget.tolerance_mm <= 0.
+        || !budget.area_delta_cap_mm2.is_finite()
+        || budget.area_delta_cap_mm2 < 0.
+        || !(1..=4096).contains(&budget.max_candidates)
+        || !(1..=4096).contains(&budget.ransac_iterations)
+        || !(1..=1_000_000).contains(&budget.max_agreement_cells)
+    {
+        return Err(fail(
+            CANONICAL_CAST_BUDGET,
+            "Require positive finite tolerance, non-negative area cap and bounded candidate/RANSAC/projection work",
+        ));
+    }
+    model.validate().map_err(|error| {
+        fail(
+            CANONICAL_CAST_VALIDATION,
+            format!("Invalid source model: {}", error.message),
+        )
+    })?;
+
+    let (candidates, annotations) = classify_candidates(model, budget)?;
     let mut staged = model.clone();
     let mut conversions = Vec::with_capacity(candidates.len());
     let mut before_deviation = 0_f64;
@@ -593,30 +597,11 @@ pub fn cast_canonical_surfaces(model: &Model, budget: CanonicalCastBudget) -> Re
         let target = target_plane(&staged, face, fit, budget.tolerance_mm)?;
         let replacements = reproject_trims(&staged, face, &target, budget)?;
         let area_before = face_area(&staged, face, &budget.work)?;
-        let previous_surface = std::mem::replace(&mut staged.faces[face].surface, target);
-        let previous_pcurves = replacements
-            .iter()
-            .map(|(wire, index, _)| {
-                (
-                    *wire,
-                    *index,
-                    staged.loops[*wire].coedges[*index].pcurve.clone(),
-                )
-            })
-            .collect::<Vec<_>>();
+        staged.faces[face].surface = target;
         for (wire, index, replacement) in replacements {
             staged.loops[wire].coedges[index] = replacement;
         }
-        let area_after = match face_area(&staged, face, &budget.work) {
-            Ok(area) => area,
-            Err(error) => {
-                staged.faces[face].surface = previous_surface;
-                for (wire, index, pcurve) in previous_pcurves {
-                    staged.loops[wire].coedges[index].pcurve = pcurve;
-                }
-                return Err(error);
-            }
-        };
+        let area_after = face_area(&staged, face, &budget.work)?;
         let delta = check_area_delta(area_before, area_after, budget.area_delta_cap_mm2)?;
         staged.validate().map_err(|error| {
             fail(

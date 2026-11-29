@@ -26,6 +26,38 @@ pub(crate) fn verify_edge_refinement(m: &Model, o: Limits) -> Result<Verificatio
 pub(crate) fn verify_with_linear_charts(m: &Model, o: Limits) -> Result<Verification> {
     verify_impl(m, o, false, true)
 }
+fn verify_complete_trim_lifts(m: &Model, mut remaining: usize) -> Result<usize> {
+    // Authored trim correspondence may cover only a subrange. The face region
+    // uses complete stored pcurves, so partial metadata cannot stand in for a
+    // whole-boundary lift certificate.
+    for face in &m.faces {
+        for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
+            for c in &m.loops[wire].coedges {
+                if c.trim().is_some() {
+                    if remaining == 0 {
+                        return Err(error("Complete trimmed-use proof work exhausted"));
+                    }
+                    let full = nurbs_core::curve_surface_agreement::verify(
+                        &m.edges[c.edge].curve,
+                        &c.pcurve,
+                        &face.surface,
+                        c.reversed,
+                        m.tolerance_mm,
+                        remaining,
+                    )?;
+                    remaining = remaining.saturating_sub(full.cells);
+                    if full.status != nurbs_core::curve_surface_agreement::Status::WithinTolerance {
+                        return Err(error(
+                            "Complete original boundary is not proved outside its trim correspondence",
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    Ok(remaining)
+}
+
 fn verify_impl(
     m: &Model,
     o: Limits,
@@ -108,38 +140,16 @@ fn verify_impl(
             "Saved feature edge/pcurve agreement remains unproven",
         ));
     }
-    // Authored trim correspondence may cover only a subrange. The face region
-    // uses complete stored pcurves, so partial metadata cannot stand in for a
-    // whole-boundary lift certificate.
-    for face in &m.faces {
-        for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
-            for c in &m.loops[wire].coedges {
-                if c.trim().is_some() {
-                    if remaining == 0 {
-                        return Err(error("Complete trimmed-use proof work exhausted"));
-                    }
-                    let full = nurbs_core::curve_surface_agreement::verify(
-                        &m.edges[c.edge].curve,
-                        &c.pcurve,
-                        &face.surface,
-                        c.reversed,
-                        m.tolerance_mm,
-                        remaining,
-                    )?;
-                    remaining = remaining.saturating_sub(full.cells);
-                    if full.status != nurbs_core::curve_surface_agreement::Status::WithinTolerance {
-                        return Err(error(
-                            "Complete original boundary is not proved outside its trim correspondence",
-                        ));
-                    }
-                }
-            }
-        }
-    }
+    remaining = verify_complete_trim_lifts(m, remaining)?;
     if remaining == 0 {
         return Err(error("Feature trim proof work exhausted"));
     }
-    let audit_trim = if edge_refinement {
+    // A nonperiodic feature uses the complete stored contours. The preceding
+    // agreement checks proved both those contours and their selected subranges.
+    // Periodic charts retain their explicit seam-lift handling.
+    let has_nonperiodic_trim_uses = m.faces.iter().all(|face| !face.surface.periodic_u && !face.surface.periodic_v)
+        && m.loops.iter().flat_map(|wire| &wire.coedges).any(|c| c.trim().is_some());
+    let audit_trim = if edge_refinement || has_nonperiodic_trim_uses {
         crate::face_domain::audit_edge_trim_regions
     } else {
         crate::face_domain::audit_trim_regions

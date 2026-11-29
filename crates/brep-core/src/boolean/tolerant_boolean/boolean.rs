@@ -265,44 +265,15 @@ pub(crate) fn polyhedron_clears_torus(polyhedron: &Model, torus_model: &Model) -
     Ok(clearance > torus.minor + band)
 }
 
-/// Tolerant Boolean of two closed single-shell solids. The result's
-/// `tolerance_mm` is the achieved deviation of the intersection curves.
-pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
-    a.validate()?;
-    b.validate()?;
-    if !matches!(operation, "union" | "difference" | "intersection") {
-        return Err(unsupported(
-            "Tolerant Boolean admits union, difference or intersection",
-        ));
-    }
-    for (name, m) in [("first", a), ("second", b)] {
-        if m.bodies.len() != 1 || m.shells.len() != 1 || !m.bodies[0].inner_shells.is_empty() {
-            return Err(unsupported(format!(
-                "Tolerant Boolean needs single-shell solid operands; the {name} operand is not one"
-            )));
-        }
-    }
-    if polyhedron_clears_torus(a, b)? || polyhedron_clears_torus(b, a)? {
-        return imprint_pipeline::regularized_empty_algebra(
-            a,
-            b,
-            operation,
-            SpatialRelation::Disjoint,
-        );
-    }
-    let solid_a = Solid::new(a)?;
-    let solid_b = Solid::new(b)?;
-    let scale = solid_a.scale.max(solid_b.scale);
-    let step0 = scale * 0.02;
+struct Traced {
+    fa: usize,
+    fb: usize,
+    chain: Chain,
+    fitted: Fitted,
+}
 
-    // Trace every overlapping face pair, refining the step until the fitted
-    // curves meet the target tolerance.
-    struct Traced {
-        fa: usize,
-        fb: usize,
-        chain: Chain,
-        fitted: Fitted,
-    }
+fn trace_face_pairs(a: &Model, b: &Model, scale: f64) -> Result<Vec<Traced>> {
+    let step0 = scale * 0.02;
     let mut traced: Vec<Traced> = Vec::new();
     for fa in 0..a.faces.len() {
         for fb in 0..b.faces.len() {
@@ -325,7 +296,7 @@ pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
                 let mut fitted = Vec::with_capacity(chains.len());
                 let mut worst: f64 = 0.;
                 for chain in chains {
-                    let mut pts = chain.points.clone();
+                    let mut pts = chain.points;
                     if let Some(h) = chain.start {
                         pts.insert(
                             0,
@@ -372,6 +343,38 @@ pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
             }
         }
     }
+    Ok(traced)
+}
+
+/// Tolerant Boolean of two closed single-shell solids. The result's
+/// `tolerance_mm` is the achieved deviation of the intersection curves.
+pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
+    a.validate()?;
+    b.validate()?;
+    if !matches!(operation, "union" | "difference" | "intersection") {
+        return Err(unsupported(
+            "Tolerant Boolean admits union, difference or intersection",
+        ));
+    }
+    for (name, m) in [("first", a), ("second", b)] {
+        if m.bodies.len() != 1 || m.shells.len() != 1 || !m.bodies[0].inner_shells.is_empty() {
+            return Err(unsupported(format!(
+                "Tolerant Boolean needs single-shell solid operands; the {name} operand is not one"
+            )));
+        }
+    }
+    if polyhedron_clears_torus(a, b)? || polyhedron_clears_torus(b, a)? {
+        return imprint_pipeline::regularized_empty_algebra(
+            a,
+            b,
+            operation,
+            SpatialRelation::Disjoint,
+        );
+    }
+    let solid_a = Solid::new(a)?;
+    let solid_b = Solid::new(b)?;
+    let scale = solid_a.scale.max(solid_b.scale);
+    let traced = trace_face_pairs(a, b, scale)?;
     let tolerance = traced
         .iter()
         .map(|t| t.fitted.deviation)

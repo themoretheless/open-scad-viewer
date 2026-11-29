@@ -80,6 +80,40 @@ impl Sweep<'_> {
         Ok(true)
     }
 
+    fn certify_open_bishop_frame(
+        &self,
+        out: &mut OriginalFrameSmoothnessReport,
+        max_cells: usize,
+    ) -> Result<()> {
+        // The original Bishop ODE N'=((P' x P'')/|P'|²) x N
+        // has C(k-1) coefficients on a regular C(k+1) path.
+        // Its unique Ck orthonormal solution exists on this
+        // compact OPEN domain. No numerical integration error
+        // or retained seam credit follows from this theorem.
+        let regular = crate::curve_regularity::inspect(self.path, max_cells)?;
+        out.cells += regular.cells;
+        if !regular.spanwise_regular {
+            out.reason = Some("original-spatial-bishop-speed-unproved");
+            return Ok(());
+        }
+        let zero = constant_vector_law([0.; 3])?;
+        let seed = frame::certify_fixed_path_values(
+            self.path,
+            self.options.normal,
+            &zero,
+            [0., 0.],
+            max_cells - regular.cells,
+        )?;
+        out.cells += seed.cells;
+        out.source_frame_smoothness_certified = seed.status == Status::Certified;
+        out.reason = if out.source_frame_smoothness_certified {
+            None
+        } else {
+            Some("original-spatial-bishop-seed-unproved")
+        };
+        Ok(())
+    }
+
     /// Sufficient original frame Ck on the entire open traversal domain.
     /// Does not certify retained Gk, trajectory/surface regularity, or a seam.
     /// Arc composition uses proved positive speed and the inverse function
@@ -163,21 +197,7 @@ impl Sweep<'_> {
                     }
                     if self.options.orientation==Orientation::RotationMinimizing
                         && self.spatial_rmf_error_limits.is_some() {
-                        // The original Bishop ODE N'=((P' x P'')/|P'|²) x N
-                        // has C(k-1) coefficients on a regular C(k+1) path.
-                        // Its unique Ck orthonormal solution exists on this
-                        // compact OPEN domain. No numerical integration error
-                        // or retained seam credit follows from this theorem.
-                        let regular=crate::curve_regularity::inspect(self.path,max_cells)?;
-                        out.cells+=regular.cells;
-                        if !regular.spanwise_regular {
-                            out.reason=Some("original-spatial-bishop-speed-unproved");return Ok(out);
-                        }
-                        let zero=constant_vector_law([0.;3])?;
-                        let seed=frame::certify_fixed_path_values(self.path,self.options.normal,&zero,[0.,0.],max_cells-regular.cells)?;
-                        out.cells+=seed.cells;
-                        out.source_frame_smoothness_certified=seed.status==Status::Certified;
-                        out.reason=if out.source_frame_smoothness_certified {None}else{Some("original-spatial-bishop-seed-unproved")};
+                        self.certify_open_bishop_frame(&mut out, max_cells)?;
                         return Ok(out);
                     }
                     if self.options.orientation == Orientation::RotationMinimizing

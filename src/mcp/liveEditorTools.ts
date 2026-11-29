@@ -16,14 +16,7 @@ import { toolOutputSchema } from './createServer/officialToolInputSchema'
 import { errorResult, textResult } from './createServer/persistedFailureStatus'
 
 export type LiveEditorTransportStatus =
-  | 'ok'
-  | 'opened'
-  | 'editor_blocked'
-  | 'vite_ready_no_tab'
-  | 'busy'
-  | 'unconfirmed'
-  | 'no_editor'
-  | 'error'
+  'ok' | 'opened' | 'editor_blocked' | 'vite_ready_no_tab' | 'busy' | 'unconfirmed' | 'no_editor' | 'error'
 
 const portSchema = z
   .number()

@@ -203,13 +203,7 @@ pub fn intersect_cylinder_cylinder(
     let axis = a.axis;
     let along = dot(delta, axis);
     let perp = sub(delta, axis.map(|x| x * along));
-    let pscale = perp.iter().map(|v| v.abs()).fold(0., f64::max);
-    let d_perp = if pscale == 0. {
-        0.
-    } else {
-        let scaled = perp.map(|x| x / pscale);
-        scaled[0].hypot(scaled[1]).hypot(scaled[2]) * pscale
-    };
+    let d_perp = crate::scaled_norm(perp);
     // Coaxiality: a center-line distance at pure rounding scale snaps to
     // zero; a recognition-scale offset is near_coincidence, never forced.
     let dist_snap = 64. * f64::EPSILON * terms + a.error + b.error;

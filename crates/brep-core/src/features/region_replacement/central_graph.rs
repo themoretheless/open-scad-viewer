@@ -745,22 +745,8 @@ pub struct CentralGraphInspection {
     pub admitted: bool,
 }
 #[cfg(test)]
-mod streamed_fairing_tests {
-    #[test]
-    fn streamed_rows_retain_physical_column_scale_and_pivot_order() {
-        // Minimize (2x-2)^2+y^2+(x-y)^2: x=8/9, y=4/9.
-        let result = super::least_squares(
-            vec![vec![2., 0.], vec![0., 1.]],
-            vec![2., 0.],
-            &[vec![(0, 1.), (1, -1.)]],
-        )
-        .unwrap();
-        assert!(
-            (result[0] - 8. / 9.).abs() < 1e-12 && (result[1] - 4. / 9.).abs() < 1e-12,
-            "{result:?}"
-        );
-    }
-}
+#[path = "central_graph/streamed_fairing_tests.rs"]
+mod streamed_fairing_tests;
 /// Build the actual polygonal trimmed face from unchanged original world
 /// curves and candidate pcurves. The face recipe freshly audits its UV region
 /// and whole-edge lifts. This does NOT cut retained faces, prove G2, or close
@@ -933,21 +919,8 @@ fn inspect_graph(
 }
 
 #[cfg(test)]
-mod bounded_junction_tests {
-    use super::*;
-    #[test]
-    fn unresolved_fitting_mode_does_not_create_enormous_physical_poles() {
-        let x = least_squares_metric(
-            vec![vec![1., 1e-15], vec![0., 1e-30]],
-            vec![1., 1e-15],
-            &[],
-            &[(vec![1., 1e-15], 1.)],
-            true,
-        )
-        .unwrap();
-        assert!((x[0] - 1.).abs() < 1e-10 && x[1].abs() < 1e-10, "{x:?}");
-    }
-}
+#[path = "central_graph/bounded_junction_tests.rs"]
+mod bounded_junction_tests;
 
 #[path = "central_graph/least_squares.rs"]
 mod least_squares_solver;

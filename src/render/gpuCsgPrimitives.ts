@@ -206,160 +206,25 @@ export function generateUnitCube(center = true): GeometryData {
   const min = center ? -0.5 : 0
   const max = center ? 0.5 : 1
 
-  // 6 faces * 4 vertices = 24 vertices
-  // Format: [px, py, pz, nx, ny, nz]
-  const vertices = new Float32Array([
-    // Front face (Z+)
-    min,
-    min,
-    max,
-    0,
-    0,
-    1,
-    max,
-    min,
-    max,
-    0,
-    0,
-    1,
-    max,
-    max,
-    max,
-    0,
-    0,
-    1,
-    min,
-    max,
-    max,
-    0,
-    0,
-    1,
-    // Back face (Z-)
-    max,
-    min,
-    min,
-    0,
-    0,
-    -1,
-    min,
-    min,
-    min,
-    0,
-    0,
-    -1,
-    min,
-    max,
-    min,
-    0,
-    0,
-    -1,
-    max,
-    max,
-    min,
-    0,
-    0,
-    -1,
-    // Right face (X+)
-    max,
-    min,
-    min,
-    1,
-    0,
-    0,
-    max,
-    max,
-    min,
-    1,
-    0,
-    0,
-    max,
-    max,
-    max,
-    1,
-    0,
-    0,
-    max,
-    min,
-    max,
-    1,
-    0,
-    0,
-    // Left face (X-)
-    min,
-    min,
-    max,
-    -1,
-    0,
-    0,
-    min,
-    max,
-    max,
-    -1,
-    0,
-    0,
-    min,
-    max,
-    min,
-    -1,
-    0,
-    0,
-    min,
-    min,
-    min,
-    -1,
-    0,
-    0,
-    // Top face (Y+)
-    min,
-    max,
-    max,
-    0,
-    1,
-    0,
-    max,
-    max,
-    max,
-    0,
-    1,
-    0,
-    max,
-    max,
-    min,
-    0,
-    1,
-    0,
-    min,
-    max,
-    min,
-    0,
-    1,
-    0,
-    // Bottom face (Y-)
-    min,
-    min,
-    min,
-    0,
-    -1,
-    0,
-    max,
-    min,
-    min,
-    0,
-    -1,
-    0,
-    max,
-    min,
-    max,
-    0,
-    -1,
-    0,
-    min,
-    min,
-    max,
-    0,
-    -1,
-    0,
-  ])
+  // Corners are numbered by the high bits of X, Y and Z (1, 2 and 4).
+  const vertices = new Float32Array(24 * 6)
+  let offset = 0
+  function appendFace(corners: number[], nx: number, ny: number, nz: number) {
+    for (const corner of corners) {
+      vertices[offset++] = corner & 1 ? max : min
+      vertices[offset++] = corner & 2 ? max : min
+      vertices[offset++] = corner & 4 ? max : min
+      vertices[offset++] = nx
+      vertices[offset++] = ny
+      vertices[offset++] = nz
+    }
+  }
+  appendFace([4, 5, 7, 6], 0, 0, 1)
+  appendFace([1, 0, 2, 3], 0, 0, -1)
+  appendFace([1, 3, 7, 5], 1, 0, 0)
+  appendFace([4, 6, 2, 0], -1, 0, 0)
+  appendFace([6, 7, 3, 2], 0, 1, 0)
+  appendFace([0, 1, 5, 4], 0, -1, 0)
 
   const indices = new Uint32Array(36)
   for (let f = 0; f < 6; f++) {

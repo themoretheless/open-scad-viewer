@@ -13,6 +13,21 @@ pub(super) struct Built {
     pub cuts: Vec<Cut>,
     pub exact_work: u64,
 }
+fn carrier_pairs(
+    boundaries: &prepare::Prepared,
+) -> Vec<Vec<(nurbs_core::curve::Curve, nurbs_core::curve::Curve)>> {
+    boundaries
+        .pieces
+        .iter()
+        .map(|pieces| {
+            pieces
+                .iter()
+                .map(|piece| (piece.curve.clone(), piece.pcurve.clone()))
+                .collect()
+        })
+        .collect()
+}
+
 pub(super) fn construct(
     sources: &[Surface],
     caps: &[Surface],
@@ -59,30 +74,16 @@ pub(super) fn construct(
     let mut orientations = reversed.iter().map(|r| r ^ !negative).collect::<Vec<_>>();
     patches.extend(caps.iter().cloned());
     orientations.extend(reversed.iter().map(|r| r ^ negative));
-    let mut prepared = source_boundaries
-        .pieces
-        .iter()
-        .map(|v| {
-            v.iter()
-                .map(|p| (p.curve.clone(), p.pcurve.clone()))
-                .collect::<Vec<_>>()
-        })
-        .collect::<Vec<_>>();
-    prepared.extend(if let Some(target) = &target_boundaries {
-        target
-            .pieces
-            .iter()
-            .map(|v| {
-                v.iter()
-                    .map(|p| (p.curve.clone(), p.pcurve.clone()))
-                    .collect::<Vec<_>>()
-            })
-            .collect::<Vec<_>>()
+    let mut prepared = carrier_pairs(&source_boundaries);
+    if let Some(target) = &target_boundaries {
+        prepared.extend(carrier_pairs(target));
     } else {
-        caps.iter()
-            .map(|s| (0..4).map(|side| network::boundary(s, side)).collect())
-            .collect()
-    });
+        prepared.extend(caps.iter().map(|s| {
+            (0..4)
+                .map(|side| network::boundary(s, side))
+                .collect::<Vec<_>>()
+        }));
+    }
     let mut prepared_mode = partitioned;
     for b in &boundaries {
         let a = &source_boundaries.pieces[b.patch]

@@ -23,165 +23,16 @@ pub(super) fn inspect(v: &Value, op: &str) -> Result<Value> {
             | "stitch_plane_strip"
             | "trace_plane_strip"
     ) {
-        let strip = plane::SurfacePlaneGraphStripOptions {
-            solve_axis,
-            solved_span: field(v, "solved_span")?,
-            transverse_spans: field(v, "transverse_spans")?,
-            max_normalized_width: field(v, "parameter_width")?,
-            max_work,
-        };
-        let describe = |s: plane::SurfacePlaneGraphStrip| json!({"cells":s.cells.into_iter().map(|c|json!({"span":c.span,"domain":c.domain,"graph":graph(c.graph)})).collect::<Vec<_>>(),"junctions":s.junctions.into_iter().map(|j|json!({"transverse":j.transverse,"solved":j.solved.map(|q|q.to_string())})).collect::<Vec<_>>()});
-        let (report, used) = if op == "stitch_plane_strip" {
-            let r = plane::stitch_surface_plane_graph_strip(&surface, normal, offset, strip)?;
-            (r.outcome.map(describe), r.work_used)
-        } else {
-            let options = plane::SurfacePlaneWorldStripOptions {
-                strip,
-                max_xyz_error: field(v, "tolerance_mm")?,
-                max_segments_per_cell: field(v, "max_segments_per_cell")?,
-            };
-            if op == "split_periodic_plane_strip" {
-                let r = plane::split_periodic_surface_strip_by_plane(
-                    &surface,
-                    normal,
-                    offset,
-                    options,
-                    field(v, "gap_tolerance_mm")?,
-                )?;
-                let cut = r
-                    .outcome
-                    .map_err(|reason| input(format!("Periodic split refused: {reason:?}")))?;
-                let positive: bool = field(v, "positive_side")?;
-                let selected = if positive {
-                    &cut.positive
-                } else {
-                    &cut.negative
-                };
-                return Ok(
-                    json!({"positiveSide":positive,"trimLoops":[selected],"negative":cut.negative,"positive":cut.positive,
-                    "uvPeriod":cut.section.uv_period.to_string(),"workUsed":r.work_used,"pieces":cut.section.pieces.iter().map(|p|json!({
-                    "spatial":p.spatial.curve,"pcurve":p.pcurve,"xyzErrorUpper":p.spatial.xyz_error_upper.to_string(),
-                    "planeResidualUpper":p.spatial.plane_residual_upper.to_string(),"gapTolerance":p.correspondence_tolerance.to_string()})).collect::<Vec<_>>()}),
-                );
-            }
-            if op == "store_closed_plane_piece" {
-                let r = plane::store_periodic_surface_plane_section(
-                    &surface,
-                    normal,
-                    offset,
-                    options,
-                    field(v, "gap_tolerance_mm")?,
-                )?;
-                let data = r
-                    .outcome
-                    .map_err(|e| input(format!("Periodic section storage refused: {e:?}")))?;
-                let index: usize = field(v, "piece")?;
-                let pair = data
-                    .pieces
-                    .get(index)
-                    .ok_or_else(|| input("Unknown periodic section piece"))?;
-                let curve = if field(v, "use_pcurve")? {
-                    &pair.pcurve
-                } else {
-                    &pair.spatial.curve
-                };
-                return Ok(
-                    json!({"curve":curve,"selectedPiece":index,"uvPeriod":data.uv_period.to_string(),"workUsed":r.work_used,
-                    "pieces":data.pieces.iter().map(|p|json!({"spatial":p.spatial.curve,"pcurve":p.pcurve,"domain":p.spatial.domain,"xyzErrorUpper":p.spatial.xyz_error_upper.to_string(),"planeResidualUpper":p.spatial.plane_residual_upper.to_string(),"gapTolerance":p.correspondence_tolerance.to_string()})).collect::<Vec<_>>()}),
-                );
-            }
-            let r = if op == "close_plane_strip" {
-                plane::close_periodic_surface_plane_strip_xyz(&surface, normal, offset, options)?
-            } else {
-                plane::approximate_surface_plane_strip_xyz(&surface, normal, offset, options)?
-            };
-            (r.outcome.map(|w|json!({"strip":describe(w.strip),"uv":w.uv.into_iter().map(|p|p.map(|q|q.to_string())).collect::<Vec<_>>(),"xyz":w.xyz.into_iter().map(|p|p.map(|q|q.to_string())).collect::<Vec<_>>(),"cellVertices":w.cell_vertices,"cellErrorUpper":w.cell_error_upper.into_iter().map(|q|q.to_string()).collect::<Vec<_>>()})),r.work_used)
-        };
-        let mut out = match report {
-            Ok(mut v) => {
-                v["status"] = json!("complete");
-                v
-            }
-            Err(reason) => json!({"status":"refused","reason":format!("{reason:?}")}),
-        };
-        out["workUsed"] = json!(used);
-        return Ok(out);
+        return inspect_strip(v, op, &surface, normal, offset, solve_axis, max_work);
     }
     let span = field(v, "knot_span")?;
     if matches!(
         op,
         "split_cell_by_plane" | "store_plane_branch" | "pair_plane_branch"
     ) {
-        let options = plane::SurfacePlaneWorldPolylineOptions {
-            span,
-            solve_axis,
-            max_xyz_error: field(v, "tolerance_mm")?,
-            max_segments: field(v, "max_segments")?,
-            max_work,
-        };
-        if op == "split_cell_by_plane" {
-            let r = plane::split_surface_cell_by_plane(
-                &surface,
-                normal,
-                offset,
-                options,
-                field(v, "gap_tolerance_mm")?,
-            )?;
-            let cut = r
-                .outcome
-                .map_err(|reason| input(format!("Cell split refused: {reason:?}")))?;
-            let positive: bool = field(v, "positive_side")?;
-            let selected = if positive {
-                &cut.positive
-            } else {
-                &cut.negative
-            };
-            let pair = cut.section;
-            return Ok(
-                json!({"trimLoops":[selected],"positive":cut.positive,"negative":cut.negative,
-                "positiveSide":positive,"sectionCurve":pair.spatial.curve,"sectionPcurve":pair.pcurve,
-                "xyzErrorUpper":pair.spatial.xyz_error_upper.to_string(),"planeResidualUpper":pair.spatial.plane_residual_upper.to_string(),
-                "gapTolerance":pair.correspondence_tolerance.to_string(),"workUsed":r.work_used}),
-            );
-        }
-        let (spatial, paired, used) = if op == "store_plane_branch" {
-            let r = plane::store_surface_plane_section_curve(&surface, normal, offset, options)?;
-            (
-                r.outcome
-                    .map_err(|e| input(format!("Section storage refused: {e:?}")))?,
-                None,
-                r.work_used,
-            )
-        } else {
-            let r = plane::store_surface_plane_section_pair(
-                &surface,
-                normal,
-                offset,
-                options,
-                field(v, "gap_tolerance_mm")?,
-            )?;
-            let pair = r
-                .outcome
-                .map_err(|e| input(format!("Section pairing refused: {e:?}")))?;
-            (
-                pair.spatial,
-                Some((pair.pcurve, pair.correspondence_tolerance)),
-                r.work_used,
-            )
-        };
-        let mut out = json!({"domain":spatial.domain,"xyzErrorUpper":spatial.xyz_error_upper.to_string(),"planeResidualUpper":spatial.plane_residual_upper.to_string(),"spatial":spatial.curve,"workUsed":used});
-        if let Some((pcurve, tolerance)) = paired {
-            out["pcurve"] = json!(pcurve);
-            out["gapTolerance"] = json!(tolerance.to_string());
-            out["curve"] = if field(v, "use_pcurve")? {
-                json!(pcurve)
-            } else {
-                json!(spatial.curve)
-            };
-        } else {
-            out["curve"] = json!(spatial.curve);
-        }
-        return Ok(out);
+        return inspect_cell(v, op, &surface, normal, offset, plane::SurfacePlaneWorldPolylineOptions {
+            span, solve_axis, max_xyz_error: field(v, "tolerance_mm")?, max_segments: field(v, "max_segments")?, max_work,
+        });
     }
     let (items, used) = match op {
         "sample_plane_branch" => {
@@ -247,5 +98,157 @@ pub(super) fn inspect(v: &Value, op: &str) -> Result<Value> {
         Err(reason) => json!({"status":"refused","reason":format!("{reason:?}")}),
     };
     out["workUsed"] = json!(used);
+    Ok(out)
+}
+
+fn inspect_strip(v: &Value, op: &str, surface: &Surface, normal: [f64;3], offset:f64, solve_axis: UvAxis, max_work: u64) -> Result<Value> {
+    let strip = plane::SurfacePlaneGraphStripOptions {
+        solve_axis,
+        solved_span: field(v, "solved_span")?,
+        transverse_spans: field(v, "transverse_spans")?,
+        max_normalized_width: field(v, "parameter_width")?,
+        max_work,
+    };
+    let describe = |s: plane::SurfacePlaneGraphStrip| json!({"cells":s.cells.into_iter().map(|c|json!({"span":c.span,"domain":c.domain,"graph":graph(c.graph)})).collect::<Vec<_>>(),"junctions":s.junctions.into_iter().map(|j|json!({"transverse":j.transverse,"solved":j.solved.map(|q|q.to_string())})).collect::<Vec<_>>()});
+    let (report, used) = if op == "stitch_plane_strip" {
+        let r = plane::stitch_surface_plane_graph_strip(surface, normal, offset, strip)?;
+        (r.outcome.map(describe), r.work_used)
+    } else {
+        let options = plane::SurfacePlaneWorldStripOptions {
+            strip,
+            max_xyz_error: field(v, "tolerance_mm")?,
+            max_segments_per_cell: field(v, "max_segments_per_cell")?,
+        };
+        if op == "split_periodic_plane_strip" {
+            let r = plane::split_periodic_surface_strip_by_plane(
+                surface,
+                normal,
+                offset,
+                options,
+                field(v, "gap_tolerance_mm")?,
+            )?;
+            let cut = r
+                .outcome
+                .map_err(|reason| input(format!("Periodic split refused: {reason:?}")))?;
+            let positive: bool = field(v, "positive_side")?;
+            let selected = if positive {
+                &cut.positive
+            } else {
+                &cut.negative
+            };
+            return Ok(
+                json!({"positiveSide":positive,"trimLoops":[selected],"negative":cut.negative,"positive":cut.positive,
+                "uvPeriod":cut.section.uv_period.to_string(),"workUsed":r.work_used,"pieces":cut.section.pieces.iter().map(|p|json!({
+                "spatial":p.spatial.curve,"pcurve":p.pcurve,"xyzErrorUpper":p.spatial.xyz_error_upper.to_string(),
+                "planeResidualUpper":p.spatial.plane_residual_upper.to_string(),"gapTolerance":p.correspondence_tolerance.to_string()})).collect::<Vec<_>>()}),
+            );
+        }
+        if op == "store_closed_plane_piece" {
+            let r = plane::store_periodic_surface_plane_section(
+                surface,
+                normal,
+                offset,
+                options,
+                field(v, "gap_tolerance_mm")?,
+            )?;
+            let data = r
+                .outcome
+                .map_err(|e| input(format!("Periodic section storage refused: {e:?}")))?;
+            let index: usize = field(v, "piece")?;
+            let pair = data
+                .pieces
+                .get(index)
+                .ok_or_else(|| input("Unknown periodic section piece"))?;
+            let curve = if field(v, "use_pcurve")? {
+                &pair.pcurve
+            } else {
+                &pair.spatial.curve
+            };
+            return Ok(
+                json!({"curve":curve,"selectedPiece":index,"uvPeriod":data.uv_period.to_string(),"workUsed":r.work_used,
+                "pieces":data.pieces.iter().map(|p|json!({"spatial":p.spatial.curve,"pcurve":p.pcurve,"domain":p.spatial.domain,"xyzErrorUpper":p.spatial.xyz_error_upper.to_string(),"planeResidualUpper":p.spatial.plane_residual_upper.to_string(),"gapTolerance":p.correspondence_tolerance.to_string()})).collect::<Vec<_>>()}),
+            );
+        }
+        let r = if op == "close_plane_strip" {
+            plane::close_periodic_surface_plane_strip_xyz(surface, normal, offset, options)?
+        } else {
+            plane::approximate_surface_plane_strip_xyz(surface, normal, offset, options)?
+        };
+        (r.outcome.map(|w|json!({"strip":describe(w.strip),"uv":w.uv.into_iter().map(|p|p.map(|q|q.to_string())).collect::<Vec<_>>(),"xyz":w.xyz.into_iter().map(|p|p.map(|q|q.to_string())).collect::<Vec<_>>(),"cellVertices":w.cell_vertices,"cellErrorUpper":w.cell_error_upper.into_iter().map(|q|q.to_string()).collect::<Vec<_>>()})),r.work_used)
+    };
+    let mut out = match report {
+        Ok(mut v) => {
+            v["status"] = json!("complete");
+            v
+        }
+        Err(reason) => json!({"status":"refused","reason":format!("{reason:?}")}),
+    };
+    out["workUsed"] = json!(used);
+    Ok(out)
+}
+
+fn inspect_cell(v: &Value, op: &str, surface: &Surface, normal: [f64;3], offset: f64, options: plane::SurfacePlaneWorldPolylineOptions) -> Result<Value> {
+    if op == "split_cell_by_plane" {
+        let r = plane::split_surface_cell_by_plane(
+            surface,
+            normal,
+            offset,
+            options,
+            field(v, "gap_tolerance_mm")?,
+        )?;
+        let cut = r
+            .outcome
+            .map_err(|reason| input(format!("Cell split refused: {reason:?}")))?;
+        let positive: bool = field(v, "positive_side")?;
+        let selected = if positive {
+            &cut.positive
+        } else {
+            &cut.negative
+        };
+        let pair = cut.section;
+        return Ok(
+            json!({"trimLoops":[selected],"positive":cut.positive,"negative":cut.negative,
+            "positiveSide":positive,"sectionCurve":pair.spatial.curve,"sectionPcurve":pair.pcurve,
+            "xyzErrorUpper":pair.spatial.xyz_error_upper.to_string(),"planeResidualUpper":pair.spatial.plane_residual_upper.to_string(),
+            "gapTolerance":pair.correspondence_tolerance.to_string(),"workUsed":r.work_used}),
+        );
+    }
+    let (spatial, paired, used) = if op == "store_plane_branch" {
+        let r = plane::store_surface_plane_section_curve(surface, normal, offset, options)?;
+        (
+            r.outcome
+                .map_err(|e| input(format!("Section storage refused: {e:?}")))?,
+            None,
+            r.work_used,
+        )
+    } else {
+        let r = plane::store_surface_plane_section_pair(
+            surface,
+            normal,
+            offset,
+            options,
+            field(v, "gap_tolerance_mm")?,
+        )?;
+        let pair = r
+            .outcome
+            .map_err(|e| input(format!("Section pairing refused: {e:?}")))?;
+        (
+            pair.spatial,
+            Some((pair.pcurve, pair.correspondence_tolerance)),
+            r.work_used,
+        )
+    };
+    let mut out = json!({"domain":spatial.domain,"xyzErrorUpper":spatial.xyz_error_upper.to_string(),"planeResidualUpper":spatial.plane_residual_upper.to_string(),"spatial":spatial.curve,"workUsed":used});
+    if let Some((pcurve, tolerance)) = paired {
+        out["pcurve"] = json!(pcurve);
+        out["gapTolerance"] = json!(tolerance.to_string());
+        out["curve"] = if field(v, "use_pcurve")? {
+            json!(pcurve)
+        } else {
+            json!(spatial.curve)
+        };
+    } else {
+        out["curve"] = json!(spatial.curve);
+    }
     Ok(out)
 }

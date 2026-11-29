@@ -191,13 +191,7 @@ pub fn intersect_cylinder_torus(
     let axis = cylinder.axis;
     let along = dot(delta, axis);
     let perp = sub(delta, axis.map(|x| x * along));
-    let pscale = perp.iter().map(|v| v.abs()).fold(0., f64::max);
-    let d_perp = if pscale == 0. {
-        0.
-    } else {
-        let scaled = perp.map(|x| x / pscale);
-        scaled[0].hypot(scaled[1]).hypot(scaled[2]) * pscale
-    };
+    let d_perp = crate::scaled_norm(perp);
     // Coaxiality: a center-line distance at pure rounding scale snaps to
     // zero; a recognition-scale offset is near_coincidence, never forced;
     // a clear offset is the unsupported general (quartic) configuration.
@@ -220,6 +214,17 @@ pub fn intersect_cylinder_torus(
             terms,
         );
     }
+    coaxial_circles(report, domain, &cylinder, &torus, band)
+}
+
+fn coaxial_circles(
+    mut report: Report<CylinderTorusComponent>,
+    domain: Vec<f64>,
+    cylinder: &CanonicalCylinder,
+    torus: &CanonicalTorus,
+    band: f64,
+) -> Result<Report<CylinderTorusComponent>> {
+    let axis = cylinder.axis;
     let (r, big_r, r_c, half) = (
         torus.minor,
         torus.major,
@@ -324,7 +329,7 @@ pub fn intersect_cylinder_torus(
     for (z, site) in found {
         report
             .components
-            .push(circle_component(&cylinder, &torus, z, site)?);
+            .push(circle_component(cylinder, torus, z, site)?);
     }
     Ok(report)
 }

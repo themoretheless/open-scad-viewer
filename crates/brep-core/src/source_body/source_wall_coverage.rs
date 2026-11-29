@@ -28,15 +28,28 @@ pub struct FactoredNormalLimits {
 }
 #[derive(Clone, Copy)]
 pub struct RetainedGapLimits {
-    pub cells: usize,
-    pub spans: usize,
-    pub domain_cells: usize,
-    pub cells_per_pair: usize,
-    pub spans_per_pair: usize,
-    pub domain_cells_per_pair: usize,
-    pub domain_cells_per_query: usize,
-    pub tolerance_uv: f64,
+    pub cells:usize,pub spans:usize,pub domain_cells:usize,
+    pub cells_per_pair:usize,pub spans_per_pair:usize,pub domain_cells_per_pair:usize,
+    pub domain_cells_per_query:usize,pub tolerance_uv:f64,
 }
+impl RetainedGapLimits {
+    fn valid_domain_work(self) -> bool {
+        [
+            self.cells,
+            self.spans,
+            self.cells_per_pair,
+            self.spans_per_pair,
+            self.domain_cells_per_pair,
+            self.domain_cells_per_query,
+        ]
+        .into_iter()
+        .all(|n| (1..=100_000).contains(&n))
+            && (1..=1_000_000).contains(&self.domain_cells)
+            && self.tolerance_uv.is_finite()
+            && self.tolerance_uv > 0.
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct MixedPairLimits {
     pub domains: RetainedGapLimits,
@@ -49,43 +62,30 @@ pub struct MixedPair {
     pub normal_products: usize,
 }
 pub struct MixedReport {
-    pub cells: usize,
-    pub spans: usize,
-    pub domain_cells: usize,
-    pub normal_spans: usize,
-    pub pairs: Vec<MixedPair>,
+    pub cells: usize, pub spans: usize, pub domain_cells: usize,
+    pub normal_spans: usize, pub pairs: Vec<MixedPair>,
 }
 pub struct RetainedPair {
-    pub faces: [usize; 2],
-    pub qualified: bool,
-    pub reason: &'static str,
-    pub cells: usize,
-    pub spans: usize,
-    pub domain_cells: usize,
-    pub domain_queries: usize,
-    pub endpoint_queries: usize,
-    pub outside_products: usize,
-    pub unresolved_products: Vec<[[[f64; 2]; 2]; 2]>,
+    pub faces:[usize;2],pub qualified:bool,pub reason:&'static str,
+    pub cells:usize,pub spans:usize,pub domain_cells:usize,
+    pub domain_queries:usize,pub endpoint_queries:usize,pub outside_products:usize,
+    pub unresolved_products:Vec<[[[f64;2];2];2]>,
 }
 pub struct RetainedReport {
-    pub cells: usize,
-    pub spans: usize,
-    pub domain_cells: usize,
-    pub domain_queries: usize,
-    pub endpoint_queries: usize,
-    pub pairs: Vec<RetainedPair>,
+    pub cells:usize,pub spans:usize,pub domain_cells:usize,
+    pub domain_queries:usize,pub endpoint_queries:usize,pub pairs:Vec<RetainedPair>,
 }
-pub struct Certificate<'a, E = crate::source_shared_edge::SharedEdge> {
+pub struct Certificate<'a,E = crate::source_shared_edge::SharedEdge> {
     body: &'a Body<E>,
     minimum_mm: f64,
     max_sine_squared: f64,
-    gaps: Vec<source_face_gap::Certificate<'a, E>>,
-    retained_gaps: Vec<crate::source_retained_face_gap::Certificate<'a, E>>,
-    mixed_pairs: Vec<crate::source_wall_pair::Certificate<'a, E>>,
+    gaps: Vec<source_face_gap::Certificate<'a,E>>,
+    retained_gaps: Vec<crate::source_retained_face_gap::Certificate<'a,E>>,
+    mixed_pairs: Vec<crate::source_wall_pair::Certificate<'a,E>>,
     self_chords: Vec<nurbs_core::surface_self_chord::Certificate<'a>>,
-    adaptive_self: Vec<crate::source_wall_self_coverage::FaceCertificate<'a, E>>,
+    adaptive_self: Vec<crate::source_wall_self_coverage::FaceCertificate<'a,E>>,
 }
-impl<'a, E: crate::source_shared_chord_map::ChordCarrier> Certificate<'a, E> {
+impl<'a,E: crate::source_shared_chord_map::ChordCarrier> Certificate<'a,E> {
     pub fn body(&self) -> &'a Body<E> {
         self.body
     }
@@ -97,28 +97,22 @@ impl<'a, E: crate::source_shared_chord_map::ChordCarrier> Certificate<'a, E> {
     }
     pub fn adaptive_self_certificates(
         &self,
-    ) -> &[crate::source_wall_self_coverage::FaceCertificate<'a, E>] {
+    ) -> &[crate::source_wall_self_coverage::FaceCertificate<'a,E>] {
         &self.adaptive_self
     }
     pub fn self_chord_certificates(&self) -> &[nurbs_core::surface_self_chord::Certificate<'a>] {
         &self.self_chords
     }
-    pub fn retained_gap_certificates(
-        &self,
-    ) -> &[crate::source_retained_face_gap::Certificate<'a, E>] {
-        &self.retained_gaps
-    }
-    pub fn mixed_pair_certificates(&self) -> &[crate::source_wall_pair::Certificate<'a, E>] {
-        &self.mixed_pairs
-    }
-    pub fn gap_certificates(&self) -> &[source_face_gap::Certificate<'a, E>] {
+    pub fn retained_gap_certificates(&self) -> &[crate::source_retained_face_gap::Certificate<'a,E>] { &self.retained_gaps }
+    pub fn mixed_pair_certificates(&self) -> &[crate::source_wall_pair::Certificate<'a,E>] { &self.mixed_pairs }
+    pub fn gap_certificates(&self) -> &[source_face_gap::Certificate<'a,E>] {
         &self.gaps
     }
 }
-pub struct Report<'a, E = crate::source_shared_edge::SharedEdge> {
-    pub retained_gap: Option<RetainedReport>,
-    pub mixed: Option<MixedReport>,
-    pub certificate: Option<Certificate<'a, E>>,
+pub struct Report<'a,E = crate::source_shared_edge::SharedEdge> {
+    pub retained_gap:Option<RetainedReport>,
+    pub mixed:Option<MixedReport>,
+    pub certificate: Option<Certificate<'a,E>>,
     pub pairs: Vec<Pair>,
     pub total_pairs: usize,
     pub enumeration_complete: bool,
@@ -210,11 +204,7 @@ pub fn qualify_with_self_facts_and_factored_normals<
     qualify_with_retained_gap_facts(
         body,
         minimum_mm,
-        WallLimits {
-            limits,
-            products,
-            factors,
-        },
+        WallLimits { limits, products, factors },
         facts,
         Vec::new(),
     )
@@ -245,10 +235,7 @@ pub fn qualify_with_retained_gap_facts<'a, E: crate::source_shared_chord_map::Ch
     facts: Vec<crate::source_wall_self_coverage::FaceCertificate<'a, E>>,
     retained_gaps: Vec<crate::source_retained_face_gap::Certificate<'a, E>>,
 ) -> Result<Report<'a, E>> {
-    let retained = RetainedGapPass {
-        certificates: retained_gaps,
-        limits: None,
-    };
+    let retained = RetainedGapPass { certificates: retained_gaps, limits: None };
     qualify_with_retained_gap_pass(body, minimum_mm, limits, facts, retained)
 }
 /// Additional fair bounded pass over unresolved original distinct-face products.
@@ -271,10 +258,7 @@ pub fn qualify_with_mixed_pair_facts<'a, E: crate::source_shared_chord_map::Chor
     retained: RetainedGapPass<'a, E>,
     mixed_pairs: Vec<crate::source_wall_pair::Certificate<'a, E>>,
 ) -> Result<Report<'a, E>> {
-    let mixed = MixedPairPass {
-        certificates: mixed_pairs,
-        limits: None,
-    };
+    let mixed = MixedPairPass { certificates: mixed_pairs, limits: None };
     qualify_with_mixed_pair_pass(body, minimum_mm, limits, facts, retained, mixed)
 }
 /// Additional bounded mixed criterion over the remaining original products.
@@ -286,42 +270,18 @@ pub fn qualify_with_mixed_pair_pass<'a, E: crate::source_shared_chord_map::Chord
     retained: RetainedGapPass<'a, E>,
     mixed: MixedPairPass<'a, E>,
 ) -> Result<Report<'a, E>> {
-    let WallLimits {
-        limits,
-        products,
-        factors,
-    } = limits;
-    let RetainedGapPass {
-        certificates: mut retained_gaps,
-        limits: retained,
-    } = retained;
-    let MixedPairPass {
-        certificates: mut mixed_pairs,
-        limits: mixed,
-    } = mixed;
-    if let Some(m) = mixed {
-        let r = m.domains;
-        if [
-            m.normal_spans,
-            m.normal_spans_per_pair,
-            r.cells,
-            r.spans,
-            r.cells_per_pair,
-            r.spans_per_pair,
-            r.domain_cells_per_pair,
-            r.domain_cells_per_query,
-        ]
-        .iter()
-        .any(|n| !(1..=100000).contains(n))
-            || !(1..=1000000).contains(&r.domain_cells)
-            || !r.tolerance_uv.is_finite()
-            || r.tolerance_uv <= 0.
-        {
-            return Err(Error::new(
-                "BREP_SOURCE_MIXED_WALL_LIMIT",
-                "Choose bounded total and per-pair mixed proof work",
-            ));
-        }
+    let WallLimits { limits, products, factors } = limits;
+    let RetainedGapPass { certificates: mut retained_gaps, limits: retained } = retained;
+    let MixedPairPass { certificates: mut mixed_pairs, limits: mixed } = mixed;
+    if mixed.is_some_and(|m| {
+        !m.domains.valid_domain_work()
+            || !(1..=100_000).contains(&m.normal_spans)
+            || !(1..=100_000).contains(&m.normal_spans_per_pair)
+    }) {
+        return Err(Error::new(
+            "BREP_SOURCE_MIXED_WALL_LIMIT",
+            "Choose bounded total and per-pair mixed proof work",
+        ));
     }
     let mut mixed_faces = std::collections::HashSet::new();
     for proof in &mixed_pairs {
@@ -338,26 +298,11 @@ pub fn qualify_with_mixed_pair_pass<'a, E: crate::source_shared_chord_map::Chord
             ));
         }
     }
-    if let Some(r) = retained {
-        if [
-            r.cells,
-            r.spans,
-            r.cells_per_pair,
-            r.spans_per_pair,
-            r.domain_cells_per_pair,
-            r.domain_cells_per_query,
-        ]
-        .iter()
-        .any(|n| !(1..=100000).contains(n))
-            || !(1..=1000000).contains(&r.domain_cells)
-            || !r.tolerance_uv.is_finite()
-            || r.tolerance_uv <= 0.
-        {
-            return Err(Error::new(
-                "BREP_SOURCE_RETAINED_GAP_LIMIT",
-                "Choose positive bounded total and per-pair retained domain work",
-            ));
-        }
+    if retained.is_some_and(|r| !r.valid_domain_work()) {
+        return Err(Error::new(
+            "BREP_SOURCE_RETAINED_GAP_LIMIT",
+            "Choose positive bounded total and per-pair retained domain work",
+        ));
     }
     let mut retained_pairs = std::collections::HashSet::new();
     for gap in &retained_gaps {
@@ -439,17 +384,15 @@ pub fn qualify_with_mixed_pair_pass<'a, E: crate::source_shared_chord_map::Chord
         })?;
     let mut out = Report {
         certificate: None,
-        retained_gap: None,
-        mixed: None,
+        retained_gap:None,
+        mixed:None,
         pairs: Vec::with_capacity(total_pairs.min(limits.pairs)),
         total_pairs,
         enumeration_complete: false,
         plane_controls: 0,
         normal_spans: 0,
         normal_product_cells: 0,
-        factored_exact_work: 0,
-        factored_queries: 0,
-        factored_product_cells: 0,
+        factored_exact_work:0, factored_queries:0, factored_product_cells:0,
         cells: 0,
         spans: 0,
         reason: "source-wall-coverage-unproven",
@@ -462,40 +405,25 @@ pub fn qualify_with_mixed_pair_pass<'a, E: crate::source_shared_chord_map::Chord
             p
         })
         .collect();
-    let adjacency: std::collections::BTreeSet<_> = body
-        .geometry()
-        .shell()
-        .uses()
-        .iter()
+    let adjacency: std::collections::BTreeSet<_> = body.geometry().shell().uses().iter()
         .map(|uses| {
             let [a, b] = uses.map(|u| u.face);
             [a.min(b), a.max(b)]
-        })
-        .collect();
+        }).collect();
     let necessary = geometry::necessary_normal_sine(limits.max_sine_squared)?;
-    let mut normal_caches: Vec<_> = surfaces
-        .iter()
-        .map(|s| nurbs_core::normal_alignment::OriginalNormalCache::new(s))
-        .collect();
-    let mut prepared = Vec::with_capacity(surfaces.len());
+    let mut normal_caches: Vec<_> = surfaces.iter().map(|s|
+        nurbs_core::normal_alignment::OriginalNormalCache::new(s)).collect();
+    let mut prepared=Vec::with_capacity(surfaces.len());
     for surface in &surfaces {
-        let mut certificate = None;
+        let mut certificate=None;
         if enabled {
-            for end in [false, true] {
-                if out.factored_exact_work == factors.exact_work {
-                    break;
-                }
+            for end in [false,true] {
+                if out.factored_exact_work==factors.exact_work {break;}
                 // Unsupported charts provide no fact and no exclusion.
-                if let Ok(r) = nurbs_core::factored_surface_normals::prepare(
-                    surface,
-                    end,
-                    factors.exact_work - out.factored_exact_work,
-                ) {
-                    out.factored_exact_work += r.work;
-                    if let Some(c) = r.certificate {
-                        certificate = Some(c);
-                        break;
-                    }
+                if let Ok(r)=nurbs_core::factored_surface_normals::prepare(surface,end,
+                    factors.exact_work-out.factored_exact_work) {
+                    out.factored_exact_work+=r.work;
+                    if let Some(c)=r.certificate {certificate=Some(c);break;}
                 }
             }
         }
@@ -541,34 +469,27 @@ pub fn qualify_with_mixed_pair_pass<'a, E: crate::source_shared_chord_map::Chord
                 pair.reason = "source-wall-coplanar-excluded";
                 pair.proven = true;
             } else {
-                if let Some(threshold) = necessary {
-                    let (before, after) = normal_caches.split_at_mut(b);
-                    let r = before[a].inspect_other(
-                        &mut after[0],
-                        [domain(surfaces[a]), domain(surfaces[b])],
-                        threshold,
-                        limits.normal_spans - out.normal_spans,
-                    )?;
+                if let Some(threshold) =
+                    necessary
+                {
+                    let (before,after)=normal_caches.split_at_mut(b);
+                    let r = before[a].inspect_other(&mut after[0],
+                        [domain(surfaces[a]), domain(surfaces[b])], threshold,
+                        limits.normal_spans - out.normal_spans)?;
                     out.normal_spans += r.spans;
                     if r.aligned == Some(false) {
                         pair.reason = "source-wall-normal-pair-excluded";
                         pair.proven = true;
                     }
-                    if !pair.proven && out.normal_product_cells < products.cells {
-                        let r = before[a].inspect_product(
-                            &mut after[0],
-                            [domain(surfaces[a]), domain(surfaces[b])],
-                            threshold,
-                            products
-                                .cells_per_pair
-                                .min(products.cells - out.normal_product_cells),
-                            limits.normal_spans - out.normal_spans,
-                        )?;
-                        out.normal_product_cells += r.cells;
-                        out.normal_spans += r.spans;
+                    if !pair.proven && out.normal_product_cells<products.cells {
+                        let r=before[a].inspect_product(&mut after[0],
+                            [domain(surfaces[a]),domain(surfaces[b])],threshold,
+                            products.cells_per_pair.min(products.cells-out.normal_product_cells),
+                            limits.normal_spans-out.normal_spans)?;
+                        out.normal_product_cells+=r.cells;out.normal_spans+=r.spans;
                         if r.excluded {
-                            pair.reason = "source-wall-normal-pair-excluded";
-                            pair.proven = true;
+                            pair.reason="source-wall-normal-pair-excluded";
+                            pair.proven=true;
                         }
                     }
                 }
@@ -578,11 +499,7 @@ pub fn qualify_with_mixed_pair_pass<'a, E: crate::source_shared_chord_map::Chord
                 // gap subdivision for distinct faces without shared edge uses.
                 // This scheduling exclusion is never a thickness certificate.
                 let adjacent = adjacency.contains(&[a, b]);
-                if !pair.proven
-                    && !adjacent
-                    && out.cells < limits.gap.cells
-                    && out.spans < limits.gap.spans
-                {
+                if !pair.proven && !adjacent && out.cells < limits.gap.cells && out.spans < limits.gap.spans {
                     let r = source_face_gap::qualify(
                         body,
                         [&[a], &[b]],
@@ -606,182 +523,79 @@ pub fn qualify_with_mixed_pair_pass<'a, E: crate::source_shared_chord_map::Chord
     }
     // A second pass preserves every regular proof and its original scheduling.
     for pair in &mut out.pairs {
-        let [a, b] = pair.faces;
-        if a != b
-            && !pair.proven
-            && enabled
-            && out.factored_product_cells < factors.cells
-            && (prepared[a].is_some() || prepared[b].is_some())
-        {
-            if let Some(threshold) = necessary {
-                let (before, after) = normal_caches.split_at_mut(b);
-                let r = before[a].inspect_product_with_factors(
-                    &mut after[0],
-                    [domain(surfaces[a]), domain(surfaces[b])],
-                    threshold,
-                    factors
-                        .cells_per_pair
-                        .min(factors.cells - out.factored_product_cells),
-                    limits.normal_spans - out.normal_spans,
-                    nurbs_core::factored_surface_normals::FactoredNormals {
-                        certificates: [prepared[a].as_ref(), prepared[b].as_ref()],
-                        max_queries: factors.queries - out.factored_queries,
-                    },
-                )?;
-                out.factored_product_cells += r.cells;
-                out.factored_queries += r.factored_queries;
-                out.normal_spans += r.spans;
-                if r.excluded {
-                    pair.reason = "source-wall-factored-normal-pair-excluded";
-                    pair.proven = true;
-                }
+        let [a,b]=pair.faces;
+        if a!=b && !pair.proven && enabled && out.factored_product_cells<factors.cells
+            && (prepared[a].is_some() || prepared[b].is_some()) {
+            if let Some(threshold)=necessary {
+                let (before,after)=normal_caches.split_at_mut(b);
+                let r=before[a].inspect_product_with_factors(&mut after[0],
+                    [domain(surfaces[a]),domain(surfaces[b])],threshold,
+                    factors.cells_per_pair.min(factors.cells-out.factored_product_cells),
+                    limits.normal_spans-out.normal_spans,
+                    nurbs_core::factored_surface_normals::FactoredNormals{
+                        certificates:[prepared[a].as_ref(),prepared[b].as_ref()],
+                        max_queries:factors.queries-out.factored_queries})?;
+                out.factored_product_cells+=r.cells;out.factored_queries+=r.factored_queries;
+                out.normal_spans+=r.spans;
+                if r.excluded {pair.reason="source-wall-factored-normal-pair-excluded";pair.proven=true;}
             }
         }
     }
     for pair in &mut out.pairs {
         if !pair.proven && mixed_faces.contains(&pair.faces) {
-            pair.proven = true;
-            pair.reason = "source-wall-mixed-product-qualified";
+            pair.proven=true;
+            pair.reason="source-wall-mixed-product-qualified";
         }
         if !pair.proven && retained_pairs.contains(&pair.faces) {
-            pair.proven = true;
-            pair.reason = "source-wall-retained-gap-qualified";
+            pair.proven=true;
+            pair.reason="source-wall-retained-gap-qualified";
         }
     }
-    if let Some(work) = retained {
-        let mut diagnostics = RetainedReport {
-            cells: 0,
-            spans: 0,
-            domain_cells: 0,
-            domain_queries: 0,
-            endpoint_queries: 0,
-            pairs: Vec::new(),
-        };
-        for pair in out
-            .pairs
-            .iter_mut()
-            .filter(|p| !p.proven && p.faces[0] != p.faces[1])
-        {
-            if diagnostics.cells == work.cells
-                || diagnostics.spans == work.spans
-                || diagnostics.domain_cells == work.domain_cells
-            {
-                break;
-            }
-            let r = crate::source_retained_face_gap::qualify(
-                body,
-                pair.faces,
-                minimum_mm,
-                crate::source_retained_face_gap::Limits {
-                    cells: (work.cells - diagnostics.cells).min(work.cells_per_pair),
-                    spans: (work.spans - diagnostics.spans).min(work.spans_per_pair),
-                    domain_cells: (work.domain_cells - diagnostics.domain_cells)
-                        .min(work.domain_cells_per_pair),
-                    domain_cells_per_query: work.domain_cells_per_query,
-                    tolerance_uv: work.tolerance_uv,
-                },
-            )?;
-            diagnostics.cells += r.cells;
-            diagnostics.spans += r.spans;
-            diagnostics.domain_cells += r.domain_cells;
-            diagnostics.domain_queries += r.domain_queries;
-            diagnostics.endpoint_queries += r.endpoint_queries;
-            let qualified = r.certificate.is_some();
-            if let Some(c) = r.certificate {
-                retained_gaps.push(c);
-                pair.proven = true;
-                pair.reason = "source-wall-retained-gap-qualified";
-            }
-            diagnostics.pairs.push(RetainedPair {
-                faces: pair.faces,
-                qualified,
-                reason: r.reason,
-                cells: r.cells,
-                spans: r.spans,
-                domain_cells: r.domain_cells,
-                domain_queries: r.domain_queries,
-                endpoint_queries: r.endpoint_queries,
-                outside_products: r.outside_products,
-                unresolved_products: r.unresolved_products,
-            });
+    if let Some(work)=retained {
+        let mut diagnostics=RetainedReport{cells:0,spans:0,domain_cells:0,domain_queries:0,endpoint_queries:0,pairs:Vec::new()};
+        for pair in out.pairs.iter_mut().filter(|p|!p.proven&&p.faces[0]!=p.faces[1]) {
+            if diagnostics.cells==work.cells||diagnostics.spans==work.spans||diagnostics.domain_cells==work.domain_cells {break;}
+            let r=crate::source_retained_face_gap::qualify(body,pair.faces,minimum_mm,crate::source_retained_face_gap::Limits{
+                cells:(work.cells-diagnostics.cells).min(work.cells_per_pair),
+                spans:(work.spans-diagnostics.spans).min(work.spans_per_pair),
+                domain_cells:(work.domain_cells-diagnostics.domain_cells).min(work.domain_cells_per_pair),
+                domain_cells_per_query:work.domain_cells_per_query,tolerance_uv:work.tolerance_uv})?;
+            diagnostics.cells+=r.cells;diagnostics.spans+=r.spans;diagnostics.domain_cells+=r.domain_cells;
+            diagnostics.domain_queries+=r.domain_queries;diagnostics.endpoint_queries+=r.endpoint_queries;
+            let qualified=r.certificate.is_some();
+            if let Some(c)=r.certificate {retained_gaps.push(c);pair.proven=true;pair.reason="source-wall-retained-gap-qualified";}
+            diagnostics.pairs.push(RetainedPair{faces:pair.faces,qualified,reason:r.reason,cells:r.cells,spans:r.spans,domain_cells:r.domain_cells,domain_queries:r.domain_queries,endpoint_queries:r.endpoint_queries,outside_products:r.outside_products,unresolved_products:r.unresolved_products});
         }
-        out.retained_gap = Some(diagnostics);
+        out.retained_gap=Some(diagnostics);
     }
-    if let Some(work) = mixed {
-        let d = work.domains;
-        let mut diagnostics = MixedReport {
-            cells: 0,
-            spans: 0,
-            domain_cells: 0,
-            normal_spans: 0,
-            pairs: Vec::new(),
-        };
-        for pair in out
-            .pairs
-            .iter_mut()
-            .filter(|p| !p.proven && p.faces[0] != p.faces[1])
-        {
-            if diagnostics.cells == d.cells
-                || diagnostics.spans == d.spans
-                || diagnostics.domain_cells == d.domain_cells
-                || diagnostics.normal_spans == work.normal_spans
-            {
-                break;
-            }
-            let anchors = crate::source_wall_anchor::prepare_boundary_anchor(
-                body,
-                pair.faces,
-                (factors.exact_work - out.factored_exact_work).min(2_000_000),
-            )?;
-            out.factored_exact_work += anchors.exact_work;
-            let r = crate::source_wall_pair::qualify_with_prepared(
-                body,
-                pair.faces,
-                minimum_mm,
-                crate::source_wall_pair::Limits {
-                    cells: (d.cells - diagnostics.cells).min(d.cells_per_pair),
-                    spans: (d.spans - diagnostics.spans).min(d.spans_per_pair),
-                    domain_cells: (d.domain_cells - diagnostics.domain_cells)
-                        .min(d.domain_cells_per_pair),
-                    domain_cells_per_query: d.domain_cells_per_query,
-                    tolerance_uv: d.tolerance_uv,
-                    normal_spans: (work.normal_spans - diagnostics.normal_spans)
-                        .min(work.normal_spans_per_pair),
-                    max_sine_squared: limits.max_sine_squared,
-                },
-                pair.faces.map(|f| prepared[f].as_ref()),
-                factors.queries - out.factored_queries,
-                anchors.prepared.as_ref(),
-            )?;
-            out.factored_queries += r.factored_queries;
-            diagnostics.cells += r.cells;
-            diagnostics.spans += r.spans;
-            diagnostics.domain_cells += r.domain_cells;
-            diagnostics.normal_spans += r.normal_spans;
-            let qualified = r.certificate.is_some();
-            if let Some(c) = r.certificate {
-                mixed_pairs.push(c);
-                pair.proven = true;
-                pair.reason = "source-wall-mixed-product-qualified";
-            }
-            diagnostics.pairs.push(MixedPair {
-                normal_spans: r.normal_spans,
-                normal_products: r.normal_products,
-                retained: RetainedPair {
-                    faces: pair.faces,
-                    qualified,
-                    reason: r.reason,
-                    cells: r.cells,
-                    spans: r.spans,
-                    domain_cells: r.domain_cells,
-                    domain_queries: r.domain_queries,
-                    endpoint_queries: r.endpoint_queries,
-                    outside_products: r.outside_products,
-                    unresolved_products: r.unresolved_products,
-                },
-            });
+    if let Some(work)=mixed {
+        let d=work.domains;
+        let mut diagnostics=MixedReport{cells:0,spans:0,domain_cells:0,normal_spans:0,pairs:Vec::new()};
+        for pair in out.pairs.iter_mut().filter(|p|!p.proven&&p.faces[0]!=p.faces[1]) {
+            if diagnostics.cells==d.cells||diagnostics.spans==d.spans
+                ||diagnostics.domain_cells==d.domain_cells||diagnostics.normal_spans==work.normal_spans {break;}
+            let anchors=crate::source_wall_anchor::prepare_boundary_anchor(body,pair.faces,
+                (factors.exact_work-out.factored_exact_work).min(2_000_000))?;
+            out.factored_exact_work+=anchors.exact_work;
+            let r=crate::source_wall_pair::qualify_with_prepared(body,pair.faces,minimum_mm,crate::source_wall_pair::Limits{
+                cells:(d.cells-diagnostics.cells).min(d.cells_per_pair),
+                spans:(d.spans-diagnostics.spans).min(d.spans_per_pair),
+                domain_cells:(d.domain_cells-diagnostics.domain_cells).min(d.domain_cells_per_pair),
+                domain_cells_per_query:d.domain_cells_per_query,tolerance_uv:d.tolerance_uv,
+                normal_spans:(work.normal_spans-diagnostics.normal_spans).min(work.normal_spans_per_pair),
+                max_sine_squared:limits.max_sine_squared},pair.faces.map(|f|prepared[f].as_ref()),
+                factors.queries-out.factored_queries,anchors.prepared.as_ref())?;
+            out.factored_queries+=r.factored_queries;
+            diagnostics.cells+=r.cells;diagnostics.spans+=r.spans;
+            diagnostics.domain_cells+=r.domain_cells;diagnostics.normal_spans+=r.normal_spans;
+            let qualified=r.certificate.is_some();
+            if let Some(c)=r.certificate {mixed_pairs.push(c);pair.proven=true;pair.reason="source-wall-mixed-product-qualified";}
+            diagnostics.pairs.push(MixedPair{normal_spans:r.normal_spans,normal_products:r.normal_products,
+                retained:RetainedPair{faces:pair.faces,qualified,reason:r.reason,cells:r.cells,spans:r.spans,
+                    domain_cells:r.domain_cells,domain_queries:r.domain_queries,endpoint_queries:r.endpoint_queries,
+                    outside_products:r.outside_products,unresolved_products:r.unresolved_products}});
         }
-        out.mixed = Some(diagnostics);
+        out.mixed=Some(diagnostics);
     }
     out.enumeration_complete = out.pairs.len() == total_pairs;
     if out.enumeration_complete && out.pairs.iter().all(|p| p.proven) {

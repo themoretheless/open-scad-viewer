@@ -181,43 +181,12 @@ impl Compiler {
             }
             return Err(crate::error("Expected a cloud primitive kind"));
         }
-        if key == "continuity_class" {
-            let value=raw(v)?;
-            return match value.as_str().or_else(||value.get("text").and_then(J::as_str)) {
-                Some(s @ ("G1" | "G2" | "C2"))=>Ok(J::String(s.to_owned())),
-                _=>Err(crate::error("Expected G1, G2 or C2 for the extension continuity class")),
-            };
-        }
-        if matches!(key, "source_edge" | "target_edge") {
+        if let Some((allowed, message)) = signature_text_choices(key) {
             let value = raw(v)?;
-            let edge = value.as_str().or_else(|| value.get("text").and_then(J::as_str));
-            return match edge {
-                Some(s @ ("u_min" | "u_max" | "v_min" | "v_max")) => Ok(J::String(s.to_owned())),
-                _ => Err(crate::error("Expected u_min, u_max, v_min or v_max")),
-            };
-        }
-        if matches!(key, "source_end" | "target_end") {
-            let value = raw(v)?;
-            let end = value.as_str().or_else(|| value.get("text").and_then(J::as_str));
-            return match end {
-                Some(s @ ("start" | "end")) => Ok(J::String(s.to_owned())),
-                _ => Err(crate::error("Expected start or end for the curve endpoint")),
-            };
-        }
-        if key == "boolean_mode" {
-            let value=raw(v)?;
-            return match value.as_str().or_else(||value.get("text").and_then(J::as_str)) {
-                Some(s @ ("intersection"|"union"|"difference"|"symmetric_difference"))=>Ok(J::String(s.to_owned())),
-                _=>Err(crate::error("Expected a profile Boolean mode"))
-            };
-        }
-        if matches!(key, "query_side" | "u_side" | "v_side") {
-            let value = raw(v)?;
-            let side = value.as_str().or_else(|| value.get("text").and_then(J::as_str));
-            return match side {
-                Some(s @ ("automatic" | "left" | "right")) => Ok(J::String(s.to_owned())),
-                _ => Err(crate::error("Expected automatic, left or right as the derivative side")),
-            };
+            let text = value.as_str().or_else(|| value.get("text").and_then(J::as_str));
+            return text.filter(|s| allowed.contains(s))
+                .map(|s| J::String(s.to_owned()))
+                .ok_or_else(|| crate::error(message));
         }
         if key == "product_path" || (matches!(key,"group_names"|"style_names") && matches!(name,"group_step_parts"|"style_step_occurrences")) || (name=="name_step_parts" && key=="part_names") || key == "laws" && matches!(name, "radial_cam_profile" | "radial_cam_walls") {
             let V::Array(entries)=v else {return Err(crate::error("Cam motion laws must be a list"));};
@@ -380,6 +349,17 @@ impl Compiler {
             return Ok(result);
         }
         self.add(node)
+    }
+}
+
+fn signature_text_choices(key: &str) -> Option<(&'static [&'static str], &'static str)> {
+    match key {
+        "continuity_class" => Some((&["G1", "G2", "C2"], "Expected G1, G2 or C2 for the extension continuity class")),
+        "source_edge" | "target_edge" => Some((&["u_min", "u_max", "v_min", "v_max"], "Expected u_min, u_max, v_min or v_max")),
+        "source_end" | "target_end" => Some((&["start", "end"], "Expected start or end for the curve endpoint")),
+        "boolean_mode" => Some((&["intersection", "union", "difference", "symmetric_difference"], "Expected a profile Boolean mode")),
+        "query_side" | "u_side" | "v_side" => Some((&["automatic", "left", "right"], "Expected automatic, left or right as the derivative side")),
+        _ => None,
     }
 }
 

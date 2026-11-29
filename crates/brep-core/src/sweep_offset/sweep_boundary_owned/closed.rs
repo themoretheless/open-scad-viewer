@@ -749,6 +749,16 @@ pub fn construct_closed_with_ideal_atlas(
 mod tests;
 
 mod rational;
+fn material_winding(material: &MaterialReport, profile_count: usize) -> Option<i32> {
+    let trim = material.trim.as_ref()?;
+    let outer = trim.winding.first().copied().flatten()?;
+    (matches!(outer, -1 | 1)
+        && trim.valid == Some(true)
+        && trim.winding.len() == profile_count
+        && trim.winding.iter().skip(1).all(|w| *w == Some(-outer)))
+        .then_some(outer)
+}
+
 mod smooth;
 pub use rational::{
     FilledGraphCapReport, RationalClosedAttempt, RationalClosedBody, RationalClosedLimits,

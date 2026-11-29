@@ -106,7 +106,9 @@ async function executeParsedOsvCommand(cmd: Exclude<OsvCliCommand, { kind: 'help
     return
   }
   if (cmd.kind === 'spec') {
-    const spec = await withBackendBridge({ backendProfiles: cmd.backendProfiles }, bridge => generateOpenCliSpec(bridge))
+    const spec = await withBackendBridge({ backendProfiles: cmd.backendProfiles }, bridge =>
+      generateOpenCliSpec(bridge),
+    )
     if (cmd.outputPath) {
       mkdirSync(dirname(cmd.outputPath), { recursive: true })
       writeFileSync(cmd.outputPath, `${JSON.stringify(spec, null, cmd.compact ? undefined : 2)}\n`, 'utf8')
@@ -135,45 +137,39 @@ async function executeParsedOsvCommand(cmd: Exclude<OsvCliCommand, { kind: 'help
     return
   }
   if (cmd.kind === 'call') {
-    await withBackendBridge(
-      { databasePath: cmd.databasePath, backendProfiles: cmd.backendProfiles },
-      async bridge => {
-        const outcome = await bridge.invokeTool(cmd.toolName, cmd.args)
-        const saved = cmd.outputPath ? writeFirstOutcomeAttachment(outcome, cmd.outputPath) : null
-        writeJson({
-          ok: outcome.ok,
-          tool: cmd.toolName,
-          result: outcome.value,
-          attachments: outcome.attachments,
-          ...(saved ? { written_attachment: saved } : {}),
-        })
-        if (!outcome.ok) process.exitCode = 1
-      },
-    )
+    await withBackendBridge({ databasePath: cmd.databasePath, backendProfiles: cmd.backendProfiles }, async bridge => {
+      const outcome = await bridge.invokeTool(cmd.toolName, cmd.args)
+      const saved = cmd.outputPath ? writeFirstOutcomeAttachment(outcome, cmd.outputPath) : null
+      writeJson({
+        ok: outcome.ok,
+        tool: cmd.toolName,
+        result: outcome.value,
+        attachments: outcome.attachments,
+        ...(saved ? { written_attachment: saved } : {}),
+      })
+      if (!outcome.ok) process.exitCode = 1
+    })
     return
   }
   if (cmd.kind === 'codemode') {
-    await withBackendBridge(
-      { databasePath: cmd.databasePath, backendProfiles: cmd.backendProfiles },
-      async bridge => {
-        const executed = await executeCodeModeScript(bridge, {
-          code: cmd.code,
-          input: cmd.input,
-          timeoutMs: cmd.timeoutMs,
-          maxToolCalls: cmd.maxToolCalls,
-          readOnly: cmd.readOnly,
-        })
-        writeJson({
-          ok: true,
-          result: executed.result,
-          logs: executed.logs,
-          logs_truncated: executed.logs_truncated,
-          tool_calls: executed.tool_calls,
-          attachments: executed.attachments,
-          duration_ms: executed.duration_ms,
-        })
-      },
-    )
+    await withBackendBridge({ databasePath: cmd.databasePath, backendProfiles: cmd.backendProfiles }, async bridge => {
+      const executed = await executeCodeModeScript(bridge, {
+        code: cmd.code,
+        input: cmd.input,
+        timeoutMs: cmd.timeoutMs,
+        maxToolCalls: cmd.maxToolCalls,
+        readOnly: cmd.readOnly,
+      })
+      writeJson({
+        ok: true,
+        result: executed.result,
+        logs: executed.logs,
+        logs_truncated: executed.logs_truncated,
+        tool_calls: executed.tool_calls,
+        attachments: executed.attachments,
+        duration_ms: executed.duration_ms,
+      })
+    })
     return
   }
   if (cmd.kind === 'check') {

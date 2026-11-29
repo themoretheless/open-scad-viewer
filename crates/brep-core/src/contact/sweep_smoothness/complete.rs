@@ -236,8 +236,7 @@ mod tests {
         assert_eq!(zero.exact_work, 0);
         assert_eq!(model, before);
     }
-    #[test]
-    fn all_closed_torus_joins_are_inspected_and_source_edge_mutations_refuse() {
+    fn torus_with_exact_coefficients() -> Model {
         let mut model = crate::torus(4., 1.).unwrap();
         // Author a binary-exact coefficient fixture. The public torus producer
         // uses trigonometric proposals; this fixture does not grant it credit.
@@ -280,6 +279,12 @@ mod tests {
                 }
             }
         }
+        model
+    }
+
+    #[test]
+    fn all_closed_torus_joins_are_inspected_and_source_edge_mutations_refuse() {
+        let model = torus_with_exact_coefficients();
         let before = model.clone();
         let r = inspect(
             &model,

@@ -157,13 +157,7 @@ pub fn intersect_sphere_cylinder(
     let offset = sub(sphere.center, cylinder.center);
     let s = dot(offset, cylinder.axis);
     let perp = sub(offset, cylinder.axis.map(|x| x * s));
-    let pscale = perp.iter().map(|v| v.abs()).fold(0., f64::max);
-    let d_perp = if pscale == 0. {
-        0.
-    } else {
-        let scaled = perp.map(|x| x / pscale);
-        scaled[0].hypot(scaled[1]).hypot(scaled[2]) * pscale
-    };
+    let d_perp = crate::scaled_norm(perp);
     let terms = s.abs() + cylinder.half_height + sphere.radius + cylinder.radius + 1.;
     // Outward binary64 classification band: recognition deviation plus a
     // rounding allowance on the axial coordinates and radii.

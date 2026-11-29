@@ -169,6 +169,90 @@ impl MultiSweep<'_> {
         if let Some(key) = key { original_level_cache::put(key, &level); }
         Ok(level)
     }
+    fn shared_path_division(
+        &self,
+        count: usize,
+        cell_limit: usize,
+        shared_guided: bool,
+    ) -> Result<Option<crate::curve_measure::DivisionReport>> {
+        let first = &self.sweeps[0];
+        let closed_length_owner = path_is_closed(first.path)?
+            && ((first.orientation_guide.is_none()
+                && first.contact_point.is_none()
+                && ((matches!(
+                    first.options.orientation,
+                    Orientation::CorrectedFrenet | Orientation::Frenet
+                ) && first.frame_laws.is_none())
+                    || first.options.orientation == Orientation::Fixed
+                    || first.options.orientation == Orientation::FixedNormal
+                        && first.frame_laws.is_none()))
+                || shared_guided);
+        let division = if cell_limit > 0
+            && (first.spatial_rmf_error_limits.is_some()
+                || ((shared_guided
+                    || first.frame_laws.is_some()
+                    || (first.options.orientation == Orientation::Fixed
+                        || first.options.orientation == Orientation::FixedNormal
+                        || first.options.orientation == Orientation::Frenet
+                        || first.options.orientation == Orientation::RotationMinimizing
+                        || first.options.orientation == Orientation::CorrectedFrenet)
+                        && first.orientation_guide.is_none()
+                        && first.contact_point.is_none())
+                    && (!authored_error::original_line(first.path)
+                        || shared_guided
+                            && (first.contact_source.is_some()
+                                || first
+                                    .orientation_guide
+                                    .is_some_and(|g| !authored_error::original_line(g))))
+                    && (!first.path.periodic || closed_length_owner)
+                    && (!path_is_closed(first.path)? || closed_length_owner)))
+        {
+            if let Spacing::ArcLength {
+                tolerance,
+                max_cells,
+            } = first.options.spacing
+            {
+                check(
+                    self.sweeps.iter().all(|s| {
+                        std::ptr::eq(s.path, first.path)
+                            && s.options.spacing == first.options.spacing
+                    }),
+                    "Shared length certificate requires identical original source and spacing",
+                )?;
+                let phase = if first.contact_point.is_some() {
+                    first
+                        .orientation_guide
+                        .map(|guide| {
+                            arc_guide::certify(first.path, guide, max_cells.min(cell_limit))
+                        })
+                        .transpose()?
+                } else {
+                    None
+                };
+                let phase_cells = phase.as_ref().map_or(0, |p| p.cells);
+                let tolerance = phase
+                    .as_ref()
+                    .and_then(|p| p.scale_upper)
+                    .filter(|scale| *scale > 1.)
+                    .map_or(tolerance, |scale| (tolerance / scale).next_down());
+                // The shared source division owns both the exact phase premise
+                // and the inverse-length cells, preserving the aggregate ceiling.
+                let mut division = crate::curve_measure::divide_by_length(
+                    first.path,
+                    count - 1,
+                    tolerance,
+                    max_cells.min(cell_limit) - phase_cells,
+                )?;
+                division.cells += phase_cells;
+                Some(division)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        Ok(division)
+    }
     pub(super) fn preview_uncached(&self, count: usize, cell_limit: usize, product_limit: usize) -> Result<MultiLevel> {
         let mut patches = Vec::new();
         let mut ranges = Vec::new();
@@ -183,27 +267,7 @@ impl MultiSweep<'_> {
         // independently by each profile owner; no seam flag is cached here.
         let shared_guided=first.frame_laws.is_none()&&first.orientation_guide.is_some()
             &&first.orientation_guide.is_some_and(|g|!g.periodic);
-        let closed_length_owner=path_is_closed(first.path)?&&((first.orientation_guide.is_none()&&first.contact_point.is_none()
-            &&((matches!(first.options.orientation,Orientation::CorrectedFrenet|Orientation::Frenet)&&first.frame_laws.is_none())
-                ||first.options.orientation==Orientation::Fixed
-                ||first.options.orientation==Orientation::FixedNormal&&first.frame_laws.is_none()))
-            ||shared_guided);
-        let shared_length=if cell_limit>0 && (first.spatial_rmf_error_limits.is_some() || ((shared_guided || first.frame_laws.is_some() || (first.options.orientation==Orientation::Fixed||first.options.orientation==Orientation::FixedNormal||first.options.orientation==Orientation::Frenet||first.options.orientation==Orientation::RotationMinimizing||first.options.orientation==Orientation::CorrectedFrenet)
-            && first.orientation_guide.is_none() && first.contact_point.is_none())&&(!authored_error::original_line(first.path)||shared_guided&&(first.contact_source.is_some()||first.orientation_guide.is_some_and(|g|!authored_error::original_line(g))))
-            && (!first.path.periodic||closed_length_owner)&&(!path_is_closed(first.path)?||closed_length_owner))) {
-            if let Spacing::ArcLength {tolerance,max_cells}=first.options.spacing {
-                check(self.sweeps.iter().all(|s|std::ptr::eq(s.path,first.path)&&s.options.spacing==first.options.spacing),
-                    "Shared length certificate requires identical original source and spacing")?;
-                let phase=if first.contact_point.is_some() {first.orientation_guide.map(|guide|arc_guide::certify(first.path,guide,max_cells.min(cell_limit))).transpose()?}else{None};
-                let phase_cells=phase.as_ref().map_or(0,|p|p.cells);
-                let tolerance=phase.as_ref().and_then(|p|p.scale_upper).filter(|scale|*scale>1.).map_or(tolerance,|scale|(tolerance/scale).next_down());
-                // The shared source division owns both the exact phase premise
-                // and the inverse-length cells, preserving the aggregate ceiling.
-                let mut division=crate::curve_measure::divide_by_length(first.path,count-1,tolerance,max_cells.min(cell_limit)-phase_cells)?;
-                division.cells+=phase_cells;
-                Some(division)
-            }else{None}
-        }else{None};
+        let shared_length = self.shared_path_division(count, cell_limit, shared_guided)?;
         let mut cells=shared_length.as_ref().map_or(0,|report|report.cells);
         let shared_chord=if let Some(length)=shared_length.as_ref().filter(|l|l.within_tolerance) {
             if first.path.control_points.len()==first.path.degree+1

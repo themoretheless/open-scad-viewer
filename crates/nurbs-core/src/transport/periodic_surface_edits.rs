@@ -86,9 +86,15 @@ pub(super) fn dispatch(v: &Value, op: &str) -> Result<Value> {
                 .ok_or_else(|| input(format!("Periodic edit refused: {:?}", report.refusal)))?;
             encode(geometry)
         }
+        _ => partition_or_simplify(v, op, &source, work),
+    }
+}
+
+fn partition_or_simplify(v: &Value, op: &str, source: &Surface, work: u64) -> Result<Value> {
+    match op {
         "partition_exact_periodic_surface_axis" => {
             let report = periodic::partition_exact_periodic_surface_axis(
-                &source,
+                source,
                 field(v, "axis")?,
                 field(v, "seam")?,
                 &field::<Vec<f64>>(v, "cuts")?,
@@ -105,7 +111,7 @@ pub(super) fn dispatch(v: &Value, op: &str) -> Result<Value> {
         }
         "partition_exact_periodic_surface_over_turns" => {
             let report = periodic::partition_exact_periodic_surface_over_turns(
-                &source,
+                source,
                 field(v, "axis")?,
                 field(v, "interval")?,
                 &field::<Vec<f64>>(v, "cuts")?,
@@ -122,7 +128,7 @@ pub(super) fn dispatch(v: &Value, op: &str) -> Result<Value> {
         }
         "partition_exact_doubly_periodic_surface" => {
             let report = periodic::partition_exact_doubly_periodic_surface(
-                &source,
+                source,
                 field(v, "seams")?,
                 &field::<Vec<f64>>(v, "u_cuts")?,
                 &field::<Vec<f64>>(v, "v_cuts")?,
@@ -142,7 +148,7 @@ pub(super) fn dispatch(v: &Value, op: &str) -> Result<Value> {
         }
         "partition_exact_doubly_periodic_surface_over_turns" => {
             let report = periodic::partition_exact_doubly_periodic_surface_over_turns(
-                &source,
+                source,
                 field(v, "u")?,
                 field(v, "v")?,
                 &field::<Vec<f64>>(v, "u_cuts")?,
@@ -163,7 +169,7 @@ pub(super) fn dispatch(v: &Value, op: &str) -> Result<Value> {
         }
         "remove_exact_periodic_surface_knot" => {
             let report = periodic::remove_exact_periodic_surface_knot(
-                &source,
+                source,
                 field(v, "axis")?,
                 field(v, "knot")?,
                 work,
@@ -175,7 +181,7 @@ pub(super) fn dispatch(v: &Value, op: &str) -> Result<Value> {
         }
         "simplify_exact_periodic_surface_axis" => {
             let report =
-                periodic::simplify_exact_periodic_surface_axis(&source, field(v, "axis")?, work)?;
+                periodic::simplify_exact_periodic_surface_axis(source, field(v, "axis")?, work)?;
             let geometry = report
                 .surface
                 .ok_or_else(|| input(format!("Periodic edit refused: {:?}", report.refusal)))?;
@@ -183,7 +189,7 @@ pub(super) fn dispatch(v: &Value, op: &str) -> Result<Value> {
         }
         "remove_exact_periodic_surface_seam_knot" => {
             let report = periodic::remove_exact_periodic_surface_seam_knot(
-                &source,
+                source,
                 field(v, "axis")?,
                 field(v, "anchor")?,
                 work,
@@ -194,7 +200,7 @@ pub(super) fn dispatch(v: &Value, op: &str) -> Result<Value> {
             encode(geometry)
         }
         "simplify_exact_doubly_periodic_surface" => {
-            let report = periodic::simplify_exact_doubly_periodic_surface(&source, work)?;
+            let report = periodic::simplify_exact_doubly_periodic_surface(source, work)?;
             let geometry = report.surface.ok_or_else(|| {
                 input(format!(
                     "Periodic edit refused: {:?}",
@@ -211,7 +217,7 @@ pub(super) fn dispatch(v: &Value, op: &str) -> Result<Value> {
         }
         "reduce_exact_periodic_surface_period" => {
             let report =
-                periodic::reduce_exact_periodic_surface_period(&source, field(v, "axis")?, work)?;
+                periodic::reduce_exact_periodic_surface_period(source, field(v, "axis")?, work)?;
             let geometry = report
                 .surface
                 .ok_or_else(|| input(format!("Periodic edit refused: {:?}", report.refusal)))?;
@@ -219,7 +225,7 @@ pub(super) fn dispatch(v: &Value, op: &str) -> Result<Value> {
         }
         "repeat_exact_periodic_surface_period" => {
             let report = periodic::repeat_exact_periodic_surface_period(
-                &source,
+                source,
                 field(v, "axis")?,
                 field(v, "turns")?,
                 work,

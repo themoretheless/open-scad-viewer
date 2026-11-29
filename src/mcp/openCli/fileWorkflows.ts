@@ -156,7 +156,10 @@ export async function runSmartFileCheck(bridge: CodeModeBackendBridge, rawPath: 
   if (kind === 'json') {
     const parsed = JSON.parse(text) as Record<string, unknown>
     if (parsed.schema === 'rush/nurbs-1') {
-      const built = requireOutcomeOk(await bridge.invokeTool('rush_nurbs_compile', { document: parsed }), 'rush_nurbs_compile')
+      const built = requireOutcomeOk(
+        await bridge.invokeTool('rush_nurbs_compile', { document: parsed }),
+        'rush_nurbs_compile',
+      )
       return { kind: 'rush-nurbs', file: filePath, report: built }
     }
     if (parsed.schema === 'rush/ir-1') {
@@ -206,7 +209,13 @@ async function exportJsonDocument(
       )
       const stepText = String(res.step_text)
       writeFileSync(outputPath, stepText, 'utf8')
-      return { kind: 'rush-nurbs', format: 'step', input: inputPath, path: outputPath, byte_length: Buffer.byteLength(stepText) }
+      return {
+        kind: 'rush-nurbs',
+        format: 'step',
+        input: inputPath,
+        path: outputPath,
+        byte_length: Buffer.byteLength(stepText),
+      }
     }
     const exp = await bridge.invokeTool('rush_nurbs_export', { document: parsed, format: targetFormat })
     requireOutcomeOk(exp, 'rush_nurbs_export')
@@ -283,7 +292,11 @@ export async function runSmartFileExport(
 
   if (kind === 'mesh') {
     const data_base64 = readFileSync(inputPath).toString('base64')
-    const out = await bridge.invokeTool('mesh_convert', { file_name: basename(inputPath), data_base64, format: targetFormat })
+    const out = await bridge.invokeTool('mesh_convert', {
+      file_name: basename(inputPath),
+      data_base64,
+      format: targetFormat,
+    })
     requireOutcomeOk(out, 'mesh_convert')
     const saved = writeFirstOutcomeAttachment(out, outputPath)
     if (!saved) throw new InvalidToolInputError('mesh_convert returned no attachment payload.')
@@ -303,7 +316,13 @@ export async function runSmartFileExport(
       )
       const svgText = String(val.svg ?? '')
       writeFileSync(outputPath, svgText, 'utf8')
-      return { kind, format: 'svg', input: inputPath, path: outputPath, byte_length: Buffer.byteLength(svgText, 'utf8') }
+      return {
+        kind,
+        format: 'svg',
+        input: inputPath,
+        path: outputPath,
+        byte_length: Buffer.byteLength(svgText, 'utf8'),
+      }
     }
     const exp = await bridge.invokeTool('rush_export', { document: compiled.document, format: targetFormat })
     requireOutcomeOk(exp, 'rush_export')

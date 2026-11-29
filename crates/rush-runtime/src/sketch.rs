@@ -4,51 +4,13 @@ use sketch_core::{Constraint, Sketch};
 use std::collections::{HashMap, HashSet};
 use value_codec::{Value, json};
 
-pub fn solve(
-    points: &[Value],
-    circles: &[Value],
+fn parse_constraints(
     constraints: &[Value],
+    index: &HashMap<&str, usize>,
+    circle_index: &HashMap<&str, usize>,
     path: &str,
-) -> Result<Value> {
+) -> Result<Vec<Constraint>> {
     let err = |m: String| Error::new("invalid_sketch", path, m);
-    let tolerance = 1e-6;
-    let mut index = HashMap::with_capacity(points.len());
-    let mut positions = Vec::with_capacity(points.len());
-    for (i, p) in points.iter().enumerate() {
-        let id = p["id"]
-            .as_str()
-            .ok_or_else(|| err("Invalid sketch point ID.".into()))?;
-        if index.insert(id, i).is_some() {
-            return Err(err("Sketch point and constraint IDs must be unique.".into()));
-        }
-        let position = [p["position"][0].as_f64(), p["position"][1].as_f64()];
-        let [Some(x), Some(y)] = position else {
-            return Err(err("Invalid sketch coordinates.".into()));
-        };
-        if [x, y].iter().any(|v| !v.is_finite() || v.abs() > 1e6) {
-            return Err(err("Invalid sketch coordinates.".into()));
-        }
-        positions.push([x, y]);
-    }
-    let mut circle_index = HashMap::with_capacity(circles.len());
-    let mut native_circles = Vec::with_capacity(circles.len());
-    for (i, c) in circles.iter().enumerate() {
-        let id = c["id"]
-            .as_str()
-            .ok_or_else(|| err("Invalid sketch circle ID.".into()))?;
-        if index.contains_key(id) || circle_index.insert(id, i).is_some() {
-            return Err(err("Sketch point and constraint IDs must be unique.".into()));
-        }
-        let center = c["center"]
-            .as_str()
-            .and_then(|name| index.get(name).copied())
-            .ok_or_else(|| err("Sketch circle center must name a sketch point.".into()))?;
-        let radius = c["radius"].as_f64().unwrap_or(f64::NAN);
-        if !radius.is_finite() || radius <= 0. || radius > 1e6 {
-            return Err(err("Sketch circle radius must be positive.".into()));
-        }
-        native_circles.push(sketch_core::Circle { center, radius });
-    }
     let mut ids = HashSet::new();
     let mut native = Vec::with_capacity(constraints.len());
     for c in constraints {
@@ -162,6 +124,55 @@ pub fn solve(
             _ => return Err(err("Invalid sketch constraint kind.".into())),
         });
     }
+    Ok(native)
+}
+
+pub fn solve(
+    points: &[Value],
+    circles: &[Value],
+    constraints: &[Value],
+    path: &str,
+) -> Result<Value> {
+    let err = |m: String| Error::new("invalid_sketch", path, m);
+    let tolerance = 1e-6;
+    let mut index = HashMap::with_capacity(points.len());
+    let mut positions = Vec::with_capacity(points.len());
+    for (i, p) in points.iter().enumerate() {
+        let id = p["id"]
+            .as_str()
+            .ok_or_else(|| err("Invalid sketch point ID.".into()))?;
+        if index.insert(id, i).is_some() {
+            return Err(err("Sketch point and constraint IDs must be unique.".into()));
+        }
+        let position = [p["position"][0].as_f64(), p["position"][1].as_f64()];
+        let [Some(x), Some(y)] = position else {
+            return Err(err("Invalid sketch coordinates.".into()));
+        };
+        if [x, y].iter().any(|v| !v.is_finite() || v.abs() > 1e6) {
+            return Err(err("Invalid sketch coordinates.".into()));
+        }
+        positions.push([x, y]);
+    }
+    let mut circle_index = HashMap::with_capacity(circles.len());
+    let mut native_circles = Vec::with_capacity(circles.len());
+    for (i, c) in circles.iter().enumerate() {
+        let id = c["id"]
+            .as_str()
+            .ok_or_else(|| err("Invalid sketch circle ID.".into()))?;
+        if index.contains_key(id) || circle_index.insert(id, i).is_some() {
+            return Err(err("Sketch point and constraint IDs must be unique.".into()));
+        }
+        let center = c["center"]
+            .as_str()
+            .and_then(|name| index.get(name).copied())
+            .ok_or_else(|| err("Sketch circle center must name a sketch point.".into()))?;
+        let radius = c["radius"].as_f64().unwrap_or(f64::NAN);
+        if !radius.is_finite() || radius <= 0. || radius > 1e6 {
+            return Err(err("Sketch circle radius must be positive.".into()));
+        }
+        native_circles.push(sketch_core::Circle { center, radius });
+    }
+    let native = parse_constraints(constraints, &index, &circle_index, path)?;
     let sketch = Sketch {
         points: positions,
         circles: native_circles,

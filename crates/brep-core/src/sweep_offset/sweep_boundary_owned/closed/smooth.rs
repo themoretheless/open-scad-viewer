@@ -579,24 +579,9 @@ fn construct_impl(
     // A global embedding of the filled chart transports its VALID original
     // UV material/hole roles. Its Jacobian sign and authored UV winding then
     // determine each actual face-use orientation, not a sample normal guess.
-    let Some(trim) = out.original.material.trim.as_ref() else {
+    let Some(winding) = material_winding(&out.original.material, profiles.len()) else {
         return Ok(refused(out, "original-material-roles-unproved"));
     };
-    let Some(winding) = trim
-        .winding
-        .first()
-        .copied()
-        .flatten()
-        .filter(|w| w.abs() == 1)
-    else {
-        return Ok(refused(out, "original-material-roles-unproved"));
-    };
-    if trim.valid != Some(true)
-        || trim.winding.len() != profiles.len()
-        || trim.winding.iter().skip(1).any(|w| *w != Some(-winding))
-    {
-        return Ok(refused(out, "original-material-roles-unproved"));
-    }
     let orientation = affine_volume::jacobian_orientation(
         &material.surface,
         origin,

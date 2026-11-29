@@ -110,21 +110,11 @@ fn winding(polygon: &[P2]) -> i32 {
     w
 }
 
-/// Boolean of a canonical cylinder and a solid it drills straight through
-/// planar caps (either operand order).
-pub fn cylinder_drill_boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
-    let (c_index, cylinder) = match (recognize_cylinder(a)?, recognize_cylinder(b)?) {
-        (Some(c), _) => (0, c),
-        (None, Some(c)) => (1, c),
-        (None, None) => return Err(refuse("Drill Boolean needs a canonical cylinder")),
-    };
-    let operands = [a, b];
-    let (cyl_model, other) = (operands[c_index], operands[1 - c_index]);
-    let frame = [cylinder.frame[0], cylinder.frame[1], cylinder.axis];
-    let local = |p: &[f64]| -> [f64; 3] {
-        let d = sub([p[0], p[1], p[2]], cylinder.center);
-        [dot(d, frame[0]), dot(d, frame[1]), dot(d, frame[2])]
-    };
+fn pierced_caps(
+    other: &Model,
+    cylinder: &crate::sphere_cylinder::CanonicalCylinder,
+    local: impl Fn(&[f64]) -> [f64; 3],
+) -> Result<Vec<Cap>> {
     let scale = cylinder.radius.max(cylinder.half_height);
     let reach = cylinder.radius + CLEARANCE;
     let mut caps: Vec<Cap> = Vec::new();
@@ -200,6 +190,25 @@ pub fn cylinder_drill_boolean(a: &Model, b: &Model, operation: &str) -> Result<M
             caps.push(Cap { face: face_index, z, origin, du, dv });
         }
     }
+    Ok(caps)
+}
+
+/// Boolean of a canonical cylinder and a solid it drills straight through
+/// planar caps (either operand order).
+pub fn cylinder_drill_boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
+    let (c_index, cylinder) = match (recognize_cylinder(a)?, recognize_cylinder(b)?) {
+        (Some(c), _) => (0, c),
+        (None, Some(c)) => (1, c),
+        (None, None) => return Err(refuse("Drill Boolean needs a canonical cylinder")),
+    };
+    let operands = [a, b];
+    let (cyl_model, other) = (operands[c_index], operands[1 - c_index]);
+    let frame = [cylinder.frame[0], cylinder.frame[1], cylinder.axis];
+    let local = |p: &[f64]| -> [f64; 3] {
+        let d = sub([p[0], p[1], p[2]], cylinder.center);
+        [dot(d, frame[0]), dot(d, frame[1]), dot(d, frame[2])]
+    };
+    let caps = pierced_caps(other, &cylinder, local)?;
     let plane = |z: f64| PlaneImplicit {
         origin: std::array::from_fn(|k| cylinder.center[k] + z * cylinder.axis[k]),
         normal: cylinder.axis,

@@ -280,71 +280,11 @@ pub fn mesh_surface(surface: &Surface, options: MeshOptions) -> Result<MeshRepor
     if !(options.min_quality.is_finite() && options.min_quality > 0. && options.min_quality < 1.) {
         return Err(invalid("min_quality must be in (0, 1)"));
     }
-    let mut lo = [f64::INFINITY; 3];
-    let mut hi = [f64::NEG_INFINITY; 3];
-    for t in &surface.triangles {
-        for &i in t {
-            for k in 0..3 {
-                lo[k] = lo[k].min(surface.vertices_mm[i][k]);
-                hi[k] = hi[k].max(surface.vertices_mm[i][k]);
-            }
-        }
-    }
-    let mut n = [0usize; 3];
-    let mut h = [0.; 3];
-    for k in 0..3 {
-        let ext = hi[k] - lo[k];
-        n[k] = ((ext / options.target_size_mm) - 1e-9).ceil().max(1.) as usize;
-        h[k] = ext / n[k] as f64;
-    }
-    if n.iter().product::<usize>() > MAX_GRID_CELLS {
-        return Err(invalid(
-            "Grid exceeds MAX_GRID_CELLS; increase target_size_mm",
-        ));
-    }
-    let node_id = |i: usize, j: usize, k: usize| (k * (n[1] + 1) + j) * (n[0] + 1) + i;
-    let mut map: HashMap<usize, usize> = HashMap::new();
-    let mut nodes: Vec<V> = Vec::new();
-    let mut tets: Vec<[usize; 4]> = Vec::new();
-    for k in 0..n[2] {
-        for j in 0..n[1] {
-            for i in 0..n[0] {
-                let centre = [
-                    lo[0] + (i as f64 + 0.5) * h[0],
-                    lo[1] + (j as f64 + 0.5) * h[1],
-                    lo[2] + (k as f64 + 0.5) * h[2],
-                ];
-                if surface.winding_number(centre) < 0.5 {
-                    continue;
-                }
-                let mut corner = [0usize; 8];
-                for (c, slot) in corner.iter_mut().enumerate() {
-                    let (di, dj, dk) = (c & 1, (c >> 1) & 1, (c >> 2) & 1);
-                    let g = node_id(i + di, j + dj, k + dk);
-                    *slot = *map.entry(g).or_insert_with(|| {
-                        nodes.push([
-                            lo[0] + (i + di) as f64 * h[0],
-                            lo[1] + (j + dj) as f64 * h[1],
-                            lo[2] + (k + dk) as f64 * h[2],
-                        ]);
-                        nodes.len() - 1
-                    });
-                }
-                for kt in KUHN {
-                    let mut t = kt.map(|c| corner[c]);
-                    if tet_volume(nodes[t[0]], nodes[t[1]], nodes[t[2]], nodes[t[3]]) < 0. {
-                        t.swap(2, 3);
-                    }
-                    tets.push(t);
-                }
-            }
-        }
-    }
-    if tets.is_empty() {
-        return Err(invalid(
-            "No grid cell lies inside the surface; reduce target_size_mm",
-        ));
-    }
+    let InteriorGrid {
+        cells: n,
+        mut nodes,
+        tets,
+    } = build_interior_grid(surface, options.target_size_mm)?;
     // Boundary faces: faces used by exactly one tetrahedron, oriented outward.
     let mut faces: HashMap<[usize; 3], ([usize; 3], usize)> = HashMap::new();
     for t in &tets {
@@ -479,6 +419,85 @@ pub fn mesh_surface(surface: &Surface, options: MeshOptions) -> Result<MeshRepor
     })
 }
 
+struct InteriorGrid {
+    cells: [usize; 3],
+    nodes: Vec<V>,
+    tets: Vec<[usize; 4]>,
+}
+
+fn build_interior_grid(surface: &Surface, target_size_mm: f64) -> Result<InteriorGrid> {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for t in &surface.triangles {
+        for &i in t {
+            for k in 0..3 {
+                lo[k] = lo[k].min(surface.vertices_mm[i][k]);
+                hi[k] = hi[k].max(surface.vertices_mm[i][k]);
+            }
+        }
+    }
+    let mut n = [0usize; 3];
+    let mut h = [0.; 3];
+    for k in 0..3 {
+        let ext = hi[k] - lo[k];
+        n[k] = ((ext / target_size_mm) - 1e-9).ceil().max(1.) as usize;
+        h[k] = ext / n[k] as f64;
+    }
+    if n.into_iter().fold(1usize, usize::saturating_mul) > MAX_GRID_CELLS {
+        return Err(invalid(
+            "Grid exceeds MAX_GRID_CELLS; increase target_size_mm",
+        ));
+    }
+    let node_id = |i: usize, j: usize, k: usize| (k * (n[1] + 1) + j) * (n[0] + 1) + i;
+    let mut map: HashMap<usize, usize> = HashMap::new();
+    let mut nodes: Vec<V> = Vec::new();
+    let mut tets: Vec<[usize; 4]> = Vec::new();
+    for k in 0..n[2] {
+        for j in 0..n[1] {
+            for i in 0..n[0] {
+                let centre = [
+                    lo[0] + (i as f64 + 0.5) * h[0],
+                    lo[1] + (j as f64 + 0.5) * h[1],
+                    lo[2] + (k as f64 + 0.5) * h[2],
+                ];
+                if surface.winding_number(centre) < 0.5 {
+                    continue;
+                }
+                let mut corner = [0usize; 8];
+                for (c, slot) in corner.iter_mut().enumerate() {
+                    let (di, dj, dk) = (c & 1, (c >> 1) & 1, (c >> 2) & 1);
+                    let g = node_id(i + di, j + dj, k + dk);
+                    *slot = *map.entry(g).or_insert_with(|| {
+                        nodes.push([
+                            lo[0] + (i + di) as f64 * h[0],
+                            lo[1] + (j + dj) as f64 * h[1],
+                            lo[2] + (k + dk) as f64 * h[2],
+                        ]);
+                        nodes.len() - 1
+                    });
+                }
+                for kt in KUHN {
+                    let mut t = kt.map(|c| corner[c]);
+                    if tet_volume(nodes[t[0]], nodes[t[1]], nodes[t[2]], nodes[t[3]]) < 0. {
+                        t.swap(2, 3);
+                    }
+                    tets.push(t);
+                }
+            }
+        }
+    }
+    if tets.is_empty() {
+        return Err(invalid(
+            "No grid cell lies inside the surface; reduce target_size_mm",
+        ));
+    }
+    Ok(InteriorGrid {
+        cells: n,
+        nodes,
+        tets,
+    })
+}
+
 /// Test and example helpers: closed prisms with face groups.
 pub mod shapes {
     use super::Surface;
@@ -572,6 +591,17 @@ mod tests {
             })
             .sum();
         assert!((enclosed - report.mesh_volume_mm3).abs() < 1e-9 * report.mesh_volume_mm3);
+    }
+
+    #[test]
+    fn rejects_overflowing_grid_before_allocating_cells() {
+        let surface = shapes::extrude(&[[0., 0.], [1., 0.], [1., 1.], [0., 1.]], 0, 1.);
+        let options = MeshOptions {
+            target_size_mm: f64::MIN_POSITIVE,
+            ..Default::default()
+        };
+        let error = mesh_surface(&surface, options).unwrap_err();
+        assert!(error.to_string().contains("MAX_GRID_CELLS"));
     }
 
     #[test]

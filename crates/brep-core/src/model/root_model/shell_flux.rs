@@ -53,6 +53,9 @@ fn validate_flux_limits(limits: RootShellFluxLimits) -> Result<()> {
     Ok(())
 }
 
+mod trim_domain;
+use trim_domain::flux_trim_domain;
+
 fn integrate_shell_flux(
     source: &Arc<RootBrep>,
     charts: Option<&QualifiedRootShellCharts>,
@@ -105,54 +108,7 @@ fn integrate_shell_flux(
             continue;
         }
         let periodic = [surface.periodic_u, surface.periodic_v];
-        let path_limits = ss::OriginalSsPathLimits {
-            max_segments: limits.winding.max_segments,
-            geometry: limits.winding.geometry,
-            ..Default::default()
-        };
-        let (domain, bounds) = if let Some(charts) = charts {
-            let domain = match charts.trim_domain(face_use.face) {
-                RootShellTrimDomain::Lifted(_) => {
-                    RootShellTrimDomain::Lifted(Arc::new(QualifiedRootPeriodicFace::qualify(
-                        source.clone(),
-                        face_use.face,
-                        limits.winding,
-                    )?))
-                }
-                RootShellTrimDomain::Quotient { .. } => RootShellTrimDomain::Quotient {
-                    source: source.clone(),
-                    face: face_use.face,
-                    limits: path_limits,
-                },
-            };
-            (domain, charts.face_bounds(face_use.face))
-        } else {
-            match QualifiedRootPeriodicFace::qualify(source.clone(), face_use.face, limits.winding)
-            {
-                Ok(domain) => (
-                    RootShellTrimDomain::Lifted(Arc::new(domain)),
-                    winding::lifted_loop_bounds(
-                        source,
-                        face_use.face,
-                        face.outer,
-                        &mut limits.winding.geometry.clone(),
-                    )?,
-                ),
-                Err(_) if surface.periodic_u != surface.periodic_v => (
-                    RootShellTrimDomain::Quotient {
-                        source: source.clone(),
-                        face: face_use.face,
-                        limits: path_limits,
-                    },
-                    periodic_material::periodic_face_cover_root(
-                        source,
-                        face_use.face,
-                        limits.winding.geometry,
-                    )?,
-                ),
-                Err(error) => return Err(error),
-            }
-        };
+        let (domain, bounds) = flux_trim_domain(source, charts, face_use.face, limits)?;
         let ranges = native_flux_cover(bounds, native, &winding::face_periods(surface), periodic)?;
         let face_index = domains.len();
         domains.push((surface, domain, face_use.reversed));

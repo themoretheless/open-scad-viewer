@@ -21,7 +21,8 @@ export async function compileStreamingWasm(
     const response = fetch(url, { signal: controller.signal })
     // Bound artifacts are verified before compilation; no unverified module is published.
     const compilation = identity
-      ? response.then(body => readExactWasmResponse(body, identity.byteLength, controller.signal))
+      ? response
+          .then(body => readExactWasmResponse(body, identity.byteLength, controller.signal))
           .then(bytes => compileWasmArtifact(bytes, identity))
       : WebAssembly.compileStreaming(response)
     return await Promise.race([compilation, deadline])

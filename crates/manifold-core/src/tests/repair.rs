@@ -1,4 +1,5 @@
 use super::*;
+use super::hole_fill::boundary_loops;
 use crate::is_manifold;
 
 /// Cube with each face's vertices duplicated (unwelded soup): 24

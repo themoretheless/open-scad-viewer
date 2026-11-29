@@ -225,13 +225,7 @@ pub fn intersect_torus_torus(
     // a clear offset is the unsupported general (quartic) configuration.
     let along = dot(delta, first.axis);
     let perp = sub(delta, first.axis.map(|x| x * along));
-    let pscale = perp.iter().map(|v| v.abs()).fold(0., f64::max);
-    let d_perp = if pscale == 0. {
-        0.
-    } else {
-        let scaled = perp.map(|x| x / pscale);
-        scaled[0].hypot(scaled[1]).hypot(scaled[2]) * pscale
-    };
+    let d_perp = crate::scaled_norm(perp);
     let dist_snap = 64. * f64::EPSILON * terms + first.error + second.error;
     if d_perp > dist_snap {
         if d_perp <= RECOGNITION * terms {

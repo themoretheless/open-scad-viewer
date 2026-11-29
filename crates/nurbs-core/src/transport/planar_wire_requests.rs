@@ -92,105 +92,9 @@ pub(super) fn measure_face(v: &Value, op: &str) -> Result<Value> {
     };
     match op {
         "coplanar_ray_contacts" | "coplanar_ray_partition" => {
-            use crate::analysis::planar_coplanar_ray as ray;
-            let remaining = field::<u64>(v, "max_work")? - r.work_used;
-            if remaining == 0 {
-                return Ok(
-                    json!({"status":"refused","reason":"ResourceLimit","workUsed":r.work_used}),
-                );
-            }
-            let origin = field(v, "query_point")?;
-            let direction = field(v, "ray_direction")?;
-            let width = field(v, "parameter_width")?;
-            let (mut out, used) = if op == "coplanar_ray_contacts" {
-                let q =
-                    ray::contact_coplanar_face_ray(&faces[0], origin, direction, width, remaining)?;
-                let result = match q.outcome {
-                    ray::CoplanarRayOutcome::Contacts(events) => {
-                        json!({"status":"contacts","contacts":events.into_iter().map(|e|json!({
-                        "contour":e.contour,"curve":e.curve,"curveParameter":e.curve_parameter,
-                        "rayParameter":e.ray_parameter.map(|t|t.to_string()),"kind":format!("{:?}",e.kind)})).collect::<Vec<_>>()})
-                    }
-                    ray::CoplanarRayOutcome::NotCoplanar => json!({"status":"notCoplanar"}),
-                    ray::CoplanarRayOutcome::Refused(error) => {
-                        json!({"status":"refused","reason":format!("{error:?}")})
-                    }
-                };
-                (result, q.work_used)
-            } else {
-                let q = ray::partition_coplanar_face_ray(
-                    &faces[0],
-                    origin,
-                    direction,
-                    ray::CoplanarRayPartitionOptions {
-                        max_curve_parameter_width: width,
-                        winding_tolerance: field(v, "tolerance_uv")?,
-                        max_winding_cells: field(v, "max_winding_cells")?,
-                        max_work: remaining,
-                    },
-                )?;
-                let result = match q.outcome {
-                    ray::CoplanarRayPartitionOutcome::Partition(p) => json!({"status":"partition",
-                        "contactBands":p.contact_bands.into_iter().map(|a|a.map(|t|t.to_string())).collect::<Vec<_>>(),
-                        "gaps":p.gaps.into_iter().map(|g|json!({"parameter":g.parameter.map(|t|t.to_string()),"location":format!("{:?}",g.location)})).collect::<Vec<_>>(),
-                        "outsideAfter":p.outside_after.to_string(),"windingCells":q.winding_cells}),
-                    ray::CoplanarRayPartitionOutcome::NotCoplanar => {
-                        json!({"status":"notCoplanar"})
-                    }
-                    ray::CoplanarRayPartitionOutcome::Refused(error) => {
-                        json!({"status":"refused","reason":format!("{error:?}")})
-                    }
-                };
-                (result, q.work_used)
-            };
-            out["workUsed"] = json!(r.work_used + used);
-            return Ok(out);
+            return coplanar_ray(v, op, &faces[0], r.work_used);
         }
-        "cast_trimmed_face_ray" => {
-            use crate::analysis::planar_face_ray::{self, PlanarFaceRayOutcome as Outcome};
-            let remaining = field::<u64>(v, "max_work")? - r.work_used;
-            if remaining == 0 {
-                return Ok(json!({"status":"resourceLimit","workUsed":r.work_used}));
-            }
-            let ray = planar_face_ray::cast_projected_face_ray(
-                &faces[0],
-                field(v, "query_point")?,
-                field(v, "ray_direction")?,
-                field(v, "tolerance_uv")?,
-                field(v, "max_winding_cells")?,
-                remaining,
-            )?;
-            let intersection =
-                |status: &str,
-                 p: planar_face_ray::ExactPlaneRayPoint,
-                 c: Option<crate::trim::trim_domain::Classification>| {
-                    json!({
-                "status":status,"parameter":p.parameter.to_string(),"point":p.point.map(|q|q.to_string()),
-                "classification":c.map(|c|json!({"location":format!("{:?}",c.location),"reason":format!("{:?}",c.reason),"winding":c.winding,"cells":c.cells}))})
-                };
-            let mut report = match ray.outcome {
-                Outcome::Hit {
-                    intersection: p,
-                    classification: c,
-                } => intersection("hit", p, Some(c)),
-                Outcome::Miss {
-                    intersection: p,
-                    classification: c,
-                } => intersection("miss", p, c),
-                Outcome::BoundaryUnresolved {
-                    intersection: p,
-                    classification: c,
-                } => intersection("boundaryUnresolved", p, Some(c)),
-                Outcome::Behind { parameter } => {
-                    json!({"status":"behind","parameter":parameter.to_string()})
-                }
-                Outcome::Parallel => json!({"status":"parallel"}),
-                Outcome::Coplanar => json!({"status":"coplanar"}),
-                Outcome::ResourceLimit => json!({"status":"resourceLimit"}),
-            };
-            report["workUsed"] = json!(r.work_used + ray.work_used);
-            return Ok(report);
-        }
+        "cast_trimmed_face_ray" => return cast_trimmed_face_ray(v, &faces[0], r.work_used),
         "planar_face_perimeter" => {
             let b = planar_face_perimeter::bound_projected_face_perimeter(
                 &faces[0],
@@ -238,4 +142,112 @@ pub(super) fn measure_face(v: &Value, op: &str) -> Result<Value> {
         json!({"signedAreaMm2":report.signed_area,"converged":report.converged,
         "cells":report.cells,"projectionWorkUsed":r.work_used,"retainedAxes":faces[0].projection.retained_axes}),
     )
+}
+
+fn coplanar_ray(
+    v: &Value,
+    op: &str,
+    face: &wire::ProjectedTrimmedFace,
+    projection_work: u64,
+) -> Result<Value> {
+    use crate::analysis::planar_coplanar_ray as ray;
+    let remaining = field::<u64>(v, "max_work")? - projection_work;
+    if remaining == 0 {
+        return Ok(json!({"status":"refused","reason":"ResourceLimit","workUsed":projection_work}));
+    }
+    let origin = field(v, "query_point")?;
+    let direction = field(v, "ray_direction")?;
+    let width = field(v, "parameter_width")?;
+    let (mut out, used) = if op == "coplanar_ray_contacts" {
+        let q = ray::contact_coplanar_face_ray(face, origin, direction, width, remaining)?;
+        let result = match q.outcome {
+            ray::CoplanarRayOutcome::Contacts(events) => {
+                json!({"status":"contacts","contacts":events.into_iter().map(|e|json!({
+                "contour":e.contour,"curve":e.curve,"curveParameter":e.curve_parameter,
+                "rayParameter":e.ray_parameter.map(|t|t.to_string()),"kind":format!("{:?}",e.kind)})).collect::<Vec<_>>()})
+            }
+            ray::CoplanarRayOutcome::NotCoplanar => json!({"status":"notCoplanar"}),
+            ray::CoplanarRayOutcome::Refused(error) => {
+                json!({"status":"refused","reason":format!("{error:?}")})
+            }
+        };
+        (result, q.work_used)
+    } else {
+        let q = ray::partition_coplanar_face_ray(
+            face,
+            origin,
+            direction,
+            ray::CoplanarRayPartitionOptions {
+                max_curve_parameter_width: width,
+                winding_tolerance: field(v, "tolerance_uv")?,
+                max_winding_cells: field(v, "max_winding_cells")?,
+                max_work: remaining,
+            },
+        )?;
+        let result = match q.outcome {
+            ray::CoplanarRayPartitionOutcome::Partition(p) => json!({"status":"partition",
+                "contactBands":p.contact_bands.into_iter().map(|a|a.map(|t|t.to_string())).collect::<Vec<_>>(),
+                "gaps":p.gaps.into_iter().map(|g|json!({"parameter":g.parameter.map(|t|t.to_string()),"location":format!("{:?}",g.location)})).collect::<Vec<_>>(),
+                "outsideAfter":p.outside_after.to_string(),"windingCells":q.winding_cells}),
+            ray::CoplanarRayPartitionOutcome::NotCoplanar => {
+                json!({"status":"notCoplanar"})
+            }
+            ray::CoplanarRayPartitionOutcome::Refused(error) => {
+                json!({"status":"refused","reason":format!("{error:?}")})
+            }
+        };
+        (result, q.work_used)
+    };
+    out["workUsed"] = json!(projection_work + used);
+    Ok(out)
+}
+
+fn cast_trimmed_face_ray(
+    v: &Value,
+    face: &wire::ProjectedTrimmedFace,
+    projection_work: u64,
+) -> Result<Value> {
+    use crate::analysis::planar_face_ray::{self, PlanarFaceRayOutcome as Outcome};
+    let remaining = field::<u64>(v, "max_work")? - projection_work;
+    if remaining == 0 {
+        return Ok(json!({"status":"resourceLimit","workUsed":projection_work}));
+    }
+    let ray = planar_face_ray::cast_projected_face_ray(
+        face,
+        field(v, "query_point")?,
+        field(v, "ray_direction")?,
+        field(v, "tolerance_uv")?,
+        field(v, "max_winding_cells")?,
+        remaining,
+    )?;
+    let intersection =
+        |status: &str,
+         p: planar_face_ray::ExactPlaneRayPoint,
+         c: Option<crate::trim::trim_domain::Classification>| {
+            json!({
+        "status":status,"parameter":p.parameter.to_string(),"point":p.point.map(|q|q.to_string()),
+        "classification":c.map(|c|json!({"location":format!("{:?}",c.location),"reason":format!("{:?}",c.reason),"winding":c.winding,"cells":c.cells}))})
+        };
+    let mut report = match ray.outcome {
+        Outcome::Hit {
+            intersection: p,
+            classification: c,
+        } => intersection("hit", p, Some(c)),
+        Outcome::Miss {
+            intersection: p,
+            classification: c,
+        } => intersection("miss", p, c),
+        Outcome::BoundaryUnresolved {
+            intersection: p,
+            classification: c,
+        } => intersection("boundaryUnresolved", p, Some(c)),
+        Outcome::Behind { parameter } => {
+            json!({"status":"behind","parameter":parameter.to_string()})
+        }
+        Outcome::Parallel => json!({"status":"parallel"}),
+        Outcome::Coplanar => json!({"status":"coplanar"}),
+        Outcome::ResourceLimit => json!({"status":"resourceLimit"}),
+    };
+    report["workUsed"] = json!(projection_work + ray.work_used);
+    Ok(report)
 }

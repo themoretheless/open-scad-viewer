@@ -679,6 +679,31 @@ pub fn merge_coplanar_faces(model: &Model) -> Result<(Model, CoplanarMergeReport
             "Coplanar groups need a choice the cleanup does not make",
         ));
     }
+    let removed_vertices = remove_collinear_vertices(model, &mut new_rings, tolerance)?;
+    let boundaries = new_rings
+        .iter()
+        .map(|r| PlanarBoundary {
+            outer: points(&r[0]),
+            holes: r[1..].iter().map(|h| points(h)).collect(),
+        })
+        .collect();
+    let mut result = model_from_trimmed_polygons(boundaries, tolerance)?;
+    result.inherit_topology_ids(&[model]);
+    result.validate()?;
+    let report = CoplanarMergeReport {
+        merged_face_groups,
+        removed_faces: model.faces.len() - result.faces.len(),
+        removed_edges: model.edges.len().saturating_sub(result.edges.len()),
+        removed_vertices,
+    };
+    Ok((result, report))
+}
+
+fn remove_collinear_vertices(
+    model: &Model,
+    new_rings: &mut [Vec<Vec<usize>>],
+    tolerance: f64,
+) -> Result<usize> {
     // Remove vertices that now lie between exactly two collinear neighbors.
     let mut removed_vertices = 0;
     loop {
@@ -716,21 +741,5 @@ pub fn merge_coplanar_faces(model: &Model) -> Result<(Model, CoplanarMergeReport
         }
         removed_vertices += 1;
     }
-    let boundaries = new_rings
-        .iter()
-        .map(|r| PlanarBoundary {
-            outer: points(&r[0]),
-            holes: r[1..].iter().map(|h| points(h)).collect(),
-        })
-        .collect();
-    let mut result = model_from_trimmed_polygons(boundaries, tolerance)?;
-    result.inherit_topology_ids(&[model]);
-    result.validate()?;
-    let report = CoplanarMergeReport {
-        merged_face_groups,
-        removed_faces: model.faces.len() - result.faces.len(),
-        removed_edges: model.edges.len().saturating_sub(result.edges.len()),
-        removed_vertices,
-    };
-    Ok((result, report))
+    Ok(removed_vertices)
 }

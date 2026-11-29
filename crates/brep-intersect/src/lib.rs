@@ -16,6 +16,14 @@ use nurbs_intersect::*;
 use nurbs_intersect::vec3::norm;
 use std::f64::consts::{FRAC_PI_2 as QUARTER, TAU};
 
+fn scaled_norm(vector: [f64; 3]) -> f64 {
+    let scale = vector.iter().map(|v| v.abs()).fold(0., f64::max);
+    if scale == 0. {
+        return 0.;
+    }
+    norm(vector.map(|x| x / scale)) * scale
+}
+
 #[cfg(test)]
 mod test_utils;
 mod cone_cone;

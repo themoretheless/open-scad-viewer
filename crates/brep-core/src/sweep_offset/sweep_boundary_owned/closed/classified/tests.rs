@@ -192,6 +192,33 @@ struct Case {
     nonplanar: bool,
     multispan: bool,
 }
+fn assert_boundary_work_limits(model: &Model, classes: &[Class], boundary: &actual::Report) {
+    let tight = actual::Limits {
+        incidence_steps: boundary.steps,
+        exact_work: boundary.exact_work,
+        agreement_work: boundary.agreement.as_ref().unwrap().work,
+        regularity_cells: boundary.regularity.as_ref().unwrap().cells,
+    };
+    assert!(
+        actual::inspect(model, classes, tight)
+            .unwrap()
+            .certified
+    );
+    for d in 0..4 {
+        let mut short = tight;
+        match d {
+            0 => short.incidence_steps -= 1,
+            1 => short.exact_work -= 1,
+            2 => short.agreement_work -= 1,
+            _ => short.regularity_cells -= 1,
+        }
+        let q = actual::inspect(model, classes, short).unwrap();
+        assert!(
+            !q.certified && q.steps <= short.incidence_steps && q.exact_work <= short.exact_work
+        );
+    }
+}
+
 fn run_profiles(case: Case) {
     let Case {
         g1,
@@ -465,30 +492,7 @@ fn run_profiles(case: Case) {
         } else {
             Class::C0
         }));
-    let tight = actual::Limits {
-        incidence_steps: boundary.steps,
-        exact_work: boundary.exact_work,
-        agreement_work: boundary.agreement.as_ref().unwrap().work,
-        regularity_cells: boundary.regularity.as_ref().unwrap().cells,
-    };
-    assert!(
-        actual::inspect(body.model(), &edges.classes, tight)
-            .unwrap()
-            .certified
-    );
-    for d in 0..4 {
-        let mut short = tight;
-        match d {
-            0 => short.incidence_steps -= 1,
-            1 => short.exact_work -= 1,
-            2 => short.agreement_work -= 1,
-            _ => short.regularity_cells -= 1,
-        }
-        let q = actual::inspect(body.model(), &edges.classes, short).unwrap();
-        assert!(
-            !q.certified && q.steps <= short.incidence_steps && q.exact_work <= short.exact_work
-        );
-    }
+    assert_boundary_work_limits(body.model(), &edges.classes, boundary);
     let mut joint = limits();
     joint.incidence_steps = r.incidence_steps;
     assert!(matches!(

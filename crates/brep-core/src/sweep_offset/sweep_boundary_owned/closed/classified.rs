@@ -302,24 +302,9 @@ fn construct_impl<'s, 'a>(
             "classified-closed-global-actual-volume-unproved",
         ));
     }
-    let Some(trim) = out.source.as_ref().unwrap().material.trim.as_ref() else {
+    let Some(winding) = out.source.as_deref().and_then(|source| material_winding(&source.material, profiles.len())) else {
         return Ok(refuse(out, "classified-closed-material-roles-unproved"));
     };
-    let Some(winding) = trim
-        .winding
-        .first()
-        .copied()
-        .flatten()
-        .filter(|w| w.abs() == 1)
-    else {
-        return Ok(refuse(out, "classified-closed-material-roles-unproved"));
-    };
-    if trim.valid != Some(true)
-        || trim.winding.len() != profiles.len()
-        || trim.winding.iter().skip(1).any(|w| *w != Some(-winding))
-    {
-        return Ok(refuse(out, "classified-closed-material-roles-unproved"));
-    }
     let orientation = affine_volume::jacobian_orientation(
         &bound_material.surface,
         origin,

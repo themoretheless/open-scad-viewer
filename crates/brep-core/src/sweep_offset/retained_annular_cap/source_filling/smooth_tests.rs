@@ -121,85 +121,106 @@ fn smooth_hollow_filled_caps_cover_oblique_rmf_and_curved_frames() {
                 last.model.faces[mapped].surface.weights
             );
         }
-        let proof = inspect_smooth(
-            &source,
-            RetainedCaps {
-                model: &last.model,
-                cap_faces: &groups,
-                loop_sizes: &[1, 1],
-            },
-            1e-8,
-            1e-8,
-            limits(),
-        )
-        .unwrap();
-        assert!(
-            proof.source_filling_covered && proof.within_budget,
-            "{kind}: {} {:?}",
-            proof.reason,
-            proof.filled_cap_error_upper
-        );
-        assert!(
-            proof
-                .filled_cap_error_upper
-                .unwrap()
-                .iter()
-                .all(|&e| e <= 1e-8)
-        );
-        assert!(
-            proof.endpoint_cells > 0
-                && proof.products > 0
-                && proof.exact_work <= limits().exact_work
-        );
-        // A cap bound is not a proof that retained wall interpolation is close
-        // to the original path, nor an embedding/volume admission certificate.
-        let mut short = limits();
-        short.products = proof.products - 1;
-        let denied = inspect_smooth(
-            &source,
-            RetainedCaps {
-                model: &last.model,
-                cap_faces: &groups,
-                loop_sizes: &[1, 1],
-            },
-            1e-8,
-            1e-8,
-            short,
-        )
-        .unwrap();
-        assert!(denied.filled_cap_error_upper.is_none() && !denied.within_budget);
-        assert!(denied.products <= short.products);
-        let mut omitted = groups.clone();
-        omitted[1].pop();
-        assert!(
-            inspect_smooth(
-                &source,
-                RetainedCaps {
-                    model: &last.model,
-                    cap_faces: &omitted,
-                    loop_sizes: &[1, 1],
-                },
-                1e-8,
-                1e-8,
-                limits(),
-            )
-            .is_err()
-        );
-        let mut changed = last.model.clone();
-        let pole = &mut changed.faces[groups[1][0]].surface.control_points[0][0][0];
-        *pole = pole.next_up();
-        let denied = inspect_smooth(
-            &source,
-            RetainedCaps {
-                model: &changed,
-                cap_faces: &groups,
-                loop_sizes: &[1, 1],
-            },
-            1e-8,
-            1e-8,
-            limits(),
-        )
-        .unwrap();
-        assert!(denied.filled_cap_error_upper.is_none());
+        check_cap_certificate(kind, &source, &last.model, &groups);
     }
+}
+
+fn check_cap_certificate(
+    kind: &str,
+    source: &MultiSweep<'_>,
+    model: &Model,
+    groups: &[Vec<usize>; 2],
+) {
+    let proof = inspect_smooth(
+        source,
+        RetainedCaps {
+            model,
+            cap_faces: groups,
+            loop_sizes: &[1, 1],
+        },
+        1e-8,
+        1e-8,
+        limits(),
+    )
+    .unwrap();
+    assert!(
+        proof.source_filling_covered && proof.within_budget,
+        "{kind}: {} {:?}",
+        proof.reason,
+        proof.filled_cap_error_upper
+    );
+    assert!(
+        proof
+            .filled_cap_error_upper
+            .unwrap()
+            .iter()
+            .all(|&e| e <= 1e-8)
+    );
+    assert!(
+        proof.endpoint_cells > 0 && proof.products > 0 && proof.exact_work <= limits().exact_work
+    );
+    // A cap bound is not a proof that retained wall interpolation is close
+    // to the original path, nor an embedding/volume admission certificate.
+    let mut short = limits();
+    short.products = proof.products - 1;
+    let denied = inspect_smooth(
+        source,
+        RetainedCaps {
+            model,
+            cap_faces: groups,
+            loop_sizes: &[1, 1],
+        },
+        1e-8,
+        1e-8,
+        short,
+    )
+    .unwrap();
+    assert!(denied.filled_cap_error_upper.is_none() && !denied.within_budget);
+    assert!(denied.products <= short.products);
+    assert!(
+        inspect_smooth(
+            source,
+            RetainedCaps {
+                model,
+                cap_faces: groups,
+                loop_sizes: &[usize::MAX, 1]
+            },
+            1e-8,
+            1e-8,
+            limits()
+        )
+        .is_err()
+    );
+    let mut omitted = (*groups).clone();
+    omitted[1].pop();
+    assert!(
+        inspect_smooth(
+            source,
+            RetainedCaps {
+                model,
+                cap_faces: &omitted,
+                loop_sizes: &[1, 1],
+            },
+            1e-8,
+            1e-8,
+            limits(),
+        )
+        .is_err()
+    );
+    let mut changed = model.clone();
+    let pole = &mut changed.faces[groups[1][0]].surface.control_points[0][0][0];
+    *pole = pole.next_up();
+    let denied = inspect_smooth(
+        source,
+        RetainedCaps {
+            model: &changed,
+            cap_faces: groups,
+            loop_sizes: &[1, 1],
+        },
+        1e-8,
+        1e-8,
+        limits(),
+    )
+    .unwrap();
+    assert!(denied.filled_cap_error_upper.is_none());
 }

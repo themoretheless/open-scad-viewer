@@ -196,7 +196,10 @@ it('labels native scale variants using their occurrences in a nested assembly', 
     [0, 0, 2, -10],
     [0, 0, 0, 1],
   ])
-  doc.groups = [{ name: 'Inner', source: '', parent: 'Outer' }, { name: 'Outer', source: '' }]
+  doc.groups = [
+    { name: 'Inner', source: '', parent: 'Outer' },
+    { name: 'Outer', source: '' },
+  ]
   doc.bodies[1].group = 'Inner'
   doc.bodies[1].material = { name: 'Blue', color: '#0000ff' }
   const text = await exportSolidStepAssembly(doc)

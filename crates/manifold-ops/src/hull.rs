@@ -218,20 +218,7 @@ fn collinear(a: P, b: P, c: P) -> bool {
     (0..3).all(|axis| manifold_core::orient2d(a, b, c, axis) == Ordering::Equal)
 }
 
-fn hull_of(
-    positions: &[f64],
-    ids: &[usize],
-    options: HullOptions,
-) -> Result<HullOutcome, HullError> {
-    let input_points = ids.len();
-    let ids = weld(positions, ids, options.weld_epsilon);
-    if ids.len() > options.max_points {
-        return Err(HullError::BudgetExceeded {
-            budget: options.max_points,
-            required: ids.len(),
-        });
-    }
-    let pts: Vec<P> = ids.iter().map(|&i| point(positions, i)).collect();
+fn initial_simplex(pts: &[P]) -> Result<([usize; 4], usize), HullError> {
     let n = pts.len();
     if n < 4 {
         return Err(HullError::Degenerate(if n < 3 {
@@ -277,6 +264,25 @@ fn hull_of(
             })
             .ok_or(HullError::Degenerate(HullDegeneracy::Coplanar))?;
     }
+    Ok(([i0, i1, i2, i3], calls))
+}
+
+fn hull_of(
+    positions: &[f64],
+    ids: &[usize],
+    options: HullOptions,
+) -> Result<HullOutcome, HullError> {
+    let input_points = ids.len();
+    let ids = weld(positions, ids, options.weld_epsilon);
+    if ids.len() > options.max_points {
+        return Err(HullError::BudgetExceeded {
+            budget: options.max_points,
+            required: ids.len(),
+        });
+    }
+    let pts: Vec<P> = ids.iter().map(|&i| point(positions, i)).collect();
+    let n = pts.len();
+    let ([i0, i1, i2, i3], calls) = initial_simplex(&pts)?;
     let mut st = State {
         pts: &pts,
         faces: Vec::new(),

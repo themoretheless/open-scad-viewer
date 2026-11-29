@@ -182,13 +182,7 @@ pub fn intersect_sphere_torus(
     let offset = sub(sphere.center, torus.center);
     let h = dot(offset, torus.axis);
     let perp = sub(offset, torus.axis.map(|x| x * h));
-    let pscale = perp.iter().map(|v| v.abs()).fold(0., f64::max);
-    let d_perp = if pscale == 0. {
-        0.
-    } else {
-        let scaled = perp.map(|x| x / pscale);
-        scaled[0].hypot(scaled[1]).hypot(scaled[2]) * pscale
-    };
+    let d_perp = crate::scaled_norm(perp);
     let terms = h.abs() + torus.major + torus.minor + sphere.radius + 1.;
     // Outward binary64 classification band: both recognition deviations plus
     // a rounding allowance on the axial coordinates and radii.
@@ -283,6 +277,17 @@ pub fn intersect_sphere_torus(
         }
         return Ok(report);
     }
+    intersect_axial_meridian(&sphere, &torus, h, band, report, domain)
+}
+
+fn intersect_axial_meridian(
+    sphere: &CanonicalSphere,
+    torus: &CanonicalTorus,
+    h: f64,
+    band: f64,
+    mut report: Report<SphereTorusComponent>,
+    domain: Vec<f64>,
+) -> Result<Report<SphereTorusComponent>> {
     let (r_t, r_s, big_r) = (torus.minor, sphere.radius, torus.major);
     // Meridian circle/circle: centers (R, 0) and (0, h), distance d > 0
     // (R >= 1e-5 for a canonical strict ring torus).
@@ -343,7 +348,7 @@ pub fn intersect_sphere_torus(
     for (z, rho) in found {
         report
             .components
-            .push(circle_component(&sphere, &torus, z, rho)?);
+            .push(circle_component(sphere, torus, z, rho)?);
     }
     Ok(report)
 }

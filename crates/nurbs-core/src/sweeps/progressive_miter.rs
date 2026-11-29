@@ -497,47 +497,52 @@ pub fn new_direct(
 }
 
 impl<'a> Sweep<'a> {
+    fn sampled_control_deviation(&self, steps: usize, sections: &[Vec<Curve>]) -> Result<(f64, usize)> {
+        let fine_steps = 4 * steps;
+        let stations = self.tangents.len() * fine_steps + 1;
+        let mut maximum = 0_f64;
+        let mut previous = self.at(0, fine_steps)?;
+        // Unified guard as a backstop over the refinement-station budget.
+        let mut guard = Budget::with_iterations(stations + 1)?.guard("miter_preview");
+        for i in 1..stations {
+            guard.tick()?;
+            let fine = self.at(i, fine_steps)?;
+            let j = (i / 4).min(sections.len() - 2);
+            let f = (i - 4 * j) as f64 / 4.;
+            for ((p, a), b) in fine.iter().zip(&sections[j]).zip(&sections[j + 1]) {
+                for ((p, a), b) in p
+                    .control_points
+                    .iter()
+                    .zip(&a.control_points)
+                    .zip(&b.control_points)
+                {
+                    maximum = maximum.max(norm(std::array::from_fn(|k| {
+                        p[k] - (1. - f) * a[k] - f * b[k]
+                    })));
+                }
+            }
+            let tangent = self.tangents[(i - 1) / fine_steps];
+            for (a, b) in previous.iter().zip(&fine) {
+                for (a, b) in a.control_points.iter().zip(&b.control_points) {
+                    check(
+                        dot(sub([b[0], b[1], b[2]], [a[0], a[1], a[2]]), tangent) > 0.,
+                        "Progressive miter has a sampled backward control advance",
+                    )?;
+                }
+            }
+            previous = fine;
+        }
+        check(maximum.is_finite(), "Miter sampled deviation overflows")?;
+        Ok((maximum, stations))
+    }
+
 pub fn preview_retained_at(&self, steps: usize, sections: Vec<Vec<Curve>>) -> Result<Level> {
     check(
         steps >= self.options.initial_steps && steps <= self.options.max_steps,
         "Miter preview steps are outside the authored progression",
     )?;
     let certificate = self.certify_level(steps, &sections, 100000, 64)?;
-    let fine_steps = 4 * steps;
-    let stations = self.tangents.len() * fine_steps + 1;
-    let mut maximum = 0_f64;
-    let mut previous = self.at(0, fine_steps)?;
-    // Unified guard as a backstop over the refinement-station budget.
-    let mut guard = Budget::with_iterations(stations + 1)?.guard("miter_preview");
-    for i in 1..stations {
-        guard.tick()?;
-        let fine = self.at(i, fine_steps)?;
-        let j = (i / 4).min(sections.len() - 2);
-        let f = (i - 4 * j) as f64 / 4.;
-        for ((p, a), b) in fine.iter().zip(&sections[j]).zip(&sections[j + 1]) {
-            for ((p, a), b) in p
-                .control_points
-                .iter()
-                .zip(&a.control_points)
-                .zip(&b.control_points)
-            {
-                maximum = maximum.max(norm(std::array::from_fn(|k| {
-                    p[k] - (1. - f) * a[k] - f * b[k]
-                })));
-            }
-        }
-        let tangent = self.tangents[(i - 1) / fine_steps];
-        for (a, b) in previous.iter().zip(&fine) {
-            for (a, b) in a.control_points.iter().zip(&b.control_points) {
-                check(
-                    dot(sub([b[0], b[1], b[2]], [a[0], a[1], a[2]]), tangent) > 0.,
-                    "Progressive miter has a sampled backward control advance",
-                )?;
-            }
-        }
-        previous = fine;
-    }
-    check(maximum.is_finite(), "Miter sampled deviation overflows")?;
+    let (maximum, stations) = self.sampled_control_deviation(steps, &sections)?;
     // A uniform probe grid can alias several whole turns. Inspect the
     // local rational twist control hull before promoting a sampled level.
     // This is an admission guard, not a continuous/rounding certificate.

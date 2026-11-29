@@ -124,37 +124,7 @@ pub fn connect_mixed_fiber_cover_automatic(
         "Need bounded automatic mixed component work",
     )?;
     let fs = coverage.fibers();
-    let boxes = fs
-        .iter()
-        .map(root_box)
-        .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| crate::input("Missing original chart root enclosure"))?;
-    let mut candidates = vec![];
-    for i in 0..fs.len() {
-        for j in i + 1..fs.len() {
-            if !(0..4).any(|k| boxes[i][k][1] < boxes[j][k][0] || boxes[j][k][1] < boxes[i][k][0]) {
-                candidates.push([i, j]);
-            }
-        }
-    }
-    // Proximity only orders proposals; every accepted connection still needs
-    // its original proof. Try nearby root enclosures before distant box contacts.
-    let distance = |pair: &[usize; 2]| {
-        let total = (0..4)
-            .map(|k| {
-                let center = |i: usize| 0.5 * boxes[i][k][0] + 0.5 * boxes[i][k][1];
-                let d = (center(pair[0]) - center(pair[1]))
-                    / (coverage.domain()[k][1] - coverage.domain()[k][0]);
-                d * d
-            })
-            .sum::<f64>();
-        if total.is_finite() {
-            total
-        } else {
-            f64::INFINITY
-        }
-    };
-    candidates.sort_by(|a, b| distance(a).total_cmp(&distance(b)).then_with(|| a.cmp(b)));
+    let mut candidates = candidate_chart_pairs(coverage)?;
     let mut labels = (0..fs.len()).collect::<Vec<_>>();
     let mut specs = vec![];
     let mut out = MixedComponentDiscoveryResult {
@@ -235,37 +205,7 @@ pub fn connect_mixed_fiber_cover_automatic(
             let domain = if let Some(found) = transition {
                 Some(found.proof().bridge().domain())
             } else if search.rectangles < allowance {
-                // Closed atlas leaves may only touch at one original root. A
-                // singleton certificate can connect PARAMETER components but is
-                // retained separately and never supplies transition orientation.
-                let remaining = allowance - search.rectangles;
-                let mut work = Work {
-                    used: 0,
-                    max: remaining,
-                };
-                let point = match affine_boundary_point(&fs[i], &fs[j], &mut work)? {
-                    Some(point) => Ok(Some(point)),
-                    None => super::super::discovered_components::point_connection(
-                        fs[i].source(), &fs[i], &fs[j], &mut work,
-                    ),
-                };
-                let point = match point {
-                    Ok(point) => point,
-                    Err(_) => {
-                        work.used = remaining;
-                        None
-                    }
-                };
-                search.point_rectangles = work.used;
-                search.rectangles += work.used;
-                if let Some(point) = point {
-                    search.reason = "qualified-original-point-connection".into();
-                    search.point_domain = Some(point.domain());
-                    Some(point.domain())
-                } else {
-                    search.reason.push_str(";point-connection-unproven");
-                    None
-                }
+                discover_point_domain(&fs[i], &fs[j], allowance - search.rectangles, &mut search)?
             } else {
                 None
             };
@@ -309,6 +249,76 @@ pub fn connect_mixed_fiber_cover_automatic(
         });
     }
     Ok(out)
+}
+
+fn candidate_chart_pairs(coverage: &QualifiedMixedFiberCoverage) -> Result<Vec<[usize; 2]>> {
+    let fs = coverage.fibers();
+    let boxes = fs
+        .iter()
+        .map(root_box)
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| crate::input("Missing original chart root enclosure"))?;
+    let mut candidates = vec![];
+    for i in 0..fs.len() {
+        for j in i + 1..fs.len() {
+            if !(0..4).any(|k| boxes[i][k][1] < boxes[j][k][0] || boxes[j][k][1] < boxes[i][k][0]) {
+                candidates.push([i, j]);
+            }
+        }
+    }
+    // Proximity only orders proposals; every accepted connection still needs
+    // its original proof. Try nearby root enclosures before distant box contacts.
+    let distance = |pair: &[usize; 2]| {
+        let total = (0..4)
+            .map(|k| {
+                let center = |i: usize| 0.5 * boxes[i][k][0] + 0.5 * boxes[i][k][1];
+                let d = (center(pair[0]) - center(pair[1]))
+                    / (coverage.domain()[k][1] - coverage.domain()[k][0]);
+                d * d
+            })
+            .sum::<f64>();
+        if total.is_finite() {
+            total
+        } else {
+            f64::INFINITY
+        }
+    };
+    candidates.sort_by(|a, b| distance(a).total_cmp(&distance(b)).then_with(|| a.cmp(b)));
+    Ok(candidates)
+}
+
+fn discover_point_domain(first: &QualifiedFiber, second: &QualifiedFiber, remaining: usize, search: &mut MixedTransitionSearch) -> Result<Option<Box4>> {
+    // Closed atlas leaves may only touch at one original root. A
+    // singleton certificate can connect PARAMETER components but is
+    // retained separately and never supplies transition orientation.
+
+    let mut work = Work {
+        used: 0,
+        max: remaining,
+    };
+    let point = match affine_boundary_point(first, second, &mut work)? {
+        Some(point) => Ok(Some(point)),
+        None => super::super::discovered_components::point_connection(
+            first.source(), first, second, &mut work,
+        ),
+    };
+    let point = match point {
+        Ok(point) => point,
+        Err(_) => {
+            work.used = remaining;
+            None
+        }
+    };
+    search.point_rectangles = work.used;
+    search.rectangles += work.used;
+    Ok(if let Some(point) = point {
+        search.reason = "qualified-original-point-connection".into();
+        search.point_domain = Some(point.domain());
+        Some(point.domain())
+    } else {
+        search.reason.push_str(";point-connection-unproven");
+        None
+    })
 }
 
 fn affine_boundary_point(

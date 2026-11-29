@@ -161,6 +161,22 @@ fn validate(
     }
     Ok(())
 }
+fn validate_boundary_basis(seed: &Surface, reference: &Surface) -> Result<()> {
+    reference.validate()?;
+    if reference.control_points[0][0].len() != 3
+        || reference.periodic_u
+        || reference.periodic_v
+        || seed.degree_u != reference.degree_u
+        || seed.degree_v != reference.degree_v
+        || seed.knots_u != reference.knots_u
+        || seed.knots_v != reference.knots_v
+    {
+        return Err(error(
+            "Homogeneous boundary locks need the original clamped basis",
+        ));
+    }
+    Ok(())
+}
 fn run(
     seed: &Surface,
     guides: &[network::CurveConstraint<'_>],
@@ -185,19 +201,7 @@ fn run(
     )];
     let mut boundary_pins = Vec::new();
     if let Some(lock) = locks {
-        lock.reference.validate()?;
-        if lock.reference.control_points[0][0].len() != 3
-            || lock.reference.periodic_u
-            || lock.reference.periodic_v
-            || seed.degree_u != lock.reference.degree_u
-            || seed.degree_v != lock.reference.degree_v
-            || seed.knots_u != lock.reference.knots_u
-            || seed.knots_v != lock.reference.knots_v
-        {
-            return Err(error(
-                "Homogeneous boundary locks need the original clamped basis",
-            ));
-        }
+        validate_boundary_basis(seed, lock.reference)?;
         for (i, j) in boundary::control_rings(seed, lock.boundaries)? {
             let index = i * nv + j;
             let w = lock.reference.weights[i][j];

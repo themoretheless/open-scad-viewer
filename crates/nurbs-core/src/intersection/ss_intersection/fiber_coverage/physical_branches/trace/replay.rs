@@ -58,6 +58,136 @@ fn charge(work: &mut Work, cells: usize) -> Result<()> {
     Ok(())
 }
 
+fn verify_endpoint_tubes(
+    t: &QualifiedPhysicalFiberTrace,
+    i: usize,
+    fresh: bool,
+    work: &mut Work,
+) -> Result<()> {
+    let a = &t.ports[i];
+    let b = &t.ports[i + 1];
+    let f = &t.arcs[i].fiber;
+    let axis = f.free_axis().index();
+    let tubes = &t.tubes[i];
+    for (j, port) in [i, i + 1].into_iter().enumerate() {
+        let band = &tubes.fibers[j];
+        if fresh {
+            charge(work, band.report().rectangles)?;
+            band.reverify()?;
+        }
+        check(
+            same_source(band, f)
+                && band.free_axis() == f.free_axis()
+                && contained(band.domain(), f.domain())
+                && contained(t.ports[port].bounds, band.domain())
+                && band.domain()[axis][0] <= t.ports[port].parameters[axis]
+                && t.ports[port].parameters[axis] <= band.domain()[axis][1],
+            "Physical endpoint tube source or root changed",
+        )?;
+        point_bounds(band)?;
+    }
+    check(
+        tubes.fibers[0].domain()[axis][1] < tubes.fibers[1].domain()[axis][0],
+        "Physical endpoint rephasing bands overlap",
+    )?;
+    if fresh {
+        let (world, uv) = tube_errors(&tubes.fibers, &[a, b], work)?;
+        check(
+            world == tubes.world && uv == tubes.uv,
+            "Physical endpoint tube errors changed",
+        )?;
+    }
+    check(
+        tubes.world <= t.limits.tolerance_world / 4.
+            && tubes.uv.iter().all(|x| *x <= t.limits.tolerance_uv / 4.),
+        "Physical endpoint tube exceeds tolerance",
+    )?;
+    Ok(())
+}
+
+fn verify_arc_segments(
+    t: &QualifiedPhysicalFiberTrace,
+    i: usize,
+    mut cursor: usize,
+    fresh: bool,
+    work: &mut Work,
+) -> Result<usize> {
+    let a = &t.ports[i];
+    let b = &t.ports[i + 1];
+    let f = &t.arcs[i].fiber;
+    let axis = f.free_axis().index();
+    let first = cursor;
+    let mut clock = a.parameters[axis];
+    while cursor < t.segments.len() && t.segments[cursor].arc == i {
+        let p = &t.segments[cursor].proof;
+        let source = p.source();
+        check(
+            same_source(source, f)
+                && source.free_axis() == f.free_axis()
+                && contained(source.domain(), f.domain()),
+            "Physical saved curve source changed",
+        )?;
+        let d = source.domain()[axis];
+        check(
+            d[0] == clock && p.orientation() == TransitionOrientation::Forward,
+            "Physical native clocks do not tile",
+        )?;
+        clock = d[1];
+        if fresh {
+            charge(
+                work,
+                p.rectangles()
+                    .checked_add(p.agreement_cells())
+                    .ok_or_else(|| crate::resource("Physical saved trace work exhausted"))?,
+            )?;
+            p.reverify()?;
+        }
+        let previous = if cursor == first {
+            None
+        } else {
+            Some(&t.segments[cursor - 1].proof)
+        };
+        for k in 0..3 {
+            let c = if k == 0 {
+                p.curve()
+            } else {
+                &p.pcurves()[k - 1]
+            };
+            let expected = if let Some(prev) = previous {
+                endpoint(
+                    if k == 0 {
+                        prev.curve()
+                    } else {
+                        &prev.pcurves()[k - 1]
+                    },
+                    true,
+                )
+            } else if k == 0 {
+                &a.world[..]
+            } else {
+                &a.parameters[2 * (k - 1)..2 * k]
+            };
+            check(
+                endpoint(c, false) == expected,
+                "Saved physical curve endpoints disagree",
+            )?;
+        }
+        cursor += 1;
+    }
+    check(
+        cursor > first && clock == b.parameters[axis],
+        "Physical arc has missing saved coverage",
+    )?;
+    let last = &t.segments[cursor - 1].proof;
+    check(
+        endpoint(last.curve(), true) == b.world
+            && endpoint(&last.pcurves()[0], true) == &b.parameters[..2]
+            && endpoint(&last.pcurves()[1], true) == &b.parameters[2..],
+        "Saved physical arc does not meet its shared port",
+    )?;
+    Ok(cursor)
+}
+
 pub(super) fn verify(
     t: &QualifiedPhysicalFiberTrace,
     fresh: bool,
@@ -160,111 +290,8 @@ pub(super) fn verify(
             charge(&mut work, f.report().rectangles)?;
             f.reverify()?;
         }
-        let a = &t.ports[i];
-        let b = &t.ports[i + 1];
-        let tubes = &t.tubes[i];
-        for (j, port) in [i, i + 1].into_iter().enumerate() {
-            let band = &tubes.fibers[j];
-            if fresh {
-                charge(&mut work, band.report().rectangles)?;
-                band.reverify()?;
-            }
-            check(
-                same_source(band, f)
-                    && band.free_axis() == f.free_axis()
-                    && contained(band.domain(), f.domain())
-                    && contained(t.ports[port].bounds, band.domain())
-                    && band.domain()[axis][0] <= t.ports[port].parameters[axis]
-                    && t.ports[port].parameters[axis] <= band.domain()[axis][1],
-                "Physical endpoint tube source or root changed",
-            )?;
-            point_bounds(band)?;
-        }
-        check(
-            tubes.fibers[0].domain()[axis][1] < tubes.fibers[1].domain()[axis][0],
-            "Physical endpoint rephasing bands overlap",
-        )?;
-        if fresh {
-            let (world, uv) = tube_errors(&tubes.fibers, &[a, b], &mut work)?;
-            check(
-                world == tubes.world && uv == tubes.uv,
-                "Physical endpoint tube errors changed",
-            )?;
-        }
-        check(
-            tubes.world <= t.limits.tolerance_world / 4.
-                && tubes.uv.iter().all(|x| *x <= t.limits.tolerance_uv / 4.),
-            "Physical endpoint tube exceeds tolerance",
-        )?;
-        let first = cursor;
-        let mut clock = a.parameters[axis];
-        while cursor < t.segments.len() && t.segments[cursor].arc == i {
-            let p = &t.segments[cursor].proof;
-            let source = p.source();
-            check(
-                same_source(source, f)
-                    && source.free_axis() == f.free_axis()
-                    && contained(source.domain(), f.domain()),
-                "Physical saved curve source changed",
-            )?;
-            let d = source.domain()[axis];
-            check(
-                d[0] == clock && p.orientation() == TransitionOrientation::Forward,
-                "Physical native clocks do not tile",
-            )?;
-            clock = d[1];
-            if fresh {
-                charge(
-                    &mut work,
-                    p.rectangles()
-                        .checked_add(p.agreement_cells())
-                        .ok_or_else(|| crate::resource("Physical saved trace work exhausted"))?,
-                )?;
-                p.reverify()?;
-            }
-            let previous = if cursor == first {
-                None
-            } else {
-                Some(&t.segments[cursor - 1].proof)
-            };
-            for k in 0..3 {
-                let c = if k == 0 {
-                    p.curve()
-                } else {
-                    &p.pcurves()[k - 1]
-                };
-                let expected = if let Some(prev) = previous {
-                    endpoint(
-                        if k == 0 {
-                            prev.curve()
-                        } else {
-                            &prev.pcurves()[k - 1]
-                        },
-                        true,
-                    )
-                } else if k == 0 {
-                    &a.world[..]
-                } else {
-                    &a.parameters[2 * (k - 1)..2 * k]
-                };
-                check(
-                    endpoint(c, false) == expected,
-                    "Saved physical curve endpoints disagree",
-                )?;
-            }
-            cursor += 1;
-        }
-        check(
-            cursor > first && clock == b.parameters[axis],
-            "Physical arc has missing saved coverage",
-        )?;
-        let last = &t.segments[cursor - 1].proof;
-        check(
-            endpoint(last.curve(), true) == b.world
-                && endpoint(&last.pcurves()[0], true) == &b.parameters[..2]
-                && endpoint(&last.pcurves()[1], true) == &b.parameters[2..],
-            "Saved physical arc does not meet its shared port",
-        )?;
+        verify_endpoint_tubes(t, i, fresh, &mut work)?;
+        cursor = verify_arc_segments(t, i, cursor, fresh, &mut work)?;
     }
     check(
         cursor == t.segments.len(),

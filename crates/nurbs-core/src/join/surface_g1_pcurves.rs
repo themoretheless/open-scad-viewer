@@ -247,6 +247,41 @@ fn distance_lower(a: V, b: V, opposite: bool) -> Result<f64> {
     }
     Ok(sum.lo.max(0.).sqrt().next_down().max(0.))
 }
+fn validate_pcurve_chart(pcurve: &Curve, surface: &Surface) -> Result<()> {
+    pcurve.validate()?;
+    surface.validate()?;
+    let natural = [
+        [
+            surface.knots_u[surface.degree_u],
+            surface.knots_u[surface.control_points.len()],
+        ],
+        [
+            surface.knots_v[surface.degree_v],
+            surface.knots_v[surface.control_points[0].len()],
+        ],
+    ];
+    check(
+        !pcurve.periodic
+            && !surface.periodic_u
+            && !surface.periodic_v
+            && pcurve.control_points[0].len() == 2
+            && surface.control_points[0][0].len() == 3
+            && pcurve.control_points.len() <= 4096
+            && pcurve.weights.iter().all(|w| *w > 0.)
+            && surface.weights.iter().flatten().all(|w| *w > 0.)
+            && surface
+                .control_points
+                .len()
+                .saturating_mul(surface.control_points[0].len())
+                <= 4096
+            && pcurve
+                .control_points
+                .iter()
+                .all(|cp| (0..2).all(|k| natural[k][0] <= cp[k] && cp[k] <= natural[k][1])),
+        "G1 needs bounded original nonperiodic charts and contained pcurves",
+    )
+}
+
 /// Position evidence uses the actual shared 3D curve; both pcurves and every
 /// intersected original knot cell supply fresh normals. One coherent sign is
 /// required over the whole seam. All one-sided knot limits are included, without
@@ -272,39 +307,8 @@ pub fn inspect(
             && max_exact <= 1000000,
         "G1 pcurve query needs bounded finite limits",
     )?;
-    for i in 0..2 {
-        p[i].validate()?;
-        s[i].validate()?;
-        let natural = [
-            [
-                s[i].knots_u[s[i].degree_u],
-                s[i].knots_u[s[i].control_points.len()],
-            ],
-            [
-                s[i].knots_v[s[i].degree_v],
-                s[i].knots_v[s[i].control_points[0].len()],
-            ],
-        ];
-        check(
-            !p[i].periodic
-                && !s[i].periodic_u
-                && !s[i].periodic_v
-                && p[i].control_points[0].len() == 2
-                && s[i].control_points[0][0].len() == 3
-                && p[i].control_points.len() <= 4096
-                && p[i].weights.iter().all(|w| *w > 0.)
-                && s[i].weights.iter().flatten().all(|w| *w > 0.)
-                && s[i]
-                    .control_points
-                    .len()
-                    .saturating_mul(s[i].control_points[0].len())
-                    <= 4096
-                && p[i]
-                    .control_points
-                    .iter()
-                    .all(|cp| (0..2).all(|k| natural[k][0] <= cp[k] && cp[k] <= natural[k][1])),
-            "G1 needs bounded original nonperiodic charts and contained pcurves",
-        )?;
+    for (pcurve, surface) in p.into_iter().zip(s) {
+        validate_pcurve_chart(pcurve, surface)?;
     }
     let positions =
         surface_g2_pcurves::verify_positions(c, p, s, reverse, position, max_cells, max_exact)?;

@@ -26,6 +26,81 @@ fn endpoint(c: &Curve, last: bool) -> &[f64] {
         &c.control_points[0]
     }
 }
+fn verify_endpoint_tubes(
+    t: &QualifiedClosedFiberTrace,
+    i: usize,
+    fresh: bool,
+    work: &mut Work,
+) -> Result<()> {
+    let n = t.cycle.arcs().len();
+    let arc = &t.cycle.arcs()[i];
+    let f = arc.fiber();
+    let axis = f.free_axis().index();
+    let a = &t.ports[i];
+    let b = &t.ports[(i + 1) % n];
+    check(
+        a.parameters == t.cycle.ports()[i].parameter_bounds().map(midpoint),
+        "Closed port parameters changed",
+    )?;
+    if fresh {
+        let bounds =
+            shared_world_bounds(f.source(), t.cycle.ports()[i].parameter_bounds(), work)?;
+        check(
+            a.world == bounds.map(midpoint),
+            "Closed port world enclosure changed",
+        )?;
+    }
+    let tubes = &t.tubes[i];
+    for (j, port) in [i, (i + 1) % n].into_iter().enumerate() {
+        let band = &tubes.fibers[j];
+        if fresh {
+            band.reverify()?;
+            work.used = work.used.saturating_add(band.report().rectangles);
+            work.remaining()?;
+        }
+        check(
+            same_source(band, f)
+                && band.free_axis() == f.free_axis()
+                && contained(band.domain(), f.domain())
+                && contained(t.cycle.ports()[port].parameter_bounds(), band.domain())
+                && band.domain()[axis][0] <= t.ports[port].parameters[axis]
+                && t.ports[port].parameters[axis] <= band.domain()[axis][1],
+            "Closed endpoint tube source or root changed",
+        )?;
+        super::super::cycle::point_bounds(band)?;
+    }
+    let x = tubes.fibers[0].domain()[axis];
+    let y = tubes.fibers[1].domain()[axis];
+    check(
+        if arc.forward() {
+            x[1] < y[0]
+        } else {
+            y[1] < x[0]
+        },
+        "Closed endpoint rephasing bands overlap",
+    )?;
+    if fresh {
+        let (world, uv) = tube_errors(
+            &tubes.fibers,
+            &[a, b],
+            [
+                t.cycle.ports()[i].parameter_bounds(),
+                t.cycle.ports()[(i + 1) % n].parameter_bounds(),
+            ],
+            work,
+        )?;
+        check(
+            world == tubes.world && uv == tubes.uv,
+            "Closed endpoint tube errors changed",
+        )?;
+    }
+    check(
+        tubes.world <= t.limits.tolerance_world / 4.
+            && tubes.uv.iter().all(|x| *x <= t.limits.tolerance_uv / 4.),
+        "Closed endpoint tube exceeds tolerance",
+    )?;
+    Ok(())
+}
 pub(super) fn verify(t: &QualifiedClosedFiberTrace, fresh: bool) -> Result<()> {
     validate_limits(t.limits)?;
     if fresh {
@@ -53,67 +128,7 @@ pub(super) fn verify(t: &QualifiedClosedFiberTrace, fresh: bool) -> Result<()> {
         let axis = f.free_axis().index();
         let a = &t.ports[i];
         let b = &t.ports[(i + 1) % n];
-        check(
-            a.parameters == t.cycle.ports()[i].parameter_bounds().map(midpoint),
-            "Closed port parameters changed",
-        )?;
-        if fresh {
-            let bounds =
-                shared_world_bounds(f.source(), t.cycle.ports()[i].parameter_bounds(), &mut work)?;
-            check(
-                a.world == bounds.map(midpoint),
-                "Closed port world enclosure changed",
-            )?;
-        }
-        let tubes = &t.tubes[i];
-        for (j, port) in [i, (i + 1) % n].into_iter().enumerate() {
-            let band = &tubes.fibers[j];
-            if fresh {
-                band.reverify()?;
-                work.used = work.used.saturating_add(band.report().rectangles);
-                work.remaining()?;
-            }
-            check(
-                same_source(band, f)
-                    && band.free_axis() == f.free_axis()
-                    && contained(band.domain(), f.domain())
-                    && contained(t.cycle.ports()[port].parameter_bounds(), band.domain())
-                    && band.domain()[axis][0] <= t.ports[port].parameters[axis]
-                    && t.ports[port].parameters[axis] <= band.domain()[axis][1],
-                "Closed endpoint tube source or root changed",
-            )?;
-            super::super::cycle::point_bounds(band)?;
-        }
-        let x = tubes.fibers[0].domain()[axis];
-        let y = tubes.fibers[1].domain()[axis];
-        check(
-            if arc.forward() {
-                x[1] < y[0]
-            } else {
-                y[1] < x[0]
-            },
-            "Closed endpoint rephasing bands overlap",
-        )?;
-        if fresh {
-            let (world, uv) = tube_errors(
-                &tubes.fibers,
-                &[a, b],
-                [
-                    t.cycle.ports()[i].parameter_bounds(),
-                    t.cycle.ports()[(i + 1) % n].parameter_bounds(),
-                ],
-                &mut work,
-            )?;
-            check(
-                world == tubes.world && uv == tubes.uv,
-                "Closed endpoint tube errors changed",
-            )?;
-        }
-        check(
-            tubes.world <= t.limits.tolerance_world / 4.
-                && tubes.uv.iter().all(|x| *x <= t.limits.tolerance_uv / 4.),
-            "Closed endpoint tube exceeds tolerance",
-        )?;
+        verify_endpoint_tubes(t, i, fresh, &mut work)?;
         let first = cursor;
         let mut clock = a.parameters[axis];
         while cursor < t.segments.len() && t.segments[cursor].arc == i {

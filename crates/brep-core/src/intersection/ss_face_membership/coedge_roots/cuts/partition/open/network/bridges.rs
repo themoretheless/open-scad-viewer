@@ -224,17 +224,8 @@ pub(super) fn try_pair<'s, 'i, 'p, 'r, 'a>(
             bridge_groups: layouts.each_ref().map(|l| l.bridge.then_some(0)),
         });
     }
-    for (i, m) in models.iter_mut().enumerate() {
-        m.validate()?;
-        m.refresh_change_set(&[&input.models[i]]);
-    }
-    let ports = ports
-        .into_iter()
-        .map(|(original_vertex, vertices)| OpenSSNetworkPort {
-            original_vertex,
-            vertices,
-        })
-        .collect();
+    validate_descendants(&mut models, &input.models)?;
+    let ports = network_ports(ports);
     Ok(Some(QualifiedOpenSSNetwork {
         source: NetworkSource::Paths(paths.to_vec()),
         limits,

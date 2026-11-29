@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inspectPanelStrings } from '../i18n/inspectPanel'
 import { computed, useId } from 'svet'
 import type {
   DistanceMeasurement,
@@ -50,38 +51,7 @@ const emit = defineEmits<{
   'reset-section': []
 }>()
 
-const copy = {
-  en: {
-    title: 'Inspect', selection: 'Selection', noSelection: 'Select a surface to inspect it',
-    object: 'Object', position: 'Hit point', normal: 'Surface normal', bounds: 'Bounds',
-    size: 'Size', triangles: 'Triangles', area: 'Surface', volume: 'Volume', source: 'Source feature',
-    reveal: 'Reveal in source', measurement: 'Measure', measureDistance: 'Measure distance',
-    measuring: 'Pick two points in the viewport', pointA: 'Point A', pointB: 'Point B',
-    waiting: 'Waiting for point', distance: 'Distance', delta: 'Axis delta', clear: 'Clear', copy: 'Copy',
-    section: 'Section analysis', enableSection: 'Enable virtual section', plane: 'Plane normal',
-    offset: 'Distance', flip: 'Flip', reset: 'Reset', clippedSide: 'Clipped side',
-    positive: 'Positive', negative: 'Negative', keyboard: 'Ctrl+= measure · Shift+F flip',
-    line: 'line', characters: 'chars', units: 'units',
-    vertices: 'Vertices', edges: 'Edges', faces: 'Faces', centroid: 'Centroid', closure: 'Closure',
-    closed: 'Closed solid', open: 'Open surface (volume not reported)',
-  },
-  ru: {
-    title: 'Инспектор', selection: 'Выбор', noSelection: 'Выберите поверхность для анализа',
-    object: 'Объект', position: 'Точка попадания', normal: 'Нормаль поверхности', bounds: 'Границы',
-    size: 'Размер', triangles: 'Треугольники', area: 'Площадь', volume: 'Объём', source: 'Операция исходника',
-    reveal: 'Показать в исходнике', measurement: 'Измерение', measureDistance: 'Измерить расстояние',
-    measuring: 'Укажите две точки во вьюпорте', pointA: 'Точка A', pointB: 'Точка B',
-    waiting: 'Ожидание точки', distance: 'Расстояние', delta: 'По осям', clear: 'Очистить', copy: 'Копировать',
-    section: 'Анализ сечения', enableSection: 'Включить виртуальное сечение', plane: 'Нормаль плоскости',
-    offset: 'Расстояние', flip: 'Развернуть', reset: 'Сбросить', clippedSide: 'Скрытая сторона',
-    positive: 'Положительная', negative: 'Отрицательная', keyboard: 'Ctrl+= измерить · Shift+F разворот',
-    line: 'строка', characters: 'симв.', units: 'ед.',
-    vertices: 'Вершины', edges: 'Рёбра', faces: 'Грани', centroid: 'Центр масс', closure: 'Замкнутость',
-    closed: 'Замкнутое тело', open: 'Открытая поверхность (объём не считается)',
-  },
-} as const
-
-const text = computed(() => copy[props.locale])
+const text = computed(() => inspectPanelStrings[props.locale])
 const instanceId = useId()
 const sectionToggleId = `${instanceId}-section-toggle`
 const sectionOffsetId = `${instanceId}-section-offset`

@@ -219,6 +219,104 @@ pub fn plan_layers_with_thin_walls(
 
 type WidthTable = Vec<Vec<Vec<f64>>>;
 
+fn project_support_regions(normalized: &[Rings], support: Option<&SupportConfig>, budget: &mut Budget) -> Result<Vec<Rings>> {
+    // Downward projection of overhanging regions for support generation
+    let mut support_regions: Vec<Rings> = vec![Vec::new(); normalized.len()];
+    if let Some(sup) = support {
+        if !sup.overhang_offset_mm.is_finite()
+            || sup.overhang_offset_mm < 0.0
+            || !sup.support_spacing_mm.is_finite()
+            || sup.support_spacing_mm < gcode_core::COORDINATE_RESOLUTION_MM
+        {
+            return Err(invalid(
+                "TOOLPATH_INVALID_SETTINGS",
+                "Invalid support configuration",
+            ));
+        }
+        let mut accumulated_overhang: Rings = Vec::new();
+        for i in (0..normalized.len()).rev() {
+            if !accumulated_overhang.is_empty() {
+                let free_support =
+                    rings::planar(&accumulated_overhang, &normalized[i], "difference")?;
+                support_regions[i] = free_support.clone();
+                accumulated_overhang = free_support;
+            }
+            if i > 0 && !normalized[i].is_empty() {
+                let unsupported = rings::planar(&normalized[i], &normalized[i - 1], "difference")?;
+                let significant = if sup.overhang_offset_mm > 1e-6 {
+                    inset_rings(&unsupported, sup.overhang_offset_mm * 0.5, budget)?
+                } else {
+                    unsupported
+                };
+                if !significant.is_empty() {
+                    accumulated_overhang = if accumulated_overhang.is_empty() {
+                        significant
+                    } else {
+                        rings::planar(&accumulated_overhang, &significant, "union")?
+                    };
+                }
+            }
+        }
+    }
+
+    Ok(support_regions)
+}
+
+fn split_shell_interior(normalized: &[Rings], i: usize, shells: &ShellConfig, supported_interior: Rings) -> Result<(Rings, Rings)> {
+    // Material present on every required neighbour layer; a missing
+    // neighbour (outside the stack) leaves nothing covered.
+    let mut covered: Option<Rings> = None;
+    let neighbours = (1..=shells.top_layers)
+        .map(|k| i.checked_add(k).filter(|&j| j < normalized.len()))
+        .chain((1..=shells.bottom_layers).map(|k| i.checked_sub(k)));
+    for j in neighbours {
+        let Some(j) = j else {
+            covered = Some(Vec::new());
+            break;
+        };
+        let next = match covered {
+            None => normalized[j].clone(),
+            Some(ref acc) => rings::planar(acc, &normalized[j], "intersection")?,
+        };
+        let empty = next.is_empty();
+        covered = Some(next);
+        if empty {
+            break;
+        }
+    }
+    let covered = covered.unwrap_or_else(|| supported_interior.clone());
+    let (skin_region, sparse_region) = if covered.is_empty() {
+        (supported_interior, Vec::new())
+    } else {
+        (
+            rings::planar(&supported_interior, &covered, "difference")?,
+            rings::planar(&supported_interior, &covered, "intersection")?,
+        )
+    };
+    Ok((skin_region, sparse_region))
+}
+
+fn perimeter_paths(source: &Rings, settings: &ToolpathSettings, budget: &mut Budget) -> Result<Vec<crate::Toolpath>> {
+    let mut paths = Vec::with_capacity(settings.wall_count * source.len() + 8);
+    for wall in 0..settings.wall_count {
+        let inset = (wall as f64 + 0.5) * settings.line_width_mm;
+        let offset = inset_rings(source, inset, budget)?;
+        let role = if wall == 0 {
+            PathRole::Outline
+        } else {
+            PathRole::Inset
+        };
+        for ring in &offset {
+            budget.points(ring.len())?;
+            paths.push(path_from_ring(role, ring, true));
+        }
+        if offset.is_empty() {
+            break;
+        }
+    }
+    Ok(paths)
+}
+
 fn plan_layers_core(
     sections: &[LayerSection],
     settings: &ToolpathSettings,
@@ -250,45 +348,7 @@ fn plan_layers_core(
         normalized.push(norm);
     }
 
-    // Downward projection of overhanging regions for support generation
-    let mut support_regions: Vec<Rings> = vec![Vec::new(); sections.len()];
-    if let Some(sup) = support {
-        if !sup.overhang_offset_mm.is_finite()
-            || sup.overhang_offset_mm < 0.0
-            || !sup.support_spacing_mm.is_finite()
-            || sup.support_spacing_mm < gcode_core::COORDINATE_RESOLUTION_MM
-        {
-            return Err(invalid(
-                "TOOLPATH_INVALID_SETTINGS",
-                "Invalid support configuration",
-            ));
-        }
-        let mut accumulated_overhang: Rings = Vec::new();
-        for i in (0..sections.len()).rev() {
-            if !accumulated_overhang.is_empty() {
-                let free_support =
-                    rings::planar(&accumulated_overhang, &normalized[i], "difference")?;
-                support_regions[i] = free_support.clone();
-                accumulated_overhang = free_support;
-            }
-            if i > 0 && !normalized[i].is_empty() {
-                let unsupported = rings::planar(&normalized[i], &normalized[i - 1], "difference")?;
-                let significant = if sup.overhang_offset_mm > 1e-6 {
-                    inset_rings(&unsupported, sup.overhang_offset_mm * 0.5, &mut budget)?
-                } else {
-                    unsupported
-                };
-                if !significant.is_empty() {
-                    accumulated_overhang = if accumulated_overhang.is_empty() {
-                        significant
-                    } else {
-                        rings::planar(&accumulated_overhang, &significant, "union")?
-                    };
-                }
-            }
-        }
-    }
-
+    let support_regions = project_support_regions(&normalized, support, &mut budget)?;
     let mut out_layers = Vec::with_capacity(sections.len());
     let mut out_widths = Vec::with_capacity(if thin.is_some() { sections.len() } else { 0 });
     for i in 0..sections.len() {
@@ -305,23 +365,7 @@ fn plan_layers_core(
             None => (None, Vec::new()),
         };
         let source = split_source.as_ref().unwrap_or(&normalized[i]);
-        let mut paths = Vec::with_capacity(settings.wall_count * source.len() + 8);
-        for wall in 0..settings.wall_count {
-            let inset = (wall as f64 + 0.5) * settings.line_width_mm;
-            let offset = inset_rings(source, inset, &mut budget)?;
-            let role = if wall == 0 {
-                PathRole::Outline
-            } else {
-                PathRole::Inset
-            };
-            for ring in &offset {
-                budget.points(ring.len())?;
-                paths.push(path_from_ring(role, ring, true));
-            }
-            if offset.is_empty() {
-                break;
-            }
-        }
+        let mut paths = perimeter_paths(source, settings, &mut budget)?;
         let interior = inset_rings(
             source,
             settings.wall_count as f64 * settings.line_width_mm,
@@ -348,64 +392,33 @@ fn plan_layers_core(
                 rings::planar(&interior, &bridge_region, "difference")?
             };
             if !supported_interior.is_empty() {
-                // Material present on every required neighbour layer; a missing
-                // neighbour (outside the stack) leaves nothing covered.
-                let mut covered: Option<Rings> = None;
-                let neighbours = (1..=shells.top_layers)
-                    .map(|k| i.checked_add(k).filter(|&j| j < sections.len()))
-                    .chain((1..=shells.bottom_layers).map(|k| i.checked_sub(k)));
-                for j in neighbours {
-                    let Some(j) = j else {
-                        covered = Some(Vec::new());
-                        break;
-                    };
-                    let next = match covered {
-                        None => normalized[j].clone(),
-                        Some(ref acc) => rings::planar(acc, &normalized[j], "intersection")?,
-                    };
-                    let empty = next.is_empty();
-                    covered = Some(next);
-                    if empty {
-                        break;
-                    }
+                let (skin_region, sparse_region) = split_shell_interior(&normalized, i, shells, supported_interior)?;
+                if !skin_region.is_empty() {
+                    paths.extend(hatch_angled(
+                        &skin_region,
+                        settings.line_width_mm,
+                        std::f64::consts::FRAC_PI_4,
+                        PathRole::SolidSkin,
+                        &mut budget,
+                    )?);
                 }
-                let covered = covered.unwrap_or_else(|| supported_interior.clone());
-                let (skin_region, sparse_region) = if covered.is_empty() {
-                    (supported_interior.clone(), Vec::new())
-                } else {
-                    (
-                        rings::planar(&supported_interior, &covered, "difference")?,
-                        rings::planar(&supported_interior, &covered, "intersection")?,
-                    )
-                };
-                {
-                    if !skin_region.is_empty() {
-                        paths.extend(hatch_angled(
-                            &skin_region,
-                            settings.line_width_mm,
-                            std::f64::consts::FRAC_PI_4,
-                            PathRole::SolidSkin,
+                if !sparse_region.is_empty() {
+                    if pattern == InfillPattern::CubicSubdivision {
+                        paths.extend(generate_cubic_infill(
+                            &sparse_region,
+                            settings.infill_spacing_mm,
+                            sections[i].z_mm,
+                            PathRole::Hatch,
                             &mut budget,
                         )?);
-                    }
-                    if !sparse_region.is_empty() {
-                        if pattern == InfillPattern::CubicSubdivision {
-                            paths.extend(generate_cubic_infill(
-                                &sparse_region,
-                                settings.infill_spacing_mm,
-                                sections[i].z_mm,
-                                PathRole::Hatch,
-                                &mut budget,
-                            )?);
-                        } else {
-                            paths.extend(generate_infill(
-                                &sparse_region,
-                                settings.infill_spacing_mm,
-                                pattern,
-                                PathRole::Hatch,
-                                &mut budget,
-                            )?);
-                        }
+                    } else {
+                        paths.extend(generate_infill(
+                            &sparse_region,
+                            settings.infill_spacing_mm,
+                            pattern,
+                            PathRole::Hatch,
+                            &mut budget,
+                        )?);
                     }
                 }
             }

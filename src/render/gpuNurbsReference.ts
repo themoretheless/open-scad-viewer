@@ -142,15 +142,7 @@ function createBasisEvaluator(maxDeg: number) {
   }
 }
 
-/**
- * CPU-side reference evaluator for NURBS surface tessellation.
- * Used for mathematical verification, unit testing, and fallback.
- */
-export function referenceNurbsTessellate(
-  surface: GpuNurbsSurface,
-  samplesU = 32,
-  samplesV = 32,
-): GpuNurbsTessellationResult {
+function createReferenceGrid(surface: GpuNurbsSurface, samplesU: number, samplesV: number) {
   const p = surface.degreeU
   const q = surface.degreeV
   const ku = surface.knotsU
@@ -165,7 +157,6 @@ export function referenceNurbsTessellate(
 
   const isRational = Boolean(surface.weights && surface.weights.length > 0)
   const cp = surface.controlPoints
-  const isFlatCp = cp instanceof Float32Array
   const weights = surface.weights
 
   const evaluateBasis = createBasisEvaluator(Math.max(p, q))
@@ -176,145 +167,216 @@ export function referenceNurbsTessellate(
 
   const totalVertices = samplesU * samplesV
   const vertices = new Float32Array(totalVertices * 8)
+  return {
+    p,
+    q,
+    ku,
+    kv,
+    numCpU,
+    numCpV,
+    uMin,
+    uMax,
+    vMin,
+    vMax,
+    isRational,
+    cp,
+    weights,
+    evaluateBasis,
+    buBasis,
+    buDers,
+    bvBasis,
+    bvDers,
+    vertices,
+    samplesU,
+    samplesV,
+  }
+}
 
-  for (let iv = 0; iv < samplesV; iv++) {
-    const tv = iv / (samplesV - 1)
-    const v = vMin + tv * (vMax - vMin)
-    const spanV = findSpan(numCpV - 1, q, v, kv)
-    evaluateBasis(spanV, v, q, kv, bvBasis, bvDers)
+type ReferenceGrid = ReturnType<typeof createReferenceGrid>
 
-    for (let iu = 0; iu < samplesU; iu++) {
-      const tu = iu / (samplesU - 1)
-      const u = uMin + tu * (uMax - uMin)
-      const spanU = findSpan(numCpU - 1, p, u, ku)
-      evaluateBasis(spanU, u, p, ku, buBasis, buDers)
+function evaluateRow(grid: ReferenceGrid, iv: number) {
+  const {
+    p,
+    q,
+    ku,
+    kv,
+    numCpU,
+    numCpV,
+    uMin,
+    uMax,
+    vMin,
+    vMax,
+    isRational,
+    cp,
+    weights,
+    evaluateBasis,
+    buBasis,
+    buDers,
+    bvBasis,
+    bvDers,
+    vertices,
+    samplesU,
+    samplesV,
+  } = grid
+  const tv = iv / (samplesV - 1)
+  const v = vMin + tv * (vMax - vMin)
+  const spanV = findSpan(numCpV - 1, q, v, kv)
+  evaluateBasis(spanV, v, q, kv, bvBasis, bvDers)
 
-      let ptX = 0,
-        ptY = 0,
-        ptZ = 0,
-        ptW = 0
-      let duX = 0,
-        duY = 0,
-        duZ = 0,
-        duW = 0
-      let dvX = 0,
-        dvY = 0,
-        dvZ = 0,
-        dvW = 0
+  for (let iu = 0; iu < samplesU; iu++) {
+    const tu = iu / (samplesU - 1)
+    const u = uMin + tu * (uMax - uMin)
+    const spanU = findSpan(numCpU - 1, p, u, ku)
+    evaluateBasis(spanU, u, p, ku, buBasis, buDers)
 
-      for (let r = 0; r <= p; r++) {
-        const cpx = spanU - p + r
-        const nu = buBasis[r]!
-        const dnu = buDers[r]!
+    let ptX = 0,
+      ptY = 0,
+      ptZ = 0,
+      ptW = 0
+    let duX = 0,
+      duY = 0,
+      duZ = 0,
+      duW = 0
+    let dvX = 0,
+      dvY = 0,
+      dvZ = 0,
+      dvW = 0
 
-        for (let s = 0; s <= q; s++) {
-          const cpy = spanV - q + s
-          const mv = bvBasis[s]!
-          const dmv = bvDers[s]!
+    for (let r = 0; r <= p; r++) {
+      const cpx = spanU - p + r
+      const nu = buBasis[r]!
+      const dnu = buDers[r]!
 
-          const idx = cpx + cpy * numCpU
-          let cx = 0,
-            cy = 0,
-            cz = 0
-          if (isFlatCp) {
-            const base = idx * 3
-            cx = cp[base] ?? 0
-            cy = cp[base + 1] ?? 0
-            cz = cp[base + 2] ?? 0
-          } else {
-            const pt = (cp as Array<[number, number, number]>)[idx]
-            if (pt) {
-              cx = pt[0]
-              cy = pt[1]
-              cz = pt[2]
-            }
+      for (let s = 0; s <= q; s++) {
+        const cpy = spanV - q + s
+        const mv = bvBasis[s]!
+        const dmv = bvDers[s]!
+
+        const idx = cpx + cpy * numCpU
+        let cx = 0,
+          cy = 0,
+          cz = 0
+        if (cp instanceof Float32Array) {
+          const base = idx * 3
+          cx = cp[base] ?? 0
+          cy = cp[base + 1] ?? 0
+          cz = cp[base + 2] ?? 0
+        } else {
+          const pt = (cp as Array<[number, number, number]>)[idx]
+          if (pt) {
+            cx = pt[0]
+            cy = pt[1]
+            cz = pt[2]
           }
-          const cw = weights ? (weights[idx] ?? 1.0) : 1.0
-
-          if (isRational) {
-            cx *= cw
-            cy *= cw
-            cz *= cw
-          }
-
-          const wpt = nu * mv
-          const wdu = dnu * mv
-          const wdv = nu * dmv
-
-          ptX += cx * wpt
-          ptY += cy * wpt
-          ptZ += cz * wpt
-          ptW += cw * wpt
-          duX += cx * wdu
-          duY += cy * wdu
-          duZ += cz * wdu
-          duW += cw * wdu
-          dvX += cx * wdv
-          dvY += cy * wdv
-          dvZ += cz * wdv
-          dvW += cw * wdv
         }
+        const cw = weights ? (weights[idx] ?? 1.0) : 1.0
+
+        if (isRational) {
+          cx *= cw
+          cy *= cw
+          cz *= cw
+        }
+
+        const wpt = nu * mv
+        const wdu = dnu * mv
+        const wdv = nu * dmv
+
+        ptX += cx * wpt
+        ptY += cy * wpt
+        ptZ += cz * wpt
+        ptW += cw * wpt
+        duX += cx * wdu
+        duY += cy * wdu
+        duZ += cz * wdu
+        duW += cw * wdu
+        dvX += cx * wdv
+        dvY += cy * wdv
+        dvZ += cz * wdv
+        dvW += cw * wdv
       }
-
-      let posX = ptX,
-        posY = ptY,
-        posZ = ptZ
-      let tanUX = duX,
-        tanUY = duY,
-        tanUZ = duZ
-      let tanVX = dvX,
-        tanVY = dvY,
-        tanVZ = dvZ
-
-      if (isRational && Math.abs(ptW) > 1e-12) {
-        const invW = 1.0 / ptW
-        posX = ptX * invW
-        posY = ptY * invW
-        posZ = ptZ * invW
-        tanUX = (duX - posX * duW) * invW
-        tanUY = (duY - posY * duW) * invW
-        tanUZ = (duZ - posZ * duW) * invW
-        tanVX = (dvX - posX * dvW) * invW
-        tanVY = (dvY - posY * dvW) * invW
-        tanVZ = (dvZ - posZ * dvW) * invW
-      }
-
-      let nx = tanUY * tanVZ - tanUZ * tanVY
-      let ny = tanUZ * tanVX - tanUX * tanVZ
-      let nz = tanUX * tanVY - tanUY * tanVX
-      const len = Math.hypot(nx, ny, nz)
-      if (len > 1e-7) {
-        const invLen = 1.0 / len
-        nx *= invLen
-        ny *= invLen
-        nz *= invLen
-      } else {
-        nx = 0
-        ny = 0
-        nz = 1
-      }
-
-      const vIdx = iu + iv * samplesU
-      const off = vIdx * 8
-      vertices[off + 0] = posX
-      vertices[off + 1] = posY
-      vertices[off + 2] = posZ
-      vertices[off + 3] = nx
-      vertices[off + 4] = ny
-      vertices[off + 5] = nz
-      vertices[off + 6] = tu
-      vertices[off + 7] = tv
     }
+
+    let posX = ptX,
+      posY = ptY,
+      posZ = ptZ
+    let tanUX = duX,
+      tanUY = duY,
+      tanUZ = duZ
+    let tanVX = dvX,
+      tanVY = dvY,
+      tanVZ = dvZ
+
+    if (isRational && Math.abs(ptW) > 1e-12) {
+      const invW = 1.0 / ptW
+      posX = ptX * invW
+      posY = ptY * invW
+      posZ = ptZ * invW
+      tanUX = (duX - posX * duW) * invW
+      tanUY = (duY - posY * duW) * invW
+      tanUZ = (duZ - posZ * duW) * invW
+      tanVX = (dvX - posX * dvW) * invW
+      tanVY = (dvY - posY * dvW) * invW
+      tanVZ = (dvZ - posZ * dvW) * invW
+    }
+
+    const vIdx = iu + iv * samplesU
+    const off = vIdx * 8
+    vertices[off + 0] = posX
+    vertices[off + 1] = posY
+    vertices[off + 2] = posZ
+    writeUnitNormal(
+      vertices,
+      off + 3,
+      tanUY * tanVZ - tanUZ * tanVY,
+      tanUZ * tanVX - tanUX * tanVZ,
+      tanUX * tanVY - tanUY * tanVX,
+    )
+    vertices[off + 6] = tu
+    vertices[off + 7] = tv
+  }
+}
+
+function writeUnitNormal(vertices: Float32Array, offset: number, nx: number, ny: number, nz: number) {
+  const len = Math.hypot(nx, ny, nz)
+  if (len > 1e-7) {
+    const invLen = 1.0 / len
+    nx *= invLen
+    ny *= invLen
+    nz *= invLen
+  } else {
+    nx = 0
+    ny = 0
+    nz = 1
   }
 
+  vertices[offset] = nx
+  vertices[offset + 1] = ny
+  vertices[offset + 2] = nz
+}
+
+function finishGrid({ vertices, samplesU, samplesV }: ReferenceGrid): GpuNurbsTessellationResult {
   const indices = generateQuadIndices(samplesU, samplesV)
 
   return {
     vertices,
     indices,
-    vertexCount: totalVertices,
+    vertexCount: samplesU * samplesV,
     triangleCount: (samplesU - 1) * (samplesV - 1) * 2,
   }
+}
+
+/**
+ * CPU-side reference evaluator for NURBS surface tessellation.
+ * Used for mathematical verification, unit testing, and fallback.
+ */
+export function referenceNurbsTessellate(
+  surface: GpuNurbsSurface,
+  samplesU = 32,
+  samplesV = 32,
+): GpuNurbsTessellationResult {
+  const grid = createReferenceGrid(surface, samplesU, samplesV)
+  for (let iv = 0; iv < samplesV; iv++) evaluateRow(grid, iv)
+  return finishGrid(grid)
 }
 
 /**
@@ -326,172 +388,10 @@ export async function referenceNurbsTessellateAsync(
   samplesV = 32,
   options: CooperativeAsyncOptions = {},
 ): Promise<GpuNurbsTessellationResult> {
-  const p = surface.degreeU
-  const q = surface.degreeV
-  const ku = surface.knotsU
-  const kv = surface.knotsV
-  const numCpU = surface.numCpU
-  const numCpV = surface.numCpV
-
-  const uMin = surface.domainU?.[0] ?? ku[p] ?? 0
-  const uMax = surface.domainU?.[1] ?? ku[numCpU] ?? 1
-  const vMin = surface.domainV?.[0] ?? kv[q] ?? 0
-  const vMax = surface.domainV?.[1] ?? kv[numCpV] ?? 1
-
-  const isRational = Boolean(surface.weights && surface.weights.length > 0)
-  const cp = surface.controlPoints
-  const isFlatCp = cp instanceof Float32Array
-  const weights = surface.weights
-
-  const evaluateBasis = createBasisEvaluator(Math.max(p, q))
-  const buBasis = new Float64Array(p + 1)
-  const buDers = new Float64Array(p + 1)
-  const bvBasis = new Float64Array(q + 1)
-  const bvDers = new Float64Array(q + 1)
-
-  const totalVertices = samplesU * samplesV
-  const vertices = new Float32Array(totalVertices * 8)
-
-  await forEachChunkedAsync(
-    samplesV,
-    iv => {
-      const tv = iv / (samplesV - 1)
-      const v = vMin + tv * (vMax - vMin)
-      const spanV = findSpan(numCpV - 1, q, v, kv)
-      evaluateBasis(spanV, v, q, kv, bvBasis, bvDers)
-
-      for (let iu = 0; iu < samplesU; iu++) {
-        const tu = iu / (samplesU - 1)
-        const u = uMin + tu * (uMax - uMin)
-        const spanU = findSpan(numCpU - 1, p, u, ku)
-        evaluateBasis(spanU, u, p, ku, buBasis, buDers)
-
-        let ptX = 0,
-          ptY = 0,
-          ptZ = 0,
-          ptW = 0
-        let duX = 0,
-          duY = 0,
-          duZ = 0,
-          duW = 0
-        let dvX = 0,
-          dvY = 0,
-          dvZ = 0,
-          dvW = 0
-
-        for (let r = 0; r <= p; r++) {
-          const cpx = spanU - p + r
-          const nu = buBasis[r]!
-          const dnu = buDers[r]!
-
-          for (let s = 0; s <= q; s++) {
-            const cpy = spanV - q + s
-            const mv = bvBasis[s]!
-            const dmv = bvDers[s]!
-
-            const idx = cpx + cpy * numCpU
-            let cx = 0,
-              cy = 0,
-              cz = 0
-            if (isFlatCp) {
-              const base = idx * 3
-              cx = cp[base] ?? 0
-              cy = cp[base + 1] ?? 0
-              cz = cp[base + 2] ?? 0
-            } else {
-              const pt = (cp as Array<[number, number, number]>)[idx]
-              if (pt) {
-                cx = pt[0]
-                cy = pt[1]
-                cz = pt[2]
-              }
-            }
-            const cw = weights ? (weights[idx] ?? 1.0) : 1.0
-
-            if (isRational) {
-              cx *= cw
-              cy *= cw
-              cz *= cw
-            }
-
-            const wpt = nu * mv
-            const wdu = dnu * mv
-            const wdv = nu * dmv
-
-            ptX += cx * wpt
-            ptY += cy * wpt
-            ptZ += cz * wpt
-            ptW += cw * wpt
-            duX += cx * wdu
-            duY += cy * wdu
-            duZ += cz * wdu
-            duW += cw * wdu
-            dvX += cx * wdv
-            dvY += cy * wdv
-            dvZ += cz * wdv
-            dvW += cw * wdv
-          }
-        }
-
-        let posX = ptX,
-          posY = ptY,
-          posZ = ptZ
-        let tanUX = duX,
-          tanUY = duY,
-          tanUZ = duZ
-        let tanVX = dvX,
-          tanVY = dvY,
-          tanVZ = dvZ
-
-        if (isRational && Math.abs(ptW) > 1e-12) {
-          const invW = 1.0 / ptW
-          posX = ptX * invW
-          posY = ptY * invW
-          posZ = ptZ * invW
-          tanUX = (duX - posX * duW) * invW
-          tanUY = (duY - posY * duW) * invW
-          tanUZ = (duZ - posZ * duW) * invW
-          tanVX = (dvX - posX * dvW) * invW
-          tanVY = (dvY - posY * dvW) * invW
-          tanVZ = (dvZ - posZ * dvW) * invW
-        }
-
-        let nx = tanUY * tanVZ - tanUZ * tanVY
-        let ny = tanUZ * tanVX - tanUX * tanVZ
-        let nz = tanUX * tanVY - tanUY * tanVX
-        const len = Math.hypot(nx, ny, nz)
-        if (len > 1e-7) {
-          const invLen = 1.0 / len
-          nx *= invLen
-          ny *= invLen
-          nz *= invLen
-        } else {
-          nx = 0
-          ny = 0
-          nz = 1
-        }
-
-        const vIdx = iu + iv * samplesU
-        const off = vIdx * 8
-        vertices[off + 0] = posX
-        vertices[off + 1] = posY
-        vertices[off + 2] = posZ
-        vertices[off + 3] = nx
-        vertices[off + 4] = ny
-        vertices[off + 5] = nz
-        vertices[off + 6] = tu
-        vertices[off + 7] = tv
-      }
-    },
-    { ...options, checkStride: Math.max(1, Math.floor(256 / Math.max(1, samplesU))) },
-  )
-
-  const indices = generateQuadIndices(samplesU, samplesV)
-
-  return {
-    vertices,
-    indices,
-    vertexCount: totalVertices,
-    triangleCount: (samplesU - 1) * (samplesV - 1) * 2,
-  }
+  const grid = createReferenceGrid(surface, samplesU, samplesV)
+  await forEachChunkedAsync(samplesV, iv => evaluateRow(grid, iv), {
+    ...options,
+    checkStride: Math.max(1, Math.floor(256 / Math.max(1, samplesU))),
+  })
+  return finishGrid(grid)
 }

@@ -36,6 +36,21 @@ struct Cell {
     points: [[f64; 3]; 4],
     error: f64,
 }
+// Surface validation has already established a nondecreasing knot vector.
+fn continuous_spans(knots: &[f64], degree: usize, count: usize) -> Result<Vec<usize>> {
+    let mut run_length = 1;
+    for (index, pair) in knots.windows(2).enumerate() {
+        run_length = if pair[0] == pair[1] { run_length + 1 } else { 1 };
+        if knots[degree] < knots[index + 1] && knots[index + 1] < knots[count] {
+            check(
+                run_length <= degree,
+                "Continuous tessellation requires continuous interior knots",
+            )?;
+        }
+    }
+    Ok((degree..count).filter(|&i| knots[i] < knots[i + 1]).collect())
+}
+
 fn corners(d: [[f64; 2]; 2]) -> [[f64; 2]; 4] {
     [
         [d[0][0], d[1][0]],
@@ -93,31 +108,10 @@ pub fn tessellate_with(
         (1..=100000).contains(&max_cells),
         "Tessellation needs 1..100000 cells",
     )?;
-    let mut spans = [Vec::new(), Vec::new()];
-    for axis in 0..2 {
-        let (p, k, n) = if axis == 0 {
-            (
-                surface.degree_u,
-                &surface.knots_u,
-                surface.control_points.len(),
-            )
-        } else {
-            (
-                surface.degree_v,
-                &surface.knots_v,
-                surface.control_points[0].len(),
-            )
-        };
-        for &t in k {
-            if k[p] < t && t < k[n] {
-                check(
-                    k.iter().filter(|&&x| x == t).count() <= p,
-                    "Continuous tessellation requires continuous interior knots",
-                )?;
-            }
-        }
-        spans[axis] = (p..n).filter(|&i| k[i] < k[i + 1]).collect();
-    }
+    let spans = [
+        continuous_spans(&surface.knots_u, surface.degree_u, surface.control_points.len())?,
+        continuous_spans(&surface.knots_v, surface.degree_v, surface.control_points[0].len())?,
+    ];
     if spans[0].len() * spans[1].len() > max_cells {
         return Err(resource(
             "Initial surface knot rectangles exceed the cell budget",

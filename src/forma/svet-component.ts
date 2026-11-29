@@ -87,6 +87,72 @@ function emitComponentEvent(instance: SvetComponentInstance, event: string, ...a
   }
 }
 
+function createComponentInstance(initialVNode: SvetVNode): SvetComponentInstance {
+  const type = initialVNode.type as InstanceComponentType
+  const emitFn = (event: string, ...args: unknown[]) => emitComponentEvent(instance, event, ...args)
+  const { propsValues, attrsValues } = splitPropsAndAttrs(type, initialVNode.props, emitFn)
+
+  const slots: Record<string, unknown> =
+    initialVNode.children && typeof initialVNode.children === 'object' && !Array.isArray(initialVNode.children)
+      ? (initialVNode.children as Record<string, unknown>)
+      : initialVNode.children != null
+        ? { default: () => (Array.isArray(initialVNode.children) ? initialVNode.children : [initialVNode.children]) }
+        : {}
+
+  const instance: SvetComponentInstance = {
+    uid: ++uidCounter,
+    vnode: initialVNode,
+    type,
+    props: shallowReactive(propsValues),
+    attrs: shallowReactive(attrsValues),
+    slots: shallowReactive(slots),
+    setupState: {},
+    exposed: null,
+    render: null,
+    renderCache: [],
+    ctx: {},
+    subTree: null,
+    isMounted: false,
+    isUnmounted: false,
+    bm: [],
+    m: [],
+    bu: [],
+    u: [],
+    bum: [],
+    um: [],
+    stopEffect: null,
+    update: null,
+    emit: emitFn,
+  }
+  initialVNode.component = instance
+
+  const ctxProxy = new Proxy(instance, {
+    get(target, key) {
+      if (key === '$attrs') return target.attrs
+      if (key === '$slots') return target.slots
+      if (key === '$emit') return target.emit
+      if (key === '$props') return target.props
+      if (target.setupState && key in target.setupState) {
+        const val = target.setupState[key]
+        return isRef(val) ? val.value : val
+      }
+      if (key in target.props) return target.props[key as string]
+      return undefined
+    },
+    set(target, key, value) {
+      if (target.setupState && key in target.setupState) {
+        const cur = target.setupState[key]
+        if (isRef(cur)) cur.value = value
+        else target.setupState[key] = value
+        return true
+      }
+      return false
+    },
+  })
+  instance.ctx = ctxProxy as unknown as Record<string, unknown>
+  return instance
+}
+
 export function createComponentOperations<HostNode = unknown, HostElement = HostNode>(
   cb: ComponentRendererCallbacks<HostNode, HostElement>,
 ) {
@@ -96,69 +162,8 @@ export function createComponentOperations<HostNode = unknown, HostElement = Host
     anchor: HostNode | null,
     namespace?: string,
   ): void {
-    const type = initialVNode.type as InstanceComponentType
-    const emitFn = (event: string, ...args: unknown[]) => emitComponentEvent(instance, event, ...args)
-    const { propsValues, attrsValues } = splitPropsAndAttrs(type, initialVNode.props, emitFn)
-
-    const slots: Record<string, unknown> =
-      initialVNode.children && typeof initialVNode.children === 'object' && !Array.isArray(initialVNode.children)
-        ? (initialVNode.children as Record<string, unknown>)
-        : initialVNode.children != null
-          ? { default: () => (Array.isArray(initialVNode.children) ? initialVNode.children : [initialVNode.children]) }
-          : {}
-
-    const instance: SvetComponentInstance = {
-      uid: ++uidCounter,
-      vnode: initialVNode,
-      type,
-      props: shallowReactive(propsValues),
-      attrs: shallowReactive(attrsValues),
-      slots: shallowReactive(slots),
-      setupState: {},
-      exposed: null,
-      render: null,
-      renderCache: [],
-      ctx: {},
-      subTree: null,
-      isMounted: false,
-      isUnmounted: false,
-      bm: [],
-      m: [],
-      bu: [],
-      u: [],
-      bum: [],
-      um: [],
-      stopEffect: null,
-      update: null,
-      emit: emitFn,
-    }
-    initialVNode.component = instance
-
-    const ctxProxy = new Proxy(instance, {
-      get(target, key) {
-        if (key === '$attrs') return target.attrs
-        if (key === '$slots') return target.slots
-        if (key === '$emit') return target.emit
-        if (key === '$props') return target.props
-        if (target.setupState && key in target.setupState) {
-          const val = target.setupState[key]
-          return isRef(val) ? val.value : val
-        }
-        if (key in target.props) return target.props[key as string]
-        return undefined
-      },
-      set(target, key, value) {
-        if (target.setupState && key in target.setupState) {
-          const cur = target.setupState[key]
-          if (isRef(cur)) cur.value = value
-          else target.setupState[key] = value
-          return true
-        }
-        return false
-      },
-    })
-    instance.ctx = ctxProxy as unknown as Record<string, unknown>
-
+    const instance = createComponentInstance(initialVNode)
+    const { type } = instance
     const exposeProxy = (exp?: unknown) => {
       instance.exposed =
         exp && typeof exp === 'object'

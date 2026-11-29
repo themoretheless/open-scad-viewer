@@ -23,6 +23,21 @@ impl Default for RootChordBoundaryLimits {
         }
     }
 }
+impl RootChordBoundaryLimits {
+    fn validate(self) -> Result<()> {
+        if self.max_censuses == 0
+            || self.max_censuses > 16384
+            || self.max_entries == 0
+            || self.max_entries > 65536
+            || self.max_identity_queries == 0
+            || self.max_identity_queries > 131072
+        {
+            return Err(unproved("Invalid chord-boundary census budget"));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct QualifiedRootChordBoundary {
     split: RootFaceChordSplit,
@@ -37,15 +52,7 @@ impl QualifiedRootChordBoundary {
     /// Periodic splits may exclude whole edges by disjoint world enclosures.
     /// Extra contacts outside the chord image may conservatively be refused.
     pub fn qualify(split: RootFaceChordSplit, limits: RootChordBoundaryLimits) -> Result<Self> {
-        if limits.max_censuses == 0
-            || limits.max_censuses > 16384
-            || limits.max_entries == 0
-            || limits.max_entries > 65536
-            || limits.max_identity_queries == 0
-            || limits.max_identity_queries > 131072
-        {
-            return Err(unproved("Invalid chord-boundary census budget"));
-        }
+        limits.validate()?;
         let chord = split.chord();
         let sources = chord.curve().source();
         let third = if split.support() == 0 {

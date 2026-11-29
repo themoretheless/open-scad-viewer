@@ -164,6 +164,40 @@ struct Mesh {
 }
 
 impl Mesh {
+    fn from_validated_triangles(
+        positions: &[f64],
+        indices: &[usize],
+        boundary_edges: &[(usize, usize)],
+    ) -> Self {
+        let n = positions.len() / 3;
+        let faces: Vec<[usize; 3]> = indices.chunks(3).map(|t| [t[0], t[1], t[2]]).collect();
+        let mut m = Self {
+            pts: (0..n).map(|i| point(positions, i)).collect(),
+            alive: vec![true; faces.len()],
+            incident: vec![Vec::new(); n],
+            locked: vec![false; n],
+            quadric: vec![Quadric::default(); n],
+            version: vec![0; n],
+            faces,
+        };
+        for &(a, b) in boundary_edges {
+            m.locked[a] = true;
+            m.locked[b] = true;
+        }
+        for (f, t) in m.faces.iter().enumerate() {
+            let [a, b, c] = t.map(|i| m.pts[i]);
+            let nrm = tri_normal(a, b, c);
+            let len = norm(nrm);
+            let unit = scale(nrm, 1.0 / len);
+            let q = Quadric::plane(unit, -dot(unit, a), len * 0.5);
+            for &v in t {
+                m.incident[v].push(f);
+                m.quadric[v] = m.quadric[v].add(q);
+            }
+        }
+        m
+    }
+
     fn neighbours(&self, v: usize) -> Vec<usize> {
         let mut out: Vec<usize> = self.incident[v]
             .iter()
@@ -311,32 +345,7 @@ pub fn decimate(
     if !input.is_manifold_with_boundary() {
         return Err(DecimateError::NotManifold);
     }
-    let n = positions.len() / 3;
-    let faces: Vec<[usize; 3]> = indices.chunks(3).map(|t| [t[0], t[1], t[2]]).collect();
-    let mut m = Mesh {
-        pts: (0..n).map(|i| point(positions, i)).collect(),
-        alive: vec![true; faces.len()],
-        incident: vec![Vec::new(); n],
-        locked: vec![false; n],
-        quadric: vec![Quadric::default(); n],
-        version: vec![0; n],
-        faces,
-    };
-    for &(a, b) in &input.boundary_edges {
-        m.locked[a] = true;
-        m.locked[b] = true;
-    }
-    for (f, t) in m.faces.iter().enumerate() {
-        let [a, b, c] = t.map(|i| m.pts[i]);
-        let nrm = tri_normal(a, b, c);
-        let len = norm(nrm);
-        let unit = scale(nrm, 1.0 / len);
-        let q = Quadric::plane(unit, -dot(unit, a), len * 0.5);
-        for &v in t {
-            m.incident[v].push(f);
-            m.quadric[v] = m.quadric[v].add(q);
-        }
-    }
+    let mut m = Mesh::from_validated_triangles(positions, indices, &input.boundary_edges);
     let mut heap = BinaryHeap::new();
     let push = |m: &Mesh, heap: &mut BinaryHeap<_>, a: usize, b: usize| {
         let (a, b) = (a.min(b), a.max(b));
@@ -403,7 +412,7 @@ pub fn decimate(
     }
     report.target_reached = count <= options.target_triangles;
     // Compact.
-    let mut remap = vec![usize::MAX; n];
+    let mut remap = vec![usize::MAX; m.pts.len()];
     let mut out_p = Vec::new();
     let mut out_i = Vec::with_capacity(count * 3);
     for (f, t) in m.faces.iter().enumerate() {

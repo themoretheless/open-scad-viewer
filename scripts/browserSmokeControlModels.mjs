@@ -252,7 +252,7 @@ const models = [
       assert.ok(top, 'top face in the face list')
       await faces.selectOption({ label: top })
       await ui.command('Эскиз на грани')
-      await ui.solid.getByText('Плоскость: XY', { exact: true }).waitFor({ state: 'detached' })
+      await page.locator('#solid-statusbar-slot').getByText('Плоскость: на грани', { exact: true }).waitFor()
       // The face workplane is anchored at a boundary corner with u along a boundary edge, so u
       // runs into the face and v = n × u points out of it: the 6 mm square sits 2 mm inside both
       // edges at local x ∈ [2, 8], y ∈ [−8, −2]. The ruled loft re-corresponds section winding
@@ -335,11 +335,11 @@ const models = [
     },
     // A NURBS surface has no B-rep properties; the saved project is measured instead.
     async measure(ui, page) {
-      await ui.solid.locator('details.file-menu > summary').click()
+      await page.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
       const download = page.waitForEvent('download')
-      await ui.button('Скачать проект JSON')
+      await page.locator('#solid-topbar-slot').getByRole('button', { name: 'Скачать проект JSON', exact: true }).click()
       const document = JSON.parse(await readFile(await (await download).path(), 'utf8'))
-      await ui.solid.locator('details.file-menu > summary').click()
+      await page.locator('#solid-topbar-slot').locator('details.file-menu > summary').click()
       assert.equal(document.surfaces?.length, 1, 'one swept surface')
       return nurbsSurfaceMass(document.surfaces[0].surface)
     },

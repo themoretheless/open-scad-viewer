@@ -1,8 +1,21 @@
 import type { GeometryEvaluationResult } from '../../core/build'
 import { MAX_NATIVE_GEOMETRY_CHARACTERS } from '../../core/nativeGeometry'
-import { isNonNegativeFiniteNumber, isNonNegativeSafeInteger, isWellFormedUnicode } from '../../core/workerPayloadPrimitives'
+import {
+  isNonNegativeFiniteNumber,
+  isNonNegativeSafeInteger,
+  isWellFormedUnicode,
+} from '../../core/workerPayloadPrimitives'
 import { GEOMETRY_WORKER_PAYLOAD_LIMITS } from './limits'
-import { hasExactKeys, isDenseExactArray, isFloat32Payload, isMeshData, isPhaseTimings, isQuality, isRecord, isUint32Payload } from './isRecord'
+import {
+  hasExactKeys,
+  isDenseExactArray,
+  isFloat32Payload,
+  isMeshData,
+  isPhaseTimings,
+  isQuality,
+  isRecord,
+  isUint32Payload,
+} from './isRecord'
 
 function validMeasurements(rows: unknown): boolean {
   if (!isDenseExactArray(rows, 4096)) return false

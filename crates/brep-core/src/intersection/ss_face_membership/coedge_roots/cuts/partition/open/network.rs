@@ -183,6 +183,24 @@ pub fn discover_open_ss_network<'i, 'p, 'r, 'a>(
         operations,
     }))
 }
+fn network_ports(ports: std::collections::BTreeMap<usize, [usize; 2]>) -> Vec<OpenSSNetworkPort> {
+    ports
+        .into_iter()
+        .map(|(original_vertex, vertices)| OpenSSNetworkPort {
+            original_vertex,
+            vertices,
+        })
+        .collect()
+}
+
+fn validate_descendants(models: &mut [Model], originals: &[Model]) -> Result<()> {
+    for (i, m) in models.iter_mut().enumerate() {
+        m.validate()?;
+        m.refresh_change_set(&[&originals[i]]);
+    }
+    Ok(())
+}
+
 /// Each path must share the identical immutable cut-partition owner. Unique
 /// actual endpoint ownership selects current descendants, never nearest faces.
 /// Both sectors remain. Exact original junction ports split crossing paths;
@@ -363,17 +381,8 @@ pub fn partition_open_ss_network<'s, 'i, 'p, 'r, 'a>(
             }
         }
     }
-    let ports = ports
-        .into_iter()
-        .map(|(original_vertex, vertices)| OpenSSNetworkPort {
-            original_vertex,
-            vertices,
-        })
-        .collect();
-    for (i, m) in models.iter_mut().enumerate() {
-        m.validate()?;
-        m.refresh_change_set(&[&input.models[i]]);
-    }
+    validate_descendants(&mut models, &input.models)?;
+    let ports = network_ports(ports);
     Ok(QualifiedOpenSSNetwork {
         source: NetworkSource::Paths(paths.to_vec()),
         limits,

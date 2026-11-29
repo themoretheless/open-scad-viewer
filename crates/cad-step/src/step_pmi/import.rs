@@ -674,6 +674,12 @@ fn import_parsed_pmi(
         });
     }
 
+    attach_presentation(entities, &mut model)?;
+    model.validate()?;
+    Ok(model)
+}
+
+fn attach_presentation(entities: &BTreeMap<usize, Entity>, model: &mut StepPmiModel) -> PmiResult<()> {
     let (polylines, presentation_roots) = imported_presentation(entities)?;
     model.presentation_polylines = polylines;
     if model.tolerances.is_empty()
@@ -725,6 +731,5 @@ fn import_parsed_pmi(
     model
         .diagnostics
         .sort_by(|a, b| (&a.kind, a.entity, &a.message).cmp(&(&b.kind, b.entity, &b.message)));
-    model.validate()?;
-    Ok(model)
+    Ok(())
 }

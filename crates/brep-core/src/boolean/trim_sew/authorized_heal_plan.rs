@@ -245,6 +245,19 @@ pub struct AuthorizedHealPlan {
     pub(super) tolerant_endpoints: bool,
 }
 
+fn snap_edge_endpoint(edge: &mut crate::Edge, vertex: usize, to: [f64; 3]) {
+    for endpoint in 0..2 {
+        if edge.vertices[endpoint] == vertex {
+            let control = if endpoint == 0 {
+                0
+            } else {
+                edge.curve.control_points.len() - 1
+            };
+            edge.curve.control_points[control] = to.to_vec();
+        }
+    }
+}
+
 fn apply_tolerant_endpoint(admission: &mut Model, vertex: usize, to: [f64; 3]) -> Result<()> {
     if vertex >= admission.vertices.len() || to.iter().any(|value| !value.is_finite()) {
         return Err(refuse(
@@ -254,16 +267,7 @@ fn apply_tolerant_endpoint(admission: &mut Model, vertex: usize, to: [f64; 3]) -
     }
     admission.vertices[vertex].point = to;
     for edge in &mut admission.edges {
-        for endpoint in 0..2 {
-            if edge.vertices[endpoint] == vertex {
-                let control = if endpoint == 0 {
-                    0
-                } else {
-                    edge.curve.control_points.len() - 1
-                };
-                edge.curve.control_points[control] = to.to_vec();
-            }
-        }
+        snap_edge_endpoint(edge, vertex, to);
     }
     Ok(())
 }
@@ -471,8 +475,34 @@ impl AuthorizedHealPlan {
     }
 }
 
-pub(crate) fn apply_authorized_heal(model: &Model, plan: &AuthorizedHealPlan) -> Result<Model> {
-    apply_authorized_heal_checked(model, plan, false, |_| Ok(()))
+fn refit_incident_edges(model: &mut Model, affected_edges: &[usize], vertex: usize, to: [f64; 3], expected_id: TopoId, plan: &AuthorizedHealPlan) {
+    for &edge_index in affected_edges {
+        snap_edge_endpoint(&mut model.edges[edge_index], vertex, to);
+        let parent = model.1.edges[edge_index];
+        let signature = curve_signature_bytes(&model.edges[edge_index].curve);
+        let child = TopoId::derive(
+            TopoKind::Edge,
+            &plan.identity,
+            &parent.to_string(),
+            "endpoint-snap-refit",
+            &signature,
+        );
+        model.1.edges[edge_index] = child;
+        model.1.change_set.nodes.insert(child, TopoKind::Edge);
+        model.1.change_set.changes.push(TopologyChange {
+            kind: ChangeKind::Modified,
+            topo_kind: TopoKind::Edge,
+            parents: vec![parent],
+            children: vec![child],
+            provenance: ChangeProvenance {
+                operation: plan.identity.clone(),
+                operand: Some(expected_id.to_string()),
+                occurrence: edge_index.to_string(),
+            },
+            role: "endpoint-snap-refit".into(),
+            anchor: None,
+        });
+    }
 }
 
 pub(crate) fn apply_authorized_heal_checked(
@@ -541,51 +571,7 @@ pub(crate) fn apply_authorized_heal_checked(
                 ..
             } => {
                 next.vertices[*vertex].point = *to;
-                let affected_edges = incidence
-                    .get(*vertex)
-                    .into_iter()
-                    .flatten()
-                    .copied()
-                    .collect::<Vec<_>>();
-                for &edge_index in &affected_edges {
-                    let edge = &mut next.edges[edge_index];
-                    for endpoint in 0..2 {
-                        if edge.vertices[endpoint] == *vertex {
-                            let cp = if endpoint == 0 {
-                                0
-                            } else {
-                                edge.curve.control_points.len() - 1
-                            };
-                            edge.curve.control_points[cp] = to.to_vec();
-                        }
-                    }
-                }
-                for edge_index in affected_edges {
-                    let parent = next.1.edges[edge_index];
-                    let signature = curve_signature_bytes(&next.edges[edge_index].curve);
-                    let child = TopoId::derive(
-                        TopoKind::Edge,
-                        &plan.identity,
-                        &parent.to_string(),
-                        "endpoint-snap-refit",
-                        &signature,
-                    );
-                    next.1.edges[edge_index] = child;
-                    next.1.change_set.nodes.insert(child, TopoKind::Edge);
-                    next.1.change_set.changes.push(TopologyChange {
-                        kind: ChangeKind::Modified,
-                        topo_kind: TopoKind::Edge,
-                        parents: vec![parent],
-                        children: vec![child],
-                        provenance: ChangeProvenance {
-                            operation: plan.identity.clone(),
-                            operand: Some(expected_id.to_string()),
-                            occurrence: edge_index.to_string(),
-                        },
-                        role: "endpoint-snap-refit".into(),
-                        anchor: None,
-                    });
-                }
+                refit_incident_edges(&mut next, &incidence[*vertex], *vertex, *to, *expected_id, plan);
                 (TopoKind::Vertex, *vertex, *expected_id)
             }
             HealOperation::CurveRefit {

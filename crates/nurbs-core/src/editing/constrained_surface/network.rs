@@ -17,6 +17,14 @@ pub(super) fn curvature_equations(
 pub mod loading;
 mod proof;
 mod sites;
+fn owned_guides<'a>(
+    guides: &'a [CurveConstraint<'a>],
+    curvatures: &'a [CurvatureConstraint<'a>],
+) -> impl Iterator<Item = OwnedGuide> + 'a {
+    guides.iter().copied().map(OwnedGuide::new)
+        .chain(curvatures.iter().copied().map(OwnedGuide::new_curvature))
+}
+
 pub(super) fn validate_guides(
     seed: &Surface,
     guides: &[CurveConstraint<'_>],
@@ -24,11 +32,8 @@ pub(super) fn validate_guides(
     options: Options,
 ) -> Result<()> {
     proof::budget(options)?;
-    for g in guides {
-        proof::validate(seed, &OwnedGuide::new(*g))?;
-    }
-    for g in curvatures {
-        proof::validate(seed, &OwnedGuide::new_curvature(*g))?;
+    for guide in owned_guides(guides, curvatures) {
+        proof::validate(seed, &guide)?;
     }
     Ok(())
 }
@@ -357,12 +362,7 @@ fn solve_impl(
             "Choose 1..16 original curve guides and bounded hard constraints",
         ));
     }
-    let mut owned = guides
-        .iter()
-        .copied()
-        .map(OwnedGuide::new)
-        .collect::<Vec<_>>();
-    owned.extend(curvatures.iter().copied().map(OwnedGuide::new_curvature));
+    let owned: Vec<_> = owned_guides(guides, curvatures).collect();
     if !curvatures.is_empty() && curvature_tolerance.is_none_or(|t| !t.is_finite() || t <= 0.) {
         return Err(error(
             "Choose a finite positive whole G2 curvature tolerance",

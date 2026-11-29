@@ -274,50 +274,32 @@ fn complete_boundary_owns_both_topological_wrap_edges_of_one_periodic_face() {
     let mut trimmed = model.clone();
     let range = trimmed.edges[1].curve.domain();
     let coedge = &mut trimmed.loops[0].coedges[1];
-    *coedge = crate::Coedge::new(
-        1,
-        false,
-        crate::Curve {
-            degree: 2,
-            knots: vec![0., 0., 0., 4., 4., 4.],
-            control_points: vec![vec![4., -4.], vec![4., 0.], vec![4., 12.]],
-            weights: vec![1., 2., 3.],
-            periodic: false,
-        },
-    )
-    .with_trim(brep_topology::CoedgeTrim {
+    *coedge = crate::Coedge::new(1, false, crate::Curve {
+        degree: 2,
+        knots: vec![0., 0., 0., 4., 4., 4.],
+        control_points: vec![vec![4., -4.], vec![4., 0.], vec![4., 12.]],
+        weights: vec![1., 2., 3.],
+        periodic: false,
+    }).with_trim(brep_topology::CoedgeTrim {
         curve_parameter: range,
         pcurve_parameter: [1., 2.],
         periodic_lift: [[1, 0], [1, 1]],
-    })
-    .unwrap();
+    }).unwrap();
     trimmed.validate().unwrap();
     let active = super::super::super::inspect(&trimmed, limits).unwrap();
-    assert!(
-        active.g2_certified && active.parameter_work > 0,
-        "unresolved={:?} agreement={:?}",
-        active.unresolved_edges,
-        active
-            .edge_correspondence
-            .as_ref()
-            .map(|r| (r.all_equal, r.all_joins_exact))
-    );
+    assert!(active.g2_certified && active.parameter_work > 0,
+        "unresolved={:?} agreement={:?}", active.unresolved_edges,
+        active.edge_correspondence.as_ref().map(|r| (r.all_equal, r.all_joins_exact)));
     assert_eq!(active.periodic_edge_ids, [0, 1]);
     use crate::sweep_smoothness::geometric::{Tolerances, inspect_edges_with_exact};
-    let tolerances = Tolerances {
-        position: 0.,
-        normal: 0.,
-        curvature: 0.,
-    };
+    let tolerances = Tolerances { position: 0., normal: 0., curvature: 0. };
     let edge = inspect_edges_with_exact(&trimmed, &[1], tolerances, 1, 1_000_000).unwrap();
     assert!(edge.within_tolerance && edge.complete);
     assert!(edge.seams[0].positions.as_ref().unwrap().proven);
-    assert_eq!(
-        edge.seams[0].inspection.as_ref().unwrap().position_bounds,
-        [0.; 2]
-    );
-    let short_edge =
-        inspect_edges_with_exact(&trimmed, &[1], tolerances, 1, edge.exact_work - 1).unwrap();
+    assert_eq!(edge.seams[0].inspection.as_ref().unwrap().position_bounds, [0.; 2]);
+    let short_edge = inspect_edges_with_exact(
+        &trimmed, &[1], tolerances, 1, edge.exact_work - 1,
+    ).unwrap();
     assert!(!short_edge.within_tolerance);
     let mut wrong_sheet = trimmed.clone();
     let c = &mut wrong_sheet.loops[0].coedges[1];
@@ -327,27 +309,18 @@ fn complete_boundary_owns_both_topological_wrap_edges_of_one_periodic_face() {
     let wrong = inspect_edges_with_exact(&wrong_sheet, &[1], tolerances, 1, 1_000_000).unwrap();
     assert!(!wrong.within_tolerance);
 
-    let short = super::super::super::inspect(
-        &trimmed,
-        super::super::super::Limits {
-            exact_work: active.exact_work - 1,
-            ..limits
-        },
-    )
-    .unwrap();
+    let short = super::super::super::inspect(&trimmed, super::super::super::Limits {
+        exact_work: active.exact_work - 1, ..limits
+    }).unwrap();
     assert!(!short.g2_certified);
     use super::super::super::classified;
     let classified = classified::inspect(
-        &trimmed,
-        &[classified::Class::G1, classified::Class::G2],
+        &trimmed, &[classified::Class::G1, classified::Class::G2],
         classified::Limits {
-            incidence_steps: 100,
-            agreement_work: limits.agreement_work,
-            regularity_cells: limits.regularity_cells,
-            exact_work: limits.exact_work,
+            incidence_steps: 100, agreement_work: limits.agreement_work,
+            regularity_cells: limits.regularity_cells, exact_work: limits.exact_work,
         },
-    )
-    .unwrap();
+    ).unwrap();
     assert!(classified.certified, "{}", classified.reason);
 
     let coedge = &mut model.loops[0].coedges[0];
@@ -370,58 +343,36 @@ fn g2_uses_the_exact_active_interval_of_a_bent_periodic_shore() {
     let mut trimmed = model.clone();
     let range = trimmed.edges[1].curve.domain();
     let coedge = &mut trimmed.loops[0].coedges[1];
-    *coedge = crate::Coedge::new(
-        1,
-        false,
-        crate::Curve {
-            degree: 1,
-            knots: vec![0., 0., 1., 2., 4., 4.],
-            control_points: vec![vec![3., -1.], vec![4., 0.], vec![4., 4.], vec![3., 5.]],
-            weights: vec![1.; 4],
-            periodic: false,
-        },
-    )
-    .with_trim(brep_topology::CoedgeTrim {
+    *coedge = crate::Coedge::new(1, false, crate::Curve {
+        degree: 1,
+        knots: vec![0., 0., 1., 2., 4., 4.],
+        control_points: vec![vec![3., -1.], vec![4., 0.], vec![4., 4.], vec![3., 5.]],
+        weights: vec![1.; 4],
+        periodic: false,
+    }).with_trim(brep_topology::CoedgeTrim {
         curve_parameter: range,
         pcurve_parameter: [1., 2.],
         periodic_lift: [[1, 0], [1, 1]],
-    })
-    .unwrap();
+    }).unwrap();
     trimmed.validate().unwrap();
-    let report = super::super::super::inspect(
-        &trimmed,
-        super::super::super::Limits {
-            order: 2,
-            exact_work: 16_000_000,
-            agreement_work: 1_000_000,
-            regularity_cells: 100_000,
-        },
-    )
-    .unwrap();
+    let report = super::super::super::inspect(&trimmed, super::super::super::Limits {
+        order: 2, exact_work: 16_000_000, agreement_work: 1_000_000, regularity_cells: 100_000,
+    }).unwrap();
     assert!(report.g2_certified, "{:?}", report.unresolved_edges);
-    let tolerances = Tolerances {
-        position: 0.,
-        normal: 0.,
-        curvature: 0.,
-    };
+    let tolerances = Tolerances { position: 0., normal: 0., curvature: 0. };
     let selected = inspect_edges_with_exact(&trimmed, &[1], tolerances, 1, 1_000_000).unwrap();
     assert!(selected.complete && selected.within_tolerance);
-    let limited =
-        inspect_edges_with_exact(&trimmed, &[1], tolerances, 1, selected.exact_work - 1).unwrap();
+    let limited = inspect_edges_with_exact(&trimmed, &[1], tolerances, 1, selected.exact_work - 1).unwrap();
     assert!(!limited.within_tolerance);
 
     use super::super::super::classified::{self, Class};
     let mixed = classified::inspect(
-        &trimmed,
-        &[Class::C0, Class::G2],
+        &trimmed, &[Class::C0, Class::G2],
         classified::Limits {
-            incidence_steps: 100,
-            exact_work: 16_000_000,
-            agreement_work: 1_000_000,
-            regularity_cells: 100_000,
+            incidence_steps: 100, exact_work: 16_000_000,
+            agreement_work: 1_000_000, regularity_cells: 100_000,
         },
-    )
-    .unwrap();
+    ).unwrap();
     assert!(mixed.certified, "{}", mixed.reason);
     assert_eq!(mixed.c0_edges, [0]);
     assert_eq!(mixed.smooth_edges, [1]);
@@ -439,24 +390,16 @@ fn selected_g2_joins_two_distinct_periodic_wall_faces() {
     let rim = |z: f64| Curve {
         degree: lower.degree_u,
         knots: lower.knots_u.clone(),
-        control_points: lower
-            .control_points
-            .iter()
-            .map(|row| vec![row[0][0], row[0][1], z])
-            .collect(),
+        control_points: lower.control_points.iter().map(|row| {
+            vec![row[0][0], row[0][1], z]
+        }).collect(),
         weights: lower.weights.iter().map(|row| row[0]).collect(),
         periodic: true,
     };
     let stations = [0., 2., 4.];
-    let mut edges: Vec<_> = stations
-        .into_iter()
-        .enumerate()
-        .map(|(i, z)| Edge {
-            curve: rim(z),
-            vertices: [i, i],
-            degenerate: false,
-        })
-        .collect();
+    let mut edges: Vec<_> = stations.into_iter().enumerate().map(|(i, z)| {
+        Edge { curve: rim(z), vertices: [i, i], degenerate: false }
+    }).collect();
     for i in 0..2 {
         edges.push(Edge {
             curve: crate::line(vec![1., 0., stations[i]], vec![1., 0., stations[i + 1]]),
@@ -470,352 +413,201 @@ fn selected_g2_joins_two_distinct_periodic_wall_faces() {
             (i + 3, false, [4., 0.], [4., 1.]),
             (i + 1, true, [4., 1.], [0., 1.]),
             (i + 3, true, [0., 1.], [0., 0.]),
-        ]
-        .map(|(edge, rev, a, b)| Coedge::new(edge, rev, crate::line(a.to_vec(), b.to_vec())))
-        .to_vec(),
+        ].map(|(edge, rev, a, b)| Coedge::new(edge, rev, crate::line(a.to_vec(), b.to_vec()))).to_vec(),
     };
-    let mut model = crate::Model(
-        brep_topology::Model {
-            vertices: stations.map(|z| Vertex { point: [1., 0., z] }).to_vec(),
-            edges,
-            loops: vec![wire(0), wire(1)],
-            faces: vec![
-                Face {
-                    surface: lower,
-                    outer: 0,
-                    holes: vec![],
-                },
-                Face {
-                    surface: upper,
-                    outer: 1,
-                    holes: vec![],
-                },
-            ],
-            shells: vec![Shell {
-                closed: false,
-                faces: vec![
-                    FaceUse {
-                        face: 0,
-                        reversed: false,
-                    },
-                    FaceUse {
-                        face: 1,
-                        reversed: false,
-                    },
-                ],
-            }],
-            bodies: vec![],
-            tolerance_mm: 1e-8,
-        },
-        crate::TopologyIds::default(),
-    );
+    let mut model = crate::Model(brep_topology::Model {
+        vertices: stations.map(|z| Vertex { point: [1., 0., z] }).to_vec(),
+        edges,
+        loops: vec![wire(0), wire(1)],
+        faces: vec![
+            Face { surface: lower, outer: 0, holes: vec![] },
+            Face { surface: upper, outer: 1, holes: vec![] },
+        ],
+        shells: vec![Shell { closed: false, faces: vec![
+            FaceUse { face: 0, reversed: false }, FaceUse { face: 1, reversed: false },
+        ] }],
+        bodies: vec![],
+        tolerance_mm: 1e-8,
+    }, crate::TopologyIds::default());
     model.rebuild_topology_ids();
     model.validate().unwrap();
-    let t = Tolerances {
-        position: 0.,
-        normal: 0.,
-        curvature: 0.,
-    };
+    let t = Tolerances { position: 0., normal: 0., curvature: 0. };
     let report = inspect_edges_with_exact(&model, &[1], t, 1, 1_000_000).unwrap();
     assert!(report.within_tolerance && report.seams[0].faces == [0, 1]);
-    assert_eq!(
-        report.seams[0].inspection.as_ref().unwrap().orientation,
-        Some(nurbs_core::surface_g2::Orientation::Same)
-    );
-    assert!(
-        !inspect_edges_with_exact(&model, &[1], t, 1, report.exact_work - 1)
-            .unwrap()
-            .within_tolerance
-    );
+    assert_eq!(report.seams[0].inspection.as_ref().unwrap().orientation,
+        Some(nurbs_core::surface_g2::Orientation::Same));
+    assert!(!inspect_edges_with_exact(&model, &[1], t, 1, report.exact_work - 1)
+        .unwrap().within_tolerance);
     let limits = super::super::super::Limits {
-        order: 2,
-        exact_work: 1_000_000,
-        agreement_work: 1_000_000,
-        regularity_cells: 100_000,
+        order: 2, exact_work: 1_000_000, agreement_work: 1_000_000, regularity_cells: 100_000,
     };
     let complete = super::super::super::inspect(&model, limits).unwrap();
-    let index = complete
-        .edge_ids
-        .iter()
-        .position(|&edge| edge == 1)
-        .unwrap();
+    let index = complete.edge_ids.iter().position(|&edge| edge == 1).unwrap();
     assert!(complete.proof.seams[index].certified);
     assert!(complete.parameter_work > 0);
     assert!(!complete.extraction_complete, "the two end rims are open");
-    let zero = super::super::super::inspect(
-        &model,
-        super::super::super::Limits {
-            exact_work: 0,
-            ..limits
-        },
-    )
-    .unwrap();
+    let zero = super::super::super::inspect(&model, super::super::super::Limits {
+        exact_work: 0, ..limits
+    }).unwrap();
     assert!(zero.unresolved_edges.contains(&1));
 
     let range = model.edges[1].curve.domain();
-    model.loops[1].coedges[0] = Coedge::new(
-        1,
-        false,
-        Curve {
-            degree: 1,
-            knots: vec![0., 0., 1., 2., 4., 4.],
-            control_points: vec![vec![-1., 0.25], vec![0., 0.], vec![4., 0.], vec![5., 0.25]],
-            weights: vec![1.; 4],
-            periodic: false,
-        },
-    )
-    .with_trim(brep_topology::CoedgeTrim {
+    model.loops[1].coedges[0] = Coedge::new(1, false, Curve {
+        degree: 1,
+        knots: vec![0., 0., 1., 2., 4., 4.],
+        control_points: vec![vec![-1., 0.25], vec![0., 0.], vec![4., 0.], vec![5., 0.25]],
+        weights: vec![1.; 4],
+        periodic: false,
+    }).with_trim(brep_topology::CoedgeTrim {
         curve_parameter: range,
         pcurve_parameter: [1., 2.],
         periodic_lift: [[0, 0], [1, 0]],
-    })
-    .unwrap();
+    }).unwrap();
     model.rebuild_topology_ids();
     model.validate().unwrap();
     let active = inspect_edges_with_exact(&model, &[1], t, 1, 1_000_000).unwrap();
     assert!(active.complete && active.within_tolerance);
     assert_eq!(active.seams[0].faces, [0, 1]);
-    assert_eq!(
-        active.seams[0].inspection.as_ref().unwrap().orientation,
-        Some(nurbs_core::surface_g2::Orientation::Same)
-    );
+    assert_eq!(active.seams[0].inspection.as_ref().unwrap().orientation,
+        Some(nurbs_core::surface_g2::Orientation::Same));
     let complete = super::super::super::inspect(&model, limits).unwrap();
-    let index = complete
-        .edge_ids
-        .iter()
-        .position(|&edge| edge == 1)
-        .unwrap();
+    let index = complete.edge_ids.iter().position(|&edge| edge == 1).unwrap();
     assert!(complete.proof.seams[index].certified);
     assert!(!complete.extraction_complete);
 }
 
-#[test]
-fn full_and_classified_g2_join_a_closed_torus_of_two_periodic_bands() {
+fn assert_periodic_band_factorization(band: &Surface) {
+    let count = band.control_points.len() * band.control_points[0].len();
+    let factors = nurbs_core::surface_injectivity::factor_radial_tensor(band, 0, 2, count)
+        .unwrap().unwrap();
+    assert_eq!(factors.center, [0.; 2]);
+    assert_eq!(factors.height_axis, 2);
+    assert!(factors.angular.periodic && !factors.meridian.periodic);
+    let angular = nurbs_core::surface_injectivity::certify_angular_ring(
+        &factors.angular, 10_000, 100,
+    ).unwrap();
+    assert!(angular.proven);
+    assert!(!nurbs_core::surface_injectivity::certify_angular_ring(
+        &factors.angular, 1, 100,
+    ).unwrap().proven);
+    assert!(nurbs_core::surface_injectivity::factor_radial_tensor(band, 0, 2, count - 1)
+        .unwrap().is_none());
+    let mut perturbation = band.clone();
+    let x = &mut perturbation.control_points[2][1][0];
+    *x = x.next_up();
+    assert!(nurbs_core::surface_injectivity::factor_radial_tensor(&perturbation, 0, 2, count)
+        .unwrap().is_none());
+}
+
+fn closed_torus_of_two_periodic_bands() -> crate::Model {
     use crate::{Body, Coedge, Curve, Edge, Face, FaceUse, Loop, Shell, Vertex};
-    use nurbs_core::{
-        editing::{
-            exact_periodic_surface::open_exact_periodic_surface_axis,
-            exact_surface_knot_insertion::split_tensor_surface,
-        },
-        surface::Axis,
-    };
+    use nurbs_core::{editing::{exact_periodic_surface::open_exact_periodic_surface_axis,
+        exact_surface_knot_insertion::split_tensor_surface}, surface::Axis};
     let native = periodic_chart(true);
     let opened = open_exact_periodic_surface_axis(&native, Axis::V, 1_000_000)
-        .unwrap()
-        .surface
-        .unwrap();
+        .unwrap().surface.unwrap();
     let [lower, upper] = split_tensor_surface(&opened, Axis::V, 2., 1_000_000)
-        .unwrap()
-        .parts
-        .unwrap();
+        .unwrap().parts.unwrap();
     for band in [&lower, &upper] {
-        let count = band.control_points.len() * band.control_points[0].len();
-        let factors = nurbs_core::surface_injectivity::factor_radial_tensor(band, 0, 2, count)
-            .unwrap()
-            .unwrap();
-        assert_eq!(factors.center, [0.; 2]);
-        assert_eq!(factors.height_axis, 2);
-        assert!(factors.angular.periodic && !factors.meridian.periodic);
-        let angular =
-            nurbs_core::surface_injectivity::certify_angular_ring(&factors.angular, 10_000, 100)
-                .unwrap();
-        assert!(angular.proven);
-        assert!(
-            !nurbs_core::surface_injectivity::certify_angular_ring(&factors.angular, 1, 100,)
-                .unwrap()
-                .proven
-        );
-        assert!(
-            nurbs_core::surface_injectivity::factor_radial_tensor(band, 0, 2, count - 1)
-                .unwrap()
-                .is_none()
-        );
-        let mut perturbation = band.clone();
-        let x = &mut perturbation.control_points[2][1][0];
-        *x = x.next_up();
-        assert!(
-            nurbs_core::surface_injectivity::factor_radial_tensor(&perturbation, 0, 2, count)
-                .unwrap()
-                .is_none()
-        );
+        assert_periodic_band_factorization(band);
     }
     let make_rim = |s: &Surface| Curve {
-        degree: s.degree_u,
-        knots: s.knots_u.clone(),
+        degree: s.degree_u, knots: s.knots_u.clone(),
         control_points: s.control_points.iter().map(|r| r[0].clone()).collect(),
         weights: s.weights.iter().map(|r| r[0]).collect(),
         periodic: true,
     };
     let make_wrap = |s: &Surface| Curve {
-        degree: s.degree_v,
-        knots: s.knots_v.clone(),
-        control_points: s.control_points[1].clone(),
-        weights: s.weights[1].clone(),
+        degree: s.degree_v, knots: s.knots_v.clone(),
+        control_points: s.control_points[1].clone(), weights: s.weights[1].clone(),
         periodic: false,
     };
     let edges: Vec<_> = [
-        (make_rim(&lower), [0, 0]),
-        (make_rim(&upper), [1, 1]),
-        (make_wrap(&lower), [0, 1]),
-        (make_wrap(&upper), [1, 0]),
-    ]
-    .into_iter()
-    .map(|(curve, vertices)| Edge {
-        curve,
-        vertices,
-        degenerate: false,
-    })
-    .collect();
+        (make_rim(&lower), [0, 0]), (make_rim(&upper), [1, 1]),
+        (make_wrap(&lower), [0, 1]), (make_wrap(&upper), [1, 0]),
+    ].into_iter().map(|(curve, vertices)| Edge { curve, vertices, degenerate: false }).collect();
     let wire = |i: usize, lo, hi| Loop {
         coedges: [
-            (i, false, [0., lo], [4., lo]),
-            (i + 2, false, [4., lo], [4., hi]),
-            (1 - i, true, [4., hi], [0., hi]),
-            (i + 2, true, [0., hi], [0., lo]),
-        ]
-        .map(|(edge, rev, a, b)| Coedge::new(edge, rev, crate::line(a.to_vec(), b.to_vec())))
-        .to_vec(),
+            (i, false, [0., lo], [4., lo]), (i + 2, false, [4., lo], [4., hi]),
+            (1 - i, true, [4., hi], [0., hi]), (i + 2, true, [0., hi], [0., lo]),
+        ].map(|(edge, rev, a, b)| Coedge::new(edge, rev, crate::line(a.to_vec(), b.to_vec()))).to_vec(),
     };
-    let vertices = [&lower, &upper]
-        .map(|s| {
-            let p = &s.control_points[1][0];
-            Vertex {
-                point: [p[0], p[1], p[2]],
-            }
-        })
-        .to_vec();
-    let mut model = crate::Model(
-        brep_topology::Model {
-            vertices,
-            edges,
-            loops: vec![wire(0, 0., 2.), wire(1, 2., 4.)],
-            faces: vec![
-                Face {
-                    surface: lower,
-                    outer: 0,
-                    holes: vec![],
-                },
-                Face {
-                    surface: upper,
-                    outer: 1,
-                    holes: vec![],
-                },
-            ],
-            shells: vec![Shell {
-                closed: true,
-                faces: vec![
-                    FaceUse {
-                        face: 0,
-                        reversed: false,
-                    },
-                    FaceUse {
-                        face: 1,
-                        reversed: false,
-                    },
-                ],
-            }],
-            bodies: vec![Body {
-                outer_shell: 0,
-                inner_shells: vec![],
-            }],
-            tolerance_mm: 1e-8,
-        },
-        crate::TopologyIds::default(),
-    );
+    let vertices = [&lower, &upper].map(|s| {
+        let p = &s.control_points[1][0];
+        Vertex { point: [p[0], p[1], p[2]] }
+    }).to_vec();
+    let mut model = crate::Model(brep_topology::Model {
+        vertices, edges, loops: vec![wire(0, 0., 2.), wire(1, 2., 4.)],
+        faces: vec![
+            Face { surface: lower, outer: 0, holes: vec![] },
+            Face { surface: upper, outer: 1, holes: vec![] },
+        ],
+        shells: vec![Shell { closed: true, faces: vec![
+            FaceUse { face: 0, reversed: false }, FaceUse { face: 1, reversed: false },
+        ] }],
+        bodies: vec![Body { outer_shell: 0, inner_shells: vec![] }], tolerance_mm: 1e-8,
+    }, crate::TopologyIds::default());
     model.rebuild_topology_ids();
     model.validate().unwrap();
+    model
+}
+
+#[test]
+fn full_and_classified_g2_join_a_closed_torus_of_two_periodic_bands() {
+    use crate::{Coedge, Curve};
+    let mut model = closed_torus_of_two_periodic_bands();
     let limits = super::super::super::Limits {
-        order: 2,
-        exact_work: 16_000_000,
-        agreement_work: 1_000_000,
-        regularity_cells: 100_000,
+        order: 2, exact_work: 16_000_000, agreement_work: 1_000_000, regularity_cells: 100_000,
     };
     let complete = super::super::super::inspect(&model, limits).unwrap();
-    assert!(
-        complete.g2_certified,
-        "unresolved={:?} seams={:?}",
-        complete.unresolved_edges, complete.proof.unresolved_seams
-    );
+    assert!(complete.g2_certified, "unresolved={:?} seams={:?}", complete.unresolved_edges,
+        complete.proof.unresolved_seams);
     assert_eq!(complete.edge_ids, [0, 1]);
     assert_eq!(complete.periodic_edge_ids, [2, 3]);
-    let opening_work = model
-        .faces
-        .iter()
-        .map(|face| {
-            periodic_uses::open(&face.surface, limits.exact_work)
-                .unwrap()
-                .1
-        })
-        .sum::<u64>();
+    let opening_work = model.faces.iter().map(|face| {
+        periodic_uses::open(&face.surface, limits.exact_work).unwrap().1
+    }).sum::<u64>();
     assert!(opening_work > 0);
     // Each band participates in both shared rims. Its chart is opened once.
     assert_eq!(complete.parameter_work, opening_work);
     let cold = super::super::inspect(
-        &model,
-        2,
-        limits.regularity_cells - complete.regularity.cells,
-        limits.exact_work,
-    )
-    .unwrap();
+        &model, 2, limits.regularity_cells - complete.regularity.cells, limits.exact_work,
+    ).unwrap();
     assert!(cold.certified);
-    assert_eq!(
-        cold.geometric_seams,
-        complete.face_interiors.geometric_seams
-    );
-    assert_eq!(
-        cold.exact_work,
-        complete.face_interiors.exact_work + opening_work
-    );
+    assert_eq!(cold.geometric_seams, complete.face_interiors.geometric_seams);
+    assert_eq!(cold.exact_work, complete.face_interiors.exact_work + opening_work);
+
 
     use super::super::super::classified::{self, Class};
     let classes = [Class::G2; 4];
     let classified_limits = classified::Limits {
-        incidence_steps: 100,
-        exact_work: limits.exact_work,
-        agreement_work: limits.agreement_work,
-        regularity_cells: limits.regularity_cells,
+        incidence_steps: 100, exact_work: limits.exact_work,
+        agreement_work: limits.agreement_work, regularity_cells: limits.regularity_cells,
     };
     let classified = classified::inspect(&model, &classes, classified_limits).unwrap();
     assert!(classified.certified, "{}", classified.reason);
     assert_eq!(classified.smooth_edges, [0, 1, 2, 3]);
-    assert!(
-        !classified::inspect(
-            &model,
-            &classes,
-            classified::Limits {
-                exact_work: classified.exact_work - 1,
-                ..classified_limits
-            }
-        )
-        .unwrap()
-        .certified
-    );
+    assert!(!classified::inspect(&model, &classes, classified::Limits {
+        exact_work: classified.exact_work - 1, ..classified_limits
+    }).unwrap().certified);
 
     let range = model.edges[1].curve.domain();
-    model.loops[1].coedges[0] = Coedge::new(
-        1,
-        false,
-        Curve {
-            degree: 1,
-            knots: vec![0., 0., 1., 2., 4., 4.],
-            control_points: vec![vec![-1., 2.25], vec![0., 2.], vec![4., 2.], vec![5., 2.25]],
-            weights: vec![1.; 4],
-            periodic: false,
-        },
-    )
-    .with_trim(brep_topology::CoedgeTrim {
+    model.loops[1].coedges[0] = Coedge::new(1, false, Curve {
+        degree: 1,
+        knots: vec![0., 0., 1., 2., 4., 4.],
+        control_points: vec![vec![-1., 2.25], vec![0., 2.], vec![4., 2.], vec![5., 2.25]],
+        weights: vec![1.; 4],
+        periodic: false,
+    }).with_trim(brep_topology::CoedgeTrim {
         curve_parameter: range,
         pcurve_parameter: [1., 2.],
         periodic_lift: [[0, 0], [1, 0]],
-    })
-    .unwrap();
+    }).unwrap();
     model.rebuild_topology_ids();
     model.validate().unwrap();
     use crate::feature_ops::region_pattern::qualification::periodic_charts::radial_incidence;
     let mut chart_budget = 10000;
-    let incidence = radial_incidence::inspect(&model, [0, 1], &mut chart_budget)
-        .unwrap()
-        .unwrap();
+    let incidence = radial_incidence::inspect(&model, [0, 1], &mut chart_budget).unwrap().unwrap();
     assert_eq!(incidence.periodic_axes, [0, 0]);
     assert_eq!(incidence.rims, [0, 1]);
     assert!(chart_budget < 10000);
@@ -826,97 +618,47 @@ fn full_and_classified_g2_join_a_closed_torus_of_two_periodic_bands() {
     assert_eq!(active.periodic_edge_ids, [2, 3]);
     assert!(active.parameter_work > opening_work);
     let mixed = classified::inspect(
-        &model,
-        &[Class::G1, Class::G2, Class::G2, Class::C0],
-        classified_limits,
-    )
-    .unwrap();
+        &model, &[Class::G1, Class::G2, Class::G2, Class::C0], classified_limits,
+    ).unwrap();
     assert!(mixed.certified, "{}", mixed.reason);
     assert_eq!(mixed.smooth_edges, [0, 1, 2]);
     assert_eq!(mixed.c0_edges, [3]);
 
     let embedding_limits = crate::boundary_embedding::Limits {
-        exact_work: 1000000,
-        trim_pairs: 1000,
-        trim_cells: 10000,
-        trim_domain_cells: 100000,
-        spans: 100,
+        exact_work: 1000000, trim_pairs: 1000, trim_cells: 10000,
+        trim_domain_cells: 100000, spans: 100,
         contacts: crate::face_contacts::Limits {
-            pairs: 100,
-            cells: 10000,
-            domain_cells: 100000,
-            cells_per_pair: 16,
-            domain_cells_per_pair: 1000,
+            pairs: 100, cells: 10000, domain_cells: 100000,
+            cells_per_pair: 16, domain_cells_per_pair: 1000,
         },
     };
-    let embedded =
-        crate::boundary_embedding::inspect_with_linear(&model, 1e-8, embedding_limits, 100000)
-            .unwrap();
+    let embedded = crate::boundary_embedding::inspect_with_linear(
+        &model, 1e-8, embedding_limits, 100000,
+    ).unwrap();
     assert!(embedded.proven);
-    assert!(
-        embedded
-            .intersections
-            .faces
-            .faces
-            .iter()
-            .all(|f| f.periodic_quotient)
-    );
-    assert!(
-        embedded
-            .hull_contacts
-            .iter()
-            .any(|proof| proof.faces == [0, 1] && proof.edges == [0, 1])
-    );
-    assert!(
-        !crate::boundary_embedding::inspect_with_linear(&model, 1e-8, embedding_limits, 1,)
-            .unwrap()
-            .proven
-    );
+    assert!(embedded.intersections.faces.faces.iter().all(|f| f.periodic_quotient));
+    assert!(embedded.hull_contacts.iter().any(|proof| proof.faces == [0, 1] && proof.edges == [0, 1]));
+    assert!(!crate::boundary_embedding::inspect_with_linear(
+        &model, 1e-8, embedding_limits, 1,
+    ).unwrap().proven);
 
-    let admission = crate::closed_solid::qualify(
-        model,
-        crate::closed_solid::AdmissionPolicy {
-            tolerance_uv: 1e-8,
-            max_linear_cells: 100000,
-            geometry: crate::volume_validity::Limits {
-                boundary: embedding_limits,
-                nesting_pairs: 100,
-                nesting_cells: 10000,
-                nesting_domain_cells: 100000,
-                orientation_cells: 100000,
-                orientation_domain_cells: 100000,
-                orientation_spans: 1000,
-            },
+    let admission = crate::closed_solid::qualify(model, crate::closed_solid::AdmissionPolicy {
+        tolerance_uv: 1e-8,
+        max_linear_cells: 100000,
+        geometry: crate::volume_validity::Limits {
+            boundary: embedding_limits,
+            nesting_pairs: 100, nesting_cells: 10000, nesting_domain_cells: 100000,
+            orientation_cells: 100000, orientation_domain_cells: 100000,
+            orientation_spans: 1000,
         },
-    )
-    .unwrap();
-    assert_eq!(
-        admission
-            .geometry()
-            .nesting
-            .as_ref()
-            .unwrap()
-            .roles_consistent,
-        Some(true)
-    );
+    }).unwrap();
+    assert_eq!(admission.geometry().nesting.as_ref().unwrap().roles_consistent, Some(true));
     assert_eq!(admission.geometry().orientations[0].outward, Some(true));
-    let solid = admission
-        .into_solid()
-        .expect("the embedded oriented torus owns material");
+    let solid = admission.into_solid().expect("the embedded oriented torus owns material");
     let directions = [[1., 0.317, 0.173], [0.239, 1., 0.419], [0.137, 0.283, 1.]];
-    for (point, inside) in [
-        ([4., 0.125, 0.125], true),
-        ([0.; 3], false),
-        ([7., 0.125, 0.125], false),
-    ] {
-        assert_eq!(
-            solid
-                .classify_point(point, &directions, 100000, 100000)
-                .unwrap()
-                .parity,
-            Some(inside),
-            "{point:?}"
-        );
+    for (point, inside) in [([4., 0.125, 0.125], true), ([0.; 3], false), ([7., 0.125, 0.125], false)] {
+        assert_eq!(solid.classify_point(point, &directions, 100000, 100000).unwrap().parity,
+            Some(inside), "{point:?}");
     }
 }
 

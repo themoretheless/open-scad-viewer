@@ -70,6 +70,61 @@ fn operation_choice<'a>(choices: &'a [J], value: &J) -> Option<&'a J> {
     })
 }
 
+fn normalize_union(v: &mut J, choices: &[J], path: &str, depth: usize) -> Result<()> {
+    // Node operations have a direct discriminator; scalar alternatives dispatch on shape.
+    // The large checked-in node union is indexed once instead of scanned for every node.
+    if is_node_operation_choices(choices)
+        || choices
+            .iter()
+            .all(|choice| operation_discriminator(choice).is_some())
+    {
+        return match operation_choice(choices, v) {
+            Some(choice) => normalize(v, choice, path, depth + 1),
+            None => Err(err(
+                &format!("{path}/op"),
+                "Invalid input: no matching discriminator.",
+            )),
+        };
+    }
+    // Numeric/parameter unions and the 2D/3D control-point union can be
+    // selected without cloning a candidate subtree for speculative validation.
+    let matches_shape = |choice: &&J| match s(choice, "type") {
+        "number" | "integer" => v.is_number(),
+        "null" => v.is_null(),
+        "object" => v.is_object(),
+        "array" => v.as_array().is_some_and(|items| {
+            choice["prefixItems"]
+                .as_array()
+                .is_none_or(|prefix| prefix.len() == items.len())
+        }),
+        _ => true,
+    };
+    let mut matching = choices.iter().filter(matches_shape);
+    if let Some(choice) = matching.next()
+        && matching.next().is_none()
+    {
+        return normalize(v, choice, path, depth + 1);
+    }
+    for choice in choices {
+        let matches = match s(choice, "type") {
+            "number" | "integer" => v.is_number(),
+            "null" => v.is_null(),
+            "object" => v.is_object(),
+            "array" => v.is_array(),
+            _ => true,
+        };
+        if !matches {
+            continue;
+        }
+        let mut candidate = v.clone();
+        if normalize(&mut candidate, choice, path, depth + 1).is_ok() {
+            *v = candidate;
+            return Ok(());
+        }
+    }
+    Err(err(path, "Invalid input: no matching schema variant."))
+}
+
 pub(super) fn normalize(v: &mut J, schema: &J, path: &str, depth: usize) -> Result<()> {
     if depth > 64 {
         return Err(err(path, "Document nesting exceeds 64."));
@@ -79,58 +134,7 @@ pub(super) fn normalize(v: &mut J, schema: &J, path: &str, depth: usize) -> Resu
         .or_else(|| schema.get("anyOf"))
         .and_then(J::as_array)
     {
-        // Node operations have a direct discriminator; scalar alternatives dispatch on shape.
-        // The large checked-in node union is indexed once instead of scanned for every node.
-        if is_node_operation_choices(choices)
-            || choices
-                .iter()
-                .all(|choice| operation_discriminator(choice).is_some())
-        {
-            return match operation_choice(choices, v) {
-                Some(choice) => normalize(v, choice, path, depth + 1),
-                None => Err(err(
-                    &format!("{path}/op"),
-                    "Invalid input: no matching discriminator.",
-                )),
-            };
-        }
-        // Numeric/parameter unions and the 2D/3D control-point union can be
-        // selected without cloning a candidate subtree for speculative validation.
-        let matches_shape = |choice: &&J| match s(choice, "type") {
-            "number" | "integer" => v.is_number(),
-            "null" => v.is_null(),
-            "object" => v.is_object(),
-            "array" => v.as_array().is_some_and(|items| {
-                choice["prefixItems"]
-                    .as_array()
-                    .is_none_or(|prefix| prefix.len() == items.len())
-            }),
-            _ => true,
-        };
-        let mut matching = choices.iter().filter(matches_shape);
-        if let Some(choice) = matching.next()
-            && matching.next().is_none()
-        {
-            return normalize(v, choice, path, depth + 1);
-        }
-        for choice in choices {
-            let matches = match s(choice, "type") {
-                "number" | "integer" => v.is_number(),
-                "null" => v.is_null(),
-                "object" => v.is_object(),
-                "array" => v.is_array(),
-                _ => true,
-            };
-            if !matches {
-                continue;
-            }
-            let mut candidate = v.clone();
-            if normalize(&mut candidate, choice, path, depth + 1).is_ok() {
-                *v = candidate;
-                return Ok(());
-            }
-        }
-        return Err(err(path, "Invalid input: no matching schema variant."));
+        return normalize_union(v, choices, path, depth);
     }
     if let Some(expected) = schema.get("const")
         && v != expected
@@ -250,6 +254,218 @@ pub(super) fn schema() -> &'static J {
         .expect("checked-in NURBS schema")
     })
 }
+fn resolve(
+    value: &J,
+    params: &BTreeMap<&str, J>,
+    path: &str,
+    count: &mut usize,
+) -> Result<J> {
+    *count += 1;
+    if *count > 30000 {
+        return Err(Error::new(
+            "value_limit",
+            path,
+            "Maximum 30000 document values.",
+        ));
+    }
+    match value {
+        J::Array(a) => a
+            .iter()
+            .enumerate()
+            .map(|(i, v)| resolve(v, params, &format!("{path}/{i}"), count))
+            .collect::<Result<Vec<_>>>()
+            .map(J::Array),
+        J::Object(o) => {
+            if let Some(id) = o.get("param").and_then(J::as_str) {
+                return params.get(id).cloned().ok_or_else(|| {
+                    Error::new("unknown_parameter", path, format!("Unknown parameter {id}"))
+                });
+            }
+            let mut out = value_codec::Map::new();
+            for (k, v) in o {
+                out.insert(
+                    k.clone(),
+                    resolve(v, params, &format!("{path}/{k}"), count)?,
+                );
+            }
+            Ok(J::Object(out))
+        }
+        v => Ok(v.clone()),
+    }
+}
+
+fn operation_references<'a>(node: &'a J, path: &str) -> Result<Vec<&'a str>> {
+    let mut refs: Vec<_> = node["input"].as_str().into_iter().collect();
+    if let Some(inputs) = node["inputs"].as_array() {
+        refs.extend(inputs.iter().filter_map(J::as_str));
+    }
+    if [
+        "progressive_sweep",
+        "brep_progressive_sweep",
+        "brep_progressive_miter_sweep",
+    ]
+    .contains(&s(node, "op"))
+    {
+        if let Some(id) = node["orientation_guide"].as_str() {
+            refs.push(id);
+        }
+    }
+    if let Some(target) = node["target_geometry"].as_str() {
+        refs.push(target);
+    }
+    if s(node, "op") == "ribbon_surface" {
+        refs.push(s(node, "width_law"));
+    }
+    if s(node, "op") == "variable_pipe_surface" {
+        refs.push(s(node, "radius_law"));
+    }
+    if let Some(maps) = node.get("section_mappings") {
+        if maps.as_array().map(Vec::len) != node["inputs"].as_array().map(Vec::len) {
+            return Err(err(path, "Loft needs one mapping entry per section"));
+        }
+        if s(node, "op") == "guided_loft_surface" && s(node, "construction") != "cartesian" {
+            return Err(err(
+                path,
+                "Guided section maps require Cartesian construction",
+            ));
+        }
+    }
+    if ["guided_loft_surface", "auto_guided_loft_surface"].contains(&s(node, "op")) {
+        if node.get("start_tangents").is_some() != node.get("end_tangents").is_some() {
+            return Err(err(
+                path,
+                "Guided loft requires both endpoint tangent fields",
+            ));
+        }
+        let cartesian = s(node, "construction") == "cartesian";
+        if !cartesian
+            && ["error_budget", "max_cells", "max_map_evaluations"]
+                .iter()
+                .any(|k| node.get(*k).is_some())
+        {
+            return Err(err(
+                path,
+                "Numerical loft audit options require Cartesian construction",
+            ));
+        }
+        if s(node, "op") == "auto_guided_loft_surface"
+            && !cartesian
+            && node.get("start_tangents").is_some()
+        {
+            return Err(err(
+                path,
+                "Automatic authored tangents require Cartesian construction",
+            ));
+        }
+        if s(node, "op") == "auto_guided_loft_surface" && node.get("error_budget").is_some() {
+            return Err(err(
+                path,
+                "Automatic Cartesian loft uses budget, not error_budget",
+            ));
+        }
+        if let Some(xs) = node["guides"].as_array() {
+            refs.extend(xs.iter().filter_map(J::as_str));
+        }
+    }
+    if [
+        "loft_match_surface",
+        "brep_rational_loft",
+        "brep_natural_loft",
+        "brep_capped_loft",
+    ]
+    .contains(&s(node, "op"))
+    {
+        fn collect<'a>(value: &'a J, refs: &mut Vec<&'a str>) {
+            if let Some(id) = value.as_str() {
+                refs.push(id);
+            } else if let Some(items) = value.as_array() {
+                for item in items {
+                    collect(item, refs);
+                }
+            }
+        }
+        for field in [
+            "sections",
+            "guides",
+            "start_reference",
+            "end_reference",
+            "start",
+            "end",
+            "sides",
+            "cap_surfaces",
+            "cap_trims",
+        ] {
+            if let Some(value) = node.get(field) {
+                collect(value, &mut refs);
+            }
+        }
+    }
+    if s(node, "op") == "gordon_surface" {
+        for key in ["u_curves", "v_curves"] {
+            if let Some(xs) = node[key].as_array() {
+                refs.extend(xs.iter().filter_map(J::as_str));
+            }
+        }
+    }
+    if s(node, "op") == "tessellate" && node.get("trim_curves").is_some() {
+        refs.push(s(&node["trim_curves"], "outer"));
+        if let Some(holes) = node["trim_curves"]["holes"].as_array() {
+            refs.extend(holes.iter().filter_map(J::as_str))
+        }
+    }
+    if references::has_trim_loops(node) {
+        let curves = node["loops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|wire| wire.as_array().unwrap())
+            .collect::<Vec<_>>();
+        if curves.len() > 254 {
+            return Err(Error::new(
+                "reference_limit",
+                format!("{path}/loops"),
+                "Curve extrusion accepts at most 254 curve references across all loops.",
+            ));
+        }
+        refs.extend(curves.into_iter().map(|curve| curve.as_str().unwrap()));
+    }
+    Ok(refs)
+}
+
+fn visit<'a>(
+    key: &'a str,
+    depth: usize,
+    nodes: &BTreeMap<&'a str, &'a J>,
+    active: &mut BTreeSet<&'a str>,
+    heights: &mut BTreeMap<&'a str, usize>,
+) -> Result<usize> {
+    let node = nodes
+        .get(key)
+        .ok_or_else(|| Error::new("unknown_node", "/nodes", format!("Unknown node {key}")))?;
+    let path = format!("/nodes/{key}");
+    if active.contains(key) {
+        return Err(Error::new("cycle", path, "Cyclic NURBS graph."));
+    }
+    if let Some(height) = heights.get(key) {
+        if depth + height - 1 > 32 {
+            return Err(Error::new("depth_limit", path, "Maximum graph depth 32."));
+        }
+        return Ok(*height);
+    }
+    if depth > 32 {
+        return Err(Error::new("depth_limit", path, "Maximum graph depth 32."));
+    }
+    active.insert(key);
+    let refs = operation_references(node, &path)?;
+    let mut height = 1;
+    for key in refs {
+        height = height.max(1 + visit(key, depth + 1, nodes, active, heights)?)
+    }
+    active.remove(key);
+    heights.insert(key, height);
+    Ok(height)
+}
+
 pub fn compile(mut document: J) -> Result<J> {
     if crate::emit::json_string(&document).encode_utf16().count() > 250000 {
         return Err(Error::new(
@@ -271,214 +487,11 @@ pub fn compile(mut document: J) -> Result<J> {
             "Duplicate parameter ID.",
         ));
     }
-    pub(super) fn resolve(
-        value: &J,
-        params: &BTreeMap<&str, J>,
-        path: &str,
-        count: &mut usize,
-    ) -> Result<J> {
-        *count += 1;
-        if *count > 30000 {
-            return Err(Error::new(
-                "value_limit",
-                path,
-                "Maximum 30000 document values.",
-            ));
-        }
-        match value {
-            J::Array(a) => a
-                .iter()
-                .enumerate()
-                .map(|(i, v)| resolve(v, params, &format!("{path}/{i}"), count))
-                .collect::<Result<Vec<_>>>()
-                .map(J::Array),
-            J::Object(o) => {
-                if let Some(id) = o.get("param").and_then(J::as_str) {
-                    return params.get(id).cloned().ok_or_else(|| {
-                        Error::new("unknown_parameter", path, format!("Unknown parameter {id}"))
-                    });
-                }
-                let mut out = value_codec::Map::new();
-                for (k, v) in o {
-                    out.insert(
-                        k.clone(),
-                        resolve(v, params, &format!("{path}/{k}"), count)?,
-                    );
-                }
-                Ok(J::Object(out))
-            }
-            v => Ok(v.clone()),
-        }
-    }
     let resolved = resolve(&document, &params, "", &mut 0)?;
     let items = resolved["nodes"].as_array().unwrap();
     let nodes: BTreeMap<&str, &J> = items.iter().map(|n| (s(n, "id"), n)).collect();
     if nodes.len() != items.len() {
         return Err(Error::new("duplicate_node", "/nodes", "Duplicate node ID."));
-    }
-    pub(super) fn visit<'a>(
-        key: &'a str,
-        depth: usize,
-        nodes: &BTreeMap<&'a str, &'a J>,
-        active: &mut BTreeSet<&'a str>,
-        heights: &mut BTreeMap<&'a str, usize>,
-    ) -> Result<usize> {
-        let node = nodes
-            .get(key)
-            .ok_or_else(|| Error::new("unknown_node", "/nodes", format!("Unknown node {key}")))?;
-        let path = format!("/nodes/{key}");
-        if active.contains(key) {
-            return Err(Error::new("cycle", path, "Cyclic NURBS graph."));
-        }
-        if let Some(height) = heights.get(key) {
-            if depth + height - 1 > 32 {
-                return Err(Error::new("depth_limit", path, "Maximum graph depth 32."));
-            }
-            return Ok(*height);
-        }
-        if depth > 32 {
-            return Err(Error::new("depth_limit", path, "Maximum graph depth 32."));
-        }
-        active.insert(key);
-        let mut refs: Vec<_> = node["input"].as_str().into_iter().collect();
-        if let Some(inputs) = node["inputs"].as_array() {
-            refs.extend(inputs.iter().filter_map(J::as_str));
-        }
-        if [
-            "progressive_sweep",
-            "brep_progressive_sweep",
-            "brep_progressive_miter_sweep",
-        ]
-        .contains(&s(node, "op"))
-            && let Some(id) = node["orientation_guide"].as_str() {
-                refs.push(id);
-            }
-        if let Some(target) = node["target_geometry"].as_str() {
-            refs.push(target);
-        }
-        if s(node, "op") == "ribbon_surface" {
-            refs.push(s(node, "width_law"));
-        }
-        if s(node, "op") == "variable_pipe_surface" {
-            refs.push(s(node, "radius_law"));
-        }
-        if let Some(maps) = node.get("section_mappings") {
-            if maps.as_array().map(Vec::len) != node["inputs"].as_array().map(Vec::len) {
-                return Err(err(&path, "Loft needs one mapping entry per section"));
-            }
-            if s(node, "op") == "guided_loft_surface" && s(node, "construction") != "cartesian" {
-                return Err(err(
-                    &path,
-                    "Guided section maps require Cartesian construction",
-                ));
-            }
-        }
-        if ["guided_loft_surface", "auto_guided_loft_surface"].contains(&s(node, "op")) {
-            if node.get("start_tangents").is_some() != node.get("end_tangents").is_some() {
-                return Err(err(
-                    &path,
-                    "Guided loft requires both endpoint tangent fields",
-                ));
-            }
-            let cartesian = s(node, "construction") == "cartesian";
-            if !cartesian
-                && ["error_budget", "max_cells", "max_map_evaluations"]
-                    .iter()
-                    .any(|k| node.get(*k).is_some())
-            {
-                return Err(err(
-                    &path,
-                    "Numerical loft audit options require Cartesian construction",
-                ));
-            }
-            if s(node, "op") == "auto_guided_loft_surface"
-                && !cartesian
-                && node.get("start_tangents").is_some()
-            {
-                return Err(err(
-                    &path,
-                    "Automatic authored tangents require Cartesian construction",
-                ));
-            }
-            if s(node, "op") == "auto_guided_loft_surface" && node.get("error_budget").is_some() {
-                return Err(err(
-                    &path,
-                    "Automatic Cartesian loft uses budget, not error_budget",
-                ));
-            }
-            if let Some(xs) = node["guides"].as_array() {
-                refs.extend(xs.iter().filter_map(J::as_str));
-            }
-        }
-        if [
-            "loft_match_surface",
-            "brep_rational_loft",
-            "brep_natural_loft",
-            "brep_capped_loft",
-        ]
-        .contains(&s(node, "op"))
-        {
-            fn collect<'a>(value: &'a J, refs: &mut Vec<&'a str>) {
-                if let Some(id) = value.as_str() {
-                    refs.push(id);
-                } else if let Some(items) = value.as_array() {
-                    for item in items {
-                        collect(item, refs);
-                    }
-                }
-            }
-            for field in [
-                "sections",
-                "guides",
-                "start_reference",
-                "end_reference",
-                "start",
-                "end",
-                "sides",
-                "cap_surfaces",
-                "cap_trims",
-            ] {
-                if let Some(value) = node.get(field) {
-                    collect(value, &mut refs);
-                }
-            }
-        }
-        if s(node, "op") == "gordon_surface" {
-            for key in ["u_curves", "v_curves"] {
-                if let Some(xs) = node[key].as_array() {
-                    refs.extend(xs.iter().filter_map(J::as_str));
-                }
-            }
-        }
-        if s(node, "op") == "tessellate" && node.get("trim_curves").is_some() {
-            refs.push(s(&node["trim_curves"], "outer"));
-            if let Some(holes) = node["trim_curves"]["holes"].as_array() {
-                refs.extend(holes.iter().filter_map(J::as_str))
-            }
-        }
-        if references::has_trim_loops(node) {
-            let curves = node["loops"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .flat_map(|wire| wire.as_array().unwrap())
-                .collect::<Vec<_>>();
-            if curves.len() > 254 {
-                return Err(Error::new(
-                    "reference_limit",
-                    format!("{path}/loops"),
-                    "Curve extrusion accepts at most 254 curve references across all loops.",
-                ));
-            }
-            refs.extend(curves.into_iter().map(|curve| curve.as_str().unwrap()));
-        }
-        let mut height = 1;
-        for key in refs {
-            height = height.max(1 + visit(key, depth + 1, nodes, active, heights)?)
-        }
-        active.remove(key);
-        heights.insert(key, height);
-        Ok(height)
     }
     let mut heights = BTreeMap::new();
     visit(

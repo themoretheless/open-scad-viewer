@@ -559,7 +559,7 @@ fn heal_transaction_cancel_rollback_and_idempotence() {
     let once = transaction.staged().unwrap().clone();
     transaction.rollback();
     assert!(transaction.staged().is_none());
-    let twice = apply_authorized_heal(&once, &plan).unwrap();
+    let twice = apply_authorized_heal_checked(&once, &plan, false, |_| Ok(())).unwrap();
     assert_eq!(
         value_codec::Serialize::to_value(&once),
         value_codec::Serialize::to_value(&twice)

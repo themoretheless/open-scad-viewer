@@ -90,7 +90,7 @@ describe('V10 certified analysis successors', () => {
     expect(composed.volumeMm3.upper).toBeGreaterThanOrEqual(12 * Math.PI)
   })
 
-  it('typed-refuses uncertified freeform, loft and bent-sweep cells', () => {
+  it('refuses unsupported mass properties and certifies bent-sweep tessellation within budget', () => {
     expect(() => analyzeCertifiedNurbsBrep(createCanonicalMultispanGraphSolid(2, 2))).toThrow(
       /generic rational|freeform|refused/i,
     )
@@ -133,6 +133,11 @@ describe('V10 certified analysis successors', () => {
       [1, 1.1, 1.2],
     )
     expect(() => analyzeCertifiedNurbsBrep(sweep.model)).toThrow(/generic rational|freeform|refused/i)
-    expect(() => tessellateCertifiedNurbsBrep(sweep.model, 0.1)).toThrow(/generic rational|freeform|refused/i)
+    const mesh = tessellateCertifiedNurbsBrep(sweep.model, 0.1)
+    expect(mesh.audit.ok).toBe(true)
+    expect(mesh.tessellation.report.closed).toBe(true)
+    expect(mesh.surfaceToMeshDeviationMm).toBeLessThanOrEqual(0.1)
+    expect(mesh.meshToSurfaceDeviationMm).toBeLessThanOrEqual(0.1)
+    expect(() => tessellateCertifiedNurbsBrep(sweep.model, 0.1, 1)).toThrow(/budget/i)
   })
 })
