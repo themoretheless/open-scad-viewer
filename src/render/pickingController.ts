@@ -86,34 +86,18 @@ export interface FindHitCandidatesContext {
   readonly isMeshVisible: (index: number) => boolean
 }
 
-export function findHitCandidatesForRay(
-  ctx: FindHitCandidatesContext,
-  maximum = MAX_DEPTH_CANDIDATES,
-): DepthCandidate<PickHit>[] {
-  const limit = Math.max(0, Math.min(MAX_DEPTH_CANDIDATES, Math.trunc(maximum)))
-  if (!limit) return []
-  const { ray } = ctx
-  if (!ray) return []
+type HitCursor = {
+  meshIndex: number
+  mesh: GMesh
+  hit: MeshBvhHit
+  /** Reusable growing buffer; only the first `excludedCount` entries are live. */
+  excludedTriangles: Uint32Array
+  excludedCount: number
+  /** Set for meshes drawn as their bounding box: the box is the whole hit. */
+  box?: PickHit
+}
 
-  if (ctx.bounds) {
-    const margin = Math.max(1e-4, ctx.bounds.radius * 1e-4)
-    const sceneBox: Aabb3 = {
-      min: [ctx.bounds.min[0] - margin, ctx.bounds.min[1] - margin, ctx.bounds.min[2] - margin],
-      max: [ctx.bounds.max[0] + margin, ctx.bounds.max[1] + margin, ctx.bounds.max[2] + margin],
-    }
-    if (rayAabbDistance(ray, sceneBox) === null) return []
-  }
-
-  type HitCursor = {
-    meshIndex: number
-    mesh: GMesh
-    hit: MeshBvhHit
-    /** Reusable growing buffer; only the first `excludedCount` entries are live. */
-    excludedTriangles: Uint32Array
-    excludedCount: number
-    /** Set for meshes drawn as their bounding box: the box is the whole hit. */
-    box?: PickHit
-  }
+function createHitFrontier() {
   const frontier: HitCursor[] = []
   const cursorBefore = (a: HitCursor, b: HitCursor) =>
     a.hit.t < b.hit.t ||
@@ -148,6 +132,28 @@ export function findHitCandidatesForRay(
     }
     return nearest
   }
+  return { frontier, insertFrontier, takeNearest }
+}
+
+export function findHitCandidatesForRay(
+  ctx: FindHitCandidatesContext,
+  maximum = MAX_DEPTH_CANDIDATES,
+): DepthCandidate<PickHit>[] {
+  const limit = Math.max(0, Math.min(MAX_DEPTH_CANDIDATES, Math.trunc(maximum)))
+  if (!limit) return []
+  const { ray } = ctx
+  if (!ray) return []
+
+  if (ctx.bounds) {
+    const margin = Math.max(1e-4, ctx.bounds.radius * 1e-4)
+    const sceneBox: Aabb3 = {
+      min: [ctx.bounds.min[0] - margin, ctx.bounds.min[1] - margin, ctx.bounds.min[2] - margin],
+      max: [ctx.bounds.max[0] + margin, ctx.bounds.max[1] + margin, ctx.bounds.max[2] + margin],
+    }
+    if (rayAabbDistance(ray, sceneBox) === null) return []
+  }
+
+  const { frontier, insertFrontier, takeNearest } = createHitFrontier()
 
   const boundsCandidates = querySceneAabbIndex(ctx.sceneAabbIndex, ray)
   let boundsCursor = 0
