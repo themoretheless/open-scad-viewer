@@ -14,20 +14,20 @@ impl<'a> Emitter<'a> {
                 let r = self.value(
                     &item["inner_radius"],
                     scope,
-                    &current,
+                    current,
                     "inner_radius",
                     LENGTH,
                 )?;
                 let outer = self.value(
                     &item["outer_radius"],
                     scope,
-                    &current,
+                    current,
                     "outer_radius",
                     LENGTH,
                 )?;
-                let bore = self.value(&item["bore"], scope, &current, "bore", LENGTH)?;
-                let gap = self.value(&item["gap"], scope, &current, "gap", LENGTH)?;
-                let height = self.value(&item["height"], scope, &current, "height", LENGTH)?;
+                let bore = self.value(&item["bore"], scope, current, "bore", LENGTH)?;
+                let gap = self.value(&item["gap"], scope, current, "gap", LENGTH)?;
+                let height = self.value(&item["height"], scope, current, "height", LENGTH)?;
                 let helix =
                     self.value(&item["helix_angle"], scope, &current, "helix_angle", ANGLE)?;
                 let scale = r / 30.845;

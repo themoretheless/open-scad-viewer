@@ -30,7 +30,7 @@ pub fn sweep(profile:&Curve,path:&Curve,origin:[f64;3],axis:[f64;3],start_degree
     check(degree<=25,"Twist sweep product degree exceeds 25")?;
     let mut cuts:Vec<_>=a.knots.iter().chain(&b.knots).copied().filter(|x|*x>=0. && *x<=1.).collect();
     cuts.sort_by(f64::total_cmp);cuts.dedup();
-    check(cuts.len()>=2 && (cuts.len()-1)*degree+1<=32,"Twist sweep exceeds 32 path controls")?;
+    check(cuts.len()>=2 && (cuts.len()-1) * degree < 32,"Twist sweep exceeds 32 path controls")?;
     let max=profile.weights.iter().copied().fold(0.,f64::max);
     let mut points=vec![Vec::<Vec<f64>>::new();profile.control_points.len()];
     let mut weights=vec![Vec::<f64>::new();profile.control_points.len()];

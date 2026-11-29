@@ -99,7 +99,7 @@ pub(super) fn certify(source: &Value, sides: &[Vec<Surface>], closed: bool) -> R
     let mut complete = true;
     for (l, loop_profiles) in profiles.iter().enumerate() {
         let n = loop_profiles.len();
-        if sides[l].is_empty() || sides[l].len() % n != 0 {
+        if sides[l].is_empty() || !sides[l].len().is_multiple_of(n) {
             return Err(input("Source profiles do not match retained walls"));
         }
         for (edge, profile) in loop_profiles.iter().enumerate() {

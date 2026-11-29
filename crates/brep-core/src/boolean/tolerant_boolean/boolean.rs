@@ -311,13 +311,16 @@ pub fn boolean(a: &Model, b: &Model, operation: &str) -> Result<Model> {
             }
             let mut step = step0;
             let mut best: Option<Vec<(Chain, Fitted)>> = None;
+            // Trim sampling is independent of the march step. Reuse both charts
+            // while refining instead of rebuilding their dense boundaries.
+            let mut tracer = Tracer {
+                a: Chart::new(a, fa)?,
+                b: Chart::new(b, fb)?,
+                scale,
+                step,
+            };
             for _ in 0..4 {
-                let tracer = Tracer {
-                    a: Chart::new(a, fa)?,
-                    b: Chart::new(b, fb)?,
-                    scale,
-                    step,
-                };
+                tracer.step = step;
                 let chains = tracer.trace_all(12)?;
                 let mut fitted = Vec::with_capacity(chains.len());
                 let mut worst: f64 = 0.;

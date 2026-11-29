@@ -1831,8 +1831,8 @@ pub fn exact_periodic_trim_patch_set_density_request(
         let (bounds, within_tolerance) = report.bound_principal_moments(tolerance)?;
         response["principalMomentBoundsKgMm2"] = json!(bounds);
         response["withinMomentTolerance"] = json!(within_tolerance);
-        if include_principal_axes {
-            if let Some(axes) = report.bound_principal_axes(tolerance)?
+        if include_principal_axes
+            && let Some(axes) = report.bound_principal_axes(tolerance)?
                 && let Some(properties) = &report.mass_properties
             {
                 let mut values = [Value::Null, Value::Null, Value::Null];
@@ -1857,7 +1857,6 @@ pub fn exact_periodic_trim_patch_set_density_request(
                 }
                 response["principalAxes"] = json!(values);
             }
-        }
     }
     response["massBoundsKg"] = json!(report.total_mass_bounds);
     let fractions = report.component_mass_fractions()?;

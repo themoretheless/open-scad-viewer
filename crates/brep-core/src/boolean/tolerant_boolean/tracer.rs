@@ -18,19 +18,17 @@ impl<'m> Tracer<'m> {
             // J = [du_a dv_a -du_b -dv_b] (3x4); minimum-norm step solves
             // (J J^T) y = -r, x = J^T y.
             let cols = [ja.du, ja.dv, scale(jb.du, -1.), scale(jb.dv, -1.)];
-            let mut jjt = vec![vec![0.; 3]; 3];
+            let mut jjt = [[0.; 3]; 3];
             for i in 0..3 {
                 for j in 0..3 {
                     jjt[i][j] = cols.iter().map(|c| c[i] * c[j]).sum();
                 }
             }
-            let Some(y) = solve(jjt, scale(r, -1.).to_vec()) else {
+            let Some(y) = solve_small(jjt, [-r[0], -r[1], -r[2]]) else {
                 return Ok(None);
             };
-            let x: Vec<f64> = cols
-                .iter()
-                .map(|c| c[0] * y[0] + c[1] * y[1] + c[2] * y[2])
-                .collect();
+            let x: [f64; 4] =
+                std::array::from_fn(|i| cols[i][0] * y[0] + cols[i][1] * y[1] + cols[i][2] * y[2]);
             ua = self.a.clamp([ua[0] + x[0], ua[1] + x[1]]);
             ub = self.b.clamp([ub[0] + x[2], ub[1] + x[3]]);
         }
@@ -78,15 +76,15 @@ impl<'m> Tracer<'m> {
             }
             // 4x4 system: rows = residual components + plane constraint.
             let cols = [ja.du, ja.dv, scale(jb.du, -1.), scale(jb.dv, -1.)];
-            let mut m = vec![vec![0.; 4]; 4];
+            let mut m = [[0.; 4]; 4];
             for i in 0..3 {
                 for (j, c) in cols.iter().enumerate() {
                     m[i][j] = c[i];
                 }
             }
-            m[3] = vec![dot(ja.du, dir), dot(ja.dv, dir), 0., 0.];
-            let rhs = vec![-r[0], -r[1], -r[2], -plane];
-            let Some(x) = solve(m, rhs) else {
+            m[3] = [dot(ja.du, dir), dot(ja.dv, dir), 0., 0.];
+            let rhs = [-r[0], -r[1], -r[2], -plane];
+            let Some(x) = solve_small(m, rhs) else {
                 return Ok(None);
             };
             ua = self.a.clamp([ua[0] + x[0], ua[1] + x[1]]);

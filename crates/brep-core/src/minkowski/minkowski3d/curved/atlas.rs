@@ -490,10 +490,10 @@ fn build(m: &Model, depth: u8, work: &mut Work) -> Result<(Vec<P>, Vec<Patch>)> 
             (&s.knots_u, s.degree_u, s.control_points.len()),
             (&s.knots_v, s.degree_v, s.control_points[0].len()),
         ] {
-            let a = Q::from_float(k[d]).unwrap();
-            let b = Q::from_float(k[count]).unwrap();
+            let a = exact_parameter(k[d])?;
+            let b = exact_parameter(k[count])?;
             for x in &k[d..=count] {
-                let x = (Q::from_float(*x).unwrap() - &a) / (&b - &a);
+                let x = (exact_parameter(*x)? - &a) / (&b - &a);
                 stations.insert(x.clone());
                 stations.insert(Q::one() - x);
             }
@@ -527,15 +527,15 @@ fn build(m: &Model, depth: u8, work: &mut Work) -> Result<(Vec<P>, Vec<Patch>)> 
             }
             continue;
         }
-        let range = |knots: &[f64], degree: usize, count: usize| {
-            [
-                Q::from_float(knots[degree]).unwrap(),
-                Q::from_float(knots[count]).unwrap(),
-            ]
+        let range = |knots: &[f64], degree: usize, count: usize| -> Result<[Q; 2]> {
+            Ok([
+                exact_parameter(knots[degree])?,
+                exact_parameter(knots[count])?,
+            ])
         };
         let (a, b) = (
-            range(&s.knots_u, s.degree_u, s.control_points.len()),
-            range(&s.knots_v, s.degree_v, s.control_points[0].len()),
+            range(&s.knots_u, s.degree_u, s.control_points.len())?,
+            range(&s.knots_v, s.degree_v, s.control_points[0].len())?,
         );
         for x in stations.windows(2) {
             for y in stations.windows(2) {

@@ -380,7 +380,7 @@ fn fit_open_bspline(
         "Airfoil fit degree must be 1..=25",
     )?;
     check(
-        controls >= degree + 1 && controls + 2 <= points.len() && controls <= 64,
+        controls > degree && controls + 2 <= points.len() && controls <= 64,
         "Airfoil fit control count must be degree+1..=64 and below the site count",
     )?;
     check(

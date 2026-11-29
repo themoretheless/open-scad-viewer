@@ -58,6 +58,7 @@ pub(super) struct Chart<'m> {
     pub(super) model: &'m Model,
     pub(super) face: usize,
     pub(super) domain: [[f64; 2]; 2],
+    weight_scale: f64,
     /// Sampled loops (outer first) in UV.
     pub(super) polygons: Vec<Vec<[f64; 2]>>,
     /// For every loop, for every coedge: UV samples along the coedge
@@ -69,6 +70,10 @@ impl<'m> Chart<'m> {
     pub(super) fn new(model: &'m Model, face: usize) -> Result<Self> {
         let f = &model.faces[face];
         let s = &f.surface;
+        // A chart is immutable. Validate once at its boundary instead of
+        // revalidating the complete control net at every Newton iteration.
+        s.validate()?;
+        let weight_scale = s.weights.iter().flatten().copied().fold(0., f64::max);
         let domain = [
             [s.knots_u[s.degree_u], s.knots_u[s.control_points.len()]],
             [s.knots_v[s.degree_v], s.knots_v[s.control_points[0].len()]],
@@ -107,6 +112,7 @@ impl<'m> Chart<'m> {
             model,
             face,
             domain,
+            weight_scale,
             polygons,
             coedges,
         })
@@ -122,7 +128,13 @@ impl<'m> Chart<'m> {
     }
     pub(super) fn jet(&self, uv: [f64; 2]) -> Result<Jet> {
         let uv = self.clamp(uv);
-        let e = self.surface().evaluate(uv[0], uv[1])?;
+        let e = self.surface().evaluate_validated_with(
+            self.domain[0],
+            self.domain[1],
+            self.weight_scale,
+            uv[0],
+            uv[1],
+        )?;
         let (du, dv) = e.first_derivatives().ok_or_else(|| {
             unsupported("Tolerant Boolean: surface derivative undefined at a traced point")
         })?;
@@ -130,7 +142,13 @@ impl<'m> Chart<'m> {
     }
     pub(super) fn point(&self, uv: [f64; 2]) -> Result<[f64; 3]> {
         let uv = self.clamp(uv);
-        Ok(self.surface().evaluate(uv[0], uv[1])?.point)
+        self.surface().evaluate_point_validated_with(
+            self.domain[0],
+            self.domain[1],
+            self.weight_scale,
+            uv[0],
+            uv[1],
+        )
     }
     /// Signed containment in the trimmed region: winding parity over the
     /// sampled loops.
@@ -196,7 +214,12 @@ pub(super) fn segment_distance(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> f64 {
 }
 
 /// Parameters (s along p->q, u along a->b) of a proper crossing.
-pub(super) fn segments_intersect(p: [f64; 2], q: [f64; 2], a: [f64; 2], b: [f64; 2]) -> Option<(f64, f64)> {
+pub(super) fn segments_intersect(
+    p: [f64; 2],
+    q: [f64; 2],
+    a: [f64; 2],
+    b: [f64; 2],
+) -> Option<(f64, f64)> {
     let r = [q[0] - p[0], q[1] - p[1]];
     let d = [b[0] - a[0], b[1] - a[1]];
     let den = r[0] * d[1] - r[1] * d[0];
@@ -236,6 +259,44 @@ pub(super) fn solve(mut m: Vec<Vec<f64>>, mut rhs: Vec<f64>) -> Option<Vec<f64>>
     for row in (0..n).rev() {
         let mut acc = rhs[row];
         for k in row + 1..n {
+            acc -= m[row][k] * x[k];
+        }
+        if m[row][row].abs() < 1e-300 {
+            return None;
+        }
+        x[row] = acc / m[row][row];
+    }
+    Some(x)
+}
+
+/// Allocation-free counterpart for the 3x3 and 4x4 Newton systems in the hot
+/// surface-tracing loop. The arithmetic and pivot choices match `solve`.
+pub(super) fn solve_small<const N: usize>(
+    mut m: [[f64; N]; N],
+    mut rhs: [f64; N],
+) -> Option<[f64; N]> {
+    for col in 0..N {
+        let pivot = (col..N).max_by(|&i, &j| m[i][col].abs().total_cmp(&m[j][col].abs()))?;
+        if m[pivot][col].abs() < 1e-300 {
+            return None;
+        }
+        m.swap(col, pivot);
+        rhs.swap(col, pivot);
+        for row in col + 1..N {
+            let f = m[row][col] / m[col][col];
+            if f == 0. {
+                continue;
+            }
+            for k in col..N {
+                m[row][k] -= f * m[col][k];
+            }
+            rhs[row] -= f * rhs[col];
+        }
+    }
+    let mut x = [0.; N];
+    for row in (0..N).rev() {
+        let mut acc = rhs[row];
+        for k in row + 1..N {
             acc -= m[row][k] * x[k];
         }
         if m[row][row].abs() < 1e-300 {

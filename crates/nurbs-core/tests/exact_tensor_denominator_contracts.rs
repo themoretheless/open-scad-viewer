@@ -6,9 +6,6 @@ use nurbs_core::{curve::Curve, editing::exact_knot_insertion as curve_edit};
 #[allow(dead_code)]
 #[path = "../../nurbs-geometry/src/bounded_rational.rs"]
 pub(crate) mod bounded_rational;
-mod core {
-    pub(crate) use crate::bounded_rational;
-}
 mod rational_factor {
     pub use nurbs_core::editing::rational_factor::Refusal;
     impl From<crate::bounded_rational::Error> for Refusal {
@@ -20,10 +17,7 @@ mod rational_factor {
         }
     }
 }
-#[allow(dead_code)]
-#[path = "../src/editing/rational_edit.rs"]
-mod rational_edit;
-use rational_edit::Work;
+use bounded_rational::Work;
 type PResult<T> = std::result::Result<T, curve_edit::Refusal>;
 #[path = "../src/editing/exact_surface_knot_insertion/denominator.rs"]
 mod denominator;

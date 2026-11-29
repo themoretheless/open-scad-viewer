@@ -161,7 +161,9 @@ jobs:
 
   geometry-kernel:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Cold Linux builds may need all bounded wasm-opt passes before the 20 MiB
+    # packaging threshold is reached; individual test budgets are unchanged.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -191,7 +193,9 @@ jobs:
           echo "OSV_WASM_OPT_NATIVE=$wasm_opt" >> "$GITHUB_ENV"
           echo "OSV_TEST_WASM_OPT_NATIVE=$wasm_opt" >> "$GITHUB_ENV"
       - run: npm run test:wasm-optimize
-      - run: npm run build:geometry
+      # This artifact contains only the geometry kernel; do not rebuild the
+      # unrelated language and photogrammetry bundles in the critical path.
+      - run: node scripts/build-geometry-kernels.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: geometry-kernels-hosted

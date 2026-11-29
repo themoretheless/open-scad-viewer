@@ -50,7 +50,7 @@ pub fn sweep(profile: &Curve, path: &Curve, scale: &Curve, origin: [f64; 3]) -> 
     cuts.dedup();
     cuts.retain(|k| *k >= 0. && *k <= 1.);
     check(
-        cuts.len() >= 2 && (cuts.len() - 1) * degree + 1 <= 32,
+        cuts.len() >= 2 && (cuts.len() - 1) * degree < 32,
         "Scaled sweep product exceeds 32 path controls",
     )?;
     let start = path.control_points[0].clone();
