@@ -188,6 +188,64 @@ fn align_periodic_path(
     Ok(shifted)
 }
 
+fn validate_cyclic_path(path: &[Segment]) -> Result<()> {
+    for s in path {
+        s.curve.validate()?;
+        s.pcurve.validate()?;
+    }
+    for (i, s) in path.iter().enumerate() {
+        let next = &path[(i + 1) % path.len()];
+        if !clamped(&s.curve)
+            || !clamped(&s.pcurve)
+            || s.curve.control_points[0].len() != 3
+            || s.pcurve.control_points[0].len() != 2
+            || s.curve.control_points.last() != Some(&next.curve.control_points[0])
+            || s.pcurve.control_points.last() != Some(&next.pcurve.control_points[0])
+        {
+            return Err(invalid(
+                "Closed cut needs exact cyclic 3D/UV endpoint ownership",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn verify_original_coedge_lifts(source: &Model, face: &crate::Face, work: &mut Work, limits: ClosedCutLimits) -> Result<()> {
+    // Do not inherit sampled source validation as a continuous lift proof, or
+    // replace partial/directed/lifted coedge metadata by stored whole curves.
+    for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
+        for c in &source.loops[wire].coedges {
+            let edge = &source.edges[c.edge];
+            if c.trim().is_some_and(|t| {
+                t.curve_parameter != edge.curve.domain()
+                    || t.pcurve_parameter != c.pcurve.domain()
+                    || t.periodic_lift != [[0; 2]; 2]
+            }) {
+                return Err(unproven(
+                    "Closed cut needs complete original coedge windows",
+                ));
+            }
+            let tol = source.tolerance_mm.min(
+                *source
+                    .1
+                    .local_tolerances_mm
+                    .get(&source.1.edges[c.edge])
+                    .unwrap_or(&source.tolerance_mm),
+            );
+            lift(
+                &edge.curve,
+                &c.pcurve,
+                &face.surface,
+                c.reversed,
+                tol,
+                work,
+                limits,
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// Insert a simple closed contour wholly inside one native UV chart of an original face.
 /// Whole-loop separation/containment assigns all original holes. Both sectors
 /// and both actual orientations of every new edge lift are proved before any
@@ -237,24 +295,7 @@ pub fn partition_closed(
     if uses.len() != 1 {
         return Err(invalid("Closed cut support needs one oriented shell use"));
     }
-    for s in path {
-        s.curve.validate()?;
-        s.pcurve.validate()?;
-    }
-    for (i, s) in path.iter().enumerate() {
-        let next = &path[(i + 1) % path.len()];
-        if !clamped(&s.curve)
-            || !clamped(&s.pcurve)
-            || s.curve.control_points[0].len() != 3
-            || s.pcurve.control_points[0].len() != 2
-            || s.curve.control_points.last() != Some(&next.curve.control_points[0])
-            || s.pcurve.control_points.last() != Some(&next.pcurve.control_points[0])
-        {
-            return Err(invalid(
-                "Closed cut needs exact cyclic 3D/UV endpoint ownership",
-            ));
-        }
-    }
+    validate_cyclic_path(path)?;
     let curves = |ring: &[Coedge]| ring.iter().map(|c| c.pcurve.clone()).collect::<Vec<_>>();
     // Positive weights keep the entire outer loop in its UV control hull.
     // A saved endpoint outside that hull rules out whole-contour placement.
@@ -293,38 +334,7 @@ pub fn partition_closed(
     if audit(&original_region, tolerance_uv, &mut work, limits)? != Some(true) {
         return Err(unproven("Original closed-cut face trim region is unproven"));
     }
-    // Do not inherit sampled source validation as a continuous lift proof, or
-    // replace partial/directed/lifted coedge metadata by stored whole curves.
-    for wire in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
-        for c in &source.loops[wire].coedges {
-            let edge = &source.edges[c.edge];
-            if c.trim().is_some_and(|t| {
-                t.curve_parameter != edge.curve.domain()
-                    || t.pcurve_parameter != c.pcurve.domain()
-                    || t.periodic_lift != [[0; 2]; 2]
-            }) {
-                return Err(unproven(
-                    "Closed cut needs complete original coedge windows",
-                ));
-            }
-            let tol = source.tolerance_mm.min(
-                *source
-                    .1
-                    .local_tolerances_mm
-                    .get(&source.1.edges[c.edge])
-                    .unwrap_or(&source.tolerance_mm),
-            );
-            lift(
-                &edge.curve,
-                &c.pcurve,
-                &face.surface,
-                c.reversed,
-                tol,
-                &mut work,
-                limits,
-            )?;
-        }
-    }
+    verify_original_coedge_lifts(source, face, &mut work, limits)?;
     let ring: Vec<_> = path.iter().map(|s| s.pcurve.clone()).collect();
     let positive = audit(&[ring], tolerance_uv, &mut work, limits)?;
     let path_reversed = positive == Some(false);
