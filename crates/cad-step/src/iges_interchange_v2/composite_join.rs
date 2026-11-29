@@ -28,6 +28,75 @@ impl CurveDispatcher<'_> {
         } else {
             segments
         };
+        let (first, directions) = Self::segment_directions(composite, segments, tolerance_mm)?;
+        if !linear {
+            use nurbs_core::curve_partition_agreement::concatenate::{Input, concatenate};
+            let inputs: Vec<_> = segments
+                .iter()
+                .zip(directions)
+                .map(|(s, reversed)| Input {
+                    curve: &s.curve,
+                    reversed,
+                })
+                .collect();
+            let proof = concatenate(&inputs, false, tolerance_mm, MAX_COMPOSITE_WORK - self.work)
+                .map_err(|e| {
+                composite_error(
+                    "BREP_IGES_V2_COMPOSITE_UNSUPPORTED",
+                    format!("IGES composite DE {composite}: {}", e.message),
+                )
+            })?;
+            self.budget(composite, proof.visited())?;
+            return Ok(proof.curve().clone());
+        }
+        let mut joined = if directions[0] {
+            first.curve.reverse()?
+        } else {
+            first.curve.clone()
+        };
+        for (segment, reversed) in segments.iter().zip(directions).skip(1) {
+            let (_, current_end) = Self::endpoints(&joined)?;
+            let candidate = if reversed {
+                segment.curve.reverse()?
+            } else {
+                segment.curve.clone()
+            };
+            let (candidate_start, _) = Self::endpoints(&candidate)?;
+            let snap = current_end
+                .iter()
+                .zip(&candidate_start)
+                .map(|(a, b)| (a + b) * 0.5)
+                .collect::<Vec<_>>();
+            let mut points = joined.control_points.clone();
+            let mut candidate_points = candidate.control_points.clone();
+            let (Some(joined_end), Some(candidate_end)) =
+                (points.last_mut(), candidate_points.first_mut())
+            else {
+                return Err(composite_error(
+                    "BREP_IGES_V2_COMPOSITE_DANGLING",
+                    format!("IGES composite DE {composite} has an empty segment"),
+                ));
+            };
+            *joined_end = snap.clone();
+            *candidate_end = snap;
+            if points.len() + candidate_points.len() - 1 > MAX_COMPOSITE_CONTROLS {
+                return Err(composite_error(
+                    "BREP_IGES_V2_COMPOSITE_BUDGET",
+                    format!("IGES composite DE {composite} control budget exceeded"),
+                ));
+            }
+            points.extend(candidate_points.into_iter().skip(1));
+            joined = Curve::from_polyline(points)?;
+        }
+        joined.validate()?;
+        Ok(joined)
+    }
+
+    fn segment_directions(
+        composite: usize,
+        segments: &[CompositeSegment],
+        tolerance_mm: f64,
+    ) -> Result<(&CompositeSegment, Vec<bool>)> {
         let Some(first) = segments.first() else {
             return Err(composite_error(
                 "BREP_IGES_V2_COMPOSITE_DANGLING",
@@ -95,66 +164,6 @@ impl CurveDispatcher<'_> {
             };
             previous = segment.de;
         }
-        if !linear {
-            use nurbs_core::curve_partition_agreement::concatenate::{Input, concatenate};
-            let inputs: Vec<_> = segments
-                .iter()
-                .zip(directions)
-                .map(|(s, reversed)| Input {
-                    curve: &s.curve,
-                    reversed,
-                })
-                .collect();
-            let proof = concatenate(&inputs, false, tolerance_mm, MAX_COMPOSITE_WORK - self.work)
-                .map_err(|e| {
-                composite_error(
-                    "BREP_IGES_V2_COMPOSITE_UNSUPPORTED",
-                    format!("IGES composite DE {composite}: {}", e.message),
-                )
-            })?;
-            self.budget(composite, proof.visited())?;
-            return Ok(proof.curve().clone());
-        }
-        let mut joined = if directions[0] {
-            first.curve.reverse()?
-        } else {
-            first.curve.clone()
-        };
-        for (segment, reversed) in segments.iter().zip(directions).skip(1) {
-            let (_, current_end) = Self::endpoints(&joined)?;
-            let candidate = if reversed {
-                segment.curve.reverse()?
-            } else {
-                segment.curve.clone()
-            };
-            let (candidate_start, _) = Self::endpoints(&candidate)?;
-            let snap = current_end
-                .iter()
-                .zip(&candidate_start)
-                .map(|(a, b)| (a + b) * 0.5)
-                .collect::<Vec<_>>();
-            let mut points = joined.control_points.clone();
-            let mut candidate_points = candidate.control_points.clone();
-            let (Some(joined_end), Some(candidate_end)) =
-                (points.last_mut(), candidate_points.first_mut())
-            else {
-                return Err(composite_error(
-                    "BREP_IGES_V2_COMPOSITE_DANGLING",
-                    format!("IGES composite DE {composite} has an empty segment"),
-                ));
-            };
-            *joined_end = snap.clone();
-            *candidate_end = snap;
-            if points.len() + candidate_points.len() - 1 > MAX_COMPOSITE_CONTROLS {
-                return Err(composite_error(
-                    "BREP_IGES_V2_COMPOSITE_BUDGET",
-                    format!("IGES composite DE {composite} control budget exceeded"),
-                ));
-            }
-            points.extend(candidate_points.into_iter().skip(1));
-            joined = Curve::from_polyline(points)?;
-        }
-        joined.validate()?;
-        Ok(joined)
+        Ok((first, directions))
     }
 }
