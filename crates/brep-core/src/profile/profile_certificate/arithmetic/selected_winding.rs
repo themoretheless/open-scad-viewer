@@ -210,19 +210,6 @@ pub(in crate::profile::profile_certificate) fn contribution_status(
         query.crossings(&g)
     }
 }
-pub(in crate::profile::profile_certificate) fn axis_segment(
-    net: &[[Q; 3]],
-    domain: &[Q; 2],
-    bounds: &[ParameterValue; 2],
-    endpoints: &[[Q; 2]; 2],
-    refinements: usize,
-    matrix: usize,
-) -> Result<Option<i64>> {
-    if endpoints[0][0] != endpoints[1][0] && endpoints[0][1] != endpoints[1][1] {
-        return Err(refused("Exact selected crossing path is not axis aligned"));
-    }
-    segment(net, domain, bounds, endpoints, refinements, matrix)
-}
 /// Arbitrary finite rational path with a determinant-positive exact source view.
 /// No normalization, square root or rounded transformed Curve is used.
 pub(in crate::profile::profile_certificate) fn segment(
@@ -277,6 +264,19 @@ pub(in crate::profile::profile_certificate) fn segment(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn axis_segment(
+        net: &[[Q; 3]],
+        domain: &[Q; 2],
+        bounds: &[ParameterValue; 2],
+        endpoints: &[[Q; 2]; 2],
+        refinements: usize,
+        matrix: usize,
+    ) -> Result<Option<i64>> {
+        if endpoints[0][0] != endpoints[1][0] && endpoints[0][1] != endpoints[1][1] {
+            return Err(refused("Exact selected crossing path is not axis aligned"));
+        }
+        segment(net, domain, bounds, endpoints, refinements, matrix)
+    }
     fn bound(q: Q) -> ParameterValue {
         ParameterValue {
             primitive: vec![-q.clone(), Q::one()],

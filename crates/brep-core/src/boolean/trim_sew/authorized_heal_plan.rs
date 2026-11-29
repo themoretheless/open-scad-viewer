@@ -471,10 +471,6 @@ impl AuthorizedHealPlan {
     }
 }
 
-pub(crate) fn apply_authorized_heal(model: &Model, plan: &AuthorizedHealPlan) -> Result<Model> {
-    apply_authorized_heal_checked(model, plan, false, |_| Ok(()))
-}
-
 pub(crate) fn apply_authorized_heal_checked(
     model: &Model,
     plan: &AuthorizedHealPlan,
