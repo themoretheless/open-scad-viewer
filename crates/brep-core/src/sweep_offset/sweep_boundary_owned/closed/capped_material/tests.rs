@@ -92,6 +92,37 @@ fn source() -> (Vec<Curve>, [LoftCap; 2]) {
     });
     (profiles, caps)
 }
+fn check_cap_bindings(body: &OriginalClassifiedCappedMaterial<'_, '_>, caps: &[LoftCap; 2]) {
+    for (end, bindings) in body.bindings().into_iter().enumerate() {
+        assert!(std::ptr::eq(body.volume().caps()[end], &caps[end].surface));
+        assert_eq!(
+            body.material_reports()[end].trim.as_ref().unwrap().winding,
+            vec![Some(1), Some(-1)]
+        );
+        assert_eq!(bindings.len(), 10);
+        for (i, b) in bindings.iter().enumerate() {
+            assert_eq!(
+                (b.ring(), b.profile(), b.trim(), b.kind()),
+                (
+                    i / 5,
+                    (i, 0),
+                    (i % 5, 0),
+                    MaterialSpanBindingKind::NormalizedMap
+                )
+            );
+        }
+    }
+    for (end, bindings) in body.bindings().into_iter().enumerate() {
+        let spans = body.transverse_cap_wall_spans(end).unwrap();
+        assert_eq!(spans.len(), bindings.len());
+        for (span, source) in spans.zip(bindings) {
+            assert_eq!(span.endpoint(), end);
+            assert!(std::ptr::eq(span.binding(), source));
+        }
+    }
+    assert!(body.transverse_cap_wall_spans(2).is_none());
+}
+
 #[test]
 fn different_nonplanar_caps_bind_the_same_hollow_material_and_exact_wall_jets() {
     let (profiles, caps) = source();
@@ -156,34 +187,7 @@ fn different_nonplanar_caps_bind_the_same_hollow_material_and_exact_wall_jets() 
     };
     assert!(std::ptr::eq(body.caps()[0], &caps[0]) && std::ptr::eq(body.caps()[1], &caps[1]));
     assert!(std::ptr::eq(body.volume().sweep(), &sweep));
-    for (end, bindings) in body.bindings().into_iter().enumerate() {
-        assert!(std::ptr::eq(body.volume().caps()[end], &caps[end].surface));
-        assert_eq!(
-            body.material_reports()[end].trim.as_ref().unwrap().winding,
-            vec![Some(1), Some(-1)]
-        );
-        assert_eq!(bindings.len(), 10);
-        for (i, b) in bindings.iter().enumerate() {
-            assert_eq!(
-                (b.ring(), b.profile(), b.trim(), b.kind()),
-                (
-                    i / 5,
-                    (i, 0),
-                    (i % 5, 0),
-                    MaterialSpanBindingKind::NormalizedMap
-                )
-            );
-        }
-    }
-    for (end, bindings) in body.bindings().into_iter().enumerate() {
-        let spans = body.transverse_cap_wall_spans(end).unwrap();
-        assert_eq!(spans.len(), bindings.len());
-        for (span, source) in spans.zip(bindings) {
-            assert_eq!(span.endpoint(), end);
-            assert!(std::ptr::eq(span.binding(), source));
-        }
-    }
-    assert!(body.transverse_cap_wall_spans(2).is_none());
+    check_cap_bindings(&body, &caps);
     #[cfg(feature = "codec")]
     eprintln!("original-cap-wall-source={}", value_codec::json!({
         "path": &path,
