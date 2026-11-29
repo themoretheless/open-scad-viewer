@@ -287,9 +287,88 @@ struct Pair<'a> {
     cone: &'a CanonicalCone,
 }
 
-/// Off-axis pair. Only a sphere strictly between the cap planes is handled:
-/// the caps (and the apex, and the other nappe) stay untouched, so every
-/// contact is a closed loop on the side wall. Provable misses resolve empty.
+fn capped_cycles(
+    mut report: Report<SphereConeComponent>,
+    domain: Vec<f64>,
+    pair: Pair<'_>,
+    traced: Result<Vec<crate::implicit_trace::TracedLoop>>,
+    s_implicit: &crate::implicit_trace::SphereImplicit,
+    c_implicit: &crate::implicit_trace::ConeImplicit,
+) -> Result<Report<SphereConeComponent>> {
+    let Pair { sphere, cone, sphere_model, cone_model } = pair;
+    let frame = [cone.frame[0], cone.frame[1], cone.axis];
+    let loops = match traced {
+        Ok(loops) => loops,
+        Err(e) => {
+            let reason = if e.message.contains("tangency") {
+                UnresolvedReason::TangencyOrMultipleRoot
+            } else {
+                UnresolvedReason::UnsupportedSurface
+            };
+            report.unresolved(domain, reason);
+            return Ok(report);
+        }
+    };
+    let wall: Vec<Vec<Curve>> = loops.iter().map(|l| l.pieces.clone()).collect();
+    let quadric = crate::sphere_torus::completeness::Quadric::Cone {
+        bottom: cone.bottom,
+        frame,
+        r_bottom: cone.r_bottom,
+        slope: cone.slope,
+    };
+    let complete = crate::sphere_torus::completeness::certify_complete_against(sphere, &quadric, sphere_model, &wall);
+    let slab = crate::sphere_cylinder::capped::Slab {
+        origin: cone.bottom,
+        frame,
+        planes: [(0., cone.r_bottom), (cone.height, cone.r_top)],
+    };
+    let wall_distance = |p: [f64; 3]| {
+        let d = sub(p, cone.bottom);
+        let z = dot(d, cone.axis);
+        let rho = dot(d, frame[0]).hypot(dot(d, frame[1]));
+        (rho - cone.r_bottom - cone.slope * z).abs() / cone.slope.hypot(1.)
+    };
+    let Some(cycles) = crate::sphere_cylinder::capped::certified_cycles(
+        crate::sphere_torus::traced_lift::SphereSides {
+            sphere,
+            other: crate::sphere_torus::traced_lift::Other::Cone(cone),
+            sphere_model,
+            other_model: cone_model,
+        },
+        &slab,
+        s_implicit,
+        c_implicit,
+        &wall_distance,
+        &wall,
+    )?
+    else {
+        report.unresolved(domain, UnresolvedReason::UnsupportedSurface);
+        return Ok(report);
+    };
+    if cycles.is_empty() && !complete {
+        report.unresolved(domain, UnresolvedReason::UnsupportedSurface);
+        return Ok(report);
+    }
+    for cycle in cycles {
+        report.components.push(SphereConeComponent::Traced {
+            spans: cycle.pieces.iter().map(|c| c.control_points.len() / 3).sum(),
+            pieces: cycle.pieces,
+            distance_bound: cycle.distance_bound,
+            complete,
+            sphere_uv: cycle.sphere_uv,
+            cone_uv: cycle
+                .other_uv
+                .into_iter()
+                .map(|(patch, arcs)| CylinderPatchCurve { patch, arcs })
+                .collect(),
+            lift_deviation: cycle.lift_deviation,
+        });
+    }
+    Ok(report)
+}
+
+/// Trace an off-axis intersection on the cone wall. When the sphere reaches a
+/// cap plane, certify closed cycles against the finite cone and its caps.
 fn off_axis(
     mut report: Report<SphereConeComponent>,
     domain: Vec<f64>,
@@ -378,74 +457,7 @@ fn off_axis(
         )
     };
     if reaches_cap {
-        let loops = match traced {
-            Ok(loops) => loops,
-            Err(e) => {
-                let reason = if e.message.contains("tangency") {
-                    UnresolvedReason::TangencyOrMultipleRoot
-                } else {
-                    UnresolvedReason::UnsupportedSurface
-                };
-                report.unresolved(domain, reason);
-                return Ok(report);
-            }
-        };
-        let wall: Vec<Vec<Curve>> = loops.iter().map(|l| l.pieces.clone()).collect();
-        let quadric = crate::sphere_torus::completeness::Quadric::Cone {
-            bottom: cone.bottom,
-            frame,
-            r_bottom: cone.r_bottom,
-            slope: cone.slope,
-        };
-        let complete = crate::sphere_torus::completeness::certify_complete_against(sphere, &quadric, sphere_model, &wall);
-        let slab = crate::sphere_cylinder::capped::Slab {
-            origin: cone.bottom,
-            frame,
-            planes: [(0., cone.r_bottom), (cone.height, cone.r_top)],
-        };
-        let wall_distance = |p: [f64; 3]| {
-            let d = sub(p, cone.bottom);
-            let z = dot(d, cone.axis);
-            let rho = dot(d, frame[0]).hypot(dot(d, frame[1]));
-            (rho - cone.r_bottom - cone.slope * z).abs() / cone.slope.hypot(1.)
-        };
-        let Some(cycles) = crate::sphere_cylinder::capped::certified_cycles(
-            crate::sphere_torus::traced_lift::SphereSides {
-                sphere,
-                other: crate::sphere_torus::traced_lift::Other::Cone(cone),
-                sphere_model,
-                other_model: cone_model,
-            },
-            &slab,
-            &s_implicit,
-            &c_implicit,
-            &wall_distance,
-            &wall,
-        )?
-        else {
-            report.unresolved(domain, UnresolvedReason::UnsupportedSurface);
-            return Ok(report);
-        };
-        if cycles.is_empty() && !complete {
-            report.unresolved(domain, UnresolvedReason::UnsupportedSurface);
-            return Ok(report);
-        }
-        for cycle in cycles {
-            report.components.push(SphereConeComponent::Traced {
-                spans: cycle.pieces.iter().map(|c| c.control_points.len() / 3).sum(),
-                pieces: cycle.pieces,
-                distance_bound: cycle.distance_bound,
-                complete,
-                sphere_uv: cycle.sphere_uv,
-                cone_uv: cycle
-                    .other_uv
-                    .into_iter()
-                    .map(|(patch, arcs)| CylinderPatchCurve { patch, arcs })
-                    .collect(),
-                lift_deviation: cycle.lift_deviation,
-            });
-        }
-        return Ok(report);
+        return capped_cycles(report, domain, pair, traced, &s_implicit, &c_implicit);
     }
     match traced {
         Ok(loops) if !loops.is_empty() => {
