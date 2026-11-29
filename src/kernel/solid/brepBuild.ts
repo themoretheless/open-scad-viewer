@@ -46,32 +46,41 @@ export function buildExactSolidBodies(nodes: readonly BrepNode[], roots: readonl
     const body = buildExactSolidBody(nodes, root.id, root.name)
     bodies.push(body)
     let node = byId.get(root.id)
-    let placement = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+    let placement = [
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1],
+    ]
     while (node?.op === 'transform') {
       placement = compose(placement, node.matrix as number[][])
       node = byId.get(String(node.input))
     }
     if (node?.op !== 'brep_gear') continue
     // Only rigid placements preserve the tooth dimensions of the source body.
-    const rigid = [0, 1, 2].every(i => [0, 1, 2].every(j =>
-      Math.abs(placement.slice(0, 3).reduce((sum, row) => sum + row[i]! * row[j]!, 0) - Number(i === j)) < 1e-12))
+    const rigid = [0, 1, 2].every(i =>
+      [0, 1, 2].every(
+        j => Math.abs(placement.slice(0, 3).reduce((sum, row) => sum + row[i]! * row[j]!, 0) - Number(i === j)) < 1e-12,
+      ),
+    )
     if (!rigid) continue
     const prototype = prototypes.get(node.id)
     if (prototype) {
       body.instance = { sourceId: prototype.sourceId, matrix: compose(placement, prototype.inverse) }
     } else {
       const inverse = invertMatrixF64(placement.flat())
-      if (inverse) prototypes.set(node.id, {
-        sourceId: body.id, inverse: placement.map((_, i) => Array.from(inverse.slice(i * 4, i * 4 + 4))),
-      })
+      if (inverse)
+        prototypes.set(node.id, {
+          sourceId: body.id,
+          inverse: placement.map((_, i) => Array.from(inverse.slice(i * 4, i * 4 + 4))),
+        })
     }
   }
   return bodies
 }
 
 function compose(left: number[][], right: number[][]): number[][] {
-  return left.map(row => right[0]!.map((_, j) =>
-    row.reduce((sum, value, k) => sum + value * right[k]![j]!, 0)))
+  return left.map(row => right[0]!.map((_, j) => row.reduce((sum, value, k) => sum + value * right[k]![j]!, 0)))
 }
 
 function buildExactSolidBody(nodes: readonly BrepNode[], root: string, name: string): DirectBody {

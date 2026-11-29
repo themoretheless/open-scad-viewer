@@ -50,7 +50,15 @@ export interface CommandPaletteOptions {
       distance: number
       radius: number
       endRadius: number
-      filletMode: 'constant' | 'variable' | 'corner' | 'partial-preview'
+      filletMode:
+        | 'constant'
+        | 'variable'
+        | 'corner'
+        | 'open-rim-g2-body'
+        | 'open-rim-g2-preview'
+        | 'rounded-rim-g2-preview'
+        | 'rounded-rim-g2-body'
+        | 'partial-preview'
       axis: 'x' | 'y' | 'z'
       x: number
       y: number
@@ -94,7 +102,15 @@ export interface CommandPaletteOptions {
         distance: number
         radius: number
         endRadius: number
-        filletMode: 'constant' | 'variable' | 'corner' | 'partial-preview'
+        filletMode:
+          | 'constant'
+          | 'variable'
+          | 'corner'
+          | 'open-rim-g2-body'
+          | 'open-rim-g2-preview'
+          | 'rounded-rim-g2-preview'
+          | 'rounded-rim-g2-body'
+          | 'partial-preview'
         axis: 'x' | 'y' | 'z'
         x: number
         y: number
@@ -138,7 +154,15 @@ export interface CommandPaletteOptions {
         distance: number
         radius: number
         endRadius: number
-        filletMode: 'constant' | 'variable' | 'corner' | 'partial-preview'
+        filletMode:
+          | 'constant'
+          | 'variable'
+          | 'corner'
+          | 'open-rim-g2-body'
+          | 'open-rim-g2-preview'
+          | 'rounded-rim-g2-preview'
+          | 'rounded-rim-g2-body'
+          | 'partial-preview'
         axis: 'x' | 'y' | 'z'
         x: number
         y: number
@@ -255,7 +279,7 @@ export interface CommandPaletteOptions {
   props: Readonly<{ paletteRequest?: number; open: boolean; canAppend: boolean }>
   redoable: Ref<boolean>
   remove: () => void
-  restoringDraft: Ref<boolean>
+  projectDownloadBusy: Ref<boolean>
   retessellateSelectedBrep: () => void
   revolveAngle: Ref<number>
   revolveAxis: Ref<'x' | 'y'>
@@ -291,6 +315,7 @@ export interface CommandPaletteOptions {
   twoSelectedBodies: ComputedRef<boolean>
   undo: (redo?: boolean) => Promise<void>
   undoable: Ref<boolean>
+  focusSceneList: () => void
   workspace: Ref<HTMLElement | undefined>
 }
 
@@ -356,7 +381,7 @@ export function useCommandPalette(options: CommandPaletteOptions) {
     props,
     redoable,
     remove,
-    restoringDraft,
+    projectDownloadBusy,
     retessellateSelectedBrep,
     revolveAngle,
     revolveAxis,
@@ -637,14 +662,15 @@ export function useCommandPalette(options: CommandPaletteOptions) {
       ),
       cmd('nurbs-runout', 'Концевой переход G2', 'G2 end transition', () => beginAdvanced('nurbs-runout'), {
         enabled:
-          selectedIds.value.length === 3 &&
-          selectedIds.value.filter(id => document.value.surfaces?.some(s => s.id === id)).length === 2 &&
-          selectedIds.value.filter(id =>
-            document.value.curves?.some(c => c.id === id && c.curve.controlPoints[0]?.length === 3),
-          ).length === 1,
+          (document.value.surfaces?.length ?? 0) >= 4 ||
+          (selectedIds.value.length === 3 &&
+            selectedIds.value.filter(id => document.value.surfaces?.some(s => s.id === id)).length === 2 &&
+            selectedIds.value.filter(id =>
+              document.value.curves?.some(c => c.id === id && c.curve.controlPoints[0]?.length === 3),
+            ).length === 1),
         disabledReason: label(
-          'Выберите две поверхности и пространственную кривую на торце',
-          'Select two surfaces and a spatial end curve',
+          'Выберите две поверхности и пространственную кривую на торце или создайте четыре поверхности для замкнутого тела',
+          'Select two surfaces and a spatial end curve, or create four surfaces for a closed body',
         ),
       }),
       cmd('nurbs-patch', 'Coons patch', 'Coons patch', () => beginAdvanced('nurbs-patch'), {
@@ -784,6 +810,11 @@ export function useCommandPalette(options: CommandPaletteOptions) {
         },
         { detail: label('Вид', 'View') },
       ),
+      cmd('focus-scene', 'Перейти к списку объектов', 'Focus scene objects', () => {
+        dockTab.value = 'scene'
+        dockOpen.value = true
+        void nextTick(options.focusSceneList)
+      }),
       cmd('undo', 'Отменить', 'Undo', () => undo(), {
         shortcut: 'Ctrl Z',
         enabled: undoable.value,
@@ -1110,8 +1141,8 @@ export function useCommandPalette(options: CommandPaletteOptions) {
         disabledReason: label('Нет тел', 'No bodies'),
       }),
       cmd('download-json', 'Скачать проект JSON', 'Download JSON project', downloadProject, {
-        enabled: !restoringDraft.value,
-        disabledReason: label('Дождитесь восстановления документа.', 'Wait for document recovery.'),
+        enabled: !projectDownloadBusy.value,
+        disabledReason: label('Дождитесь завершения изменения документа.', 'Wait for the document change to finish.'),
         detail: label('Файл', 'File'),
       }),
       cmd(

@@ -141,7 +141,44 @@ pub(crate) fn qualify_with_prepared<'a,E: crate::source_shared_chord_map::ChordC
     let shared_boundary=crate::source_shared_chord_map::prepare_for_chords(body,faces,100000)?;
     let [mut first_normals, mut second_normals] =
         surfaces.map(nurbs_core::normal_alignment::OriginalNormalCache::new);
-    let mut queue = vec![natural];
+    let interior_seam = shared_boundary.as_ref().is_some_and(|shared| {
+        (0..2).any(|side| {
+            let axis = shared.fixed_axes()[side];
+            !natural[side][axis].contains(&shared.fixed_values()[side])
+        })
+    });
+    // A bounded positive-weight trim loop lies inside the axis-aligned hull
+    // of its UV controls, as does its interior. Keep the full chart when the
+    // hull argument is unavailable (including periodic parameter charts).
+    let retained = std::array::from_fn(|side| {
+        let surface = surfaces[side];
+        let loops = regions[faces[side]].loops();
+        if !interior_seam || surface.periodic_u || surface.periodic_v {
+            return natural[side];
+        }
+        let mut hull = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
+        for fragment in loops.iter().flatten() {
+            let curve = fragment.curve();
+            if curve.weights.iter().any(|&w| !w.is_finite() || w <= 0.) {
+                return natural[side];
+            }
+            for point in &curve.control_points {
+                for axis in 0..2 {
+                    hull[axis][0] = hull[axis][0].min(point[axis]);
+                    hull[axis][1] = hull[axis][1].max(point[axis]);
+                }
+            }
+        }
+        for axis in 0..2 {
+            hull[axis][0] = hull[axis][0].max(natural[side][axis][0]);
+            hull[axis][1] = hull[axis][1].min(natural[side][axis][1]);
+            if hull[axis][0] >= hull[axis][1] {
+                return natural[side];
+            }
+        }
+        hull
+    });
+    let mut queue = vec![retained];
     let mut out = Report {
         certificate: None,
         normal_spans: 0,
@@ -275,6 +312,35 @@ pub(crate) fn qualify_with_prepared<'a,E: crate::source_shared_chord_map::ChordC
                 };
                 width((s, a)).total_cmp(&width((t, b)))
             });
+        let mut excluded = false;
+        if let Some(shared) = shared_boundary.as_ref().filter(|_| interior_seam || chosen.is_none()) {
+            if (0..2).all(|side| shared.canonical_bounds(side, uv[side]).is_ok()) {
+                let geometric = (limits.spans - out.spans).min(64);
+                let normals = (limits.normal_spans - out.normal_spans).min(64);
+                match shared.exclude_normal_chords(
+                    uv,
+                    limits.max_sine_squared,
+                    geometric,
+                    normals,
+                ) {
+                    Ok((proof, used, normal_used)) => {
+                        out.spans += used;
+                        out.normal_spans += normal_used;
+                        excluded = proof;
+                    }
+                    Err(e) if e.code == "NURBS_NUMERIC_ERROR" => {
+                        out.spans += geometric;
+                        out.normal_spans += normals;
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        if excluded {
+            out.normal_products += 1;
+            continue;
+        }
+
         let Some((side, axis)) = chosen else {
             // At original chart corners the two point boxes lose their common
             // anchor dependency. Integrate source derivatives instead; every
@@ -293,34 +359,6 @@ pub(crate) fn qualify_with_prepared<'a,E: crate::source_shared_chord_map::ChordC
                 }
             }
             let mut excluded = false;
-            if let Some(shared) = shared_boundary.as_ref() {
-                if (0..2).all(|side| shared.canonical_bounds(side, uv[side]).is_ok()) {
-                    let geometric = (limits.spans - out.spans).min(64);
-                    let normals = (limits.normal_spans - out.normal_spans).min(64);
-                    match shared.exclude_normal_chords(
-                        uv,
-                        limits.max_sine_squared,
-                        geometric,
-                        normals,
-                    ) {
-                        Ok((proof, used, normal_used)) => {
-                            out.spans += used;
-                            out.normal_spans += normal_used;
-                            excluded = proof;
-                        }
-                        Err(e) if e.code == "NURBS_NUMERIC_ERROR" => {
-                            out.spans += geometric;
-                            out.normal_spans += normals;
-                        }
-                        Err(e) => return Err(e),
-                    }
-                }
-            }
-            if excluded {
-                out.normal_products += 1;
-                continue;
-            }
-
             if anchored {
                 'projections: for x in -1..=1 {
                     for y in -1..=1 {

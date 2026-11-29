@@ -1183,6 +1183,74 @@ fn curved_support_charts_share_original_root_ended_world_edge() {
     let range=edge.uses()[0].parameter_bounds()[1];
     assert!(range[0]<std::f64::consts::FRAC_1_SQRT_2&&range[1]>std::f64::consts::FRAC_1_SQRT_2);
     assert_eq!(edge.uses()[0].definition(),a.definition());assert_eq!(edge.uses()[1].definition(),b.definition());
+    // Trim the other end independently at u² = 1/8 on both sheets.
+    let mut lower_cut = cutter.clone();
+    for point in &mut lower_cut.control_points {
+        point[1] += 0.375;
+    }
+    let mut opposite_cut = lower_cut.clone();
+    for point in &mut opposite_cut.control_points {
+        point[1] = -point[1];
+    }
+    let crossing = |surface, trace, cut, intervals| {
+        let report = crate::source_contact_point::qualify(surface, trace, cut, intervals, 1000).unwrap();
+        Endpoint::Crossing { point: report.point.expect(report.reason), role: Role::Boundary }
+    };
+    let trimmed_a = Fragment::new(&sa, &main,
+        crossing(&sa, &main, &lower_cut, [[0.35, 0.36], [0.35, 0.36]]),
+        a.endpoints()[1].clone()).unwrap();
+    let trimmed_b = Fragment::new(&sb, &other_main, b.endpoints()[0].clone(),
+        crossing(&sb, &other_main, &opposite_cut, [[0.64, 0.65], [0.35, 0.36]])).unwrap();
+    let report = qualify(&world, [&trimmed_a, &trimmed_b], [false, true], 1_000_000).unwrap();
+    let interior = report.edge.expect(report.reason);
+    for (index, root) in [0.125_f64.sqrt(), 0.5_f64.sqrt()].into_iter().enumerate() {
+        let endpoint = interior.sample_endpoint(index, 3).unwrap().endpoint.unwrap();
+        let [low, high] = endpoint.canonical_bounds();
+        assert!(low < root && root < high);
+        assert_eq!(endpoint.parameter_bounds(),
+            [trimmed_a.parameter_bounds()[index], trimmed_b.parameter_bounds()[1-index]]);
+    }
+    // Changing which face owns the first use must reverse traversal without
+    // changing either physical root, even when the carrier is rational.
+    let swapped = qualify(&world, [&trimmed_b, &trimmed_a], [true, false], 1_000_000).unwrap();
+    let swapped = swapped.edge.expect(swapped.reason);
+    for (end, u) in [0.125_f64.sqrt(), 0.5_f64.sqrt()].into_iter().enumerate() {
+        let point = interior.sample_endpoint(end, 3).unwrap().endpoint.unwrap();
+        let opposite = swapped.sample_endpoint(1 - end, 3).unwrap().endpoint.unwrap();
+        assert_eq!(point.canonical_bounds(), opposite.canonical_bounds());
+        assert_eq!(point.world_bounds(), opposite.world_bounds());
+        assert_eq!(point.uv_bounds(), [opposite.uv_bounds()[1], opposite.uv_bounds()[0]]);
+        let w = (1. - u).powi(2) + 2. * middle_weight * u * (1. - u) + u*u;
+        let xyz = [(middle_weight*u*(1.-u) + u*u)/w, 0., u*u/w];
+        for ([lower, upper], value) in point.world_bounds().into_iter().zip(xyz) {
+            assert!(lower <= value && value <= upper);
+        }
+    }
+    let restored_interior = crate::source_shared_edge_restore::restore(
+        interior.definition(),
+        crate::source_shared_edge_restore::Limits {
+            mapping_cells_per_use: 10000,
+            exact_work: 100_000_000,
+            driver_cells: 10000,
+        },
+    ).unwrap();
+    let restored_interior = restored_interior.edge.expect(restored_interior.reason);
+    let mesh = restored_interior.prepare_boundary_mesh(BoundaryMeshLimits {
+        max_deviation_mm: 0.01, cells: 4096, spans: 100000, max_depth: 24,
+    }).unwrap();
+    assert!(mesh.pending.is_empty());
+    for end in [0, 1] {
+        let before = interior.sample_endpoint(end, 3).unwrap().endpoint.unwrap();
+        let after = restored_interior.sample_endpoint(end, 3).unwrap().endpoint.unwrap();
+        assert_eq!(before.parameter_bounds(), after.parameter_bounds());
+        assert_eq!(mesh.vertices[end].canonical, before.canonical_bounds());
+        assert_eq!(mesh.segments.iter().filter(|segment| segment.vertices.contains(&end)).count(), 1);
+    }
+    assert!(interior.sample_interior(0.5, 3).unwrap().sample.is_some());
+    for outside in [0.25, 0.75] {
+        assert!(interior.sample_interior(outside, 3).unwrap().sample.is_none());
+    }
+    assert!(qualify(&world, [&trimmed_a, &b], [false, true], 1_000_000).unwrap().edge.is_none());
     let mut wrong=world.clone();wrong.control_points[1][2]=1e-12;
     assert!(qualify(&wrong,[&a,&b],[false,true],1_000_000).unwrap().edge.is_none());
     }

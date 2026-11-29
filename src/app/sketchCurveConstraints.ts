@@ -1,5 +1,4 @@
-import { CURVE_DRAG_REFUSED_MESSAGE, COINCIDENT_EDIT_REFUSED_MESSAGE } from './sketchCurveConstraints/notices'
-export * from './sketchCurveConstraints/notices'
+import { COINCIDENT_EDIT_REFUSED_MESSAGE, CURVE_DRAG_REFUSED_MESSAGE } from './sketchCurveConstraintNotices'
 import type { Point2 } from './directModeling'
 import { sampleCurve, type AnalyticCurve, type SketchPlane } from './directSketchGeometry'
 import {
@@ -428,6 +427,7 @@ export function dropCurveConstraintsTo<T extends CurveSketch>(
   return { sketches: dropped.length ? out : (sketches as T[]), dropped }
 }
 
+/** Notice for curve constraints a trim removed, or an empty string. */
 /**
  * Re-solves the curve constraints of a circle or arc sketch after one of its own handles was dragged, starting
  * from the dragged shape. Returns the sketch unchanged when it has no curve constraints; throws
@@ -472,3 +472,12 @@ export function carryCoincidentConstraints<T extends CurveSketch>(
     throw Error(COINCIDENT_EDIT_REFUSED_MESSAGE)
   }
 }
+
+export {
+  COINCIDENT_EDIT_REFUSED_MESSAGE,
+  CURVE_DRAG_REFUSED_MESSAGE,
+  coincidentEditRefusedNotice,
+  curveDragRefusedNotice,
+  droppedCurveConstraintsNotice,
+  sketchCurveConstraintName,
+} from './sketchCurveConstraintNotices'

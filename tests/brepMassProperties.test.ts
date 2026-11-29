@@ -175,7 +175,8 @@ it('publishes audited finite feature successors and refuses bent frames', () => 
 it('certifies freeform Bezier cuboid tessellation and planar mass finite cells', () => {
   const planar = createFreeformBrepCuboid([1, 2, 3], [3, 6, 9])
   expect(() => analyzeCertifiedNurbsBrep(planar)).toThrow(/freeform|refused/i)
-  expect(() => tessellateCertifiedNurbsBrep(planar, 0.1)).toThrow(/freeform|refused/i)
+  const generic = tessellateCertifiedNurbsBrep(planar, 0.1)
+  expect(generic.tessellation.report.closed).toBe(true)
   const mass = analyzeCertifiedFreeformNurbsBrep(planar)
   expect(mass.capability).toBe('certified-generic-rational-freeform-mass-quadrature/1')
   expect(mass.volumeMm3.lower).toBeLessThanOrEqual(48)

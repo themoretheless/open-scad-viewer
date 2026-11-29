@@ -766,4 +766,4 @@ export type MainSolidExpectation =
       maxPatches: number
       tolerances: [number, number, number]
     }
-  | { kind: 'surfaceBuild'; runoutId?: string }
+  | { kind: 'surfaceBuild'; runoutId?: string; axialBodyId?: string }

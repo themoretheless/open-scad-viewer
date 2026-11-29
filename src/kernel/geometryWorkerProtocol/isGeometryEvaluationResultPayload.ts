@@ -36,11 +36,17 @@ function validMeasurements(rows: unknown): boolean {
   if (!isDenseExactArray(rows, 4096)) return false
   let characters = 0
   return rows.every(row => {
-    if (!isRecord(row) || !hasExactKeys(row, ['node', 'operation', 'report'])) return false
+    if (!isRecord(row) || !hasExactKeys(row, ['node', 'operation', 'report'], ['step', 'iges'])) return false
     if (typeof row.node !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(row.node)) return false
     if (typeof row.operation !== 'string' || !/^[a-z][a-z0-9_]{0,95}$/.test(row.operation)) return false
     if (typeof row.report !== 'string') return false
     characters += row.report.length
+    for (const key of ['step', 'iges']) {
+      const attachment = row[key]
+      if (attachment === undefined) continue
+      if (typeof attachment !== 'string' || !isWellFormedUnicode(attachment)) return false
+      characters += attachment.length
+    }
     return characters <= MAX_NATIVE_GEOMETRY_CHARACTERS
   })
 }
@@ -291,7 +297,11 @@ function lodPayloadSize(value: unknown, payloadBuffers: Set<ArrayBuffer>): { tri
 export function isGeometryEvaluationResultPayload(value: unknown): value is GeometryEvaluationResult {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, ['meshes', 'warnings', 'volume', 'surfaceArea', 'quality', 'reduced', 'timings'], ['measurements']) ||
+    !hasExactKeys(
+      value,
+      ['meshes', 'warnings', 'volume', 'surfaceArea', 'quality', 'reduced', 'timings'],
+      ['measurements'],
+    ) ||
     !hasSafeSuccessPayload(value) ||
     !isDenseExactArray(value.meshes, GEOMETRY_WORKER_PAYLOAD_LIMITS.meshes) ||
     !value.meshes.every(isMeshData) ||
@@ -579,23 +589,27 @@ export function isGeometryWorkerEvent(value: unknown): value is GeometryWorkerWi
         )
       case 'succeeded': {
         if (
-          !hasExactKeys(value, [
-            'protocolVersion',
-            'documentRevision',
-            'jobId',
-            'quality',
-            'sourceSha256',
-            'status',
-            'phase',
-            'execution',
-            'scene',
-            'warnings',
-            'volume',
-            'surfaceArea',
-            'reduced',
-            'timings',
-            'durationMs',
-          ], ['measurements'])
+          !hasExactKeys(
+            value,
+            [
+              'protocolVersion',
+              'documentRevision',
+              'jobId',
+              'quality',
+              'sourceSha256',
+              'status',
+              'phase',
+              'execution',
+              'scene',
+              'warnings',
+              'volume',
+              'surfaceArea',
+              'reduced',
+              'timings',
+              'durationMs',
+            ],
+            ['measurements'],
+          )
         )
           return false
         // The eager view shares asset views between instances; deep checks run on it.

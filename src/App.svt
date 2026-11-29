@@ -44,7 +44,8 @@ import CommandPalette from './components/CommandPalette.svt'
 import CustomizerPanel from './components/CustomizerPanel.svt'
 const ExampleGallery = defineAsyncComponent(() => import('./components/ExampleGallery.svt'))
 const MechanicalGenerator = defineAsyncComponent(() => import('./features/MechanicalGenerator.svt'))
-import { BOX_DEFAULTS, generateBox } from './app/boxGenerator'
+const SkadisVoronoiGenerator = defineAsyncComponent(() => import('./features/SkadisVoronoiGenerator.svt'))
+import { BOX_DEFAULTS, generateBox, generateSkadisVoronoiBox, SKADIS_VORONOI_BOX_DEFAULTS, SKADIS_VORONOI_PRESETS } from './app/skadisVoronoiBox'
 import { BUSHING_DEFAULTS, generateBushing } from './app/bushingGenerator'
 import { SPINNER_DEFAULTS, SPINNER_SAFE_DEFAULTS, generateSpinner, generateSpinnerSafe } from './app/spinnerGenerator'
 import { translate, type TranslateParams } from './i18n/appStrings'
@@ -71,7 +72,7 @@ import { type MeshData } from './core/mesh'
 import { MAX_PARAMETER_PRESETS } from './app/parameterPresets'
 import { EXAMPLE_CATALOG, EXAMPLES } from './data/examples'
 import { assertExampleCatalog } from './app/exampleCatalog'
-import { buildShortcutHelpGroups } from './app/commandRegistry'
+import { buildShortcutHelpGroups, isEditableTarget } from './app/commandRegistry'
 import { backendQuality } from './render/backendQuality'
 import { clampEditorWidth, editorWidthBounds } from './app/layoutSizing'
 import { SceneController } from './app/sceneController'
@@ -84,7 +85,7 @@ import { MAX_WORKSPACE_FILE_NAME_LENGTH, MAX_WORKSPACE_SOURCE_LENGTH, updateWork
 import type { BrowserWorkspacePersistence } from './app/workspacePersistence'
 import { assertThemeCatalog, THEME_CATALOG } from './app/themePreferences'
 import type { PickHit } from './render/rendererContracts'
-import { blockColors, dockTabs, DOCK_ICONS, revealDockDetails, closeMenus, closeMenusOutside, type DockTab } from './appHelpers'
+import { downloadBlob, blockColors, dockTabs, DOCK_ICONS, revealDockDetails, closeMenus, closeMenusOutside, type DockTab } from './appHelpers'
 
 assertExampleCatalog(EXAMPLE_CATALOG)
 assertThemeCatalog(THEME_CATALOG)
@@ -136,6 +137,12 @@ const mainRef = ref<HTMLElement | null>(null)
 const error = ref('')
 const editorDiagnostic = ref<EditorDiagnostic | null>(null)
 import { curveMeasurementLabel, directionalTravelSummary } from './language/directionalTravelSummary'
+function downloadMeasurementStep(step:string,node:string) {
+  downloadBlob(new Blob([step],{type:'model/step'}),node+'.step')
+}
+function downloadMeasurementIges(iges:string,node:string) {
+  downloadBlob(new Blob([iges],{type:'model/iges'}),node+'.igs')
+}
 const measurements = ref<import('./core/build').GeometryMeasurement[]>([])
 const warnings = ref<string[]>([])
 const meshCount = ref(0)
@@ -175,6 +182,7 @@ const functionReferenceOpen = ref(false)
 const functionReferenceQuery = ref('')
 const functionReferenceButton = ref<HTMLButtonElement | null>(null)
 const mechanicalGeneratorOpen = ref(false)
+const skadisBoxOpen = ref(false)
 const {
   directModelerOpen, meshModelerOpen, solidSeedDocument, meshSeedDocument, editorOpen, workspaceMode, solidBuilding, solidAppendBodies, groupEdit, cancelSolidBuild,
   openGroupEditor, openWorkspaceMode, buildSolidGroup, buildSolidFromSource, bringCodeToMesh, bringCodeToSolid, openMeshFromSolid, meshToSolid, continueMainEditInSolid
@@ -211,6 +219,15 @@ const { mainEditPast, mainEditFuture, commitMainSource, appendMainPrimitive, und
   code, fileName, lang, error, notice, selectedIndex: () => selectedMesh.value, previewMainGeometry: meshes => previewMainGeometry(meshes),
   setMainEditSelection: selection => setMainEditSelection(selection), replaceSource: source => replacePresetSource(source), renderFull: () => doRender('full'),
 })
+interface SceneMoveStep {
+  before: MeshData[]
+  after: MeshData[]
+  selection: number[]
+}
+const sceneMovePast = shallowRef<SceneMoveStep[]>([])
+const sceneMoveFuture = shallowRef<SceneMoveStep[]>([])
+const canUndoMain = computed(() => !rendering.value && (sceneMovePast.value.length > 0 || mainEditPast.value.at(-1)?.after === code.value))
+const canRedoMain = computed(() => !rendering.value && (sceneMoveFuture.value.length > 0 || mainEditFuture.value.at(-1)?.before === code.value))
 
 const viewportController = new ViewportController()
 const viewportState = shallowRef(viewportController.state)
@@ -332,7 +349,7 @@ const files = useWorkspaceFileActions({
   buildCounters, performanceSamples, markFitNextRender, showNotice, translate: t
 })
 const {
-  fileInputRef, convertInputRef, exportDialogOpen, additionalExportFormat, exportMeshQuality, conversionPending, conversionProgress, conversionOperation,
+  fileInputRef, convertInputRef, exportDialogOpen, additionalExportFormat, exportMeshQuality, exportSplitByGroups, exportAsZip, exportElementCount, exportGroups, exportGroupCount, conversionPending, conversionProgress, conversionOperation,
   cancelConversion, openExportDialog, confirmExport, triggerOpen, openSelectedFile, handleDrop, triggerConvert, convertSelectedFile, saveSource, exportStl,
   exportPerformance, exportObj, shareSource
 } = files
@@ -355,10 +372,40 @@ const statusText = computed(() => rendering.value
   ? t('compiling')
   : error.value ? t('failed') : stale.value ? t('stale') : t('ready'))
 const palette = usePaletteCommands({
-  t, sceneMeshes, meshVisibility, selectedMesh, isolated, rendering, measureActive, canExport: () => canExport.value, canPreviousView, editorOpen,
+  t, sceneMeshes, meshVisibility, selectedMesh, isolated, rendering, measureActive, canExport: () => canExport.value, canPreviousView, editorOpen, sourceViewportVisible,
   mainTools: () => mainToolsRef.value, viewport, section,
 })
 const { paletteCommands, visiblePaletteCommands } = palette
+function applySceneMeshesInPlace(nextMeshes: MeshData[], selectionIndices: number[]) {
+  previewMainGeometry(null)
+  sceneMeshes.value = nextMeshes
+  getRenderer()?.setMeshes(nextMeshes, { animate: false })
+  getRenderer()?.setMeshVisibilityBatch(meshVisibility.value)
+  if (selectionIndices.length) mainSelectMany(selectionIndices)
+  syncSectionRange()
+}
+function commitSceneMove(nextMeshes: MeshData[]) {
+  const selectionIndices = mainSelectedIndices.value.length ? [...mainSelectedIndices.value] : (selectedMesh.value !== null ? [selectedMesh.value] : [])
+  sceneMovePast.value = [...sceneMovePast.value.slice(-29), { before: sceneMeshes.value, after: nextMeshes, selection: selectionIndices }]
+  sceneMoveFuture.value = []
+  applySceneMeshesInPlace(nextMeshes, selectionIndices)
+}
+function undoMainOrScene(redo = false) {
+  const from = redo ? sceneMoveFuture : sceneMovePast
+  const to = redo ? sceneMovePast : sceneMoveFuture
+  const step = from.value.at(-1)
+  if (step) {
+    from.value = from.value.slice(0, -1)
+    to.value = [...to.value, step]
+    applySceneMeshesInPlace(redo ? step.after : step.before, step.selection)
+    return
+  }
+  undoMainGeometry(redo)
+}
+watch(renderedSource, () => {
+  sceneMovePast.value = []
+  sceneMoveFuture.value = []
+})
 const viewportKeysId = 'viewport-keyboard-help'
 /** Camera keys of the focused canvas win over viewport commands bound to the same keys (none today). */
 function handleCanvasKey(event: KeyboardEvent) {
@@ -366,11 +413,19 @@ function handleCanvasKey(event: KeyboardEvent) {
   if (handleCameraKey(event)) return
   handleViewportKey(event)
 }
-const { executeCommand, dispatchKeyboardCommand, handleViewportKey, handleGlobalKey } = useCommandDispatch({
+const { executeCommand, dispatchKeyboardCommand, handleViewportKey, handleGlobalKey: dispatchGlobalKey } = useCommandDispatch({
   palette, paletteOpen, shortcutHelpOpen, mainTools: () => mainToolsRef.value, openCommandPalette, renderFull: () => doRender('full'), toggleTheme, dockOpen,
-  measureActive, selectedMesh, meshVisibility, viewport, section, files, openEditorFind, openFunctionReferenceFromCommand,
-  blockingSurfaceOpen: () => exampleGalleryOpen.value || mechanicalGeneratorOpen.value || functionReferenceOpen.value,
+  measureActive, selectedMesh, meshVisibility, viewport, section, files, openEditorFind, openFunctionReferenceFromCommand, openSkadisBox: () => { skadisBoxOpen.value = true },
+  blockingSurfaceOpen: () => exampleGalleryOpen.value || mechanicalGeneratorOpen.value || skadisBoxOpen.value || functionReferenceOpen.value,
 })
+function handleGlobalKey(event: KeyboardEvent) {
+  if (!event.defaultPrevented && !event.isComposing && sourceViewportVisible.value && !isEditableTarget(event.target)
+    && (event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'KeyZ') {
+    if (!event.shiftKey && canUndoMain.value) { event.preventDefault(); undoMainOrScene(false); return }
+    if (event.shiftKey && canRedoMain.value) { event.preventDefault(); undoMainOrScene(true); return }
+  }
+  dispatchGlobalKey(event)
+}
 const { dockToggleRef, closeDock, handleShellAction, handleShellBinding } = useShellActions({
   dockTab, dockOpen, editorOpen, autoRender, viewport, openWorkspaceMode, saveSource, resolveWorkspaceConflict, retryWorkspacePersistence, openCommandPalette,
   openExportDialog, renderFull: () => doRender('full'), cancelGeometryBuild, cancelSolidBuild, runGeometryAnalysis, cancelGeometryAnalysis, cancelConversion,
@@ -380,8 +435,11 @@ const shortcutHelpGroups = computed(() => buildShortcutHelpGroups(key => t(key),
 
 let applyingWorkspaceReplacement = false
 const topbarRef = ref<HTMLElement | null>(null)
+const canvasPanelRef = ref<HTMLElement | null>(null)
 const topbarHeight = ref(52)
+const viewerToolbarOffset = ref(56)
 let topbarResizeObserver: ResizeObserver | null = null
+let toolbarResizeObserver: ResizeObserver | null = null
 let layoutResizeObserver: ResizeObserver | null = null
 let editorResizeObserver: ResizeObserver | null = null
 
@@ -391,6 +449,16 @@ onMounted(async () => {
     syncTopbarHeight()
     topbarResizeObserver = new ResizeObserver(syncTopbarHeight)
     topbarResizeObserver.observe(topbarRef.value)
+  }
+  const toolbarEl = canvasPanelRef.value?.querySelector('.viewer-toolbar')
+  if (toolbarEl) {
+    const syncToolbarOffset = () => {
+      const height = toolbarEl.getBoundingClientRect().height
+      viewerToolbarOffset.value = height > 0 ? Math.max(56, Math.ceil(height) + 20) : 56
+    }
+    syncToolbarOffset()
+    toolbarResizeObserver = new ResizeObserver(syncToolbarOffset)
+    toolbarResizeObserver.observe(toolbarEl)
   }
   setStorageFailureHandler(reportStorageFailure)
   attachSystemTheme()
@@ -431,9 +499,13 @@ onMounted(async () => {
   const generatorQuery = new URLSearchParams(location.search).get('generator')
   const needsSpinnerSafeLoad = fileName.value === 'spinner.r' && (!code.value.includes('param inner_rim') || !code.value.includes('planet_backlash'))
   const needsBushingLoad = fileName.value === 'bushing.scad' && (!code.value.includes('is_tube_mf') || !code.value.includes('max_mf_teeth'))
-  if (generatorQuery === 'box' || generatorQuery === 'bushing' || generatorQuery === 'spinner' || generatorQuery === 'spinner_safe' || generatorQuery === 'spinner1' || generatorQuery === 'planetary_spinner' || needsSpinnerSafeLoad || needsBushingLoad) {
+  if (generatorQuery === 'box' || generatorQuery === 'skadis' || generatorQuery === 'skadis-voronoi' || generatorQuery === 'bushing' || generatorQuery === 'spinner' || generatorQuery === 'spinner_safe' || generatorQuery === 'spinner1' || generatorQuery === 'planetary_spinner' || needsSpinnerSafeLoad || needsBushingLoad) {
     await resolveWorkspaceConflict(true)
-    if (generatorQuery === 'box') {
+    if (generatorQuery === 'skadis' || generatorQuery === 'skadis-voronoi') {
+      const defaultSkadisParams = SKADIS_VORONOI_PRESETS.find(p => p.id === 'skadis_mod_l_sm')?.params ?? SKADIS_VORONOI_BOX_DEFAULTS
+      await loadMechanicalModel(generateSkadisVoronoiBox(defaultSkadisParams, lang.value), 'skadis-voronoi-box.scad')
+      skadisBoxOpen.value = true
+    } else if (generatorQuery === 'box') {
       await loadMechanicalModel(generateBox({ ...BOX_DEFAULTS, print_optimized: false, hook_chamfer: false }), 'box.scad')
     } else if (generatorQuery === 'bushing' || needsBushingLoad) {
       await loadMechanicalModel(generateBushing(BUSHING_DEFAULTS), 'bushing.scad')
@@ -450,6 +522,8 @@ onMounted(async () => {
 onUnmounted(() => {
   topbarResizeObserver?.disconnect()
   topbarResizeObserver = null
+  toolbarResizeObserver?.disconnect()
+  toolbarResizeObserver = null
   cancelSolidBuild()
   cancelGeometryAnalysis()
   layoutResizeObserver?.disconnect()
@@ -545,6 +619,7 @@ useLocalEditorBridge(async model => {
   functionReferenceOpen.value = false
   exampleGalleryOpen.value = false
   mechanicalGeneratorOpen.value = false
+  skadisBoxOpen.value = false
   editorOpen.value = true
   dockOpen.value = true
   dockTab.value = 'parameters'
@@ -561,7 +636,10 @@ async function loadExample(id: string) {
 async function loadMechanicalModel(source: string, name: string) {
   groupEdit.value = null
   editorOpen.value = true
-  if (name === 'spinner.r' || name === 'bushing.scad') {
+  if (name === 'skadis-voronoi-box.scad' || name === 'voronoi-box.scad') {
+    dockOpen.value = true
+    dockTab.value = 'parameters'
+  } else if (name === 'spinner.r' || name === 'bushing.scad') {
     dockOpen.value = true
     dockTab.value = 'params'
   }
@@ -618,10 +696,12 @@ const { startResize, moveResize, stopResize, resizeEditorWithKeyboard } = useEdi
               <span class="menu-status" role="status">{{ persistenceLabel }}</span>
             </div>
           </details>
+          <div id="solid-topbar-slot" class="solid-topbar-slot" />
           <input ref="fileInputRef" class="sr-only" type="file" tabindex="-1" :aria-label="t('openFile')" :accept="SOURCE_FILE_ACCEPT" @change="openSelectedFile">
           <input ref="convertInputRef" class="sr-only" type="file" tabindex="-1" :aria-label="t('convertFileHelp')" :accept="MESH_IMPORT_ACCEPT" @change="convertSelectedFile">
         </template>
         <template #generators>
+          <button class="btn generators-button" type="button" aria-haspopup="dialog" @click="skadisBoxOpen = true">{{ t('skadisVoronoi') }}</button>
           <button class="btn generators-button" type="button" aria-haspopup="dialog" @click="mechanicalGeneratorOpen = true">{{ t('generators') }}</button>
         </template>
         <template #settingsMenu>
@@ -696,6 +776,7 @@ const { startResize, moveResize, stopResize, resizeEditorWithKeyboard } = useEdi
               <div class="menu-list menu-right" @click="closeMenus">
                 <button type="button" :disabled="solidBuilding" :title="lang === 'ru' ? 'Собрать точные тела (NURBS) и открыть в Solid' : 'Build exact NURBS solids and open them in Solid'" @click="buildSolidFromSource()">{{ solidBuilding ? '…' : (lang === 'ru' ? 'В Solid' : 'To Solid') }}</button>
                 <button type="button" @click="exampleGalleryOpen = true">{{ t('examples') }}</button>
+                <button type="button" @click="skadisBoxOpen = true">{{ t('skadisVoronoi') }}</button>
                 <button type="button" @click="mechanicalGeneratorOpen = true">{{ t('generators') }}</button>
                 <span class="menu-sep" aria-hidden="true" />
                 <button type="button" aria-keyshortcuts="Alt+Shift+F" @click="formatEditor">{{ t('format') }} <kbd>Alt Shift F</kbd></button>
@@ -799,6 +880,8 @@ const { startResize, moveResize, stopResize, resizeEditorWithKeyboard } = useEdi
         <details v-for="measurement in measurements" :key="measurement.node" class="nurbs-measurement">
           <summary>{{ measurement.node }} · {{ curveMeasurementLabel(measurement.operation, lang === 'ru') }}</summary>
           <div v-for="(line, i) in directionalTravelSummary(measurement.operation, measurement.report, lang === 'ru')" :key="i">{{ line }}</div>
+          <button v-if="measurement.step" type="button" @click="downloadMeasurementStep(measurement.step,measurement.node)">{{ lang === 'ru' ? 'Скачать сборку STEP' : 'Download STEP assembly' }}</button>
+          <button v-if="measurement.iges" type="button" @click="downloadMeasurementIges(measurement.iges,measurement.node)">{{ lang === 'ru' ? 'Скачать IGES' : 'Download IGES' }}</button>
           <details><summary>{{ lang === 'ru' ? 'Подробный отчёт' : 'Detailed report' }}</summary><pre>{{ measurement.report }}</pre></details>
         </details>
         <div v-if="warnings.length" class="message warning" role="status">
@@ -810,33 +893,35 @@ const { startResize, moveResize, stopResize, resizeEditorWithKeyboard } = useEdi
 
       <div class="splitter" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="t('resize')" :aria-valuenow="Math.round(editorWidth)" aria-valuemin="300" :aria-valuemax="editorMaxWidth" @pointerdown="startResize" @pointermove="moveResize" @pointerup="stopResize" @pointercancel="stopResize" @lostpointercapture="stopResize" @keydown="resizeEditorWithKeyboard"><span /></div>
 
-      <section class="canvas-panel" :class="{ 'with-dock': dockOpen }" :aria-label="t('viewport')" @pointerdown.capture="mainShiftSelection = $event.shiftKey">
-        <MainModelingTools ref="mainToolsRef" :project="mainProject" :ray="mainRay" :camera-revision="mainCameraRevision" :selected-indices="mainSelectedIndices" @select-many="mainSelectMany" :meshes="sceneMeshes" :selected="selectedMesh" :hit="selectedHit" :source="code" :ready="!rendering && !stale && renderedSource === code" :locale="lang" :can-undo="!rendering && mainEditPast.at(-1)?.after === code" :can-redo="!rendering && mainEditFuture.at(-1)?.before === code" @append="appendMainPrimitive" @apply="commitMainSource" @solid="continueMainEditInSolid" @preview="previewMainGeometry" @undo="undoMainGeometry()" @redo="undoMainGeometry(true)" />
+      <section ref="canvasPanelRef" class="canvas-panel" :class="{ 'with-dock': dockOpen }" :style="{ '--viewer-toolbar-offset': viewerToolbarOffset + 'px' }" :aria-label="t('viewport')" @pointerdown.capture="mainShiftSelection = $event.shiftKey">
+        <MainModelingTools ref="mainToolsRef" :project="mainProject" :ray="mainRay" :camera-revision="mainCameraRevision" :selected-indices="mainSelectedIndices" @select-many="mainSelectMany" :meshes="sceneMeshes" :selected="selectedMesh" :hit="selectedHit" :source="code" :ready="!rendering && !stale && renderedSource === code" :locale="lang" :can-undo="canUndoMain" :can-redo="canRedoMain" @append="appendMainPrimitive" @apply="commitMainSource" @move-scene="commitSceneMove" @solid="continueMainEditInSolid" @preview="previewMainGeometry" @undo="undoMainOrScene(false)" @redo="undoMainOrScene(true)" />
         <FormaRegion :source="viewerToolbarUi" :locale="lang" :state="{ toolbarClass: dockOpen ? 'viewer-toolbar with-dock' : 'viewer-toolbar', fitLabel: t('fit'), resetLabel: t('reset'), canPreviousView, previousViewLabel: t('previousView'), previousViewTitle: canPreviousView ? `${t('previousView')} · [` : t('noPreviousView'), isOrthographic: projection === 'orthographic', projectionLabel: projection === 'perspective' ? t('perspective') : t('orthographic'), projectionTitle: `${projection === 'perspective' ? t('perspective') : t('orthographic')} → ${projection === 'perspective' ? t('orthographic') : t('perspective')}`, gridVisible, gridLabel: t('grid'), displayLabel: t('display'), displayMode, shadedLabel: t('shaded'), edgesLabel: t('edges'), xrayLabel: t('xray') }" @action="handleShellAction">
           <template #gridAndMaterial>
             <ModelingGridControls :locale="lang" />
             <details class="viewport-material-menu">
               <summary :aria-label="lang === 'ru' ? 'Материал' : 'Material'">{{ lang === 'ru' ? 'Материал' : 'Material' }}</summary>
-              <MaterialControls
-                :locale="lang"
-                :shading-model="shadingModel"
-                :theme-id="renderThemeId"
-                :base-color="defaultBaseColor"
-                :metallic="defaultMetallic"
-                :roughness="defaultRoughness"
-                :matcap-id="matcapId"
-                :env-id="envId"
-                :shadows-enabled="shadowsEnabled"
-                @update:shading-model="setShadingModel"
-                @update:theme-id="setRenderTheme"
-                @update:base-color="setDefaultBaseColor"
-                @update:metallic="setDefaultMetallic"
-                @update:roughness="setDefaultRoughness"
-                @update:matcap-id="setMatcap"
-                @update:env-id="setEnv"
-                @update:shadows-enabled="setShadows"
-                @apply-preset="applyMaterialPreset"
-              /><DisplayQualityControl :locale="lang" viewer="main" :get-renderer="getRenderer" :renderer-ready="gpuOk" />
+              <div class="viewport-material-popover">
+                <MaterialControls
+                  :locale="lang"
+                  :shading-model="shadingModel"
+                  :theme-id="renderThemeId"
+                  :base-color="defaultBaseColor"
+                  :metallic="defaultMetallic"
+                  :roughness="defaultRoughness"
+                  :matcap-id="matcapId"
+                  :env-id="envId"
+                  :shadows-enabled="shadowsEnabled"
+                  @update:shading-model="setShadingModel"
+                  @update:theme-id="setRenderTheme"
+                  @update:base-color="setDefaultBaseColor"
+                  @update:metallic="setDefaultMetallic"
+                  @update:roughness="setDefaultRoughness"
+                  @update:matcap-id="setMatcap"
+                  @update:env-id="setEnv"
+                  @update:shadows-enabled="setShadows"
+                  @apply-preset="applyMaterialPreset"
+                /><DisplayQualityControl :locale="lang" viewer="main" :get-renderer="getRenderer" :renderer-ready="gpuOk" />
+              </div>
             </details>
           </template>
           <template #scanToggle>
@@ -943,10 +1028,13 @@ const { startResize, moveResize, stopResize, resizeEditorWithKeyboard } = useEdi
       </section>
     </main>
 
-    <FormaRegion :source="statusbarUi" :locale="lang" :state="{ statusAriaLabel: lang === 'ru' ? 'Состояние' : 'Status', gpuDotClass: (directModelerOpen ? solidGpuActive : gpuOk) ? 'ok' : 'off', backendLabel: directModelerOpen ? (solidGpuActive ? t('backendWebGpu') : 'CPU · SVG') : (currentBackendQuality.backend === 'webgpu-interactive' ? t('backendWebGpu') : t('backendHeadless')), showSortedTransparency: currentBackendQuality.transparency === 'object-sorted-alpha', transparencySortedLabel: t('transparencySorted'), showPersistence: !directModelerOpen && !meshModelerOpen, persistenceLabel, conversionPending, conversionLabel: conversionStatus || t(conversionOperation === 'export' ? 'exportTitle' : 'convertFile'), conversionMax: conversionProgress?.total ?? (conversionOperation === 'export' ? 2 : 7), conversionValue: conversionProgress?.completed ?? 0, cancelLabel: t('cancel'), hintLabel: t('hint') }" @action="handleShellAction" />
+    <FormaRegion :source="statusbarUi" :locale="lang" :state="{ statusAriaLabel: lang === 'ru' ? 'Состояние' : 'Status', gpuDotClass: (directModelerOpen ? solidGpuActive : gpuOk) ? 'ok' : 'off', backendLabel: directModelerOpen ? (solidGpuActive ? t('backendWebGpu') : 'CPU · SVG') : (currentBackendQuality.backend === 'webgpu-interactive' ? t('backendWebGpu') : t('backendHeadless')), showSortedTransparency: currentBackendQuality.transparency === 'object-sorted-alpha', transparencySortedLabel: t('transparencySorted'), showPersistence: !directModelerOpen && !meshModelerOpen, persistenceLabel, conversionPending, conversionLabel: conversionStatus || t(conversionOperation === 'export' ? 'exportTitle' : 'convertFile'), conversionMax: conversionProgress?.total ?? (conversionOperation === 'export' ? 2 : 7), conversionValue: conversionProgress?.completed ?? 0, cancelLabel: t('cancel'), showDefaultHint: !directModelerOpen, hintLabel: t('hint') }" @action="handleShellAction">
+      <template #solidStatus><div id="solid-statusbar-slot" class="solid-statusbar-slot" /></template>
+      <template #solidHint><div id="solid-status-hint-slot" class="status-hint solid-status-hint-slot" /></template>
+    </FormaRegion>
 
     <ExportDialog
-      v-model:format="additionalExportFormat" v-model:quality="exportMeshQuality" :open="exportDialogOpen" :t="t" :can-export="canExport" :conversion-pending="conversionPending"
+      v-model:format="additionalExportFormat" v-model:quality="exportMeshQuality" v-model:split-by-groups="exportSplitByGroups" v-model:as-zip="exportAsZip" :group-count="exportGroupCount" :element-count="exportElementCount" :groups="exportGroups" :open="exportDialogOpen" :t="t" :can-export="canExport" :conversion-pending="conversionPending"
       :summary="`${fileName} · ${t('meshes')} ${formatNumber(meshCount)} · ${t('triangles')} ${formatNumber(triangleCount)}`"
       @close="exportDialogOpen = false" @convert="triggerConvert" @confirm="confirmExport"
     />
@@ -968,7 +1056,8 @@ const { startResize, moveResize, stopResize, resizeEditorWithKeyboard } = useEdi
       @append="source => { replacePresetSource(code + '\n\n' + source); nextTick(() => doRender('full')) }"
     />
     <MeshModeler :open="meshModelerOpen && !editorOpen" :locale="lang" :seed-document="meshSeedDocument" :palette-request="meshPaletteRequest" @close="meshModelerOpen = false" @export-to-solid="meshToSolid" />
-    <MechanicalGenerator :open="mechanicalGeneratorOpen" :locale="lang" @close="mechanicalGeneratorOpen = false" @generate="loadMechanicalModel" @download-current="saveSource" />
+    <MechanicalGenerator :open="mechanicalGeneratorOpen" :locale="lang" @close="mechanicalGeneratorOpen = false" @generate="loadMechanicalModel" @download-current="saveSource" @open-skadis-box="mechanicalGeneratorOpen = false; skadisBoxOpen = true" />
+    <SkadisVoronoiGenerator :open="skadisBoxOpen" :locale="lang" @close="skadisBoxOpen = false" @generate="loadMechanicalModel" @download-current="saveSource" />
     <ExampleGallery v-if="exampleGalleryOpen" :open="exampleGalleryOpen" :examples="EXAMPLE_CATALOG" :locale="lang" @close="exampleGalleryOpen = false" @select="loadExample" @download-current="saveSource" />
     <FunctionReference :open="functionReferenceOpen" :locale="lang" :language="isRushFrontend(code) ? 'rush' : 'openscad'" :initial-query="functionReferenceQuery" @close="functionReferenceOpen = false" />
     <KeyboardShortcuts v-if="shortcutHelpOpen" :open="shortcutHelpOpen" :groups="shortcutHelpGroups" :locale="lang" @close="shortcutHelpOpen = false" />

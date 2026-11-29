@@ -13,6 +13,63 @@ pub(super) fn valid_id(s: &str) -> bool {
         && b[0].is_ascii_alphabetic()
         && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
 }
+fn operation_discriminator(choice: &J) -> Option<&J> {
+    let discriminator = &choice["properties"]["op"];
+    if discriminator.get("const").and_then(J::as_str).is_some() {
+        return Some(discriminator);
+    }
+    discriminator
+        .get("enum")
+        .and_then(J::as_array)
+        .filter(|values| values.iter().all(|value| value.is_string()))
+        .map(|_| discriminator)
+}
+
+fn node_operation_choices() -> &'static [J] {
+    schema()["properties"]["nodes"]["items"]["oneOf"]
+        .as_array()
+        .expect("NURBS node operation variants")
+}
+
+fn is_node_operation_choices(choices: &[J]) -> bool {
+    std::ptr::eq(choices, node_operation_choices())
+}
+
+fn operation_choice<'a>(choices: &'a [J], value: &J) -> Option<&'a J> {
+    let op = value.get("op").and_then(J::as_str)?;
+    if is_node_operation_choices(choices) {
+        static INDEX: OnceLock<BTreeMap<&'static str, &'static J>> = OnceLock::new();
+        return INDEX
+            .get_or_init(|| {
+                let mut index = BTreeMap::new();
+                for choice in node_operation_choices() {
+                    let discriminator = operation_discriminator(choice)
+                        .expect("NURBS node operation discriminator");
+                    if let Some(operation) = discriminator.get("const").and_then(J::as_str) {
+                        index.entry(operation).or_insert(choice);
+                    } else {
+                        for operation in discriminator["enum"].as_array().unwrap() {
+                            index.entry(operation.as_str().unwrap()).or_insert(choice);
+                        }
+                    }
+                }
+                index
+            })
+            .get(op)
+            .copied();
+    }
+    choices.iter().find(|choice| {
+        operation_discriminator(choice).is_some_and(|discriminator| {
+            match discriminator.get("const").and_then(J::as_str) {
+                Some(expected) => expected == op,
+                None => discriminator["enum"]
+                    .as_array()
+                    .is_some_and(|values| values.iter().any(|value| value.as_str() == Some(op))),
+            }
+        })
+    })
+}
+
 pub(super) fn normalize(v: &mut J, schema: &J, path: &str, depth: usize) -> Result<()> {
     if depth > 64 {
         return Err(err(path, "Document nesting exceeds 64."));
@@ -23,16 +80,13 @@ pub(super) fn normalize(v: &mut J, schema: &J, path: &str, depth: usize) -> Resu
         .and_then(J::as_array)
     {
         // Node operations have a direct discriminator; scalar alternatives dispatch on shape.
-        if choices
-            .iter()
-            .all(|choice| choice["properties"]["op"].get("const").is_some())
+        // The large checked-in node union is indexed once instead of scanned for every node.
+        if is_node_operation_choices(choices)
+            || choices
+                .iter()
+                .all(|choice| operation_discriminator(choice).is_some())
         {
-            let choice = v.get("op").and_then(J::as_str).and_then(|op| {
-                choices
-                    .iter()
-                    .find(|c| c["properties"]["op"]["const"] == op)
-            });
-            return match choice {
+            return match operation_choice(choices, v) {
                 Some(choice) => normalize(v, choice, path, depth + 1),
                 None => Err(err(
                     &format!("{path}/op"),
@@ -62,7 +116,7 @@ pub(super) fn normalize(v: &mut J, schema: &J, path: &str, depth: usize) -> Resu
         for choice in choices {
             let matches = match s(choice, "type") {
                 "number" | "integer" => v.is_number(),
-            "null" => v.is_null(),
+                "null" => v.is_null(),
                 "object" => v.is_object(),
                 "array" => v.is_array(),
                 _ => true,
@@ -165,9 +219,17 @@ pub(super) fn normalize(v: &mut J, schema: &J, path: &str, depth: usize) -> Resu
         "string" => {
             let text = v.as_str().ok_or_else(|| err(path, "Expected string."))?;
             if schema["pattern"].as_str() == Some(r"^[0-9]{1,1234}\/[0-9]{1,1234}$") {
-                let digits = |s: &str| (1..=1234).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
-                if !text.split_once('/').is_some_and(|(n,d)| digits(n) && digits(d)) {
-                    return Err(err(path, "Expected a rational parameter as unsigned numerator/denominator text."));
+                let digits = |s: &str| {
+                    (1..=1234).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
+                };
+                if !text
+                    .split_once('/')
+                    .is_some_and(|(n, d)| digits(n) && digits(d))
+                {
+                    return Err(err(
+                        path,
+                        "Expected a rational parameter as unsigned numerator/denominator text.",
+                    ));
                 }
             } else if schema.get("pattern").is_some() && !valid_id(text) {
                 return Err(err(path, "Invalid identifier."));
@@ -209,7 +271,12 @@ pub fn compile(mut document: J) -> Result<J> {
             "Duplicate parameter ID.",
         ));
     }
-    pub(super) fn resolve(value: &J, params: &BTreeMap<&str, J>, path: &str, count: &mut usize) -> Result<J> {
+    pub(super) fn resolve(
+        value: &J,
+        params: &BTreeMap<&str, J>,
+        path: &str,
+        count: &mut usize,
+    ) -> Result<J> {
         *count += 1;
         if *count > 30000 {
             return Err(Error::new(
@@ -273,50 +340,116 @@ pub fn compile(mut document: J) -> Result<J> {
             return Err(Error::new("depth_limit", path, "Maximum graph depth 32."));
         }
         active.insert(key);
-        let mut refs = if let Some(xs) = node["inputs"].as_array() {
-            xs.iter().filter_map(J::as_str).collect::<Vec<_>>()
-        } else {
-            node["input"].as_str().into_iter().collect()
-        };
-        if ["progressive_sweep","brep_progressive_sweep","brep_progressive_miter_sweep"].contains(&s(node,"op")) {if let Some(id)=node["orientation_guide"].as_str(){refs.push(id);}}
-        if s(node,"op")=="ribbon_surface" {refs.push(s(node,"width_law"));}
-        if s(node,"op")=="variable_pipe_surface" {refs.push(s(node,"radius_law"));}
-        if let Some(maps)=node.get("section_mappings") {
-            if maps.as_array().map(Vec::len)!=node["inputs"].as_array().map(Vec::len) {
-                return Err(err(&path,"Loft needs one mapping entry per section"));
-            }
-            if s(node,"op")=="guided_loft_surface" && s(node,"construction")!="cartesian" {
-                return Err(err(&path,"Guided section maps require Cartesian construction"));
+        let mut refs: Vec<_> = node["input"].as_str().into_iter().collect();
+        if let Some(inputs) = node["inputs"].as_array() {
+            refs.extend(inputs.iter().filter_map(J::as_str));
+        }
+        if [
+            "progressive_sweep",
+            "brep_progressive_sweep",
+            "brep_progressive_miter_sweep",
+        ]
+        .contains(&s(node, "op"))
+        {
+            if let Some(id) = node["orientation_guide"].as_str() {
+                refs.push(id);
             }
         }
-        if ["guided_loft_surface","auto_guided_loft_surface"].contains(&s(node,"op")) {
-            if node.get("start_tangents").is_some()!=node.get("end_tangents").is_some() {
-                return Err(err(&path,"Guided loft requires both endpoint tangent fields"));
-            }
-            let cartesian = s(node,"construction") == "cartesian";
-            if !cartesian && ["error_budget","max_cells","max_map_evaluations"].iter().any(|k| node.get(*k).is_some()) {
-                return Err(err(&path,"Numerical loft audit options require Cartesian construction"));
-            }
-            if s(node,"op") == "auto_guided_loft_surface" && !cartesian && node.get("start_tangents").is_some() {
-                return Err(err(&path,"Automatic authored tangents require Cartesian construction"));
-            }
-            if s(node,"op") == "auto_guided_loft_surface" && node.get("error_budget").is_some() {
-                return Err(err(&path,"Automatic Cartesian loft uses budget, not error_budget"));
-            }
-            if let Some(xs)=node["guides"].as_array(){refs.extend(xs.iter().filter_map(J::as_str));}
+        if let Some(target) = node["target_geometry"].as_str() {
+            refs.push(target);
         }
-        if ["loft_match_surface","brep_rational_loft","brep_natural_loft","brep_capped_loft"].contains(&s(node,"op")) {
-            fn collect<'a>(value:&'a J,refs:&mut Vec<&'a str>){
-                if let Some(id)=value.as_str(){refs.push(id);}
-                else if let Some(items)=value.as_array(){for item in items{collect(item,refs);}}
+        if s(node, "op") == "ribbon_surface" {
+            refs.push(s(node, "width_law"));
+        }
+        if s(node, "op") == "variable_pipe_surface" {
+            refs.push(s(node, "radius_law"));
+        }
+        if let Some(maps) = node.get("section_mappings") {
+            if maps.as_array().map(Vec::len) != node["inputs"].as_array().map(Vec::len) {
+                return Err(err(&path, "Loft needs one mapping entry per section"));
             }
-            for field in ["sections","guides","start_reference","end_reference","start","end","sides","cap_surfaces","cap_trims"] {
-                if let Some(value)=node.get(field){collect(value,&mut refs);}
+            if s(node, "op") == "guided_loft_surface" && s(node, "construction") != "cartesian" {
+                return Err(err(
+                    &path,
+                    "Guided section maps require Cartesian construction",
+                ));
             }
         }
-        if s(node,"op")=="gordon_surface" {
-            for key in ["u_curves","v_curves"] {
-                if let Some(xs)=node[key].as_array(){refs.extend(xs.iter().filter_map(J::as_str));}
+        if ["guided_loft_surface", "auto_guided_loft_surface"].contains(&s(node, "op")) {
+            if node.get("start_tangents").is_some() != node.get("end_tangents").is_some() {
+                return Err(err(
+                    &path,
+                    "Guided loft requires both endpoint tangent fields",
+                ));
+            }
+            let cartesian = s(node, "construction") == "cartesian";
+            if !cartesian
+                && ["error_budget", "max_cells", "max_map_evaluations"]
+                    .iter()
+                    .any(|k| node.get(*k).is_some())
+            {
+                return Err(err(
+                    &path,
+                    "Numerical loft audit options require Cartesian construction",
+                ));
+            }
+            if s(node, "op") == "auto_guided_loft_surface"
+                && !cartesian
+                && node.get("start_tangents").is_some()
+            {
+                return Err(err(
+                    &path,
+                    "Automatic authored tangents require Cartesian construction",
+                ));
+            }
+            if s(node, "op") == "auto_guided_loft_surface" && node.get("error_budget").is_some() {
+                return Err(err(
+                    &path,
+                    "Automatic Cartesian loft uses budget, not error_budget",
+                ));
+            }
+            if let Some(xs) = node["guides"].as_array() {
+                refs.extend(xs.iter().filter_map(J::as_str));
+            }
+        }
+        if [
+            "loft_match_surface",
+            "brep_rational_loft",
+            "brep_natural_loft",
+            "brep_capped_loft",
+        ]
+        .contains(&s(node, "op"))
+        {
+            fn collect<'a>(value: &'a J, refs: &mut Vec<&'a str>) {
+                if let Some(id) = value.as_str() {
+                    refs.push(id);
+                } else if let Some(items) = value.as_array() {
+                    for item in items {
+                        collect(item, refs);
+                    }
+                }
+            }
+            for field in [
+                "sections",
+                "guides",
+                "start_reference",
+                "end_reference",
+                "start",
+                "end",
+                "sides",
+                "cap_surfaces",
+                "cap_trims",
+            ] {
+                if let Some(value) = node.get(field) {
+                    collect(value, &mut refs);
+                }
+            }
+        }
+        if s(node, "op") == "gordon_surface" {
+            for key in ["u_curves", "v_curves"] {
+                if let Some(xs) = node[key].as_array() {
+                    refs.extend(xs.iter().filter_map(J::as_str));
+                }
             }
         }
         if s(node, "op") == "tessellate" && node.get("trim_curves").is_some() {
@@ -325,7 +458,7 @@ pub fn compile(mut document: J) -> Result<J> {
                 refs.extend(holes.iter().filter_map(J::as_str))
             }
         }
-        if ["brep_extrude_curves","brep_progressive_sweep","brep_miter_sweep","brep_progressive_miter_sweep"].contains(&s(node,"op")) {
+        if references::has_trim_loops(node) {
             let curves = node["loops"]
                 .as_array()
                 .unwrap()
@@ -367,11 +500,7 @@ pub fn compile(mut document: J) -> Result<J> {
     Ok(json!({"document":document,"resolved_document":resolved,"execution_target":"own-nurbs"}))
 }
 pub(super) fn text_error(path: &str, message: &str) -> Error {
-    Error::new(
-        "text_error",
-        path,
-        format!("Rush {path}: {message}"),
-    )
+    Error::new("text_error", path, format!("Rush {path}: {message}"))
 }
 pub(super) fn scalar(
     expr: &J,

@@ -1,6 +1,7 @@
 //! Source-bound contact-aware faces with exact opposite native-interval sewing.
 //! Abstract material fans remain separate at owned world point contacts.
 use super::*;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -551,6 +552,14 @@ pub fn own_periodic_sewn_faces(
         limits.atlas,
         limits.pairs,
     )?);
+    own_with_embedding(owner, embedding, limits)
+}
+
+fn own_with_embedding(
+    owner: Arc<OwnedPeriodicChartFanPatches>,
+    embedding: Arc<OwnedOriginalPeriodicEmbedding>,
+    limits: PeriodicSewnFaceLimits,
+) -> Result<OwnedPeriodicSewnFaces> {
     let mut o = OwnedPeriodicSewnFaces {
         owner,
         embedding,
@@ -566,6 +575,10 @@ pub fn own_periodic_sewn_faces(
     o.data = derive(&o)?;
     Ok(o)
 }
+
+#[path = "periodic_sewn_faces/source.rs"]
+mod source;
+pub use source::sew_periodic_source_face;
 
 #[cfg(test)]
 mod tests {

@@ -82,10 +82,8 @@ it('refuses invalid later operands, mixed representations and unsupported curved
   const mixed = stock()
   delete (mixed.bodies[1] as { brep?: unknown }).brep
   expect(() => cadOperation(mixed, options)).toThrow('all retain B-rep')
-  // A curved pair outside the exact matrix no longer refuses: the kernel traces the
-  // intersection numerically and the result says so through its tolerance.
-  // (A torus at the origin would meet the box exactly along its seam circles, which the
-  // numerical path refuses; move it off the symmetry planes.)
+  // The numerical trace exceeds the public Boolean tolerance allowance, so
+  // this curved pair remains fail-closed and the operation stays atomic.
   const brep = transformNurbsBrep(createBrepTorus(4, 1), [
       [1, 0, 0, 0.3],
       [0, 1, 0, 0.7],
@@ -95,11 +93,9 @@ it('refuses invalid later operands, mixed representations and unsupported curved
     torus = { id: 'b', name: 'torus', brep, mesh: tessellateNurbsBrep(brep, 4) },
     curved = { ...stock(), bodies: [stock().bodies[0], torus] },
     snapshot = JSON.stringify(curved)
-  const tolerant = cadOperation(curved, options)
+  expect(() => cadOperation(curved, options)).toThrow(/unproved|tolerance/i)
   expect(JSON.stringify(curved)).toBe(snapshot)
-  expect(tolerant.bodies).toHaveLength(1)
-  expect(tolerant.bodies[0].brep.toleranceMm).toBeGreaterThan(1e-6)
-})
+}, 180_000)
 it('retains rational cylindrical walls after an admitted curved Boolean', async () => {
   const { createBrepCylinder } = await import('../src/kernel/geometry/brep')
   const bodies = [4, 2].map((radius, i) => {

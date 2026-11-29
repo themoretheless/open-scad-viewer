@@ -1,6 +1,9 @@
-# RushGraph — интеграция с LLM
+# RushGraph — интеграция с LLM (MCP и Code Mode)
 
-Пакет подключает локальный MCP к Claude Desktop, Claude Code, Cursor, VS Code и Codex. Он содержит skill с инструкцией для модели и манифесты Codex/Claude Code. Конфигурации соответствуют форматам клиентов; фактическая установка в этих приложениях отдельно не проверялась.
+Пакет предоставляет **два независимых режима подключения** к Claude Desktop, Claude Code, OpenCode, Cursor, VS Code и Codex:
+
+1. **Классический MCP (`rush`)** — прямой доступ ко всем 60+ типизированным инструментам (`openscad_*`, `rush_*`, `direct_*`, `cad_*`, `cam_*`, `cae_*`), ресурсам и промптам; поддерживает фильтрацию доменов через `--profiles` (включая пресеты `modeling`, `manufacturing`, `cad`).
+2. **Отдельный Code Mode (`rush-codemode`)** — компактный контур из **2 мета-инструментов** (`cad_code_search` + `cad_code_execute`), исполняющий асинхронный JS-код оркестрации в изолированной песочнице (`node:vm` внутри одноразового Worker без ФС и сети) поверх всего CAD-бэкенда, а также работающий как самостоятельный CLI (`npm run codemode -- search` / `exec`). Экономит ~90% стартового контекста агента.
 
 ## Локальный пакет
 
@@ -14,12 +17,21 @@ node scripts/smoke-rush-plugin.mjs
 
 Результаты находятся в `.local-integrations/`:
 
-- `rush/` — плагин с `.codex-plugin/plugin.json`, `.claude-plugin/plugin.json`, MCP-конфигурацией и skill.
-- `claude-desktop.json` — добавить запись `mcpServers.rush` в конфигурацию Claude Desktop.
-- `claude-code.json` — запись для проектного `.mcp.json` Claude Code.
-- `cursor.json` — запись для `.cursor/mcp.json`.
-- `vscode.json` — запись для `.vscode/mcp.json`, в секцию `servers`.
-- `codex.toml` — секция MCP для конфигурации Codex.
+### Классический MCP
+- `rush/` — плагин с `.codex-plugin/plugin.json`, `.claude-plugin/plugin.json`, `launch.mjs`, MCP-конфигурацией и `skills/rush`.
+- `claude-desktop.json`, `claude-code.json`, `cursor.json` — запись `mcpServers.rush`.
+- `vscode.json` — запись `servers.rush` для `.vscode/mcp.json`.
+- `codex.toml` — секция `[mcp_servers.rush]`.
+- `opencode.json` — конфигурация `mcp.rush` (`type: "local"`) + путь к `skills` для OpenCode (`opencode.ai`).
+
+### Отдельный Code Mode (сервер + CLI)
+- `rush/launch-codemode.mjs` и `rush/skills/rush-codemode/SKILL.md` — отдельный лаунчер и инструкция для Code Mode.
+- `claude-desktop-codemode.json`, `claude-code-codemode.json`, `cursor-codemode.json`, `vscode-codemode.json`, `codex-codemode.toml`, `opencode-codemode.json` — готовые конфигурации для подключения **только** Code Mode без загрузки 60+ схем инструментов.
+- Прямой запуск из терминала без MCP-сессии:
+  ```sh
+  npm run --silent codemode -- search "boolean" --domain direct --schemas
+  npm run --silent codemode -- exec --read-only -e "const c = await tools.openscad_check({ source: 'cube([10,20,5]);', quality: 'full' }); return c.analysis.volume;"
+  ```
 
 Объединяйте записи с существующими настройками, не заменяйте весь файл. Не включайте одновременно плагин и отдельную конфигурацию того же сервера. Пакет не устанавливает себя и не изменяет настройки клиентов.
 

@@ -9,16 +9,17 @@ it.each([0, 1])('preserves the rational curve on split side %i in its original d
   const nodes = ['curve', 'curve_bezier_span', 'curve_split'].map(op => document.nodes.find(n => n.op === op)!)
   const u = part ? 2.5 : 1.5
   const result = await buildOwnNurbsAsync(document, {
-    action: 'evaluate', evaluations: nodes.map(node => ({ node: node.id, u })),
+    action: 'evaluate',
+    evaluations: nodes.map(node => ({ node: node.id, u })),
   })
   const t = (u - 1) / 2
-  const expected = [(2 * (1-t) + 5*t)/(2-t), (4 * (1-t) + 4*t)/(2-t), 0]
+  const expected = [(2 * (1 - t) + 5 * t) / (2 - t), (4 * (1 - t) + 4 * t) / (2 - t), 0]
   for (const sample of result.evaluations)
     expected.forEach((value, axis) => expect(sample.point[axis]).toBeCloseTo(value, 12))
-  expect(result.report.definitions[nodes[2]!.id]).toMatchObject({ knots: part ? [2,2,3,3] : [1,1,2,2] })
+  expect(result.report.definitions[nodes[2]!.id]).toMatchObject({ knots: part ? [2, 2, 3, 3] : [1, 1, 2, 2] })
   expect((await buildOwnNurbsAsync(document, { action: 'build' })).report.mesh!.triangleCount).toBeGreaterThan(0)
 })
 it('refuses a missing span or a split outside the retained interval', async () => {
-  for (const invalid of [source.replace('index:1','index:2'), source.replace('parameter:2','parameter:0.5')])
+  for (const invalid of [source.replace('index:1', 'index:2'), source.replace('parameter:2', 'parameter:0.5')])
     await expect(buildOwnNurbsAsync(compileRushFrontend(invalid).document, { action: 'build' })).rejects.toThrow()
 })

@@ -103,7 +103,7 @@ export function useViewportDisplayControls(options: UseViewportDisplayControlsOp
   /** Preset-only material channels (no slider): kept so re-init and recovery restore them. */
   const defaultEmissive = ref<[number, number, number]>([0, 0, 0])
   const defaultAlpha = ref(1)
-  const selectionMode = ref<SelectionMode>('face')
+  const selectionMode = ref<SelectionMode>('object')
 
   const sceneRows = computed<SceneMeshRow[]>(() =>
     sceneMeshes.value.map((mesh, index) => {
@@ -249,6 +249,10 @@ export function useViewportDisplayControls(options: UseViewportDisplayControlsOp
 
   function clearSelection() {
     getRenderer()?.clearSelection()
+  }
+
+  function beginMoveSelection() {
+    // Entry hook recorded by command dispatch; MainModelingTools owns the 3D move gizmo.
   }
 
   function toggleIsolate() {
@@ -472,6 +476,7 @@ export function useViewportDisplayControls(options: UseViewportDisplayControlsOp
     syncCameraState,
     focusSelection,
     clearSelection,
+    beginMoveSelection,
     toggleIsolate,
     toggleProjection,
     toggleGrid,

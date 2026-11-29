@@ -1,0 +1,50 @@
+{
+  "browser": "151.0.7922.34",
+  "wasmSha256": "3c1c08cd8278b053fb3ed3449dcbb57b70c780a577089310bb7245f071034a30",
+  "indexSha256": "62e9246676247ff17469d69c0e81522b5250167df589f79499ab2fe95e459cf8",
+  "fixturePath": "docs/qualification/cad-roadmap-2026-09-28/async-scene-edit/mouse/before.json",
+  "fixtureSha256": "cd44ee38eecfd7ffa29cd09c6be850bd429c42a9cf529f2e67e3982f2f49acb8",
+  "crashPhases": [
+    {
+      "phase": "before",
+      "signal": "SIGKILL",
+      "recoveredBodies": 2,
+      "recoveredGroups": 0,
+      "matches": true
+    },
+    {
+      "phase": "after",
+      "signal": "SIGKILL",
+      "recoveredBodies": 2,
+      "recoveredGroups": 60,
+      "matches": true
+    }
+  ],
+  "persistentProfileReopened": true,
+  "concurrentDraftTests": [
+    {
+      "browser": "151.0.7922.34",
+      "key": "scad-solid-modeler-v1",
+      "webLocks": false,
+      "leaseExcludesWriters": true,
+      "exactlyOneConflict": true,
+      "expiredLeaseTakenOver": true,
+      "conflictCopyListed": true,
+      "conflictCopyDownloaded": true,
+      "conflictCopyRestored": true,
+      "conflictCopyDeleted": true
+    },
+    {
+      "browser": "151.0.7922.34",
+      "key": "scad-solid-modeler-v1",
+      "webLocks": true,
+      "leaseExcludesWriters": true,
+      "exactlyOneConflict": true,
+      "closedHolderReleasedLock": true,
+      "conflictCopyListed": true,
+      "conflictCopyDownloaded": true,
+      "conflictCopyRestored": true,
+      "conflictCopyDeleted": true
+    }
+  ]
+}

@@ -23,15 +23,64 @@ export interface SelectionStateCue {
   color: Record<ThemeName, string>
 }
 
-export const SELECTION_STATE_ORDER: readonly SelectionState[] = ['invalid', 'locked', 'operand', 'selected', 'preview', 'hover']
+export const SELECTION_STATE_ORDER: readonly SelectionState[] = [
+  'invalid',
+  'locked',
+  'operand',
+  'selected',
+  'preview',
+  'hover',
+]
 
 export const SELECTION_STATES: Readonly<Record<SelectionState, SelectionStateCue>> = {
-  hover: { outlineStyle: 'dotted', outlineWidth: 1, dash: '2 3', glyph: '○', label: { ru: 'Наведение', en: 'Hover' }, color: { light: '#2f6fd1', dark: '#89baff' } },
-  selected: { outlineStyle: 'solid', outlineWidth: 2, dash: '', glyph: '●', label: { ru: 'Выбрано', en: 'Selected' }, color: { light: '#6a3fd0', dark: '#b496ff' } },
-  operand: { outlineStyle: 'double', outlineWidth: 3, dash: '8 2 2 2', glyph: '◆', label: { ru: 'Операнд', en: 'Operand' }, color: { light: '#a65c00', dark: '#ffb35c' } },
-  preview: { outlineStyle: 'dashed', outlineWidth: 2, dash: '6 3', glyph: '◌', label: { ru: 'Предпросмотр', en: 'Preview' }, color: { light: '#08795a', dark: '#77eac5' } },
-  invalid: { outlineStyle: 'dashed', outlineWidth: 3, dash: '1 3', glyph: '!', label: { ru: 'Ошибка', en: 'Invalid' }, color: { light: '#c02626', dark: '#ff7a7a' } },
-  locked: { outlineStyle: 'dotted', outlineWidth: 2, dash: '1 5', glyph: '⊘', label: { ru: 'Заблокировано', en: 'Locked' }, color: { light: '#5c6470', dark: '#a7afba' } },
+  hover: {
+    outlineStyle: 'dotted',
+    outlineWidth: 1,
+    dash: '2 3',
+    glyph: '○',
+    label: { ru: 'Наведение', en: 'Hover' },
+    color: { light: '#2f6fd1', dark: '#89baff' },
+  },
+  selected: {
+    outlineStyle: 'solid',
+    outlineWidth: 2,
+    dash: '',
+    glyph: '●',
+    label: { ru: 'Выбрано', en: 'Selected' },
+    color: { light: '#6a3fd0', dark: '#b496ff' },
+  },
+  operand: {
+    outlineStyle: 'double',
+    outlineWidth: 3,
+    dash: '8 2 2 2',
+    glyph: '◆',
+    label: { ru: 'Операнд', en: 'Operand' },
+    color: { light: '#a65c00', dark: '#ffb35c' },
+  },
+  preview: {
+    outlineStyle: 'dashed',
+    outlineWidth: 2,
+    dash: '6 3',
+    glyph: '◌',
+    label: { ru: 'Предпросмотр', en: 'Preview' },
+    color: { light: '#08795a', dark: '#77eac5' },
+  },
+  invalid: {
+    outlineStyle: 'dashed',
+    outlineWidth: 3,
+    dash: '1 3',
+    glyph: '!',
+    label: { ru: 'Ошибка', en: 'Invalid' },
+    color: { light: '#c02626', dark: '#ff7a7a' },
+  },
+  locked: {
+    outlineStyle: 'dotted',
+    outlineWidth: 2,
+    dash: '1 5',
+    glyph: '⊘',
+    label: { ru: 'Заблокировано', en: 'Locked' },
+    color: { light: '#5c6470', dark: '#a7afba' },
+  },
 }
 
 export interface SelectionFlags {
@@ -65,5 +114,9 @@ export function selectionStateLabel(state: SelectionState, locale: string): stri
  */
 export function selectionStateRgb(state: SelectionState, theme: ThemeName): [number, number, number] {
   const hex = SELECTION_STATES[state].color[theme]
-  return [1, 3, 5].map(i => Math.round((parseInt(hex.slice(i, i + 2), 16) / 255) * 1000) / 1000) as [number, number, number]
+  return [1, 3, 5].map(i => Math.round((parseInt(hex.slice(i, i + 2), 16) / 255) * 1000) / 1000) as [
+    number,
+    number,
+    number,
+  ]
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { directGroupBranch, editDirectGroupParent } from '../app/directGroupHierarchy'
 import {createAsyncPanels} from './directModeler/createAsyncPanels'
 const {
   ExpressionShellCheck, SurfacePairChecks, SurfaceDistanceCheck, ProfileBridgeCheck,
@@ -28,7 +29,7 @@ import CommandActions from '../components/CommandActions.svt'
 import { workbenchCssVars, workbenchLayout } from '../ui/workbenchLayout'
 import { DirectInputError, presentKernelError } from '../i18n/kernelErrors'
 import { invalidSubshapeTriangles } from './directModeler/invalidSubshape'
-import { resolveSelectionState, SELECTION_STATES, SELECTION_STATE_ORDER, selectionStateLabel, type SelectionState } from '../ui/selectionStates'
+import { resolveSelectionState, SELECTION_STATES, selectionStateLabel, type SelectionState } from '../ui/selectionStates'
 import { connectedEdgeChain } from '../app/edgeSelection'
 import CadQuantityInput from '../components/CadQuantityInput.svt'
 import RunoutControls from '../components/RunoutControls.svt'
@@ -445,7 +446,7 @@ function setProfileTarget(id:string){
 const pointTrimPick=shallowRef<{point:[number,number];matrix:NurbsScreenProjection;radius:number}|null>(null)
 const activePlane=ref<SketchPlane>(xyPlane()),advancedOp=ref<'full-round'|'nurbs-offset'|'nurbs-point-trim'|'instance-transform'|'instance-create'|'instance-place'|'instance-array'|'live-pattern'|'push'|'chamfer'|'edge-fillet'|'shell'|'split'|'offset'|'extend'|'curve'|'transform'|'loft'|'nurbs-loft'|'nurbs-sweep'|'nurbs-rebuild'|'nurbs-reduce'|'nurbs-surface-rebuild'|'nurbs-surface-reduce'|'nurbs-patch'|'nurbs-runout'|'nurbs-match'|'nurbs-prepare'|'nurbs-curve-match'|'profile-prepare'|'profile-union'|'profile-difference'|'profile-intersection'|'profile-xor'|null>(null)
 const loftPreviewId=ref(''),surfaceInputs=ref<string[]>([]),surfaceReversed=ref<boolean[]>([])
-const advanced=ref({runoutPosition:90,runoutTangentLength:.1,runoutFlip:false,offsetJoin:'smooth' as 'smooth'|'bevel'|'trim-nonzero'|'trim-evenodd',patchPrepare:false,patchError:1e-6,profileGap:.01,curveEndA:'end' as 'start'|'end',curveEndB:'start' as 'start'|'end',curveAngle:1e-6,prepareOpenPeriodic:false,matchOrder:1 as 1|2,matchBoundaryA:'uMax' as SurfaceJetBoundary,matchBoundaryB:'uMin' as SurfaceJetBoundary,matchScale:1,matchReverse:false,matchError:1e-6,sweepMode:'translation' as 'translation'|'framed',sweepSections:24,sweepDeviation:.01,sweepNormalX:0,sweepNormalY:0,sweepNormalZ:1,sweepResult:'surface' as SweepResultMode,sweepPathTolerance:.01,sweepTarget:'',sweepExtraTargets:[] as string[],surfaceAxis:'u' as 'u'|'v',rebuildControls:6,reduceDegree:1,maxError:.01,distance:2,radius:2,endRadius:3,filletMode:'constant' as 'constant'|'variable'|'corner'|'partial-preview',axis:'z' as 'x'|'y'|'z',x:0,y:0,z:0,angle:0,scale:1,cx:0,cy:0,start:0,sweep:180,end:'end' as 'start'|'end',arrayKind:'step' as 'step'|'extent'|'path',arrayCount:4,arrayAlign:false,patternKind:'grid' as 'grid'|'radial'|'mirror'|'none',patternRows:2,patternColumns:3,patternSpacingX:15,patternSpacingY:25,patternCount:6,patternAxis:'z' as 'x'|'y'|'z',patternCenterX:0,patternCenterY:0,patternCenterZ:0,profileExcludedRegions:[] as number[],fullRoundSegments:4,fullRoundFaceA:5,fullRoundFaceB:4,fullRoundFaceC:3,fullRoundAction:'create' as SolidFullRoundAction})
+const advanced=ref({axialBody:false,axialStart:.25,axialEnd:.75,axialFirst:.5,axialSecond:.5,axialGain:.5,runoutPosition:90,runoutTangentLength:.1,runoutFlip:false,offsetJoin:'smooth' as 'smooth'|'bevel'|'trim-nonzero'|'trim-evenodd',patchPrepare:false,patchError:1e-6,profileGap:.01,curveEndA:'end' as 'start'|'end',curveEndB:'start' as 'start'|'end',curveAngle:1e-6,prepareOpenPeriodic:false,matchOrder:1 as 1|2,matchBoundaryA:'uMax' as SurfaceJetBoundary,matchBoundaryB:'uMin' as SurfaceJetBoundary,matchScale:1,matchReverse:false,matchError:1e-6,sweepMode:'translation' as 'translation'|'framed',sweepSections:24,sweepDeviation:.01,sweepNormalX:0,sweepNormalY:0,sweepNormalZ:1,sweepResult:'surface' as SweepResultMode,sweepPathTolerance:.01,sweepTarget:'',sweepExtraTargets:[] as string[],surfaceAxis:'u' as 'u'|'v',rebuildControls:6,reduceDegree:1,maxError:.01,distance:2,radius:2,endRadius:3,filletMode:'constant' as 'constant'|'variable'|'corner'|'open-rim-g2-body'|'open-rim-g2-preview'|'rounded-rim-g2-preview'|'rounded-rim-g2-body'|'partial-preview',axis:'z' as 'x'|'y'|'z',x:0,y:0,z:0,angle:0,scale:1,cx:0,cy:0,start:0,sweep:180,end:'end' as 'start'|'end',arrayKind:'step' as 'step'|'extent'|'path',arrayCount:4,arrayAlign:false,patternKind:'grid' as 'grid'|'radial'|'mirror'|'none',patternRows:2,patternColumns:3,patternSpacingX:15,patternSpacingY:25,patternCount:6,patternAxis:'z' as 'x'|'y'|'z',patternCenterX:0,patternCenterY:0,patternCenterZ:0,profileExcludedRegions:[] as number[],fullRoundSegments:4,fullRoundFaceA:5,fullRoundFaceB:4,fullRoundFaceC:3,fullRoundAction:'create' as SolidFullRoundAction})
 const brepSegments=ref(4),filletSegments=ref(12)
 const revolveGeometry=ref<'faceted'|'exact'>('faceted')
 function setPickedEdge(index:number){edgeIndex.value=index;edgeIndexes.value=index>=0?[index]:[];advancedOp.value=null}
@@ -596,6 +597,28 @@ watch(selectedCvPoint, point => {
 }, { immediate: true })
 // Workspace visibility and locks do not alter geometry or its undo history.
 const hiddenIds = ref<string[]>([]), lockedIds = ref<string[]>([]), activeGroup = ref('')
+const groupMotion=ref({x:0,y:0,z:0,angle:0,scale:1})
+const savedActiveGroup=computed(()=>document.value.groups?.find(group=>group.name===activeGroup.value))
+const groupParentChoices=computed(()=>{
+ const groups=document.value.groups??[],branch=directGroupBranch(groups,activeGroup.value)
+ return groups.filter(group=>!branch.has(group.name))
+})
+function reparentActiveGroup(event:Event){
+ const name=activeGroup.value,parent=(event.target as HTMLSelectElement).value
+ void commitInWorker(()=>{const next=history.document;next.groups=editDirectGroupParent(next.groups??[],name,parent);return next})
+}
+function transformActiveGroup(){
+ const before=snapDocument.value,branch=directGroupBranch(before.groups??[],activeGroup.value)
+ const objects=documentObjects(before).filter(object=>object.group&&branch.has(object.group))
+ const {x,y,z,angle,scale}=groupMotion.value
+ if(!objects.length||scale<=0||![x,y,z,angle,scale].every(Number.isFinite))return
+ if(objects.some(object=>!objectSelectable(object.id)||(!before.bodies.some(body=>body.id===object.id)&&!before.sketches.some(sketch=>sketch.id===object.id)))){
+  error.value=label('Разблокируйте тела и эскизы группы. Преобразование отдельных NURBS-кривых и поверхностей группы пока недоступно.','Unlock the group bodies and sketches. Group transforms of standalone NURBS curves and surfaces are unavailable.')
+  return
+ }
+ void commitDirectTransform(before,objects.map(object=>object.id),[x,y,z],angle,scale)
+}
+
 const documentObjects = (d:DirectDocument) => [...d.bodies,...d.sketches,...d.curves??[],...d.surfaces??[]]
 const objectInView = (id:string) => objectVisible(id)&&(!isolatedBodyIds.value.length||isolatedBodyIds.value.includes(id))
 const objectVisible = (id:string) => !hiddenIds.value.includes(id)
@@ -736,6 +759,12 @@ const retainedDisplay=computed(()=>new Map(document.value.sketches.filter(s=>s.r
 function sketchPath(sketch:DirectSketch,pane:Pane,loops:Point2[][]=retainedDisplay.value.get(sketch.id)??[sketch.points]){return loops.map(loop=>'M '+loop.map(p=>project(pane==='2d'?p:worldPoint(p,sketch.plane),pane).join(',')).join(' L ')+(sketch.closed?' Z':'')).join(' ')}
 const visibleSketches = computed(() => document.value.sketches.filter(s=>objectInView(s.id)&&samePlane(s.plane,activePlane.value)))
 const sceneList=ref<{reveal(key:string,focus?:boolean):Promise<boolean>}|null>(null)
+async function focusSceneList() {
+  const objects = sceneRows.value.filter(row => row.kind === 'object' && row.item && objectSelectable(row.item.id))
+  const row = objects.find(row => row.item?.id === selection.value) ?? objects[0] ?? sceneRows.value[0]
+  if (row && await sceneList.value?.reveal(row.key, true)) return
+  workspace.value?.querySelector<HTMLButtonElement>('.dock-heading button')?.focus()
+}
 watch(sceneList,async list=>{await nextTick();if(list&&selection.value)await list.reveal('object:'+selection.value)})
 watch(selection, async () => {
   await nextTick()
@@ -758,6 +787,42 @@ function surfaceInputLabel(i:number) {
  if(advancedOp.value==='nurbs-patch')return [label('Низ · vMin','Bottom · vMin'),label('Верх · vMax','Top · vMax'),label('Слева · uMin','Left · uMin'),label('Справа · uMax','Right · uMax')][i]
  return advancedOp.value==='nurbs-sweep'?(i===0?label('Профиль','Profile'):label('Путь','Path')):label('Сечение ','Section ')+(i+1)
 }
+const fullRoundFaceKeys=['fullRoundFaceA','fullRoundFaceB','fullRoundFaceC'] as const
+const fullRoundPick=ref<typeof fullRoundFaceKeys[number]|null>(null)
+const fullRoundBinding=computed(()=>{
+ const body=selectedBody.value
+ if(advancedOp.value!=='full-round'||!body?.brep||!objectSelectable(body.id))return null
+ const mesh=body.mesh as typeof body.mesh & {topologyFaceIds?:readonly string[]}
+ const ids=mesh.topologyFaceIds, faces=body.brep.topologyIds?.faces
+ if(!faces||!ids?.length||ids.length*3!==mesh.indices.length)return null
+ const byId=new Map(faces.map((id,index)=>[id,index]))
+ return {ids,mesh,byId}
+})
+const fullRoundTargets=computed(()=>{
+ const binding=fullRoundBinding.value
+ if(!binding)return []
+ const {ids,mesh,byId}=binding
+ const values=fullRoundFaceKeys.map(key=>advanced.value[key])
+ const duplicates=new Set(values.filter((value,i)=>values.indexOf(value)!==i))
+ if(!fullRoundPick.value&&!duplicates.size)return []
+ return ids.flatMap((id,triangle)=>{
+  const face=byId.get(id)
+  if(face===undefined)return []
+  const duplicate=duplicates.has(face)
+  if(!fullRoundPick.value&&!duplicate)return []
+  const vertices=[0,1,2].map(k=>{
+   const i=3*mesh.indices[3*triangle+k]
+   return projectDirectPoint([mesh.positions[i],mesh.positions[i+1],mesh.positions[i+2]],camera.value)
+  })
+  return [{triangle,face,duplicate,points:vertices.map(([x,y])=>x+','+y).join(' '),depth:vertices.reduce((n,v)=>n+v[2],0)/3}]
+ }).sort((a,b)=>a.depth-b.depth)
+})
+function chooseFullRoundTarget(face:number){
+ const key=fullRoundPick.value
+ if(!key)return
+ advanced.value={...advanced.value,[key]:face}
+ fullRoundPick.value=null
+}
 function beginAdvanced(kind:typeof advancedOp.value) {
  if(['push','chamfer','edge-fillet','shell','split','full-round'].includes(kind??'')) {
   const instance=document.value.bodies.find(body=>body.instance&&selectedIds.value.includes(body.id))
@@ -765,8 +830,9 @@ function beginAdvanced(kind:typeof advancedOp.value) {
  }
  boxSelect.value=false
  cancelCommand(); advancedOp.value=kind
+ if(kind==='edge-fillet')loftPreviewId.value=crypto.randomUUID()
  if(kind==='nurbs-offset'){loftPreviewId.value=crypto.randomUUID();mode.value='3d'}
- if(kind==='full-round'){const body=selectedBody.value;advanced.value={...advanced.value,fullRoundAction:body?.exactFullRound?(canUndoFullRound(body)?'undo':'redo'):'create',fullRoundSegments:body?.exactFullRound?.segments??advanced.value.fullRoundSegments};mode.value='3d'}
+ if(kind==='full-round'){fullRoundPick.value=null;const body=selectedBody.value;advanced.value={...advanced.value,fullRoundAction:body?.exactFullRound?(canUndoFullRound(body)?'undo':'redo'):'create',fullRoundSegments:body?.exactFullRound?.segments??advanced.value.fullRoundSegments};mode.value='3d'}
  if(kind==='nurbs-point-trim'){
   pointTrimPick.value=null
   const points=selectedNurbsCurve.value?curvePoints(selectedNurbsCurve.value.curve):[],point=points[Math.floor(points.length/2)]??[0,0,0]
@@ -775,7 +841,7 @@ function beginAdvanced(kind:typeof advancedOp.value) {
  if(isProfileCommand(kind)||kind==='offset'){surfaceInputs.value=[...selectedIds.value];activePlane.value=structuredClone(selectedSketch.value?.plane??xyPlane());sketchPaneOpen.value=true;mode.value='2d'}
  if(kind==='nurbs-match'||kind==='nurbs-prepare'||kind==='nurbs-curve-match'){surfaceInputs.value=[...selectedIds.value];mode.value='3d'}
  if(kind==='instance-transform'){advanced.value={...advanced.value,x:0,y:0,z:0,angle:0,scale:1,axis:'z'};mode.value='3d'}
- if(kind==='nurbs-runout'){loftPreviewId.value=crypto.randomUUID();mode.value='3d';surfaceInputs.value=[...selectedIds.value.filter(id=>document.value.surfaces?.some(s=>s.id===id)),...selectedIds.value.filter(id=>document.value.curves?.some(c=>c.id===id))];advanced.value.matchBoundaryA='vMax';surfaceReversed.value=[]}
+ if(kind==='nurbs-runout'){advanced.value.axialBody=(document.value.surfaces?.length??0)>=4&&!selectedIds.value.some(id=>document.value.curves?.some(c=>c.id===id));loftPreviewId.value=crypto.randomUUID();mode.value='3d';surfaceInputs.value=[...selectedIds.value.filter(id=>document.value.surfaces?.some(s=>s.id===id)),...selectedIds.value.filter(id=>document.value.curves?.some(c=>c.id===id))];advanced.value.matchBoundaryA='vMax';surfaceReversed.value=[]}
  if(kind==='loft'||kind==='nurbs-loft'||kind==='nurbs-sweep'||kind==='nurbs-patch'){loftPreviewId.value=crypto.randomUUID();mode.value='3d';surfaceInputs.value=[...selectedIds.value];surfaceReversed.value=surfaceInputs.value.map(()=>false)}
  if(kind==='instance-create'){loftPreviewId.value=crypto.randomUUID();advanced.value={...advanced.value,x:10,y:0,z:0};mode.value='3d'}
  if(kind==='instance-array'){loftPreviewId.value=crypto.randomUUID();advanced.value={...advanced.value,distance:10,axis:'x',arrayKind:[...document.value.sketches,...document.value.curves??[]].some(s=>selectedIds.value.includes(s.id))?'path':'step'};mode.value='3d'}
@@ -910,8 +976,8 @@ watch(()=>[props.open,bodyEditRevision.value,advancedOp.value,document.value,sel
     return
    }
    if(isSolidSurfaceBuild(operation)){
-    const result=await bodyEditWorker.run({kind:'surfaceBuild',document:source,options:{kind:operation,ids:options.inputs,id:loftPreviewId.value,group:activeGroup.value||undefined,reversed:[...surfaceReversed.value],runout:{sourceBoundary:options.matchBoundaryA,sourcePosition:options.runoutPosition/100,tangentLengthMm:options.runoutTangentLength,flipSide:options.runoutFlip,reverse:options.matchReverse},patchPreparation:{enabled:options.patchPrepare,maxError:options.patchError},sweep:{mode:options.sweepMode,normal:[options.sweepNormalX,options.sweepNormalY,options.sweepNormalZ],sections:options.sweepSections,maxDeviation:options.sweepDeviation},...sweepBodyOptions(operation,options)}})
-    if(generation===bodyEditGeneration){surfaceBuildResult.value=result;if(result.report&&!result.report.accepted)markError(new DirectInputError('DIRECT_SWEEP_DEVIATION',result.error,'sweepDeviation',[...options.inputs]));if(operation==='nurbs-runout'&&result.runoutReport?.complete===false)bodyEditRetryVisible.value=true}
+    const result=await bodyEditWorker.run({kind:'surfaceBuild',document:source,options:{kind:operation,ids:options.inputs,id:loftPreviewId.value,group:activeGroup.value||undefined,reversed:[...surfaceReversed.value],axialBody:operation==='nurbs-runout'&&options.axialBody?{along:[options.axialStart,options.axialEnd],at:[options.axialFirst,options.axialSecond],gains:[options.axialGain,options.axialGain],projection:[[1,0,0],[0,1,1]],toleranceMm:1e-7}:undefined,runout:{sourceBoundary:options.matchBoundaryA,sourcePosition:options.runoutPosition/100,tangentLengthMm:options.runoutTangentLength,flipSide:options.runoutFlip,reverse:options.matchReverse},patchPreparation:{enabled:options.patchPrepare,maxError:options.patchError},sweep:{mode:options.sweepMode,normal:[options.sweepNormalX,options.sweepNormalY,options.sweepNormalZ],sections:options.sweepSections,maxDeviation:options.sweepDeviation},...sweepBodyOptions(operation,options)}})
+    if(generation===bodyEditGeneration){surfaceBuildResult.value=result;if(result.report&&!result.report.accepted)markError(new DirectInputError('DIRECT_SWEEP_DEVIATION',result.error,'sweepDeviation',[...options.inputs]));if(operation==='nurbs-runout')bodyEditRetryVisible.value=result.runoutReport?.complete===false||Boolean(options.axialBody&&result.error&&result.error!=='AXIAL_RUNOUT_INPUTS')}
     return
    }
    if(isSolidNurbsRefit(operation)){
@@ -934,7 +1000,7 @@ watch(()=>[props.open,bodyEditRevision.value,advancedOp.value,document.value,sel
    }
    const result=isSolidProfileEdit(operation)
     ?await bodyEditWorker.run({kind:'profileEdit',document:source,options:options as SolidProfileEditOptions})
-    :await bodyEditWorker.run({kind:'bodyEdit',document:source,options:options as SolidBodyEditOptions})
+    :await bodyEditWorker.run({kind:'bodyEdit',document:source,options:{...options,previewSurfaceId:loftPreviewId.value} as SolidBodyEditOptions})
    if(generation===bodyEditGeneration)bodyEditResult.value=result
   }catch(e){if(generation===bodyEditGeneration){bodyEditError.value=bodyCalculationFailure(e);markError(e);bodyEditRetryVisible.value=true}}
   finally{if(generation===bodyEditGeneration){bodyEditPending.value=false;if(bodyEditApplyGeneration===generation){bodyEditApplyGeneration=null;applyCommand()}}}
@@ -1093,7 +1159,7 @@ const {
   getNotice: () => notice.value,
   label,
 })
-const { advancedPolygons, advancedSurfacePolygons, advancedPreview, pointTrimPreviewPoints, pointTrimCut, patchBudgetCurve, patchGapPoints, applyAdvanced, axisVector, advancedBodyIds, advancedSurfaceIds, advancedSketches, advancedSketchDisplay, authoredEdges, bodyEdgesPending, cancelBodyEdges, refreshBodyEdges } = useAdvancedPreview({ onEdgeFeatureApplied: memory => { edgeFeatureMemory = memory }, activePlane, advanced, advancedOp, bodyEditError, bodyEditPending, bodyEditResult, commitInWorker, curvePoints, document, edgeIndex, edgeIndexes, error, extraSelection, faceIndex, isNurbsMatch, kernelReady: () => kernelReady, loftPreviewId, meshPolygons, openingFaces, pickMode, pickObject, profileLoops, props, resultAdvanced, run, samePlane, sceneBodies: () => sceneBodies, selectedBody, selectedIds, selection, surfaceBuildResult, surfaceConstructionError, surfaceInputs, surfacePolygons, surfaceReversed })
+const { advancedPolygons, advancedSurfacePolygons, advancedPreview, pointTrimPreviewPoints, pointTrimCut, patchBudgetCurve, patchGapPoints, applyAdvanced, axisVector, advancedBodyIds, advancedSurfaceIds, advancedSketches, advancedSketchDisplay, authoredEdges, bodyEdgesPending, cancelBodyEdges, refreshBodyEdges } = useAdvancedPreview({ onEdgeFeatureApplied: memory => { edgeFeatureMemory = memory }, activePlane, advanced, advancedOp, bodyEditError, bodyEditPending, bodyEditResult, commitInWorker: commitAdvancedCommand, curvePoints, document, edgeIndex, edgeIndexes, error, extraSelection, faceIndex, isNurbsMatch, kernelReady: () => kernelReady, loftPreviewId, meshPolygons, openingFaces, pickMode, pickObject, profileLoops, props, resultAdvanced, run, samePlane, sceneBodies: () => sceneBodies, selectedBody, selectedIds, selection, surfaceBuildResult, surfaceConstructionError, surfaceInputs, surfacePolygons, surfaceReversed })
 // Face/edge selections by stable identity, restored with the object selection on Undo/Redo (C15).
 const subshapeSelection=useSubshapeSelection({selection,selectedBody,faceIndex,openingFaces,edgeIndex,edgeIndexes,topology,topologyPending,isTopologyReadyFor,authoredEdges})
 // While Undo/Redo swaps the state, the outgoing selection must not be recorded for the incoming one.
@@ -1320,6 +1386,9 @@ function finishCommit(added:string[],next?:DirectDocument){
  isolationStack.value=addToIsolation(isolationStack.value,added)
 }
 const commitWorker=createSolidPreviewWorker()
+const pendingBodyAppends=ref(0)
+const pendingDocumentCommits=ref(0)
+const projectDownloadBusy=computed(()=>restoringDraft.value || historyPending.value || pendingBodyAppends.value>0 || pendingDocumentCommits.value>0 || directTransformPending.value || booleanPending.value)
 let commitQueue:Promise<unknown>=Promise.resolve()
 /** Commands migrated off the synchronous `commit()`: `build` runs once the previous queued
  * commit settled (so it sees the latest committed state), the worker runs the authoritative
@@ -1333,10 +1402,20 @@ function setDocumentUnits(value:unknown){
  if(unit===documentUnit(history.document))return
  void commitInWorker(()=>{const d=history.document;if(unit==='mm')delete d.units;else d.units=unit;return d},()=>{notice.value=label('Единицы документа: '+UNIT_LABELS[unit][0]+'. STL читается и пишется в этих единицах.','Document units: '+UNIT_LABELS[unit][1]+'. STL is read and written in these units.')})
 }
-function commitInWorker(build:()=>DirectDocument|undefined,after?:(next:DirectDocument)=>void,onError?:(message:string)=>void):Promise<boolean>{
+let activeCommandCommit: AbortController | undefined
+async function commitAdvancedCommand(build:()=>DirectDocument|undefined,after?:(next:DirectDocument)=>void){
+ if(activeCommandCommit)return false
+ const controller=new AbortController()
+ activeCommandCommit=controller
+ try{return await commitInWorker(build,after,undefined,controller.signal)}
+ finally{if(activeCommandCommit===controller)activeCommandCommit=undefined}
+}
+function commitInWorker(build:()=>DirectDocument|undefined,after?:(next:DirectDocument)=>void,onError?:(message:string)=>void,signal?:AbortSignal):Promise<boolean>{
  error.value=''
+ pendingDocumentCommits.value++
  const task=commitQueue.then(async()=>{
   try{
+   if(signal?.aborted)return false
    const next=build()
    if(!next)return false
    const {validateLocked,added}=prepareCommit(next)
@@ -1345,15 +1424,15 @@ function commitInWorker(build:()=>DirectDocument|undefined,after?:(next:DirectDo
    // reuses its resident parse of that state for unchanged linked instances), so the unchanged
    // objects stay the published ones and `commitAsync` adopts them without comparing.
    const view=snapDocument.value,baseText=history.canonicalText(view)
-   const validated=await commitWorker.run({kind:'restoreDocument',text:history.commitPayload(next),...(baseText!==undefined?{base:baseText}:{})},{restoreBase:view})
-   if(history.snapshotKey!==base||!props.open)return false
+   const validated=await commitWorker.run({kind:'restoreDocument',text:history.commitPayload(next),...(baseText!==undefined?{base:baseText}:{})},{restoreBase:view,signal})
+   if(signal?.aborted||history.snapshotKey!==base||!props.open)return false
    if(!await history.commitAsync(async()=>validated,validateLocked))return false
    finishCommit(added,validated);after?.(validated);return true
   }catch(e){
    if(!(e instanceof Error&&e.name==='AbortError')){const message=e instanceof Error?e.message:String(e);if(onError)onError(message);else error.value=message}
    return false
   }
- })
+ }).finally(()=>{pendingDocumentCommits.value--})
  commitQueue=task
  return task
 }
@@ -1764,7 +1843,7 @@ function sendToMesh() {
     emit('toMesh')
   })
 }
-const { sourceStepPending, sourceStepError, sourceStepTolerance, selectedSourceBody, sourceSeamPending, sourceSeamError, sourceSeamResult, cancelSourceSeam, sourceSeamMessage, qualifySourceSeam, sourceWallPending, sourceWallError, sourceWallResult, sourceWallOpen, sourceWallMenuOpen, sourceWallCoverageResult, sourceWallCoverageMode, sourceWallScanResult, sourceWallScanMode, sourceWallGroups, sourceWallSide, sourceWallMinimum, sourceWallTolerance, cancelSourceWall, sourceWallFaces, sourceWallFileMenuToggle, toggleSourceWallFace, sourceWallFaceUncertain, sourceWallFaceFill, sourceWallMeasurement, sourceWallMessage, sourceWallInputError, qualifySourceWall, cancelSourceStep, exportSourceStep, exportStepCurrent, exportStepAssembly, exportStepOriginal } = useSourceBodyTools({ document, error, label, objectInView, objectSelectable, project, props, isRestoreDisposed, restoringDraft, selectedBody, sourceDisplayResults, sourceEdgeSelection, isExpressionFaceHighlighted: sourceExpressionFaceHighlighted })
+const { sourceStepPending, sourceStepError, sourceStepTolerance, selectedSourceBody, sourceSeamPending, sourceSeamError, sourceSeamResult, cancelSourceSeam, sourceSeamMessage, qualifySourceSeam, sourceWallPending, sourceWallError, sourceWallResult, sourceWallOpen, sourceWallMenuOpen, sourceWallCoverageResult, sourceWallCoverageMode, sourceWallScanResult, sourceWallScanMode, sourceWallGroups, sourceWallSide, sourceWallMinimum, sourceWallTolerance, cancelSourceWall, sourceWallFaces, sourceWallFileMenuToggle, toggleSourceWallFace, sourceWallFaceUncertain, sourceWallFaceFill, sourceWallMeasurement, sourceWallMessage, sourceWallInputError, qualifySourceWall, cancelSourceStep, exportSourceStep, exportStepCurrent, exportStepAssembly, exportStepOriginal } = useSourceBodyTools({ document, error, label, objectInView, objectSelectable, project, props, isRestoreDisposed, projectDownloadBusy, restoringDraft, selectedBody, sourceDisplayResults, sourceEdgeSelection, isExpressionFaceHighlighted: sourceExpressionFaceHighlighted })
 const {
   stlInput,
   meshImportProgress,
@@ -1796,6 +1875,7 @@ const {
   getHistoryGeneration: () => historyGeneration,
   getSaveGeneration,
   isRestoreDisposed,
+  projectDownloadBusy,
   restoringDraft,
   error,
   setNotice: message => {
@@ -1958,6 +2038,8 @@ const commandHint = computed(() => {
 })
 /** Scene controls cancel tool work while keeping their native keyboard focus. */
 function cancelCommandState() {
+  activeCommandCommit?.abort()
+  activeCommandCommit=undefined
   cancelSurfaceDisplay()
   cancelProfileDisplay()
   cancelCurveDisplay()
@@ -1981,7 +2063,7 @@ function quantityValidity(key: string, valid: boolean) { if (valid) delete inval
 // An identity instance transform would commit nothing; Apply waits for a changed value.
 const identityInstanceTransform = computed(() => advancedOp.value==='instance-transform' && !advanced.value.x && !advanced.value.y && !advanced.value.z && !advanced.value.angle && advanced.value.scale===1)
 const commandReady = computed(() => {
-  if((advancedOp.value==='edge-fillet' && advanced.value.filletMode==='partial-preview') || identityInstanceTransform.value)return false
+  if((advancedOp.value==='edge-fillet' && ['partial-preview','open-rim-g2-preview','rounded-rim-g2-preview'].includes(advanced.value.filletMode)) || identityInstanceTransform.value)return false
   if (nativeNurbsPending.value || gizmoPending.value || directTransformPending.value || sketchEditPending.value || booleanPending.value || Object.keys(invalidQuantities.value).length) return false
   if (subtract.value) return !!(subtract.value.a.length && subtract.value.b.length)
   if (advancedOp.value) return !!advancedPreview.value.document
@@ -2006,6 +2088,8 @@ const commandBlockedReason = computed(() => {
   if (nativeNurbsPending.value || gizmoPending.value || directTransformPending.value || sketchEditPending.value || booleanPending.value || previewPending.value || bodyEditPending.value) return label('Дождитесь предпросмотра.', 'Wait for the preview.')
   if (Object.keys(invalidQuantities.value).length) return label('Исправьте числовой ввод.', 'Correct the numeric input.')
   if (identityInstanceTransform.value) return label('Задайте смещение, поворот или масштаб.', 'Set an offset, rotation or scale.')
+  if (advancedOp.value === 'edge-fillet' && advanced.value.filletMode === 'rounded-rim-g2-preview') return label('Выберите дугу существующего обода. Esc закрывает просмотр.', 'Select a contact arc of the rounded rim. Esc closes the preview.')
+  if (advancedOp.value === 'edge-fillet' && advanced.value.filletMode === 'open-rim-g2-preview') return label('Выберите одно открытое ребро и задайте отступ. Esc закрывает просмотр.', 'Select one open edge and enter its setback. Esc closes the preview.')
   if (advancedOp.value === 'edge-fillet' && advanced.value.filletMode === 'partial-preview') return label('Частичный предпросмотр нельзя применить.', 'A partial preview cannot be applied.')
   if (subtract.value) return !subtract.value.a.length ? label('Выберите тела A.', 'Select target bodies A.') : label('Выберите режущие тела B.', 'Select cutting bodies B.')
   if (commandFailure.value) return commandFailure.value
@@ -2415,7 +2499,7 @@ function up(e: PointerEvent) {
   if (error.value && stringifyMeshJson(history.document) === stringifyMeshJson(before)) document.value = before
 }
 
-const { paletteOpen, notice, createOpen, dockOpen, dockTab, exactCardOpen, captureCommand, lastCommand, repeatEntry, repeatReason, repeatCommand, solidCommands, executeSolidCommand } = useCommandPalette({ applyMinkowski, addNurbs: kind => addNurbs(kind), addPrimitive: kind => addPrimitive(kind), advanced, advancedOp, appendBodies, applyBrepBoolean, baseZ, beginAdvanced, beginCorner, beginExtrude, beginSketch, beginSubtract, boxSelect, brepSegments, camera, canExtrudeSketch, cancelCommand, clearanceOpen, commandActive, commitDirectTransform, copyCount, copySweep, copyX, copyY, cornerRadius, diagnosticPanel, diagnosticsOpen, document, downloadProject, duplicate, edgeIndex, exportBlender, exportBodySvg, extraSelection, extrusionMode, faceSketch, projectSketch, filletSegments, fit, floorVisible, gizmoMode, height, kernelReady, kernelLoadError, profileBridgePanel, label, measureSelectedBrep, measureTarget, measurementOpen, mode, movingBody, operation, pickMode, pickObject, pointTrimCut, pointTrimPick, primitiveLabel: kind => primitiveLabel(kind), props, redoable, remove, restoringDraft, retessellateSelectedBrep, revolveAngle, revolveAxis, revolveGeometry, revolveOffset, revolveSegments, run, selectEdgeChain, selectedBody, selectedBrepBodies, selectedCurvePair, selectedFace, selectedIds, selectedNurbs, selectedNurbsCurve, selectedNurbsSurface, selectedSketch, selectedSurfacePair, selection, sendToMesh, showHelp, sketchPaneOpen, smoothDisplay, snapDocument, subtract, surfaceInputs, surfaceReversed, toggleSketchPane, tool, twoSelectedBodies, undo, undoable, workspace })
+const { paletteOpen, notice, createOpen, dockOpen, dockTab, exactCardOpen, captureCommand, lastCommand, repeatEntry, repeatReason, repeatCommand, solidCommands, executeSolidCommand } = useCommandPalette({ focusSceneList, projectDownloadBusy, applyMinkowski, addNurbs: kind => addNurbs(kind), addPrimitive: kind => addPrimitive(kind), advanced, advancedOp, appendBodies, applyBrepBoolean, baseZ, beginAdvanced, beginCorner, beginExtrude, beginSketch, beginSubtract, boxSelect, brepSegments, camera, canExtrudeSketch, cancelCommand, clearanceOpen, commandActive, commitDirectTransform, copyCount, copySweep, copyX, copyY, cornerRadius, diagnosticPanel, diagnosticsOpen, document, downloadProject, duplicate, edgeIndex, exportBlender, exportBodySvg, extraSelection, extrusionMode, faceSketch, projectSketch, filletSegments, fit, floorVisible, gizmoMode, height, kernelReady, kernelLoadError, profileBridgePanel, label, measureSelectedBrep, measureTarget, measurementOpen, mode, movingBody, operation, pickMode, pickObject, pointTrimCut, pointTrimPick, primitiveLabel: kind => primitiveLabel(kind), props, redoable, remove, retessellateSelectedBrep, revolveAngle, revolveAxis, revolveGeometry, revolveOffset, revolveSegments, run, selectEdgeChain, selectedBody, selectedBrepBodies, selectedCurvePair, selectedFace, selectedIds, selectedNurbs, selectedNurbsCurve, selectedNurbsSurface, selectedSketch, selectedSurfacePair, selection, sendToMesh, showHelp, sketchPaneOpen, smoothDisplay, snapDocument, subtract, surfaceInputs, surfaceReversed, toggleSketchPane, tool, twoSelectedBodies, undo, undoable, workspace })
 // Tests and the App shell drive the workspace through the same command list the palette shows.
 defineExpose({ solidCommands, executeSolidCommand })
 
@@ -2447,6 +2531,17 @@ function keydown(e: KeyboardEvent) {
     if (k === 'e') beginExtrude()
     if (k === 'f') fit(mode.value,selectedIds.value.length>0)
     if (k === 'g') movingBody.value = !movingBody.value
+    if (!e.shiftKey && (k === 'm' || e.code === 'KeyM')) {
+      if (pickMode.value !== 'body' || gizmoMode.value !== 'move') {
+        pickMode.value = 'body'
+        gizmoMode.value = 'move'
+        advancedOp.value = null
+        boxSelect.value = false
+        movingBody.value = true
+      } else {
+        movingBody.value = !movingBody.value
+      }
+    }
     if (k === '?') showHelp.value = !showHelp.value
   }
   if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'y')) { e.preventDefault(); e.stopPropagation(); undo(e.shiftKey || e.key.toLowerCase() === 'y') }
@@ -2506,7 +2601,6 @@ function bakeNurbs(){void runNativeNurbs({kind:'bake',id:selection.value,created
 const appliedSeeds = new WeakSet<DirectDocument>()
 const { openNewGroupFromMenu, bodySections, sceneRows, isolateGroup, removeGroup, openGroupDialog } = useSceneTree({ cancelCommandState, cancelGesture, commitInWorker, document, documentObjects, emit, extraSelection, fit, history, hovered, isolatedBodyIds, label, lockedIds, objectSelectable, run, selectedIds, selection, sync })
 
-const pendingBodyAppends=ref(0)
 /** A rebuild replaces the group of the same name, so repeated builds do not pile up. */
 watch(() => props.appendBodies, request => {
   if (!request) return
@@ -2522,8 +2616,10 @@ watch(() => props.appendBodies, request => {
       ...request.bodies,
     ]
     if (built) {
-      const groups = (next.groups ?? []).filter(group => !replaced.has(group.name))
-      next.groups = [...groups, { name: built.name, source: built.source }]
+      const prior = (next.groups ?? []).find(group => group.name === (built.replaces ?? built.name))
+      const groups = (next.groups ?? []).filter(group => !replaced.has(group.name)).map(group =>
+        built.replaces && group.parent === built.replaces ? {...group,parent:built.name} : group)
+      next.groups = [...groups, { name: built.name, source: built.source, ...(prior?.parent ? {parent:prior.parent} : {}) }]
     }
     cancelGesture()
     // The worker runs the authoritative parser over the raw request bodies.
@@ -2611,6 +2707,19 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
     appliedSeeds.add(seed)
   })
 }, {immediate: true})
+const hasTopbarSlot = computed(() => !props.embedded && typeof globalThis.document !== 'undefined' && Boolean(globalThis.document.getElementById('solid-topbar-slot')))
+const hasStatusbarSlot = computed(() => !props.embedded && typeof globalThis.document !== 'undefined' && Boolean(globalThis.document.getElementById('solid-statusbar-slot')))
+const hasStatusHintSlot = computed(() => !props.embedded && typeof globalThis.document !== 'undefined' && Boolean(globalThis.document.getElementById('solid-status-hint-slot')))
+const focusedInputHint = computed(() => {
+  if (inputMode.value === 'touch') {
+    return mode.value === '2d'
+      ? label('2D · Два пальца: масштаб и перенос · Навигация: двигать 2D', '2D · Two fingers: zoom & pan · Navigate: pan 2D')
+      : label('3D · Два пальца: масштаб и перенос · Навигация: вращать 3D', '3D · Two fingers: zoom & pan · Navigate: orbit 3D')
+  }
+  return mode.value === '2d'
+    ? label('2D · ЛКМ: рисовать / выбор · СКМ или Shift: перенос · Колесо: масштаб', '2D · Left drag: draw / select · Middle drag or Shift: pan · Wheel: zoom')
+    : label('3D · ЛКМ: выбор / вращение · СКМ или Shift: перенос · Колесо: масштаб', '3D · Left drag: select / orbit · Middle drag or Shift: pan · Wheel: zoom')
+})
 </script>
 <template>
   <section v-show="open" ref="workspace" class="direct-workspace" :class="{ embedded, 'touch-mode': inputMode === 'touch', 'compact-workspace': compactWorkspace, 'dock-stacked': dockStacked }" :style="layoutVars" tabindex="-1" :aria-label="label('Solid — CAD-лепка', 'Solid — CAD sculpt')" @keydown.stop="keydown" @dragstart.prevent>
@@ -2620,13 +2729,38 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
       <button v-if="embedded" class="back" @click="emit('close')">← {{ label('Code', 'Code') }}</button>
       <strong>{{ label('Solid', 'Solid') }}</strong>
       <span class="subtle">{{ label('Plasticity-like CAD', 'Plasticity-like CAD') }}</span>
-      <div class="history-tools"><button :disabled="!undoable || historyPending" @click="undo()" :title="label('Отменить · Ctrl/⌘ Z', 'Undo · Ctrl/⌘ Z')">↶</button><button :disabled="!redoable || historyPending" @click="undo(true)" :title="label('Повторить · Ctrl/⌘ Shift Z', 'Redo · Ctrl/⌘ Shift Z')">↷</button></div>
       <button class="input-mode-toggle" :aria-pressed="inputMode === 'touch'" :title="label('Переключить управление: тач / мышь', 'Switch controls: touch / mouse')" @click="toggleInputMode">{{ inputMode === 'touch' ? label('Тач', 'Touch') : label('Мышь', 'Mouse') }}</button>
       <button v-if="inputMode === 'touch'" :aria-pressed="touchNavigate" @click="toggleTouchNavigation">{{ label('Навигация', 'Navigate') }}</button>
       <button :aria-pressed="compactWorkspace" @click="compactWorkspace = !compactWorkspace">{{ compactWorkspace ? label('Инструменты', 'Tools') : label('Больше места', 'More space') }}</button>
       <button class="create-toggle" :aria-pressed="createOpen" :aria-expanded="createOpen" :title="label('Фигуры и примитивы', 'Shapes and primitives')" @click="createOpen = !createOpen">{{ label('Создать', 'Create') }}</button>
-      <span class="ws-count" aria-live="polite">{{ label('Выбрано', 'Selected') }}: {{ selectedIds.length }}</span>
-      <button @click="showHelp = !showHelp" title="Keyboard shortcuts">?</button>
+      <span class="tool-divider" aria-hidden="true"></span>
+      <div class="workspace-state" aria-live="polite">
+        <label>{{ label('Создавать в','Create in') }} <select v-model="activeGroup" :aria-label="label('Активная группа','Active group')"><option value="">{{ label('Без группы','Ungrouped') }}</option><option v-for="section in bodySections.filter(s=>s.name)" :key="section.key" :value="section.name!">{{ section.name }}</option></select></label>
+        <button :disabled="!selectedIds.length||directTransformPending" @click="moveSelectionToGroup">{{ label('Перенести выбор', 'Move selection to group') }}</button>
+        <button :disabled="directTransformPending" @click="addEmptyGroup">{{ label('Новая группа','New empty group') }}</button>
+        <button v-if="hiddenIds.length" @click="hiddenIds=[]">{{ label('Показать всё','Show all objects') }} ({{ hiddenIds.length }})</button>
+        <span v-if="subtract">{{ label('A — основа · B — вырез', 'A — target · B — cutter') }}</span>
+        <label v-if="pickMode==='edge' && selectedBody">{{ label('Ребро','Edge') }} <select :value="edgeIndex" :aria-label="label('Выбрать ребро','Select edge')" @change="setPickedEdge(Number(($event.target as HTMLSelectElement).value))" @keydown="edgeSelectionKey"><option :value="-1">—</option><option v-for="edge in featureEdges" :key="edge.i" :value="edge.i">{{ edge.i+1 }}</option></select></label>
+        <span v-if="edgeIndexes.length">{{ label('Рёбра','Edges') }}: {{ edgeIndexes.length }}</span>
+        <template v-if="pickMode==='edge' && selectedBody">
+          <select v-model.number="additionalEdgeIndex" :aria-label="label('Дополнительное ребро','Additional edge')"><option :value="-1">—</option><option v-for="edge in featureEdges" :key="edge.i" :value="edge.i">{{ edge.i+1 }}</option></select>
+          <button :disabled="additionalEdgeIndex<0 || !featureEdges.some(edge=>edge.i===additionalEdgeIndex)" @click="addPickedEdge">{{ label('Добавить ребро','Add edge') }}</button>
+        </template>
+        <span v-if="dragConstraint">{{ label('Ограничение','Constraint') }}: {{ dragConstraint }} · Esc {{ label('отмена','cancel') }}</span>
+        <span v-else-if="advancedOp==='split' || advancedOp==='transform'">{{ label('Ось','Axis') }}: {{ advanced.axis.toUpperCase() }}</span>
+        <span v-else-if="operation==='revolve'">{{ label('Ось эскиза','Sketch axis') }}: {{ revolveAxis.toUpperCase() }}</span>
+        <button :disabled="!!repeatReason" :title="repeatReason || repeatEntry?.label" @click="repeatCommand">{{ label('Повтор · Shift R', 'Repeat · Shift R') }}</button>
+        <button :aria-pressed="snap" @click="snap = !snap">{{ label('Привязки', 'Snapping') }}: {{ snap ? label('вкл', 'on') : label('выкл', 'off') }}</button>
+        <button :disabled="!isolatedBodyIds.length && !selectedBody" :aria-pressed="!!isolatedBodyIds.length" @click="toggleBodyIsolation">{{ isolatedBodyIds.length ? label('Выйти из изоляции', 'Exit isolation') : label('Изолировать тела', 'Isolate bodies') }}</button>
+        <button v-if="canIsolateDeeper" @click="isolateDeeper">{{ label('Изолировать внутри', 'Isolate within') }}</button>
+      </div>
+      <Teleport to="#solid-statusbar-slot" :disabled="!open || !hasStatusbarSlot">
+        <span>{{ label('Плоскость', 'Plane') }}: {{ workplaneBodyId ? label('на грани', 'on face') : samePlane(activePlane, xyPlane()) ? 'XY' : label('пользовательская', 'custom') }}</span>
+        <span class="ws-count" aria-live="polite">{{ label('Выбрано', 'Selected') }}: {{ selectedIds.length }}</span>
+        <span v-if="selectedGroup">{{ label('Группа выбора', 'Selection group') }}: {{ selectedGroup }}</span>
+        <span v-if="lockedIds.length">{{ label('Заблокировано','Locked') }}: {{ lockedIds.length }}</span>
+        <small v-if="isolationStack.length > 1" aria-live="polite">{{ label('Уровень изоляции: ', 'Isolation level: ') + isolationStack.length }}</small>
+      </Teleport>
       <button class="command-search" :title="label('Поиск команд · Ctrl/⌘ K', 'Search commands · Ctrl/⌘ K')" @click="paletteOpen = true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>{{ label('Команда…', 'Command…') }}</span><kbd>Ctrl K</kbd></button>
       <span v-if="sketchSnapPending" role="status" aria-label="sketch-snap-preparation">{{ label('Готовлю привязки эскизов…','Preparing sketch snaps…') }} <button @click="cancelSketchSnaps">Esc</button></span>
       <button v-if="sketchSnapsNeedRetry" @click="refreshSketchSnaps">{{ label('Обновить привязки эскизов','Refresh sketch snaps') }}</button>
@@ -2660,14 +2794,16 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
         {{ (historyMode==='import' || historyMode==='export') && meshImportStatus ? meshImportStatus : historyMode==='import'?label('Проверяю импорт…','Checking import…'):historyMode==='export'?label('Подготовка экспорта…','Preparing export…'):historyMode==='shared'?label('Загружаю общую версию…','Loading shared version…'):label('Восстанавливаю историю…','Restoring history…') }}
         <button @click="cancelHistoryRestore">Esc</button>
       </span>
-      <span class="save-status" :class="{ error: saveError }" role="status" :title="savePending ? label('Сохраняю…','Saving…') : saveError ? label('Не сохранено', 'Unsaved') : label('Сохранено в браузере', 'Saved in browser')" :aria-label="savePending ? label('Сохраняю…','Saving…') : saveError ? label('Не сохранено', 'Unsaved') : label('Сохранено в браузере', 'Saved in browser')">
-        <span v-if="savePending">…</span>
-        <svg v-else-if="saveError" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5M12 17h.01"/><path d="M10.3 3.9 2.5 18a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
-        <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 8.5 3.8 3.8 0 0 1 17.5 18z"/><path d="m9 13 2 2 4-4"/></svg>
-      </span>
-      <details class="file-menu" @keydown.esc="closeFileMenu" @toggle="sourceWallFileMenuToggle"><summary :title="label('Файл', 'File')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span>{{ label('Файл', 'File') }}</span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div>
+      <Teleport to="#solid-topbar-slot" :disabled="!open || !hasTopbarSlot">
+        <div class="history-tools"><button :disabled="!undoable || historyPending" @click="undo()" :title="label('Отменить · Ctrl/⌘ Z', 'Undo · Ctrl/⌘ Z')">↶</button><button :disabled="!redoable || historyPending" @click="undo(true)" :title="label('Повторить · Ctrl/⌘ Shift Z', 'Redo · Ctrl/⌘ Shift Z')">↷</button></div>
+        <span class="save-status" :class="{ error: saveError }" role="status" :title="savePending ? label('Сохраняю…','Saving…') : saveError ? label('Не сохранено', 'Unsaved') : label('Сохранено в браузере', 'Saved in browser')" :aria-label="savePending ? label('Сохраняю…','Saving…') : saveError ? label('Не сохранено', 'Unsaved') : label('Сохранено в браузере', 'Saved in browser')">
+          <span v-if="savePending">…</span>
+          <svg v-else-if="saveError" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5M12 17h.01"/><path d="M10.3 3.9 2.5 18a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+          <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 8.5 3.8 3.8 0 0 1 17.5 18z"/><path d="m9 13 2 2 4-4"/></svg>
+        </span>
+        <details class="file-menu" @keydown.esc="closeFileMenu" @toggle="sourceWallFileMenuToggle"><summary :title="label('Файл', 'File')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span>{{ label('Файл', 'File') }}</span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div>
         <button type="button" @click="openNewGroupFromMenu">{{ label('Новая группа из кода', 'New group from source') }}</button>
-        <button :disabled="restoringDraft || pendingBodyAppends > 0" @click="downloadProject">{{ label('Скачать проект JSON', 'Download JSON project') }}</button>
+        <button :disabled="projectDownloadBusy" @click="downloadProject">{{ label('Скачать проект JSON', 'Download JSON project') }}</button>
         <label class="file-units">{{ label('Единицы документа', 'Document units') }}<select data-testid="document-units" :value="documentUnit(document)" :disabled="restoringDraft || historyPending" :aria-label="label('Единицы документа', 'Document units')" @change="setDocumentUnits(($event.target as HTMLSelectElement).value)"><option v-for="unit in DOCUMENT_LENGTH_UNITS" :key="unit" :value="unit">{{ label(UNIT_LABELS[unit][0], UNIT_LABELS[unit][1]) }}</option></select></label>
         <FrozenGraphBodyPanel ref="frozenBodyPanel" :active="props.open&&!commandActive" :ru="ru" v-model:selected-edge="frozenBodyEdge" @display="showFrozenBody" @fit="fit('3d',false,true)" />
         <label class="file-open">{{ label('Открыть Solid / RushGraph NURBS', 'Open Solid / RushGraph NURBS') }}<input type="file" accept=".json,application/json" @change="importFile"></label>
@@ -2757,13 +2893,15 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
           <span v-if="sourceStepPending" role="status">{{ label('Готовлю STEP…','Preparing STEP…') }} <button type="button" @click="cancelSourceStep">{{ label('Отмена','Cancel STEP') }}</button></span>
           <span v-if="sourceStepError" role="alert">{{ label('STEP не подготовлен. Выберите исходное тело и повторите расчёт; при отказе по допуску увеличьте его.','STEP preparation failed. Select the source body and retry; increase tolerance if its bound cannot be proven.') }} <button type="button" :disabled="!selectedSourceBody || sourceStepPending" @click="exportSourceStep">{{ label('Повторить STEP','Retry STEP') }}</button><details><summary>{{ label('Подробности','Details') }}</summary>{{ sourceStepError }}</details></span>
         </template>
-        <button type="button" :disabled="restoringDraft || !selectedBody?.brep" @click="exportStepCurrent">{{ label('STEP выбранного тела · текущая геометрия', 'Export current body STEP') }}</button>
-        <button type="button" :disabled="restoringDraft || !document.bodies.length" @click="exportStepAssembly">{{ label('STEP сборки · тела и группы', 'Export bodies and groups STEP') }}</button>
+        <button type="button" :disabled="projectDownloadBusy || !selectedBody?.brep" @click="exportStepCurrent">{{ label('STEP выбранного тела · текущая геометрия', 'Export current body STEP') }}</button>
+        <button type="button" :disabled="projectDownloadBusy || !document.bodies.length" @click="exportStepAssembly">{{ label('STEP сборки · тела и группы', 'Export bodies and groups STEP') }}</button>
         <button type="button" :disabled="restoringDraft || stepBusy" @click="exportStepOriginal">{{ label('Экспорт AP242-оригинала', 'Export AP242 original') }}</button>
         <button :disabled="!document.bodies.length" @click="download(directBodiesScad(document), 'solid-bodies.scad')">{{ label('Экспорт SCAD (bake)', 'Export SCAD (bake)') }}</button>
         <button :disabled="!document.bodies.length || !canAppend" @click="appendBodies">{{ embedded ? label('Bake в код', 'Bake into code') : label('Bake в Code (append)', 'Bake into Code (append)') }}</button>
         <button :disabled="!document.bodies.length" @click="sendToMesh">{{ label('Открыть в Mesh', 'Open in Mesh') }}</button>
       </div></details>
+        <button @click="showHelp = !showHelp" title="Keyboard shortcuts">?</button>
+      </Teleport>
     </header>
     <div v-show="createOpen || canExtrudeSketch || choosingSketchFace" class="sketch-start-bar" :aria-label="label('От плоской фигуры к объёму', 'From a flat shape to a solid')">
       <strong>{{ label('Плоские фигуры', 'Flat shapes') }}</strong>
@@ -2790,32 +2928,6 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
       <button type="button" :title="label('Импорт сетки как тело', 'Import mesh as body')" @click="stlInput?.click()">{{ label('Импорт сетки', 'Import mesh') }}</button>
       <button v-if="embedded" :disabled="!canAppend" @click="appendBodies">{{ label('Применить в код (bake)','Apply to code') }}</button>
       <span class="subtle">{{ label('Solid хранит свой документ; bake в .scad — только по кнопке.','Solid keeps its own document; bake to .scad is explicit.') }}</span>
-    </div>
-    <div class="workspace-state" aria-live="polite">
-      <label>{{ label('Создавать в','Create in') }} <select v-model="activeGroup" :aria-label="label('Активная группа','Active group')"><option value="">{{ label('Без группы','Ungrouped') }}</option><option v-for="section in bodySections.filter(s=>s.name)" :key="section.key" :value="section.name!">{{ section.name }}</option></select></label>
-      <button :disabled="!selectedIds.length||directTransformPending" @click="moveSelectionToGroup">{{ label('Перенести выбор', 'Move selection to group') }}</button>
-      <button :disabled="directTransformPending" @click="addEmptyGroup">{{ label('Новая группа','New empty group') }}</button>
-      <button v-if="hiddenIds.length" @click="hiddenIds=[]">{{ label('Показать всё','Show all objects') }} ({{ hiddenIds.length }})</button>
-      <span v-if="lockedIds.length">{{ label('Заблокировано','Locked') }}: {{ lockedIds.length }}</span>
-      <span v-if="subtract">{{ label('A — основа · B — вырез', 'A — target · B — cutter') }}</span>
-      <label v-if="pickMode==='edge' && selectedBody">{{ label('Ребро','Edge') }} <select :value="edgeIndex" :aria-label="label('Выбрать ребро','Select edge')" @change="setPickedEdge(Number(($event.target as HTMLSelectElement).value))" @keydown="edgeSelectionKey"><option :value="-1">—</option><option v-for="edge in featureEdges" :key="edge.i" :value="edge.i">{{ edge.i+1 }}</option></select></label>
-      <span v-if="edgeIndexes.length">{{ label('Рёбра','Edges') }}: {{ edgeIndexes.length }}</span>
-      <template v-if="pickMode==='edge' && selectedBody">
-        <select v-model.number="additionalEdgeIndex" :aria-label="label('Дополнительное ребро','Additional edge')"><option :value="-1">—</option><option v-for="edge in featureEdges" :key="edge.i" :value="edge.i">{{ edge.i+1 }}</option></select>
-        <button :disabled="additionalEdgeIndex<0 || !featureEdges.some(edge=>edge.i===additionalEdgeIndex)" @click="addPickedEdge">{{ label('Добавить ребро','Add edge') }}</button>
-      </template>
-      <span v-if="dragConstraint">{{ label('Ограничение','Constraint') }}: {{ dragConstraint }} · Esc {{ label('отмена','cancel') }}</span>
-      <span v-else-if="advancedOp==='split' || advancedOp==='transform'">{{ label('Ось','Axis') }}: {{ advanced.axis.toUpperCase() }}</span>
-      <span v-else-if="operation==='revolve'">{{ label('Ось эскиза','Sketch axis') }}: {{ revolveAxis.toUpperCase() }}</span>
-      <button :disabled="!!repeatReason" :title="repeatReason || repeatEntry?.label" @click="repeatCommand">{{ label('Повтор · Shift R', 'Repeat · Shift R') }}</button>
-      <button :aria-pressed="snap" @click="snap = !snap">{{ label('Привязки', 'Snapping') }}: {{ snap ? label('вкл', 'on') : label('выкл', 'off') }}</button>
-      <span>{{ label('Плоскость', 'Plane') }}: {{ workplaneBodyId ? label('на грани', 'on face') : samePlane(activePlane, xyPlane()) ? 'XY' : label('пользовательская', 'custom') }}</span>
-      <button :disabled="!isolatedBodyIds.length && !selectedBody" :aria-pressed="!!isolatedBodyIds.length" @click="toggleBodyIsolation">{{ isolatedBodyIds.length ? label('Выйти из изоляции', 'Exit isolation') : label('Изолировать тела', 'Isolate bodies') }}</button>
-      <button v-if="canIsolateDeeper" @click="isolateDeeper">{{ label('Изолировать внутри', 'Isolate within') }}</button>
-      <small v-if="isolationStack.length > 1" aria-live="polite">{{ label('Уровень изоляции: ', 'Isolation level: ') + isolationStack.length }}</small>
-      <span>{{ label('Выбрано', 'Selected') }}: {{ selectedIds.length }}</span>
-      <span v-if="selectedGroup">{{ label('Группа выбора', 'Selection group') }}: {{ selectedGroup }}</span>
-      <span class="state-legend" :aria-label="label('Состояния выбора','Selection states')"><span v-for="state in SELECTION_STATE_ORDER" :key="state" class="state-chip" :data-sel-state="state"><span class="sel-state-mark" aria-hidden="true">{{ SELECTION_STATES[state].glyph }}</span>{{ selectionStateLabel(state, locale) }}</span></span>
     </div>
     <div v-if="commandActive" class="command-guidance" :class="{ failed: commandFailure, 'runout-guidance': advancedOp==='nurbs-runout' }" :style="advancedOp==='nurbs-runout'?{'--runout-dock-width':(dockOpen?344:46)+'px'}:undefined" role="status">
       <strong>{{ commandFailure ? label('! Ошибка построения', '! Build error') : booleanPending ? (booleanKind==='minkowski3d'?label('Сумма Минковского','Minkowski sum'):'Boolean') : label('Предпросмотр операции', 'Operation preview') }}</strong>
@@ -2861,7 +2973,7 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
               </div>
               <span class="tool-divider" aria-hidden="true"></span>
               <button class="tool-icon" :title="label('Обзор','Orbit')" :aria-label="label('Обзор','Orbit')" :aria-pressed="!movingBody" @click="movingBody = false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path :d="TOOL_ICONS.orbit" /></svg></button>
-              <button class="tool-icon" :title="label('Двигать тело · G','Move body · G')" :aria-label="label('Двигать · G','Move · G')" :aria-pressed="movingBody" @click="movingBody = true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path :d="TOOL_ICONS.grip" /></svg></button>
+              <button class="tool-icon" :title="label('Двигать тело · M / G','Move body · M / G')" :aria-label="label('Двигать · M / G','Move · M / G')" :aria-pressed="movingBody" @click="movingBody = true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path :d="TOOL_ICONS.grip" /></svg></button>
               <button class="tool-icon" :aria-pressed="sketchPaneOpen" :title="label('Панель эскизов 2D', '2D sketch pane')" :aria-label="label('Панель эскизов 2D', '2D sketch pane')" @click="toggleSketchPane()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 4v16"/></svg></button>
               <button class="tool-icon" :title="label('Вписать · F', 'Fit · F')" :aria-label="label('Вписать', 'Fit')" @click="fit('3d')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
               <button :title="label('Изометрия и вписать','Isometric view and fit')" @click="camera = defaultDirectCamera(); fit('3d')">ISO</button>
@@ -2940,6 +3052,9 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
               </g>
               <polyline v-if="pane===mode && (tool==='circle'||tool==='arc') && !draft.length && exactRoundPoints.length" :data-preview="tool==='circle'?'numeric-circle':'numeric-arc'" :points="exactRoundPoints.map(p=>project(pane==='3d'?worldPoint(p,activePlane):p,pane).join(',')).join(' ')" fill="none" stroke="#77eac5" stroke-width="2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none" />
               <polyline v-if="pane===mode && !draft.length && (tool==='rectangle'&&exactRectangle || tool==='slot'&&numericSlotResult)" :data-preview="tool==='rectangle'?'numeric-rectangle':'numeric-slot'" :points="[...(tool==='rectangle'?exactRectangle!:numericSlotResult!.points),(tool==='rectangle'?exactRectangle!:numericSlotResult!.points)[0]].map(p=>project(pane==='3d'?worldPoint(p,activePlane):p,pane).join(',')).join(' ')" fill="none" stroke="#77eac5" stroke-width="2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none" />
+              <g v-if="pane==='3d' && fullRoundTargets.length" :pointer-events="fullRoundPick?'auto':'none'">
+                <polygon v-for="target in fullRoundTargets" :key="target.triangle" :data-full-round-face="target.face" :points="target.points" :fill="target.duplicate?'#f87171':'#89baff'" :fill-opacity="target.duplicate?.65:.22" @pointerdown.stop="($event.button===0) && chooseFullRoundTarget(target.face)" />
+              </g>
               <g v-if="pane==='3d'" data-source-face-preview="true" :pointer-events="sourceWallOpen && sourceWallMenuOpen?'auto':'none'">
                 <rect v-if="sourceExpressionMeshRegionBox" :x="sourceExpressionMeshRegionBox.x" :y="sourceExpressionMeshRegionBox.y" :width="sourceExpressionMeshRegionBox.width" :height="sourceExpressionMeshRegionBox.height" data-expression-mesh-pending="true" fill="none" stroke="#e88733" stroke-width="3" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none"><title>{{ sourceExpressionMeshRegionBox.face }} · {{ sourceExpressionMeshRegionBox.reason }}</title></rect>
                 <polygon v-for="triangle in sourceBoundaryTriangles" :key="'boundary-mesh:'+triangle.key" :points="triangle.points" :data-boundary-mesh-face="triangle.face" :data-boundary-mesh-state="triangle.state" :fill="triangle.state==='qualified'?'#4eaa87':triangle.state==='error'?'#d96565':triangle.state==='pending'?'#d99842':'#657d99'" fill-opacity="0.18" :stroke="triangle.state==='qualified'?'#4eaa87':triangle.state==='error'?'#d96565':triangle.state==='pending'?'#d99842':'#657d99'" stroke-width="0.5" vector-effect="non-scaling-stroke" pointer-events="none"><title>{{ triangle.state==='qualified'?label('Допуск поверхности подтверждён · грань','Surface tolerance qualified · face'):label('Допуск не подтверждён · грань','Tolerance unproven · face') }} {{ triangle.face }}</title></polygon>
@@ -3197,7 +3312,7 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
                 <output v-if="profilePreparation?.value?.report.accepted" data-testid="profile-preparation-report">{{ profilePreparation.value.report.accepted?label('Контур замкнут. Добавлено отрезков: ','Closed contour. Added connectors: ')+profilePreparation.value.report.connectors.length:profilePreparationError(profilePreparation.value.report.reason,profilePreparation.value.report.segmentDefect?.kind) }}</output>
                 <ProfileIntersectionPresentation v-if="profilePreparation?.value" mode="status" :report="profilePreparation.value.report" :locale="locale"/>
               </template>
-              <BodyArrayRoundControls v-if="advancedOp==='full-round'" :op="advancedOp" :advanced="advanced" @update:advanced="value=>advanced={...advanced,...value}" :locale="locale" :selected-body="selectedBody" :has-live-pattern="!!livePatternSource?.livePattern" :error-field="errorField" @validity="quantityValidity"/>
+              <BodyArrayRoundControls v-if="advancedOp==='full-round'" :can-pick-face="!!fullRoundBinding" :selected-slot="fullRoundPick" @pick-face="key=>fullRoundPick=fullRoundPick===key?null:key" :op="advancedOp" :advanced="advanced" @update:advanced="value=>advanced={...advanced,...value}" :locale="locale" :selected-body="selectedBody" :has-live-pattern="!!livePatternSource?.livePattern" :error-field="errorField" @validity="quantityValidity"/>
               <CurvePointTrimControls v-if="advancedOp==='nurbs-point-trim'" :advanced="advanced" @update:advanced="value=>advanced={...advanced,...value}" :locale="locale" :dimension="selectedNurbsCurve?.curve.controlPoints[0]?.length??3" :pick="pointTrimPick" :cut="pointTrimCut" @numeric="pointTrimNumeric" @validity="quantityValidity" />
               <template v-if="advancedOp==='nurbs-curve-match'">
                 <label v-for="(role,i) in [label('A · опорная','A · reference'),label('B · изменяемая','B · edited')]" :key="role">{{ role }}<select v-model="surfaceInputs[i]" :aria-label="role"><option v-for="item in document.curves" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
@@ -3220,7 +3335,18 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
                 <output v-if="surfaceMatch?.value" data-testid="surface-match-report">{{ label('Верхняя граница ошибки: ','Error upper bound: ') }}<span style="white-space:nowrap">{{ surfaceMatch.value.report.errorUpper.toExponential(3) }} mm</span> · {{ surfaceMatch.value.report.accepted?label('Допуск подтверждён','Tolerance confirmed'):surfaceMatchError(surfaceMatch.value.report.reason) }}</output>
               </template>
               <NurbsSweepRebuildControls v-if="advancedOp==='nurbs-surface-rebuild'||advancedOp==='nurbs-rebuild'||advancedOp==='nurbs-reduce'||advancedOp==='nurbs-surface-reduce'" :op="advancedOp" :advanced="advanced" :locale="locale" :bodies="document.bodies" :error-field="errorField" @validity="quantityValidity" :selected-nurbs-surface="selectedNurbsSurface" :selected-nurbs-curve="selectedNurbsCurve" :rebuild-periodic="rebuildPeriodic" :reduction="nurbsReduction?.value"/>
-              <RunoutControls v-if="advancedOp==='nurbs-runout'" :label="label" :locale="locale" :surfaces="document.surfaces??[]" :curves="document.curves??[]" :curve-invalid="!!runoutProblemCurve" :plane-invalid="advancedPreview.rawError.includes('affine plane')" :report="surfaceBuildResult?.runoutReport"
+              <label v-if="advancedOp==='nurbs-runout'"><input type="checkbox" v-model="advanced.axialBody" @change="surfaceInputs=[]">{{ label('Замкнутое тело с торцами поперёк X','Closed body with X-normal caps') }}</label>
+              <template v-if="advancedOp==='nurbs-runout' && advanced.axialBody">
+                <label v-for="(role,i) in [label('Первая опора','First support'),label('Вторая опора','Second support'),label('Первая стенка','First wall'),label('Вторая стенка','Second wall')]" :key="role">{{role}}
+                  <select :aria-label="role" v-model="surfaceInputs[i]"><option disabled value="">{{label('Выберите поверхность','Select surface')}}</option><option v-for="s in document.surfaces??[]" :key="s.id" :value="s.id">{{s.name}}</option></select>
+                </label>
+                <label>{{label('Начало U','Start U')}}<input type="number" step="any" v-model.number="advanced.axialStart"></label>
+                <label>{{label('Конец U','End U')}}<input type="number" step="any" v-model.number="advanced.axialEnd"></label>
+                <label>{{label('Шов V первой опоры','First support seam V')}}<input type="number" step="any" v-model.number="advanced.axialFirst"></label>
+                <label>{{label('Шов V второй опоры','Second support seam V')}}<input type="number" step="any" v-model.number="advanced.axialSecond"></label>
+                <label>{{label('Масштаб касательных','Tangent scale')}}<input type="number" min="0" step="any" v-model.number="advanced.axialGain"></label>
+              </template>
+              <RunoutControls v-if="advancedOp==='nurbs-runout' && !advanced.axialBody" :label="label" :locale="locale" :surfaces="document.surfaces??[]" :curves="document.curves??[]" :curve-invalid="!!runoutProblemCurve" :plane-invalid="advancedPreview.rawError.includes('affine plane')" :report="surfaceBuildResult?.runoutReport"
                 v-model:inputs="surfaceInputs" v-model:boundary="advanced.matchBoundaryA" v-model:position="advanced.runoutPosition" v-model:tangent-length="advanced.runoutTangentLength" v-model:flip="advanced.runoutFlip" v-model:reverse="advanced.matchReverse" @length-validity="quantityValidity('runoutTangentLength',$event)" />
               <template v-if="advancedOp==='nurbs-loft'||advancedOp==='nurbs-sweep'||advancedOp==='nurbs-patch'">
                 <small v-if="advancedOp==='nurbs-patch'">{{ label('Низ и верх идут вдоль U, левая и правая — вдоль V. Соедините концы и согласуйте веса.','Bottom/top follow U; left/right follow V. Connect endpoints and match weights.') }}</small>
@@ -3233,12 +3359,12 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
               </template>
               <small v-if="advancedOp==='offset' && selectedSketch?.retainedProfile">{{ label('Круглые сопряжения. Положительное значение добавляет материал, отрицательное удаляет. Отверстия изменяются вместе с областью.','Round joins. Positive values expand material; negative values shrink it. Holes follow the region offset.') }}</small>
               <label v-if="['push','shell','split','offset'].includes(advancedOp)">{{ advancedOp==='shell'?label('Толщина, мм','Thickness, mm'):label('Расстояние, мм','Distance, mm') }}<CadQuantityInput :aria-label="advancedOp==='shell'?label('Толщина, мм','Thickness, mm'):label('Расстояние, мм','Distance, mm')" data-field="distance" :aria-invalid="errorField==='distance'?'true':undefined" :aria-describedby="errorField==='distance'?'advanced-command-error':undefined" v-model="advanced.distance" kind="length" :locale="locale" @validity="quantityValidity('advanced.distance', $event)" step=".5" /></label>
-              <label v-if="advancedOp==='edge-fillet' && selectedBody?.brep">{{ label('Тип скругления','Fillet type') }}<select v-model="advanced.filletMode" :aria-label="label('Тип скругления','Fillet type')" @change="quantityValidity('endRadius',true)"><option value="constant">{{ label('Постоянный радиус','Constant radius') }}</option><option value="variable">{{ label('Радиус A → B','Radius A → B') }}</option><option value="corner">{{ label('Угол трёх рёбер','Three-edge corner') }}</option><option value="partial-preview">{{ label("Частичная дуга · просмотр", "Partial arc preview") }}</option></select></label>
+              <label v-if="advancedOp==='edge-fillet' && selectedBody?.brep">{{ label('Тип скругления','Fillet type') }}<select v-model="advanced.filletMode" :aria-label="label('Тип скругления','Fillet type')" @change="quantityValidity('endRadius',true)"><option value="constant">{{ label('Постоянный радиус','Constant radius') }}</option><option value="variable">{{ label('Радиус A → B','Radius A → B') }}</option><option value="corner">{{ label('Угол трёх рёбер','Three-edge corner') }}</option><option value="open-rim-g2-body">{{ label("Переход G2 по ребру","G2 edge transition") }}</option><option value="rounded-rim-g2-body">{{ label("Перестроить обод G2","Rebuild rounded rim G2") }}</option><option value="rounded-rim-g2-preview">{{ label("Существующий обод G2 · просмотр","Rounded rim G2 preview") }}</option><option value="open-rim-g2-preview">{{ label("Открытое ребро G2 · просмотр","Open edge G2 preview") }}</option><option value="partial-preview">{{ label("Частичная дуга · просмотр", "Partial arc preview") }}</option></select></label>
               <small v-if="advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='partial-preview'" role="status">{{ label('Только предпросмотр: проверка геометрии не завершена. Выберите одну внешнюю дугу кольца. Esc — закрыть.', 'Preview only: geometry checks remain incomplete. Select one outer quarter-circle of an annular body. Esc to close.') }}</small>
               <small v-if="advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='variable'">{{ label('Одно прямое ребро параллелепипеда, в том числе повёрнутого. Радиус сечения меняется линейно от A к B; оба радиуса положительны и различны.','One straight edge of a cuboid, including rotated parts. Cross-section radius varies linearly from A to B; both radii must be positive and different.') }}</small>
               <small v-if="advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='corner'">{{ label('Три ребра у вершины с максимальными X, Y, Z осевого параллелепипеда. Общий радиус; сферическое сопряжение.','Three edges at the maximum X, Y, Z corner of an axis-aligned cuboid. Equal radius with a spherical corner blend.') }}</small>
-              <label v-if="advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='variable'">{{ label('Радиус B, мм','Radius B, mm') }}<CadQuantityInput :aria-label="label('Радиус B, мм','Radius B, mm')" data-field="endRadius" :aria-invalid="errorField==='endRadius'?'true':undefined" :aria-describedby="errorField==='endRadius'?'advanced-command-error':undefined" v-model="advanced.endRadius" kind="length" :locale="locale" :min=".01" @validity="quantityValidity('endRadius',$event)" /></label>
-              <label v-if="['edge-fillet','chamfer','curve'].includes(advancedOp)">{{ advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='variable'?label('Радиус A, мм','Radius A, mm'):label('Радиус / размер, мм','Radius / size, mm') }}<CadQuantityInput :aria-label="advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='variable'?label('Радиус A, мм','Radius A, mm'):label('Радиус / размер, мм','Radius / size, mm')" data-field="radius" :aria-invalid="errorField==='radius'?'true':undefined" :aria-describedby="errorField==='radius'?'advanced-command-error':undefined" v-model="advanced.radius" kind="length" :locale="locale" @validity="quantityValidity('advanced.radius', $event)" :min=".01" :max="advancedOp==='curve'?1000000:undefined" step=".5" /></label>
+              <label v-if="advancedOp==='edge-fillet' && selectedBody?.brep && ['variable','open-rim-g2-body'].includes(advanced.filletMode)">{{ advanced.filletMode==='open-rim-g2-body'?label('Отступ B, мм','Setback B, mm'):label('Радиус B, мм','Radius B, mm') }}<CadQuantityInput :aria-label="advanced.filletMode==='open-rim-g2-body'?label('Отступ B, мм','Setback B, mm'):label('Радиус B, мм','Radius B, mm')" data-field="endRadius" :aria-invalid="errorField==='endRadius'?'true':undefined" :aria-describedby="errorField==='endRadius'?'advanced-command-error':undefined" v-model="advanced.endRadius" kind="length" :locale="locale" :min=".01" @validity="quantityValidity('endRadius',$event)" /></label>
+              <label v-if="['edge-fillet','chamfer','curve'].includes(advancedOp) && !(advancedOp==='edge-fillet' && ['rounded-rim-g2-body','rounded-rim-g2-preview'].includes(advanced.filletMode))">{{ advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='variable'?label('Радиус A, мм','Radius A, mm'):advancedOp==='edge-fillet' && advanced.filletMode==='open-rim-g2-body'?label('Отступ A, мм','Setback A, mm'):advancedOp==='edge-fillet' && advanced.filletMode==='open-rim-g2-preview'?label('Отступ, мм','Setback, mm'):label('Радиус / размер, мм','Radius / size, mm') }}<CadQuantityInput :aria-label="advancedOp==='edge-fillet' && selectedBody?.brep && advanced.filletMode==='variable'?label('Радиус A, мм','Radius A, mm'):advancedOp==='edge-fillet' && advanced.filletMode==='open-rim-g2-body'?label('Отступ A, мм','Setback A, mm'):advancedOp==='edge-fillet' && advanced.filletMode==='open-rim-g2-preview'?label('Отступ, мм','Setback, mm'):label('Радиус / размер, мм','Radius / size, mm')" data-field="radius" :aria-invalid="errorField==='radius'?'true':undefined" :aria-describedby="errorField==='radius'?'advanced-command-error':undefined" v-model="advanced.radius" kind="length" :locale="locale" @validity="quantityValidity('advanced.radius', $event)" :min=".01" :max="advancedOp==='curve'?1000000:undefined" step=".5" /></label>
               <label v-if="advancedOp==='edge-fillet' && !selectedBody?.brep">{{ label('Грани скругления','Fillet segments') }}<input v-model.number="filletSegments" type="number" min="2" max="32" step="1"></label>
               <label v-if="advancedOp==='split'||advancedOp==='transform'||advancedOp==='instance-transform'">{{ label('Ось','Axis') }}<select v-model="advanced.axis"><option>x</option><option>y</option><option>z</option></select></label>
               <small v-if="advancedOp==='split'">{{ label('Обе части сохраняются отдельными телами. Пунктир — плоскость разреза.', 'Both halves remain separate bodies. The dashed outline is the cutting plane.') }}</small>
@@ -3416,9 +3542,17 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
               @click="openGroupDialog(null)"
             ><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
           </div>
+          <details v-if="savedActiveGroup">
+            <summary>{{ label('Иерархия и преобразование группы','Group hierarchy and transform') }}</summary>
+            <label>{{ label('Родительская группа','Parent group') }} <select :aria-label="label('Родительская группа','Parent group')" :value="savedActiveGroup.parent??''" @change="reparentActiveGroup"><option value="">{{ label('Корень сцены','Scene root') }}</option><option v-for="group in groupParentChoices" :key="group.name" :value="group.name">{{ group.name }}</option></select></label>
+            <label v-for="axis in ['x','y','z'] as const" :key="axis">{{ axis.toUpperCase() }} <input type="number" step="any" v-model.number="groupMotion[axis]" :aria-label="label('Сдвиг группы ','Group translation ')+axis.toUpperCase()"></label>
+            <label>{{ label('Поворот группы Z, °','Group rotation Z, °') }} <input type="number" step="any" v-model.number="groupMotion.angle"></label>
+            <label>{{ label('Масштаб группы','Group scale') }} <input type="number" step="any" min="0.001" v-model.number="groupMotion.scale"></label>
+            <button type="button" :disabled="directTransformPending" @click="transformActiveGroup">{{ label('Преобразовать группу','Transform group') }}</button>
+          </details>
           <SceneVirtualList ref="sceneList" :items="sceneRows" v-slot="{item:row,style,position,total}">
               <li v-if="row.kind==='group' && row.section" :data-scene-key="row.key" :aria-posinset="position" :aria-setsize="total" :style="style" class="scene-group" :class="{ 'selected-group': !!row.section.name && row.section.name === selectedGroup }">
-                <button class="group-name" :aria-label="label('Активная группа: ','Active group: ')+(row.section.name??label('Без группы','Ungrouped'))" :aria-pressed="activeGroup===(row.section.name??'')" @click="activeGroup=row.section.name??''">{{ activeGroup===(row.section.name??'')?'● ':'' }}{{ row.section.name ?? label('Тела', 'Bodies') }}</button>
+                <button class="group-name" :aria-label="label('Активная группа: ','Active group: ')+(row.section.name??label('Без группы','Ungrouped'))" :aria-pressed="activeGroup===(row.section.name??'')" @click="activeGroup=row.section.name??''">{{ activeGroup===(row.section.name??'')?'● ':'' }}<span :style="{paddingInlineStart:Math.min(row.section.depth,8)*12+'px'}">{{ row.section.name ?? label('Тела', 'Bodies') }}</span></button>
                 <button v-if="row.section.name" class="group-remove" :aria-label="label('Изолировать группу: ','Isolate group: ')+row.section.name" @click="isolateGroup(row.section.name)">◎</button>
                 <button
                   v-if="row.section.name"
@@ -3687,7 +3821,9 @@ watch([() => props.open, () => props.seedDocument, restoringDraft], ([open, seed
       <span v-if="tool==='slot'">{{ label('Потяните от центра одного торца к другому. Esc — отмена.','Drag between the two end-cap centers. Esc cancels.') }}</span><template v-if="tool === 'polyline' && draft.length"><button @click="undoDraftPoint">{{ label('Убрать точку · Backspace','Undo point · Backspace') }}</button><span>{{ draft.length }} {{ label('точек', 'points') }}</span><button :disabled="draft.length < 3" @click="finish(true)">{{ label('Замкнуть контур', 'Close contour') }}</button><button :disabled="draft.length < 2" @click="finish(false)">{{ label('Завершить линию', 'Finish line') }}</button><button @click="cancelGesture">Esc</button></template>
     </footer>
     <CommandPalette v-if="paletteOpen" :open="paletteOpen" :commands="solidCommands" @close="paletteOpen = false" @execute="executeSolidCommand" />
-    <div class="input-hint" role="status">{{ inputMode === 'touch' ? label('Два пальца: масштаб и перенос · Навигация: одним пальцем вращать 3D / двигать 2D', 'Two fingers: zoom and pan · Navigate: one finger orbits 3D / pans 2D') : label('ЛКМ: выбор / вращение 3D · СКМ или Shift: перенос · Колесо: масштаб', 'Left drag: select / orbit 3D · Middle drag or Shift: pan · Wheel: zoom') }}</div>
+    <Teleport to="#solid-status-hint-slot" :disabled="!open || !hasStatusHintSlot">
+      <span :class="{ 'input-hint': !open || !hasStatusHintSlot }" role="status">{{ focusedInputHint }}</span>
+    </Teleport>
     <div v-if="showHelp" class="help-card"><p>{{ label('Грани: выберите поверхность, затем тяните её или жёлтую ручку. Ctrl/⌘ + клик выбирает несколько открытых граней для Shell. Для фаски и скругления включите «Рёбра».','Faces: select a surface, then drag it or its yellow handle. Ctrl/⌘ click selects multiple Shell openings. Switch to Edges for chamfers and fillets.') }}</p><p>{{ label('Shift + клик и «Рамка» выделяют несколько объектов. Манипулятор двигает, вращает и масштабирует весь выбор. У окружностей и дуг есть ручки центра, радиуса и концов дуги.','Shift click and Box select select multiple objects. The gizmo moves, rotates and scales the whole selection. Circles and arcs have center, radius and arc endpoint handles.') }}</p><strong>{{ label('Управление', 'Controls') }}</strong><p>{{ label('2D: тяните фигуру или вершину. Alt временно отключает привязку. Ломаная замыкается кликом по первой точке.', '2D: drag shapes or vertices. Alt bypasses snapping. Close a polyline by clicking its first point.') }}</p><p>{{ label('3D: тяните для вращения; G включает перемещение тела. ПКМ всегда вращает. Shift или средняя кнопка — панорама. Колесо — масштаб.', '3D: drag to orbit; G enables body movement. Right drag always orbits. Shift or middle drag pans. Wheel zooms.') }}</p><p>{{ label('E — предпросмотр выдавливания; зелёная ручка меняет высоту. Enter подтверждает, Escape отменяет. Ctrl/⌘ Z — отмена, Ctrl/⌘ Shift Z — повтор.', 'E previews extrusion; the green handle changes height. Enter applies, Escape cancels. Ctrl/⌘ Z undoes; Ctrl/⌘ Shift Z redoes.') }}</p><button @click="showHelp = false">{{ label('Понятно', 'Got it') }}</button></div>
     <div v-if="polygonView.limited" class="notice-bar" role="status" aria-label="transparency-limit">{{ label('Прозрачность приблизительная. Скройте часть сцены.','Transparency is approximate. Hide some objects.') }}</div>
     <div v-if="gpuRetryVisible || gpuInitializing" class="notice-bar" role="status" aria-label="gpu-recovery"><span>{{ gpuInitializing ? label('Восстанавливаю WebGPU…','Restoring WebGPU…') : gpuFailureNotice }}</span><button v-if="gpuRetryVisible" type="button" :disabled="gpuInitializing" @click="retryGpuLayer">{{ label('Повторить WebGPU','Retry WebGPU') }}</button></div>

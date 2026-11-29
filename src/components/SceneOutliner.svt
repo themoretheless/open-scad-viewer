@@ -25,7 +25,7 @@ const copy = {
     focus: 'Focus selection', isolate: 'Isolate selection', sources: 'Source features',
     source: 'Source', triangles: 'tri', collapse: 'Collapse all source features',
     expand: 'Expand all source features', clearSearch: 'Clear search',
-    selectionHelp: 'Enter select · / focus · . isolate · H visibility',
+    selectionHelp: 'Enter select · M move · / focus · . isolate · H visibility',
     locked: 'Locked', disabled: 'Disabled', line: 'line',
   },
   ru: {
@@ -35,7 +35,7 @@ const copy = {
     focus: 'Фокус на выбранном', isolate: 'Изолировать выбранное', sources: 'Исходные операции',
     source: 'Исходник', triangles: 'тр.', collapse: 'Свернуть исходные операции',
     expand: 'Развернуть исходные операции', clearSearch: 'Очистить поиск',
-    selectionHelp: 'Enter выбрать · / фокус · . изолировать · H видимость',
+    selectionHelp: 'Enter выбрать · M двигать · / фокус · . изолировать · H видимость',
     locked: 'Заблокирован', disabled: 'Отключён', line: 'строка',
   },
 } as const

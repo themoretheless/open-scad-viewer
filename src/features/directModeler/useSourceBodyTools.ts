@@ -18,6 +18,7 @@ export interface SourceBodyToolsOptions {
   project: (p: ArrayLike<number>, pane: Pane) => Point2
   props: Readonly<{ open: boolean }>
   isRestoreDisposed: () => boolean
+  projectDownloadBusy: ComputedRef<boolean>
   restoringDraft: Ref<boolean>
   selectedBody: ComputedRef<DirectBody | undefined>
   sourceDisplayResults: ShallowRef<Record<string, SourceBodyResult>>
@@ -35,6 +36,7 @@ export function useSourceBodyTools(options: SourceBodyToolsOptions) {
     project,
     props,
     isRestoreDisposed,
+    projectDownloadBusy,
     restoringDraft,
     selectedBody,
     sourceDisplayResults,
@@ -518,7 +520,7 @@ export function useSourceBodyTools(options: SourceBodyToolsOptions) {
     }
   }
   async function exportStepCurrent() {
-    if (restoringDraft.value) return
+    if (projectDownloadBusy.value) return
     const body = selectedBody.value
     if (!body) return
     const snapshot = structuredClone(body)
@@ -531,7 +533,7 @@ export function useSourceBodyTools(options: SourceBodyToolsOptions) {
     }
   }
   async function exportStepAssembly() {
-    if (restoringDraft.value) return
+    if (projectDownloadBusy.value) return
     const snapshot = structuredClone(document.value)
     error.value = ''
     try {

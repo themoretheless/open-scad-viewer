@@ -297,7 +297,7 @@ served by `npm run dev` or `npm run preview` and keep it visible. Then call
 optionally, `revision` and `port`. For example:
 
 ```json
-{"model_id":"<catalog id>","revision":0,"port":5173}
+{ "model_id": "<catalog id>", "revision": 0, "port": 5173 }
 ```
 
 The command loads the source into the current workspace, starts a full build,
@@ -616,7 +616,7 @@ The second independent benchmark adds
 [100 non-overlapping repositories](docs/research/top-100-repositories-second.md),
 while the [geometry literature review](docs/research/geometry-pipeline-literature.md),
 [CAD/HCI review](docs/research/cad-hci-literature.md), and
-[prioritized roadmap](docs/research/second-pass-recommendations.md) document the
+[consolidated roadmap](docs/ROADMAP.md) document the
 next evidence-backed implementation candidates. A third pass adds
 [10 ideas with distinct user outcomes](docs/research/ten-new-ideas-third-pass.md)
 for model contracts, dimensional linting, printability, profiling, multi-view
@@ -631,7 +631,7 @@ prerequisites. The MCP sidecar has its own
 
 - [Rush IR/1 model prompt](docs/languages/rush-1-prompt.md) — the MCP functional modeling language: pure functions, lexical closures, immutable lists and geometry values, bounded evaluation, and examples. Read `openscad://language/rush-1` from MCP for the same guide and JSON Schema. Regenerate artifacts with `node --import tsx scripts/export-rush-language.mjs`.
 - [architecture.md](architecture.md) — the current module map, worker/kernel design, and active technical debt.
-- [recommendation.md](docs/recommendation.md) — the live prioritized backlog (P0 correctness → P3 process).
+- [docs/ROADMAP.md](docs/ROADMAP.md) — the consolidated prioritized plan of open work (P0 → P2 + refactoring).
 - [docs/review-of-main-rewrite.md](docs/review-of-main-rewrite.md) — the 7-role panel review of this rewrite: what was fixed immediately, what remains, and the convergence plan with the feature branch (`claude/top-issues-architecture-sync-00p2q9`).
 - [docs/research/mcp-ten-agent-review.md](docs/research/mcp-ten-agent-review.md) — ten MCP reviews, implemented decisions, rejected scope, and the ranked next stage.
 
@@ -767,7 +767,6 @@ Validation: `npx vitest run tests/vrControls.test.ts tests/vrScene.test.ts tests
 scene transforms, visibility, stereo draw submission and session cleanup. Physical
 headset comfort, device permissions and compositor output require a headset smoke test.
 
-
 #### Headset-free development check
 
 Run the development server and open its URL with `?xrEmulator=1`. This explicitly
@@ -781,7 +780,6 @@ Expected: `left, right`, `63.0 mm`, error `0`.
 The browser smoke test covers all three entry points, head movement, controller
 recentering, emulator-menu exit and repeated entry. See
 [the recorded validation](docs/vr-emulator-validation.md).
-
 
 #### VR crate boundary
 

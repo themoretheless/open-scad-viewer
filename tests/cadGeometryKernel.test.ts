@@ -43,10 +43,10 @@ describe('kernel-built display meshes', () => {
       expect(again.vertProperties).not.toBe(mesh.vertProperties)
       mesh.vertProperties[0] = 999
       expect(normalCube.getMesh().vertProperties[0]).not.toBe(999)
-      // A crease angle wider than the dihedral angle smooths the corners instead.
+      // Side faces smooth at 120°, but axial caps stay isolated from the walls.
       const smooth = cube.calculateNormals(0, 120).getMesh()
-      expect(smooth.numVert).toBe(8)
-      expect(smooth.mergeFromVert).toHaveLength(0)
+      expect(smooth.numVert).toBe(16)
+      expect(smooth.mergeFromVert).toHaveLength(8)
     } finally {
       session.dispose()
     }

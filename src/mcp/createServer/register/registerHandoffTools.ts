@@ -58,6 +58,17 @@ const looseHandoffBundleInputSchema = z
   })
   .passthrough()
 
+async function fetchLocalEditorBridge(port: number, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`http://127.0.0.1:${port}${LOCAL_EDITOR_PATH}`, init)
+  } catch (firstError) {
+    if (init.signal?.aborted || (firstError instanceof Error && firstError.name === 'TimeoutError')) {
+      throw firstError
+    }
+    return await fetch(`http://localhost:${port}${LOCAL_EDITOR_PATH}`, init)
+  }
+}
+
 function registerOpenInEditorTool(ctx: McpServerContext): void {
   const { store, server } = ctx
   server.registerTool(
@@ -107,7 +118,7 @@ function registerOpenInEditorTool(ctx: McpServerContext): void {
         const signal = context.mcpReq.signal
         let status: 'opened' | 'no_editor' | 'busy' | 'editor_blocked' | 'unconfirmed'
         try {
-          const response = await fetch(`http://127.0.0.1:${port}${LOCAL_EDITOR_PATH}`, {
+          const response = await fetchLocalEditorBridge(port, {
             method: 'POST',
             redirect: 'error',
             headers: { [LOCAL_EDITOR_HEADER]: 'open', 'Content-Type': 'application/json' },
@@ -325,7 +336,7 @@ function registerEditorStatusTool(server: McpServerContext['server']): void {
         const signal = context.mcpReq.signal
         let status: 'tab_ready' | 'vite_ready_no_tab' | 'busy' | 'unreachable'
         try {
-          const response = await fetch(`http://127.0.0.1:${port}${LOCAL_EDITOR_PATH}`, {
+          const response = await fetchLocalEditorBridge(port, {
             method: 'POST',
             redirect: 'error',
             headers: { [LOCAL_EDITOR_HEADER]: 'open', 'Content-Type': 'application/json' },

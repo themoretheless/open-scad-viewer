@@ -86,6 +86,55 @@ pub(crate) fn necessary_normal_sine(sine_squared: f64) -> Result<Option<f64>> {
     let upper = ((4. * sine_squared).next_up() * (1. - sine_squared).next_up()).next_up();
     Ok((upper < 1.).then_some(upper))
 }
+// Cover the complete polynomial chart by four UV rectangles. Normalization
+// can succeed locally even when the whole-chart derivative box contains zero.
+fn oriented_boxes(
+    surface: &Surface,
+    reversed: bool,
+    remaining: &mut usize,
+) -> Result<Option<Vec<[[f64; 2]; 3]>>> {
+    if surface.control_points.len() != surface.degree_u + 1
+        || surface.control_points[0].len() != surface.degree_v + 1
+        || surface
+            .weights
+            .iter()
+            .flatten()
+            .any(|w| *w != surface.weights[0][0])
+    {
+        return Ok(None);
+    }
+    let [u, v] = domain(surface);
+    let halves = |r: [f64; 2]| {
+        let mid = r[0] * 0.5 + r[1] * 0.5;
+        [[r[0], mid], [mid, r[1]]]
+    };
+    let mut boxes = Vec::with_capacity(4);
+    for us in halves(u) {
+        for vs in halves(v) {
+            if *remaining == 0 {
+                return Ok(None);
+            }
+            let report = nurbs_core::normal_alignment::inspect(
+                surface,
+                [us, vs],
+                [1., 0., 0.],
+                0.,
+                *remaining,
+            )?;
+            *remaining -= report.spans;
+            let Some(raw) = report.normal_components else {
+                return Ok(None);
+            };
+            let Some(unit) =
+                nurbs_core::original_graph_transition::oriented_unit_normal_box(raw, reversed)?
+            else {
+                return Ok(None);
+            };
+            boxes.push(unit);
+        }
+    }
+    Ok(Some(boxes))
+}
 /// Enumerates distinct and same-face pairs of every original face. A pair with
 /// no refined proof still contributes zero. Missing pairs also force zero and
 /// prohibit convergence. No adjacency, trimming hole or body is skipped.
@@ -167,6 +216,27 @@ pub fn inspect(
         cells: 0,
         domain_cells: 0,
     };
+    let mut cones = vec![None; count];
+    if planes
+        .iter()
+        .zip(&enclosures)
+        .any(|(p, e)| p.is_none() && e.is_some())
+        && necessary.is_some()
+        && report.candidate.chord.validity.proven
+        && model.shells.len() == 1
+        && model.bodies.len() == 1
+        && model.bodies[0].inner_shells.is_empty()
+    {
+        let mut remaining = limits.normal_spans;
+        for face_use in &model.shells[0].faces {
+            let i = face_use.face;
+            if enclosures[i].is_some() {
+                cones[i] =
+                    oriented_boxes(&model.faces[i].surface, face_use.reversed, &mut remaining)?;
+            }
+        }
+        report.normal_spans = limits.normal_spans - remaining;
+    }
     let mut lower = f64::INFINITY;
     'pairs: for a in 0..count {
         for b in a..count {
@@ -182,7 +252,30 @@ pub fn inspect(
                 lower_bound_mm: Some(enclosure_lower),
                 reason: "control-hull-distance-bound",
             };
-            if a == b {
+            // A transverse material chord enters and exits a proven outward shell.
+            // Its outward endpoint normals must allow opposite chord directions.
+            let mut excluded = false;
+            if (planes[a].is_none() || planes[b].is_none())
+                && let (Some(left), Some(right)) = (&cones[a], &cones[b])
+            {
+                excluded = true;
+                'products: for x in left {
+                    for y in right {
+                        if !nurbs_core::original_graph_transition::opposed_normal_chords_excluded(
+                            *x,
+                            *y,
+                            max_sine_squared,
+                        )? {
+                            excluded = false;
+                            break 'products;
+                        }
+                    }
+                }
+            }
+            if excluded {
+                pair.lower_bound_mm = None;
+                pair.reason = "outward-normal-opposition-excluded";
+            } else if a == b {
                 if planes[a].is_some() {
                     pair.lower_bound_mm = None;
                     pair.reason = "planar-self-excluded";
@@ -440,6 +533,27 @@ mod tests {
         assert!(r.enumeration_complete && r.converged);
         assert!(d[0] <= 1.4 && d[1] >= 1.4 && d[1] - d[0] <= 1e-5);
     }
+    #[test]
+    fn offset_cavity_exposes_one_thin_wall() {
+        let outer = crate::cuboid([0.; 3], [40., 30., 20.]).unwrap();
+        let cavity = crate::cuboid([0.4, 2., 2.], [38., 28., 22.]).unwrap();
+        let model = crate::operations::boolean(&outer, &cavity, "difference").unwrap();
+        let inspect_wall = |origin, direction| {
+            inspect(&model, origin, direction, 1e-5, 1e-7, 1e-6, limits()).unwrap()
+        };
+
+        // A witness across the thicker opposite wall must not certify a 2 mm minimum.
+        let thick = inspect_wall([37., 15., 10.], [5., 0., 0.]);
+        assert!(!thick.converged);
+        let [lower, upper] = thick.interval_mm.unwrap();
+        assert!(lower <= 0.4 && upper >= 2.);
+
+        let thin = inspect_wall([-1., 15., 10.], [2., 0., 0.]);
+        let [lower, upper] = thin.interval_mm.unwrap();
+        assert!(thin.enumeration_complete && thin.converged);
+        assert!(lower <= 0.4 && upper >= 0.4 && upper - lower <= 1e-5);
+    }
+
     #[test]
     fn warped_controls_and_unfinished_plane_checks_cannot_exclude_a_self_pair() {
         let model = crate::cuboid([0.; 3], [10., 20., 30.]).unwrap();

@@ -10,7 +10,11 @@ it('preserves the planar strip through six tolerance-controlled simplifications'
   const result = await buildOwnNurbsAsync(document, { action: 'build' })
   expect(result.report.mesh!.triangleCount).toBeGreaterThan(0)
   const node = document.nodes.find(n => n.op === 'surface_rebuild')!.id
-  const evaluations = [[0, 0], [0.25, 0.75], [1, 1]].map(([u, v]) => ({ node, u: u!, v: v! }))
+  const evaluations = [
+    [0, 0],
+    [0.25, 0.75],
+    [1, 1],
+  ].map(([u, v]) => ({ node, u: u!, v: v! }))
   const surface = await buildOwnNurbsAsync(document, { action: 'evaluate', evaluations })
   surface.evaluations.forEach(({ point }, index) => {
     const { u, v } = evaluations[index]!
@@ -21,7 +25,9 @@ it('preserves the planar strip through six tolerance-controlled simplifications'
 })
 
 it('reports refusal when a curved profile cannot be straightened within zero deviation', async () => {
-  const text = source.replace('[4mm,0,0]', '[4mm,3mm,0]').replace('degree:1,max_deviation:0.01mm', 'degree:1,max_deviation:0mm')
+  const text = source
+    .replace('[4mm,0,0]', '[4mm,3mm,0]')
+    .replace('degree:1,max_deviation:0.01mm', 'degree:1,max_deviation:0mm')
   const { document } = compileRushFrontend(text)
   await expect(buildOwnNurbsAsync(document, { action: 'build' })).rejects.toThrow(/deviation budget/)
 })
@@ -36,6 +42,10 @@ it.each([
 ] as const)('propagates the native refusal from %s', async (operation, kind, error) => {
   const extrusion = 'surface_extrude(vector:[0,0,4mm])'
   const edit = kind === 'curve' ? operation + '.' + extrusion : extrusion + '.' + operation
-  const { document } = compileRushFrontend('// @rush/1\nprofile = bezier_curve(points:[[0,0,0],[4mm,3mm,0],[8mm,0,0]])\nshow profile.' + edit + '.tessellate(8,8)')
+  const { document } = compileRushFrontend(
+    '// @rush/1\nprofile = bezier_curve(points:[[0,0,0],[4mm,3mm,0],[8mm,0,0]])\nshow profile.' +
+      edit +
+      '.tessellate(8,8)',
+  )
   await expect(buildOwnNurbsAsync(document, { action: 'build' })).rejects.toThrow(error)
 })

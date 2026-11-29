@@ -2,7 +2,9 @@ import { createServer } from 'node:http'
 import { pathToFileURL } from 'node:url'
 import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server'
 import { defaultGeometryBuildEngine } from '../kernel/geometryBuildEngine'
+import { createCodeModeMcpServer } from './codeMode/createCodeModeServer'
 import { DirectGeometrySupervisor } from './directGeometrySupervisor'
+import { DuckDbModelStore } from './duckdbModelStore'
 import { HeadlessGeometryService } from './geometryService'
 import { registerStatelessDomainTools } from './registerStatelessDomainTools'
 import { RUSH_GRAPH_INSTRUCTIONS } from './rushGraphInstructions'
@@ -13,7 +15,7 @@ export interface RushGraphHttpOptions {
   readonly maxBodyBytes?: number
 }
 
-/** Stateless, catalog-free endpoint. Put behind HTTPS and access control for remote use. */
+/** Stateless, catalog-free endpoint (`/mcp` for direct tools, `/codemode` for sandboxed Code Mode). */
 export function createRushGraphHttpServer(options: RushGraphHttpOptions = {}) {
   const maxBodyBytes = options.maxBodyBytes ?? 262_144
   const runtime = new DirectGeometrySupervisor()
@@ -21,7 +23,7 @@ export function createRushGraphHttpServer(options: RushGraphHttpOptions = {}) {
   let active = 0
 
   const httpServer = createServer(async (req, res) => {
-    if (req.url !== '/mcp') {
+    if (req.url !== '/mcp' && req.url !== '/codemode') {
       res.writeHead(404).end()
       return
     }
@@ -47,6 +49,7 @@ export function createRushGraphHttpServer(options: RushGraphHttpOptions = {}) {
     }, 30_000)
     res.on('close', () => controller.abort())
     let server: McpServer | undefined
+    let closeExtra: (() => Promise<void>) | undefined
     try {
       const chunks: Buffer[] = []
       let bytes = 0
@@ -58,14 +61,28 @@ export function createRushGraphHttpServer(options: RushGraphHttpOptions = {}) {
         }
         chunks.push(Buffer.from(chunk))
       }
-      const instructions = [
-        hasProfile(options.toolsetProfiles, 'rush') ? RUSH_GRAPH_INSTRUCTIONS : undefined,
-        'HTTP mode has no persistent catalog.',
-      ]
-        .filter(Boolean)
-        .join('\n')
-      server = new McpServer({ name: 'rush', version: '0.1.0' }, { instructions })
-      registerStatelessDomainTools(server, geometry, options.toolsetProfiles)
+      if (req.url === '/codemode') {
+        const ephemeralStore = await DuckDbModelStore.open(':memory:')
+        const codeMode = await createCodeModeMcpServer({
+          store: ephemeralStore,
+          geometry,
+          ...(options.toolsetProfiles !== undefined ? { backendProfiles: options.toolsetProfiles } : {}),
+        })
+        server = codeMode.server
+        closeExtra = async () => {
+          await codeMode.close()
+          await ephemeralStore.close()
+        }
+      } else {
+        const instructions = [
+          hasProfile(options.toolsetProfiles, 'rush') ? RUSH_GRAPH_INSTRUCTIONS : undefined,
+          'HTTP mode has no persistent catalog.',
+        ]
+          .filter(Boolean)
+          .join('\n')
+        server = new McpServer({ name: 'rush', version: '0.1.0' }, { instructions })
+        registerStatelessDomainTools(server, geometry, options.toolsetProfiles)
+      }
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
@@ -76,7 +93,7 @@ export function createRushGraphHttpServer(options: RushGraphHttpOptions = {}) {
         if (value) headers.set(key, Array.isArray(value) ? value.join(',') : value)
       }
       const response = await transport.handleRequest(
-        new Request('http://localhost/mcp', {
+        new Request(`http://localhost${req.url}`, {
           method: 'POST',
           headers,
           body: Buffer.concat(chunks),
@@ -90,7 +107,7 @@ export function createRushGraphHttpServer(options: RushGraphHttpOptions = {}) {
       res.end()
     } finally {
       clearTimeout(timer)
-      await Promise.allSettled([server?.close()])
+      await Promise.allSettled([server?.close(), closeExtra?.()])
       active--
     }
   })

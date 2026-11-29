@@ -77,6 +77,7 @@ export function bindingKeyLabel(binding: CommandKeybinding): string {
     Digit3: '3',
     Digit4: '4',
     Digit5: '5',
+    KeyM: 'M',
     Slash: '/',
   }
   if (binding.code) return codeLabels[binding.code] ?? binding.code

@@ -68,6 +68,7 @@ export function useDraftPersistence(options: UseDraftPersistenceOptions) {
 
   const saveError = ref(false)
   let saveErrorMessage = ''
+  let unsavedConflictWarning = ''
   const savePending = ref(false)
   const draftConflict = ref(false)
   const loadingLatestDraft = ref(false)
@@ -120,7 +121,7 @@ export function useDraftPersistence(options: UseDraftPersistenceOptions) {
     if (storageGet(key) !== persistedReference) {
       draftConflict.value = true
       saveError.value = true
-      error.value = draftConflictMessage()
+      error.value = unsavedConflictWarning || draftConflictMessage()
     }
   }
 
@@ -185,6 +186,7 @@ export function useDraftPersistence(options: UseDraftPersistenceOptions) {
         if (!applied || !current()) return
         persistedRevision = head?.revision ?? null
         persistedReference = stored = reference
+        unsavedConflictWarning = ''
         draftConflict.value = false
         error.value = ''
         saveError.value = false
@@ -271,6 +273,7 @@ export function useDraftPersistence(options: UseDraftPersistenceOptions) {
         if (result.pointer === null || !live()) return
         stored = persistedReference = result.pointer
         saveError.value = false
+        unsavedConflictWarning = ''
         draftConflict.value = false
         if (error.value === saveErrorMessage) error.value = ''
         saveErrorMessage = ''
@@ -280,7 +283,15 @@ export function useDraftPersistence(options: UseDraftPersistenceOptions) {
         if (generation === saveGeneration && !restoreDisposed) {
           saveError.value = true
           const detail = e instanceof Error ? e.message : String(e)
-          if (detail === 'DRAFT_CONFLICT') {
+          if (detail === 'DRAFT_CONFLICT_COPY_FAILED') {
+            draftConflict.value = true
+            saveErrorMessage = label(
+              'Документ изменён в другой вкладке. Не удалось сохранить копию ваших правок. До перезагрузки скачайте локальный JSON через меню «Файл».',
+              'Document changed in another tab. Your conflict copy could not be saved. Download your local JSON from File before reloading.',
+            )
+            unsavedConflictWarning = saveErrorMessage
+          } else if (detail === 'DRAFT_CONFLICT') {
+            unsavedConflictWarning = ''
             draftConflict.value = true
             saveErrorMessage = draftConflictMessage()
           } else if (e instanceof Error && e.name === 'QuotaExceededError')

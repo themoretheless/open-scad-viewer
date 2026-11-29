@@ -1,0 +1,111 @@
+{
+  "indexSha256": "a347642055852357883b8728a981acd17e54a0811ad37789ba6e36584497b3ad",
+  "wasmSha256": "83cb6e2ddfc068f6e078e8de77d3d6ac518759561f62d270c6f6cb3500a0a5ad",
+  "runs": [
+    {
+      "ok": true,
+      "keyboard": true,
+      "gpuBackend": "metal",
+      "renderers": {
+        "bracket": "webgpu"
+      },
+      "tabs": 920,
+      "tabStopsByControl": {
+        "Готово · Enter": 480,
+        "Грани": 180,
+        "Файл": 102,
+        "Точные тела: NURBS и B-rep (Plasticity-like)": 46,
+        "Тела": 29,
+        "Ребро 1": 22,
+        "Скрыть панель эскизов": 18,
+        "STEP выбранного тела · текущая геометрия": 17,
+        "X": 7,
+        "Сцена": 6,
+        "Выбрать грань": 6,
+        "Tool 0": 1,
+        "Tool 1": 1,
+        "Tool 2": 1,
+        "Tool 3": 1,
+        "Tool 4": 1,
+        "Tool 5": 1,
+        "Радиус / размер, мм": 1
+      },
+      "edits": 20,
+      "cases": [
+        "bracket"
+      ],
+      "errors": []
+    },
+    {
+      "ok": true,
+      "keyboard": true,
+      "gpuBackend": "metal",
+      "renderers": {
+        "flange": "webgpu"
+      },
+      "tabs": 944,
+      "tabStopsByControl": {
+        "Готово · Enter": 493,
+        "Грани": 180,
+        "Файл": 103,
+        "Точные тела: NURBS и B-rep (Plasticity-like)": 46,
+        "Тела": 29,
+        "Ребро 2": 23,
+        "Скрыть панель эскизов": 18,
+        "STEP выбранного тела · текущая геометрия": 17,
+        "X": 7,
+        "Сцена": 6,
+        "Выбрать грань": 6,
+        "Ребро 5": 3,
+        "Ребро 8": 3,
+        "Ребро 11": 3,
+        "Tool 0": 1,
+        "Tool 1": 1,
+        "Tool 2": 1,
+        "Tool 3": 1,
+        "Tool 4": 1,
+        "Tool 5": 1,
+        "Радиус / размер, мм": 1
+      },
+      "edits": 20,
+      "cases": [
+        "flange"
+      ],
+      "errors": []
+    },
+    {
+      "ok": true,
+      "keyboard": true,
+      "gpuBackend": "metal",
+      "renderers": {
+        "enclosure": "webgpu"
+      },
+      "tabs": 1352,
+      "tabStopsByControl": {
+        "Готово · Enter": 911,
+        "Грани": 180,
+        "Файл": 103,
+        "Точные тела: NURBS и B-rep (Plasticity-like)": 46,
+        "Тела": 29,
+        "Ребро 1": 22,
+        "Скрыть панель эскизов": 18,
+        "STEP выбранного тела · текущая геометрия": 17,
+        "X": 7,
+        "Сцена": 6,
+        "Выбрать грань": 6,
+        "Tool 0": 1,
+        "Tool 1": 1,
+        "Tool 2": 1,
+        "Tool 3": 1,
+        "Tool 4": 1,
+        "Tool 5": 1,
+        "Радиус / размер, мм": 1
+      },
+      "edits": 20,
+      "cases": [
+        "enclosure"
+      ],
+      "errors": []
+    }
+  ]
+}

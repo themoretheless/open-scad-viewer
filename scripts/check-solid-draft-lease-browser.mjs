@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { loadQualificationPlaywrightPackage } from './qualificationPlaywrightPackage.mjs'
-const root = path.resolve('dist'),
+const root = path.resolve(process.env.CAD_DIST_DIR ?? 'dist'),
   directory = path.resolve(process.argv[2] ?? '/tmp/solid-draft-lease')
 await mkdir(directory, { recursive: true })
 const server = createServer(async (req, res) => {
@@ -35,12 +35,13 @@ const server = createServer(async (req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 let browser, page
 const errors = []
+const webLocks = process.argv.includes('--web-locks')
 try {
   const { playwright } = await loadQualificationPlaywrightPackage()
   browser = await playwright.chromium.launch({ headless: true, channel: 'chromium' })
   const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 1100 } })
   // Every page runs as a browser without Web Locks, so draft writes take the IndexedDB lease path.
-  await context.addInitScript(() => {
+  if (!webLocks) await context.addInitScript(() => {
     Object.defineProperty(Navigator.prototype, 'locks', { configurable: true, get: () => undefined })
   })
   const origin = `http://127.0.0.1:${server.address().port}`
@@ -51,9 +52,10 @@ try {
     return p
   }
   page = await open()
-  assert.equal(await page.evaluate(() => navigator.locks), undefined)
+  assert.equal(await page.evaluate(() => typeof navigator.locks?.request === 'function'), webLocks)
   const region = p => p.getByRole('region', { name: 'Solid — CAD-лепка', exact: true })
-  const menu = p => region(p).locator('summary[title="Файл"]')
+  const topbar = p => p.locator('#solid-topbar-slot')
+  const menu = p => topbar(p).locator('summary[title="Файл"]')
   async function closeMenu(p) {
     if (await menu(p).evaluate(e => e.parentElement.open)) await menu(p).click()
   }
@@ -70,13 +72,13 @@ try {
   async function saved(p) {
     await region(p).getByRole('status', { name: 'history-restore', exact: true }).waitFor({ state: 'hidden' })
     await region(p).getByRole('status', { name: 'primitive-build', exact: true }).waitFor({ state: 'hidden' })
-    await region(p).getByRole('status', { name: 'Сохранено в браузере', exact: true }).waitFor()
+    await topbar(p).getByRole('status', { name: 'Сохранено в браузере', exact: true }).waitFor()
     await p.waitForFunction(() => !document.body.innerText.includes('Восстанавливаю геометрию'))
   }
   async function exportDoc(p, file) {
     await openMenu(p)
     const download = p.waitForEvent('download')
-    await region(p).getByRole('button', { name: 'Скачать проект JSON', exact: true }).click()
+    await topbar(p).getByRole('button', { name: 'Скачать проект JSON', exact: true }).click()
     const item = await download
     await item.saveAs(path.join(directory, file))
     await closeMenu(p)
@@ -84,7 +86,7 @@ try {
   }
   const normalize = d => ({ ...d, curves: d.curves ?? [], surfaces: d.surfaces ?? [] })
   await openMenu(page)
-  await region(page)
+  await topbar(page)
     .locator('input[accept=".json,application/json"]')
     .setInputFiles({
       name: 'empty.json',
@@ -121,16 +123,29 @@ try {
         }),
       ['solid-draft:' + key, expires],
     )
-  await lease(page, 60_000)
+  async function holdBrowserLock() {
+    const holder = await context.newPage()
+    await holder.goto(origin)
+    await holder.evaluate(name => new Promise(resolve => {
+      navigator.locks.request(name, () => {
+        resolve(true)
+        return new Promise(() => {})
+      })
+    }), 'solid-draft:' + key)
+    return holder
+  }
+  const holder = webLocks ? await holdBrowserLock() : null
+  if (!webLocks) await lease(page, 60_000)
   const headBefore = await page.evaluate(key => localStorage.getItem(key), key)
   await Promise.all([command(page, 'Box'), command(other, 'Sphere')])
   await Promise.all([
-    region(page).getByRole('status', { name: 'Сохраняю…', exact: true }).waitFor(),
-    region(other).getByRole('status', { name: 'Сохраняю…', exact: true }).waitFor(),
+    topbar(page).getByRole('status', { name: 'Сохраняю…', exact: true }).waitFor(),
+    topbar(other).getByRole('status', { name: 'Сохраняю…', exact: true }).waitFor(),
   ])
   await page.waitForTimeout(500)
   assert.equal(await page.evaluate(key => localStorage.getItem(key), key), headBefore, 'a write passed a held lease')
-  await lease(page, null)
+  if (holder) await holder.close()
+  else await lease(page, null)
   await Promise.all([
     page.waitForFunction(() => !document.querySelector('[aria-label="Сохраняю…"]')),
     other.waitForFunction(() => !document.querySelector('[aria-label="Сохраняю…"]')),
@@ -147,7 +162,7 @@ try {
   assert.notDeepEqual(local, canonical)
   assert.equal(local.bodies.length, 1)
   // An abandoned lease (crashed holder) expires and the next write goes through.
-  await lease(winner, 1500)
+  if (!webLocks) await lease(winner, 1500)
   const winnerBodies = canonical.bodies.length
   await command(winner, 'Cylinder')
   await saved(winner)
@@ -155,7 +170,7 @@ try {
   assert.equal(afterExpiry.bodies.length, winnerBodies + 1)
   // The rejected text of the loser is listed in the conflict copies dialog.
   await openMenu(loser)
-  await region(loser).getByRole('button', { name: 'Конфликтные копии черновика…', exact: true }).click()
+  await topbar(loser).getByRole('button', { name: 'Конфликтные копии черновика…', exact: true }).click()
   const dialog = loser.getByRole('dialog', { name: 'Конфликтные копии черновика' })
   await dialog.waitFor()
   await loser.waitForFunction(() => !document.querySelector('.draft-conflict-copies')?.innerText.includes('Загрузка…'))
@@ -173,7 +188,7 @@ try {
   await dialog.waitFor({ state: 'hidden' })
   // Restore makes the copy the open document through local history; Undo returns to the previous model.
   await openMenu(loser)
-  await region(loser).getByRole('button', { name: 'Конфликтные копии черновика…', exact: true }).click()
+  await topbar(loser).getByRole('button', { name: 'Конфликтные копии черновика…', exact: true }).click()
   await dialog.waitFor()
   await loser.waitForFunction(() => !document.querySelector('.draft-conflict-copies')?.innerText.includes('Загрузка…'))
   await copies.first().getByRole('button', { name: 'Восстановить', exact: true }).click()
@@ -187,21 +202,63 @@ try {
   )
   // Delete removes the copy from the list.
   await openMenu(loser)
-  await region(loser).getByRole('button', { name: 'Конфликтные копии черновика…', exact: true }).click()
+  await topbar(loser).getByRole('button', { name: 'Конфликтные копии черновика…', exact: true }).click()
   await dialog.waitFor()
   await loser.waitForFunction(() => !document.querySelector('.draft-conflict-copies')?.innerText.includes('Загрузка…'))
   const count = await copies.count()
   await copies.first().getByRole('button', { name: 'Удалить', exact: true }).click()
   await loser.waitForFunction(n => document.querySelectorAll('[data-conflict-copy]').length === n - 1, count)
   await dialog.getByRole('button', { name: 'Закрыть', exact: true }).last().click()
+  // Two tabs start at the published revision. Fail only the losing tab's
+  // conflict-row write, preserving the ability to export its in-memory edit.
+  const stale = await open()
+  await saved(stale)
+  const original = await exportDoc(stale, 'before-copy-failure.json')
+  await command(winner, 'Box')
+  await saved(winner)
+  await stale.evaluate(() => {
+    const add = IDBObjectStore.prototype.add
+    IDBObjectStore.prototype.add = function (row, ...args) {
+      if (row?.conflictOf) throw new DOMException('Injected conflict quota', 'QuotaExceededError')
+      return add.call(this, row, ...args)
+    }
+  })
+  await command(stale, 'Sphere')
+  await stale.getByText(/Не удалось сохранить копию ваших правок/).first().waitFor()
+  await stale.evaluate(key => {
+    window.followupDraftPublication = new Promise(resolve => {
+      function published(event) {
+        if (event.key !== key) return
+        window.removeEventListener('storage', published)
+        resolve(true)
+      }
+      window.addEventListener('storage', published)
+    })
+  }, key)
+  await command(winner, 'Cylinder')
+  await saved(winner)
+  await stale.waitForFunction(() => window.followupDraftPublication)
+  await stale.getByText(/Не удалось сохранить копию ваших правок/).first().waitFor({ timeout: 3000 })
+  const committed = await exportDoc(winner, 'winning-revision.json')
+  const rescued = await exportDoc(stale, 'rescued-local.json')
+  assert.deepEqual(rescued.bodies.slice(0, original.bodies.length), original.bodies)
+  assert.equal(rescued.bodies.length, original.bodies.length + 1)
+  assert.notDeepEqual(rescued, committed)
+  await winner.reload()
+  await saved(winner)
+  assert.deepEqual(await exportDoc(winner, 'winning-reloaded.json'), committed)
   assert.deepEqual(errors, [])
   const report = {
     browser: browser.version(),
     key,
-    webLocks: false,
+    webLocks,
     leaseExcludesWriters: true,
     exactlyOneConflict: true,
-    expiredLeaseTakenOver: true,
+    ...(webLocks ? { closedHolderReleasedLock: true } : { expiredLeaseTakenOver: true }),
+    conflictCopyWriteFailureWarned: true,
+    warningSurvivedNextPublication: true,
+    unsavedLocalEditDownloaded: true,
+    winningRevisionReloaded: true,
     conflictCopyListed: true,
     conflictCopyDownloaded: true,
     conflictCopyRestored: true,

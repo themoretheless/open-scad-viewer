@@ -1,5 +1,24 @@
 //! Bridge operations of the `interchange` family.
 use crate::*;
+#[path="trimmed_shell_requests.rs"]
+mod trimmed_shell_requests;
+#[path="periodic_source_faces.rs"]
+mod periodic_source_faces;
+
+#[path="shared_assembly_rays.rs"]
+mod shared_assembly_rays;
+#[path="compact_product_step.rs"]
+mod compact_product_step;
+#[path="named_step_parts.rs"]
+mod named_step_parts;
+#[path="step_occurrence_styles.rs"]
+mod step_occurrence_styles;
+#[path="shared_assembly_material.rs"]
+mod shared_assembly_material;
+#[path="shared_assembly_properties.rs"]
+mod shared_assembly_properties;
+#[path="shared_assembly_edits.rs"]
+mod shared_assembly_edits;
 
 const OPS: &[&str] = &[
     "brep_nurbs_export_step",
@@ -31,6 +50,8 @@ const OPS: &[&str] = &[
     "brep_nurbs_compose_step_v9",
     "brep_nurbs_export_iges_v2",
     "brep_nurbs_import_iges_v2",
+    "import_iges_curve",
+    "import_iges_surface",
     "brep_nurbs_export_step_freeform",
     "brep_nurbs_import_step_freeform",
     "brep_nurbs_export_step_trimmed",
@@ -42,10 +63,62 @@ const OPS: &[&str] = &[
 ];
 
 pub(crate) fn route(v: Value) -> Routed {
+    if v["op"].as_str() == Some("sew_periodic_source_face") {
+        return Routed::Handled(periodic_source_faces::sew(&v));
+    }
+    if v["op"].as_str() == Some("assemble_owned_trimmed_shell") {
+        return Routed::Handled(trimmed_shell_requests::assemble(&v));
+    }
+    if v["op"].as_str() == Some("brep_section_blade") {
+        return Routed::Handled(build_section_blade(&v));
+    }
+    if v["op"].as_str() == Some("inspect_patch_closure") {
+        return Routed::Handled(crate::cad_face_contacts::inspect_linear_patch_closure(&v));
+    }
+    if v["op"].as_str() == Some("thicken_nurbs_patch") {
+        return Routed::Handled(crate::cad_face_contacts::thicken_authored_patch(&v));
+    }
+    if v["op"].as_str() == Some("inspect_shell_orientation") {
+        return Routed::Handled(crate::cad_face_contacts::inspect_authored_shell_orientation(&v));
+    }
+    if matches!(v["op"].as_str(), Some("compress_brep_faces" | "compress_brep_edge")) {
+        return Routed::Handled(compact_product_step::compress_brep(&v));
+    }
+    if matches!(v["op"].as_str(),Some("compact_body_step"|"compact_product_step")) { return Routed::Handled(compact_product_step::export(&v)); }
+    if step_occurrence_styles::BALANCE_OPS.contains(&v["op"].as_str().unwrap_or("")) {
+        return Routed::Handled(step_occurrence_styles::balance(&v));
+    }
+    if step_occurrence_styles::BRANCH_OPS.contains(&v["op"].as_str().unwrap_or("")) {
+        return Routed::Handled(step_occurrence_styles::branch(&v));
+    }
+    if matches!(v["op"].as_str(),Some("group_step_parts"|"style_step_occurrences"|"read_occurrence_styles")) {return Routed::Handled(step_occurrence_styles::apply(&v));}
+    if named_step_parts::OPS.contains(&v["op"].as_str().unwrap_or("")) {return Routed::Handled(named_step_parts::apply(&v));}
+    if shared_assembly_rays::OPS.contains(&v["op"].as_str().unwrap_or("")) { return Routed::Handled(shared_assembly_rays::apply(&v)); }
+    if shared_assembly_material::OPS.contains(&v["op"].as_str().unwrap_or("")) { return Routed::Handled(shared_assembly_material::apply(&v)); }
+    if shared_assembly_properties::OPS.contains(&v["op"].as_str().unwrap_or("")) {
+        return Routed::Handled(shared_assembly_properties::apply(&v));
+    }
+    if shared_assembly_edits::OPS.contains(&v["op"].as_str().unwrap_or("")) {
+        return Routed::Handled(shared_assembly_edits::apply(&v));
+    }
     if !OPS.contains(&v["op"].as_str().unwrap_or("")) {
         return Routed::Unhandled(v);
     }
     Routed::Handled(handle(v))
+}
+
+fn build_section_blade(v: &Value) -> Result<Value> {
+    let stations: Vec<[f64; 6]> = field(v, "blade_stations")?;
+    let sections: Vec<_> = stations.into_iter().map(|[x,y,z,chord,thickness,twist]| brep_core::blade::Section {
+        leading_edge: [x,y,z], chord, thickness_control:thickness, twist_radians:twist.to_radians()
+    }).collect();
+    let model = brep_core::blade::build(&sections)?;
+    Ok(json!({
+        "model":encode(model)?,
+        "stations":sections.len(),
+        "closedOwnedIncidence":true,
+        "globalEmbeddingCertified":false
+    }))
 }
 
 fn handle(v: Value) -> Result<Value> {
@@ -408,6 +481,14 @@ fn handle(v: Value) -> Result<Value> {
                 "entityCount":report.entity_count,
                 "topologyCount":report.topology_count,
             }))
+        }
+        "import_iges_curve" => {
+            let text: String = field(&v, "text")?;
+            encode(cad_step::iges_interchange_v2::import_iges_curve(&text, field(&v, "directory_entry")?)?)
+        }
+        "import_iges_surface" => {
+            let text: String = field(&v, "text")?;
+            encode(cad_step::iges_interchange_v2::import_iges_surface(&text, field(&v, "directory_entry")?)?)
         }
         "brep_nurbs_import_iges_v2" => {
             let (model, cert, report) = cad_step::import_iges_v2(&field::<String>(&v, "text")?)?;

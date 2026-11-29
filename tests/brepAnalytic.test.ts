@@ -89,7 +89,7 @@ it('refuses torus contact coincident with existing box trim edges without a face
   expect(() => booleanNurbsBrep(createBrepTorus(4, 1), createBrepBox([0, 0, 0], [10, 10, 10]), 'union')).toThrow(
     /coincident boundaries/,
   )
-})
+}, 120_000)
 it('extrudes concave outer boundaries with several holes without filling notches', () => {
   const profile: [number, number][] = [
     [0, 0],

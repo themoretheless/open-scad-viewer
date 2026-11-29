@@ -509,7 +509,7 @@ async function mount(
   const windowListeners = new Map<string, (e: unknown) => void>()
   vi.stubGlobal('Document', class {})
   vi.stubGlobal('ShadowRoot', class {})
-  vi.stubGlobal('document', { activeElement: null })
+  vi.stubGlobal('document', { activeElement: null, getElementById: () => null })
   vi.stubGlobal('window', {
     document: { activeElement: null },
     addEventListener: (name: string, fn: (e: unknown) => void) => windowListeners.set(name, fn),
@@ -9893,7 +9893,10 @@ it.each(['en', 'ru'])(
       if (selection) await ui.click(selection)
       const commands = ui.commands(),
         current = commands.map(c => c.id)
-      expect(commands).toHaveLength(103)
+      expect(commands).toHaveLength(104)
+      expect(commands.find(command => command.id === 'focus-scene')?.label).toBe(
+        locale === 'ru' ? 'Перейти к списку объектов' : 'Focus scene objects',
+      )
       expect(new Set(current).size).toBe(current.length)
       if (ids.length) expect(current).toEqual(ids)
       else ids = current
@@ -12315,6 +12318,7 @@ async function viewerCommandEffects() {
       scanPanelOpen: watched('section.scanPanelOpen', false),
     }) as never,
     files: recorder('file', {}) as never,
+    openSkadisBox: () => log.push('panel.skadisBox()'),
     openEditorFind: (replace: boolean) => log.push(`editor.find(${replace})`),
   })
   return {
@@ -12762,7 +12766,7 @@ it('P10 GLB export: the palette command downloads a valid binary glTF of visible
   const blobs: Array<{ blob: Blob; name: string }> = []
   vi.stubGlobal(
     'URL',
-    Object.assign(Object.create(URL), {
+    Object.assign(class extends URL {}, {
       createObjectURL: (blob: Blob) => {
         blobs.push({ blob, name: '' })
         return 'blob:x'

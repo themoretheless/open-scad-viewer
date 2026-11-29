@@ -807,27 +807,30 @@ describe('coordinator Worker silence recovery', () => {
     expect(timers.size).toBe(0)
   })
 
-  it.each(['cancel', 'dispose'] as const)('fences the silence timer and bounds the Worker lifetime on %s', operation => {
-    const timers = new FakeTimers()
-    const { coordinator, workers, published } = harness({ timers, silence: 100, grace: 50 })
-    coordinator.requestBuild({ documentRevision: 1, source: 'cube(1);', quality: 'full' })
-    const staleSilence = timers.scheduledCallbacks[0]
-    coordinator.requestBuild({ documentRevision: 2, source: 'cube(2);', quality: 'full' })
-    const staleGrace = timers.scheduledCallbacks[0]
-    coordinator[operation]()
-    staleSilence()
-    if (operation === 'cancel') {
-      expect(timers.size).toBe(1)
-      expect(workers[0].terminated).toBe(false)
-      timers.advance(50)
-    }
-    staleGrace()
-    expect(timers.size).toBe(0)
-    expect(workers).toHaveLength(1)
-    expect(workers[0].terminated).toBe(true)
-    expect(published).toEqual([])
-    expect(coordinator.state.status).toBe(operation === 'dispose' ? 'disposed' : 'cancelled')
-  })
+  it.each(['cancel', 'dispose'] as const)(
+    'fences the silence timer and bounds the Worker lifetime on %s',
+    operation => {
+      const timers = new FakeTimers()
+      const { coordinator, workers, published } = harness({ timers, silence: 100, grace: 50 })
+      coordinator.requestBuild({ documentRevision: 1, source: 'cube(1);', quality: 'full' })
+      const staleSilence = timers.scheduledCallbacks[0]
+      coordinator.requestBuild({ documentRevision: 2, source: 'cube(2);', quality: 'full' })
+      const staleGrace = timers.scheduledCallbacks[0]
+      coordinator[operation]()
+      staleSilence()
+      if (operation === 'cancel') {
+        expect(timers.size).toBe(1)
+        expect(workers[0].terminated).toBe(false)
+        timers.advance(50)
+      }
+      staleGrace()
+      expect(timers.size).toBe(0)
+      expect(workers).toHaveLength(1)
+      expect(workers[0].terminated).toBe(true)
+      expect(published).toEqual([])
+      expect(coordinator.state.status).toBe(operation === 'dispose' ? 'disposed' : 'cancelled')
+    },
+  )
 
   it('settles message deserialization failure immediately and recovers in a new Worker', () => {
     const timers = new FakeTimers()

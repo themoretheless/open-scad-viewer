@@ -1,3 +1,4 @@
+import type { WheelResolver } from './wheelBuild'
 import { inspectRushGraphOffsetDeviation } from '../rushGraphOffsetDeviation'
 import {
   readMiterAffineReplayRouting,
@@ -138,7 +139,7 @@ function exportOwnNurbsArtifact<Base extends Record<string, unknown>>(
     if (root.kind !== 'brep')
       throw new Error('STEP export requires an exact B-rep root; mesh/curve/surface STEP conversion is not supported.')
     inspectNurbsBrep(root.data)
-    const text = exportDirectStepV9(root.data).text
+    const text = root.stepText ?? exportDirectStepV9(root.data).text
     if (new TextEncoder().encode(text).byteLength > 4 * 1024 * 1024) throw new Error('STEP export exceeds 4 MiB.')
     return { ...base, artifact: { format: 'step', mime_type: 'model/step', extension: 'step', text } }
   }
@@ -222,7 +223,8 @@ function buildOwnNurbsDisplayResult<Base extends Record<string, unknown>>(
     throw new Error('Invalid display tessellation policy')
   let mesh: Mesh | undefined = root.kind === 'mesh' ? root.data : undefined
   if (root.kind === 'surface') mesh = tessellateNurbsSurface(root.data, { segmentsU: segments, segmentsV: segments })
-  if (root.kind === 'brep') mesh = tessellateNurbsBrep(root.data, segments)
+  if (root.kind === 'brep')
+    mesh = root.displayMesh?.segments === segments ? root.displayMesh.mesh : tessellateNurbsBrep(root.data, segments)
   if (root.kind === 'subdivision') mesh = tessellateSubdivision(root.data, subdivisionLevels)
   if (root.kind === 'patches') mesh = tessellateNurbsPatches(root.data, segments)
   let sourceNode = compiled.document.root
@@ -249,7 +251,9 @@ function buildOwnNurbsDisplayResult<Base extends Record<string, unknown>>(
             ? { outer: needCurve(rootNode.trim_curves.outer), holes: rootNode.trim_curves.holes.map(needCurve) }
             : null,
         }
-      : null
+      : resolver.transferredTrimLoops.has(sourceNode)
+        ? { trimLoops: resolver.transferredTrimLoops.get(sourceNode) }
+        : null
   const sourceConstruction = resolver.constructionReports[sourceNode]
   const sweepEvidence = extractSweepEvidence(sourceConstruction)
   const replayOwner = resolver.exactMiterPlacements.get(sourceNode)?.body
@@ -293,12 +297,21 @@ export function buildOwnNurbsResolved(
   resolveBody?: BodyResolver,
   resolveMiter?: MiterResolver,
   resolveStations?: StationResolver,
+  resolveWheel?: WheelResolver,
 ) {
   if (!['build', 'evaluate', 'export'].includes(request.action) || (request.evaluations?.length ?? 0) > 64)
     throw new Error('Invalid NURBS request or evaluation budget exceeded.')
   const compiled = compileRushGraphNurbs(document)
   const nodes = new Map(compiled.resolved_document.nodes.map(n => [n.id, n]))
-  const resolver = createOwnNurbsResolver(nodes, request, resolveSweep, resolveBody, resolveMiter, resolveStations)
+  const resolver = createOwnNurbsResolver(
+    nodes,
+    request,
+    resolveSweep,
+    resolveBody,
+    resolveMiter,
+    resolveStations,
+    resolveWheel,
+  )
   const needCurve = (key: string) => {
     const result = resolver.get(key)
     if (result.kind !== 'curve') throw new Error(`Expected curve at ${key}.`)

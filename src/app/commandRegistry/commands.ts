@@ -424,6 +424,14 @@ export const COMMAND_REGISTRY = [
     bindings: [{ key: '?', scope: 'global' }],
   },
   {
+    id: 'skadis-voronoi-box',
+    labelKey: 'skadisVoronoi',
+    aliasKeys: ['skadisVoronoi', 'generators'],
+    keywords: ['skadis', 'скадис', 'voronoi', 'вороной', 'pegboard', 'box', 'коробка'],
+    scopes: ['global'],
+    palette: true,
+  },
+  {
     id: 'command-palette',
     labelKey: 'commandHelp',
     aliasKeys: ['commands'],
@@ -463,6 +471,16 @@ export const COMMAND_REGISTRY = [
     scopes: ['viewport'],
     palette: false,
     bindings: [{ key: 'h', scope: 'viewport' }],
+  },
+  {
+    id: 'move-selected',
+    labelKey: 'moveSelected',
+    aliasKeys: ['moveSelected'],
+    shortcutDisplay: 'M',
+    keywords: ['selection', 'move', 'translate', 'transform', 'переместить', 'двигать'],
+    scopes: ['viewport'],
+    palette: false,
+    bindings: [{ code: 'KeyM', scope: 'global' }],
   },
   {
     id: 'cycle-selection-mode',

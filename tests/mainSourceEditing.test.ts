@@ -1,7 +1,12 @@
 import { it, expect } from 'vitest'
 import { parseOpenSCAD } from '../src/language/openscadParser'
 import { mainOperation } from '../src/app/mainModeling'
-import { patchMainSource, restoreSourceHistory, boundedSourceHistory } from '../src/app/mainSourceEditing'
+import {
+  patchMainSource,
+  wrapMoveInOpenScadSource,
+  restoreSourceHistory,
+  boundedSourceHistory,
+} from '../src/app/mainSourceEditing'
 it('edits one top-level expression and preserves declarations, modules and unrelated primitives', async () => {
   const source = '// user note\nx=10;\nmodule spare(){ sphere(3); }\ncube(x);\ntranslate([30,0,0]) sphere(5);',
     m = (await parseOpenSCAD(source)).meshes,
@@ -50,4 +55,17 @@ it('resolves an attached sketch plane after a body parameter changes', async () 
   })!
   expect(resolveSketchSupport(b, { entity: a[0].entityId!, face: top }).origin[2]).toBe(20)
   expect(() => resolveSketchSupport([], { entity: a[0].entityId!, face: top })).toThrow('missing')
+})
+it('wraps or merges translate() for standalone calls and returns null for loop-shared meshes', async () => {
+  const simple = 'cube(10);\ntranslate([30, 0, 0]) sphere(5);'
+  const simpleMeshes = (await parseOpenSCAD(simple)).meshes
+  const movedOnce = wrapMoveInOpenScadSource(simple, simpleMeshes, [0], [5, -2, 10])
+  expect(movedOnce).toBe('translate([5, -2, 10]) cube(10);\ntranslate([30, 0, 0]) sphere(5);')
+  const movedSphere = wrapMoveInOpenScadSource(simple, simpleMeshes, [1], [2, 3, 4])
+  expect(movedSphere).toBe('cube(10);\ntranslate([32, 3, 4]) sphere(5);')
+
+  const loopScad = 'for (i = [0:1]) translate([i * 20, 0, 0]) cube(8);'
+  const loopMeshes = (await parseOpenSCAD(loopScad)).meshes
+  expect(loopMeshes).toHaveLength(2)
+  expect(wrapMoveInOpenScadSource(loopScad, loopMeshes, [0], [0, 0, 15])).toBeNull()
 })

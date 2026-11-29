@@ -8,7 +8,6 @@ export function useLocalEditorBridge(open: (document: OpenScadHandoffDocument) =
 
   async function poll() {
     try {
-      if (document.visibilityState !== 'visible') return
       const response = await fetch(LOCAL_EDITOR_PATH, {
         cache: 'no-store',
         headers: { [LOCAL_EDITOR_HEADER]: 'poll' },
@@ -42,14 +41,27 @@ export function useLocalEditorBridge(open: (document: OpenScadHandoffDocument) =
     } catch {
       // A local server restart can interrupt a poll. The next poll reconnects.
     } finally {
-      if (!lifecycle.signal.aborted) timer = setTimeout(poll, 800)
+      if (!lifecycle.signal.aborted) {
+        timer = setTimeout(poll, document.visibilityState === 'visible' ? 800 : 1_800)
+      }
+    }
+  }
+
+  function handleVisibilityChange() {
+    if (document.visibilityState === 'visible' && !lifecycle.signal.aborted) {
+      clearTimeout(timer)
+      void poll()
     }
   }
 
   onMounted(() => {
-    if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) void poll()
+    if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+      document.addEventListener('visibilitychange', handleVisibilityChange)
+      void poll()
+    }
   })
   onUnmounted(() => {
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
     lifecycle.abort()
     clearTimeout(timer)
   })

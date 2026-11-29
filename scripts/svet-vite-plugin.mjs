@@ -35,10 +35,7 @@ function getScopeHash(filename) {
 }
 
 function rewriteVueImportsToSvet(code) {
-  return code.replace(
-    /(\bfrom\s+['"])(?:vue|@vue\/server-renderer)(['"])/g,
-    `$1${SVET_RUNTIME_PATH}$2`,
-  )
+  return code.replace(/(\bfrom\s+['"])(?:vue|@vue\/server-renderer)(['"])/g, `$1${SVET_RUNTIME_PATH}$2`)
 }
 
 export function svetPlugin() {
@@ -88,9 +85,7 @@ export function svetPlugin() {
       const rawStyleSource = styleBlock.src
         ? readFileSync(resolve(dirname(filename), styleBlock.src), 'utf8')
         : styleBlock.content
-      const styleFilename = styleBlock.src
-        ? resolve(dirname(filename), styleBlock.src)
-        : filename
+      const styleFilename = styleBlock.src ? resolve(dirname(filename), styleBlock.src) : filename
       const scopeId = `data-v-${getScopeHash(filename)}`
       const compiled = compileStyle({
         source: rawStyleSource,
@@ -104,89 +99,97 @@ export function svetPlugin() {
       }
     },
 
-    async transform(code, id) {
-      if (id.includes('?raw')) return null
-      const [filename, rawQuery] = id.split('?', 2)
-      if (!isSvetSfc(filename)) {
-        if ((filename.endsWith('.ts') || filename.endsWith('.mts') || filename.endsWith('.js')) &&
-            (code.includes("'vue'") || code.includes('"vue"') || code.includes('@vue/server-renderer'))) {
-          return {
-            code: rewriteVueImportsToSvet(code),
-            map: null,
-          }
-        }
-        return null
-      }
-      if (rawQuery) return null
-
-      const { descriptor, errors } = parse(code, { filename })
-      if (errors.length > 0) {
-        throw errors[0]
-      }
-      descriptorCache.set(filename, descriptor)
-
-      const shortId = getScopeHash(filename)
-      const hasScoped = descriptor.styles.some(s => s.scoped)
-      const scopeId = `data-v-${shortId}`
-
-      const script = compileScript(descriptor, {
-        id: shortId,
-        inlineTemplate: true,
-        isProd: true,
-        templateOptions: {
-          scoped: hasScoped,
-          compilerOptions: {
-            scopeId: hasScoped ? scopeId : undefined,
-          },
-        },
-      })
-
-      let outCode = rewriteVueImportsToSvet(script.content)
-
-      if (descriptor.styles.length > 0) {
-        const styleImports = descriptor.styles
-          .map((s, i) => {
-            if (s.src && !s.scoped) {
-              return `import ${JSON.stringify(s.src)};`
+    transform: {
+      filter: {
+        id: /\.(?:svt|ts|mts|js)(?:\?|$)/,
+        code: /(?:<script|<template|\bfrom\s+['"](?:vue|@vue\/server-renderer)['"])/,
+      },
+      async handler(code, id) {
+        if (id.includes('?raw')) return null
+        const [filename, rawQuery] = id.split('?', 2)
+        if (!isSvetSfc(filename)) {
+          if (
+            (filename.endsWith('.ts') || filename.endsWith('.mts') || filename.endsWith('.js')) &&
+            (code.includes("'vue'") || code.includes('"vue"') || code.includes('@vue/server-renderer'))
+          ) {
+            return {
+              code: rewriteVueImportsToSvet(code),
+              map: null,
             }
-            const lang = s.lang || 'css'
-            return `import ${JSON.stringify(`${filename}?svet&type=style&index=${i}&lang.${lang}`)};`
-          })
-          .join('\n')
-        outCode = `${styleImports}\n${outCode}`
-      }
+          }
+          return null
+        }
+        if (rawQuery) return null
 
-      const extraProps = [
-        `__file: ${JSON.stringify(filename)}`,
-        ...(hasScoped ? [`__scopeId: ${JSON.stringify(scopeId)}`] : []),
-      ].join(',\n  ')
-      outCode = outCode.replace(
-        /export\s+default\s+(?:\/\*[\s@]*__PURE__[\s*]*\*\/\s*)?_defineComponent\s*\(\{/,
-        `export default /*@__PURE__*/_defineComponent({\n  ${extraProps},`,
-      )
-      outCode = outCode.replace(
-        /return\s+\(\{([\s\S]*?)\}\s*as\s+unknown\s+as\s+[^\n)]+\)/,
-        `return ({\n  ${extraProps},$1})`,
-      )
-      outCode = outCode.replace(
-        /export\s+default\s+/,
-        `import { registerCompiledSfc as __svet_reg } from ${JSON.stringify(SVET_RUNTIME_PATH)};\nconst __svet_sfc = `,
-      )
-      if (hasScoped) {
-        outCode += `\n__svet_sfc.__scopeId = ${JSON.stringify(scopeId)};`
-      }
-      outCode += `\n__svet_reg(${JSON.stringify(filename)}, __svet_sfc);\nexport default __svet_sfc;\n`
+        const { descriptor, errors } = parse(code, { filename })
+        if (errors.length > 0) {
+          throw errors[0]
+        }
+        descriptorCache.set(filename, descriptor)
 
-      const transformed = await transformWithEsbuild(outCode, `${filename}.ts`, {
-        loader: 'ts',
-        target: 'es2022',
-        sourcemap: true,
-      })
+        const shortId = getScopeHash(filename)
+        const hasScoped = descriptor.styles.some(s => s.scoped)
+        const scopeId = `data-v-${shortId}`
 
-      return {
-        code: transformed.code,
-        map: transformed.map,
-      }
+        const script = compileScript(descriptor, {
+          id: shortId,
+          inlineTemplate: true,
+          isProd: true,
+          templateOptions: {
+            scoped: hasScoped,
+            compilerOptions: {
+              scopeId: hasScoped ? scopeId : undefined,
+            },
+          },
+        })
+
+        let outCode = rewriteVueImportsToSvet(script.content)
+
+        if (descriptor.styles.length > 0) {
+          const styleImports = descriptor.styles
+            .map((s, i) => {
+              if (s.src && !s.scoped) {
+                return `import ${JSON.stringify(s.src)};`
+              }
+              const lang = s.lang || 'css'
+              return `import ${JSON.stringify(`${filename}?svet&type=style&index=${i}&lang.${lang}`)};`
+            })
+            .join('\n')
+          outCode = `${styleImports}\n${outCode}`
+        }
+
+        const extraProps = [
+          `__file: ${JSON.stringify(filename)}`,
+          ...(hasScoped ? [`__scopeId: ${JSON.stringify(scopeId)}`] : []),
+        ].join(',\n  ')
+        outCode = outCode.replace(
+          /export\s+default\s+(?:\/\*[\s@]*__PURE__[\s*]*\*\/\s*)?_defineComponent\s*\(\{/,
+          `export default /*@__PURE__*/_defineComponent({\n  ${extraProps},`,
+        )
+        outCode = outCode.replace(
+          /return\s+\(\{([\s\S]*?)\}\s*as\s+unknown\s+as\s+[^\n)]+\)/,
+          `return ({\n  ${extraProps},$1})`,
+        )
+        outCode = outCode.replace(
+          /export\s+default\s+/,
+          `import { registerCompiledSfc as __svet_reg } from ${JSON.stringify(SVET_RUNTIME_PATH)};\nconst __svet_sfc = `,
+        )
+        if (hasScoped) {
+          outCode += `\n__svet_sfc.__scopeId = ${JSON.stringify(scopeId)};`
+        }
+        outCode += `\n__svet_reg(${JSON.stringify(filename)}, __svet_sfc);\nexport default __svet_sfc;\n`
+
+        const transformed = await transformWithEsbuild(outCode, `${filename}.ts`, {
+          loader: 'ts',
+          target: 'es2022',
+          sourcemap: true,
+        })
+
+        return {
+          code: transformed.code,
+          map: transformed.map,
+        }
+      },
     },
   }
 }

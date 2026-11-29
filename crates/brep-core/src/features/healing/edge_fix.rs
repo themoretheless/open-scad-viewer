@@ -1,5 +1,6 @@
 //! Atomic edge-fixing pipeline: snap, same-parameter, safe degenerate removal,
-//! and an atomic, re-proved edge split for untrimmed nonperiodic uses.
+//! caller-requested, re-proved edge splits (see `edge_split`) and opt-in,
+//! re-proved free-edge sewing (see `edge_sew`).
 
 use crate::defects::{DefectBudget, DefectKind, DefectReport, classify_defects};
 use crate::healing_report::{
@@ -10,11 +11,18 @@ use crate::{ChangeKind, ChangeProvenance, Model, TopoKind, TopologyChange};
 use nurbs_core::{Error, Result, curve::Curve, surface::Surface};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub use super::edge_sew::{
+    EDGE_SEW_MAX_CELLS, EDGE_SEW_MAX_CHAIN, SewnChain, free_edges, sew_edge_chain, sew_free_edges,
+    verify_sewn_chain,
+};
+pub use super::edge_split::{EDGE_SPLIT_MAX_CELLS, EdgeSplitRequest, split_edge};
+
 pub const EDGE_FIX_BUDGET: &str = "BREP_EDGE_FIX_BUDGET_EXCEEDED";
 pub const EDGE_FIX_AUDIT_INCOMPLETE: &str = "BREP_EDGE_FIX_AUDIT_INCOMPLETE";
 pub const EDGE_FIX_INCOMPLETE: &str = "BREP_EDGE_FIX_INCOMPLETE";
 pub const EDGE_FIX_UNSUPPORTED: &str = "BREP_EDGE_FIX_UNSUPPORTED";
 pub const EDGE_SPLIT_REFUSED: &str = "BREP_HEAL_SPLIT_REFUSED";
+pub const EDGE_SEW_REFUSED: &str = "BREP_HEAL_SEW_REFUSED";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EdgeFixBudget {
@@ -31,7 +39,7 @@ impl Default for EdgeFixBudget {
     }
 }
 
-fn fail(code: &'static str, message: impl Into<String>) -> Error {
+pub(super) fn fail(code: &'static str, message: impl Into<String>) -> Error {
     Error::new(code, message)
 }
 
@@ -54,7 +62,7 @@ fn defect_count(report: &DefectReport, kind: DefectKind) -> usize {
         .count()
 }
 
-fn check_candidate_count(count: usize, budget: EdgeFixBudget) -> Result<()> {
+pub(super) fn check_candidate_count(count: usize, budget: EdgeFixBudget) -> Result<()> {
     if count > budget.max_candidates_per_stage {
         Err(fail(
             EDGE_FIX_BUDGET,
@@ -65,7 +73,7 @@ fn check_candidate_count(count: usize, budget: EdgeFixBudget) -> Result<()> {
     }
 }
 
-fn metric(stage: &str) -> HealingStageReport {
+pub(super) fn metric(stage: &str) -> HealingStageReport {
     HealingStageReport {
         stage: stage.into(),
         fixed: 0,
@@ -400,67 +408,6 @@ fn degenerate_stage(model: &Model, budget: EdgeFixBudget) -> Result<(Model, Heal
     Ok((staged, stage))
 }
 
-/// Upper bound on continuous correspondence cells spent by one edge split.
-pub const EDGE_SPLIT_MAX_CELLS: usize = 100_000;
-
-/// Split one nonperiodic edge at a strictly interior natural parameter and
-/// update every face-local use atomically. Each use is cut at the same
-/// normalized clock as the 3D edge (mirrored for reversed uses), and the
-/// shared partition kernel re-proves every child against the original curve
-/// and support surfaces. Trimmed (subrange) uses and periodic edges stay
-/// typed refusals; any failure returns no model.
-pub fn split_edge(
-    model: &Model,
-    edge: usize,
-    parameter: f64,
-) -> Result<(Model, HealingStageReport)> {
-    let Some(edge_model) = model.edges.get(edge) else {
-        return Err(fail(EDGE_SPLIT_REFUSED, "Split edge is out of range"));
-    };
-    if edge_model.degenerate {
-        return Err(fail(EDGE_SPLIT_REFUSED, "Degenerate edges are not split"));
-    }
-    let [lo, hi] = edge_model.curve.domain();
-    if !parameter.is_finite() || parameter <= lo || parameter >= hi {
-        return Err(fail(
-            EDGE_SPLIT_REFUSED,
-            "Split parameter must be finite and strictly interior",
-        ));
-    }
-    let fraction = (parameter - lo) / (hi - lo);
-    let mut cuts = Vec::new();
-    for (wire, w) in model.loops.iter().enumerate() {
-        for (coedge, c) in w.coedges.iter().enumerate() {
-            if c.edge != edge {
-                continue;
-            }
-            if c.trim().is_some() {
-                return Err(fail(
-                    EDGE_SPLIT_REFUSED,
-                    "Split of a use with an authored trim window is unsupported",
-                ));
-            }
-            let [p0, p1] = c.pcurve.domain();
-            let t = if c.reversed { 1. - fraction } else { fraction };
-            cuts.push(crate::edge_partition::PcurveCut {
-                wire,
-                coedge,
-                parameter: p0 + t * (p1 - p0),
-            });
-        }
-    }
-    if cuts.is_empty() {
-        return Err(fail(EDGE_SPLIT_REFUSED, "Split edge has no face-local use"));
-    }
-    let wrap = |error: Error| fail(EDGE_SPLIT_REFUSED, format!("{}: {}", error.code, error.message));
-    let split = crate::edge_partition::partition(model, edge, parameter, &cuts, EDGE_SPLIT_MAX_CELLS)
-        .map_err(wrap)?;
-    split.model.validate().map_err(wrap)?;
-    let mut stage = metric("edgeSplit");
-    stage.fixed = 1;
-    Ok((split.model, stage))
-}
-
 fn append_skip_reasons(report: &mut crate::healing_report::HealingReport) {
     let reasons: Vec<HealingRefusal> = report
         .stages
@@ -481,6 +428,43 @@ fn append_skip_reasons(report: &mut crate::healing_report::HealingReport) {
 /// entire staging chain; authorized-operation failures return the original
 /// model with a rollback report.
 pub fn fix_edges(model: &Model, budget: EdgeFixBudget) -> Result<HealingRun> {
+    fix_edges_with_splits(model, budget, &[])
+}
+
+/// As `fix_edges`, with caller-authorized edge splits applied as the final
+/// `edgeSplit` stage on the model the earlier stages produced. Each request
+/// goes through `split_edge` (untrimmed, trimmed, periodic and seam uses) and
+/// is re-proved; a refused request changes nothing and is reported as a typed
+/// skipped residual. Requests are not attempted after a snap rollback.
+pub fn fix_edges_with_splits(
+    model: &Model,
+    budget: EdgeFixBudget,
+    splits: &[EdgeSplitRequest],
+) -> Result<HealingRun> {
+    run_stages(model, budget, splits, false)
+}
+
+/// As `fix_edges_with_splits`, followed by the opt-in `freeEdgeSew` stage:
+/// free (single-use) edges that cover the same curve within the authorized
+/// tolerance are merged into shared two-use edges, and a free edge with other
+/// free edges' vertices in its interior is cut and sewn onto them in one step
+/// (see `edge_sew`). Every sewn chain is re-proved; a chain that cannot be
+/// proved is left alone and reported as a typed skipped residual. Requested
+/// splits run first, so a caller may split and sew in one run.
+pub fn fix_edges_with_sewing(
+    model: &Model,
+    budget: EdgeFixBudget,
+    splits: &[EdgeSplitRequest],
+) -> Result<HealingRun> {
+    run_stages(model, budget, splits, true)
+}
+
+fn run_stages(
+    model: &Model,
+    budget: EdgeFixBudget,
+    splits: &[EdgeSplitRequest],
+    sew: bool,
+) -> Result<HealingRun> {
     if budget.max_candidates_per_stage == 0 || budget.max_candidates_per_stage > 4096 {
         return Err(fail(
             EDGE_FIX_BUDGET,
@@ -500,7 +484,20 @@ pub fn fix_edges(model: &Model, budget: EdgeFixBudget) -> Result<HealingRun> {
     let (staged, degenerate) = degenerate_stage(&run.model, budget)?;
     run.model = staged;
     run.report.stages.push(degenerate);
-    run.report.stages.push(metric("edgeSplit"));
+    let (staged, split) = super::edge_split::split_stage(&run.model, budget, splits)?;
+    run.model = staged;
+    run.report.stages.push(split);
+    if sew {
+        let (staged, stage, sewn) = super::edge_sew::sew_stage(&run.model, budget)?;
+        run.model = staged;
+        run.report.stages.push(stage);
+        for id in sewn {
+            if !run.report.sewn_edges.contains(&id) {
+                run.report.sewn_edges.push(id);
+            }
+        }
+        run.report.sewn_edges.sort();
+    }
     run.report.output_hash = model_hash(&run.model);
     append_skip_reasons(&mut run.report);
     run.report.validate()?;

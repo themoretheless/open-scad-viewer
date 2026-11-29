@@ -37,6 +37,7 @@ export interface UseFileExchangeOptions {
   getHistoryGeneration: () => number
   getSaveGeneration: () => number
   isRestoreDisposed: () => boolean
+  projectDownloadBusy: Readonly<Ref<boolean>>
   restoringDraft: Ref<boolean>
   error: Ref<string>
   setNotice: (message: string) => void
@@ -162,7 +163,7 @@ export function useFileExchange(options: UseFileExchangeOptions) {
   }
 
   function downloadProject() {
-    if (!restoringDraft.value) download(serializeDirectDocument(document.value), 'solid-model.json')
+    if (!options.projectDownloadBusy.value) download(serializeDirectDocument(document.value), 'solid-model.json')
   }
 
   async function importFile(event: Event) {

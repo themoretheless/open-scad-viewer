@@ -67,8 +67,8 @@ fn placed_arc_survives_a_composite_rim_and_preserves_the_cylinder() {
     // Place the arc in the composite frame, then rotate the composite in the rim frame.
     let grouped = attach(&attach(&chain, local, 0), composite, parent);
     let (grouped, outer) = append_composite(&grouped, &[composite]);
-    let grouped = rewire_reference(&grouped, edges, at, outer);
-    let grouped = import_iges_v2(&grouped).unwrap().0;
+    let grouped_text = rewire_reference(&grouped, edges, at, outer);
+    let grouped = import_iges_v2(&grouped_text).unwrap().0;
     assert_eq!(grouped.validate().unwrap().boundary_edge_count, 0);
     assert_eq!(grouped.edges[(at - 2) / 5].curve.control_points, curve.control_points);
     let (start, end) = CurveDispatcher::endpoints(curve).unwrap();
@@ -79,6 +79,8 @@ fn placed_arc_survives_a_composite_rim_and_preserves_the_cylinder() {
         let dir = std::path::Path::new(&dir);
         std::fs::create_dir_all(dir).unwrap();
         std::fs::write(dir.join("placed.igs"), text).unwrap();
+        std::fs::write(dir.join("nested.igs"), chain).unwrap();
+        std::fs::write(dir.join("grouped.igs"), grouped_text).unwrap();
         std::fs::write(
             dir.join("restored.step"),
             crate::export_step_v9(&restored).unwrap().0,
@@ -198,6 +200,7 @@ fn placed_rational_surface_keeps_weights_charts_and_edge_incidence() {
         let dir = std::path::Path::new(&dir);
         std::fs::create_dir_all(dir).unwrap();
         std::fs::write(dir.join("placed.igs"), text).unwrap();
+        std::fs::write(dir.join("nested.igs"), chain).unwrap();
         std::fs::write(
             dir.join("restored.step"),
             crate::export_step_v9(&restored).unwrap().0,
@@ -274,6 +277,7 @@ fn standard_curve_flags_preserve_open_polynomials_and_rational_periodicity() {
         text = next;
         let (entities, _, _) = parse(&text).unwrap();
         assert_eq!(curve126(&entities, de, 3, 1.).unwrap(), curve);
+        assert_eq!(import_iges_curve(&text, de).unwrap(), curve);
         let previous = text.replace("IGES2.3", "IGES2.1");
         let mut legacy = entities[&de].values.clone();
         legacy[5] = usize::from(curve.periodic).to_string();
@@ -330,6 +334,7 @@ fn ruled_surface_keeps_its_periodic_axis_in_standard_and_legacy_iges() {
         text = next;
         let (entities, _, _) = parse(&text).unwrap();
         assert_eq!(surface128(&entities, de, 1.).unwrap(), surface);
+        assert_eq!(import_iges_surface(&text, de).unwrap(), surface);
         let mut legacy = values;
         legacy[5..10].clone_from_slice(&["0", "0", expected[3], expected[4], "0"].map(str::to_owned));
         let old = replace_parameters(&text.replace("IGES2.3", "IGES2.2"), de, legacy);
@@ -388,6 +393,7 @@ fn declared_iges_subinterval_preserves_weighted_multispan_geometry() {
     let (entities, _, _) = parse(&text).unwrap();
     let segment = curve126(&entities, de, 3, 1.).unwrap();
     assert_eq!(segment.domain(), [0.25, 1.5]);
+    assert_eq!(import_iges_curve(&text, de).unwrap(), segment);
     for t in [0.25, 0.5, 1., 1.25, 1.5] {
         assert!(CurveDispatcher::distance(&basis.evaluate(t).unwrap().point,
             &segment.evaluate(t).unwrap().point).unwrap() < 1e-12);
@@ -425,6 +431,7 @@ fn declared_surface_rectangle_preserves_geometry_and_uncut_periodicity() {
             continue;
         }
         let patch = patch.unwrap();
+        assert_eq!(import_iges_surface(&text, de).unwrap(), patch);
         assert_eq!(patch.periodic_u, range[0] == 0.);
         assert_eq!(patch.knots_u[patch.degree_u], range[0]);
         assert_eq!(patch.knots_u[patch.control_points.len()], range[1]);

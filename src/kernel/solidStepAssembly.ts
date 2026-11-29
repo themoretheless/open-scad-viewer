@@ -1,3 +1,5 @@
+import { validateDirectGroupHierarchy } from '../app/directGroupHierarchy'
+import { nestSharedStepGroups } from './solidStepGroupHierarchy'
 import type { DirectDocument } from '../app/directModeling'
 import { warmGeometryKernel } from './geometry/kernel'
 import { solidMaterialRgb } from './solidMaterial'
@@ -41,7 +43,7 @@ function labelSharedAssembly(text: string, definitions: DirectDocument['bodies']
   )
 }
 
-/** Current Solid hierarchy: root → flat groups → bodies, including all hidden bodies.
+/** Current Solid hierarchy: root → groups → bodies, including all hidden bodies.
  * Sketches/curves/surfaces are refused rather than silently omitted.
  */
 export async function exportSolidStepAssembly(document: DirectDocument): Promise<string> {
@@ -62,14 +64,22 @@ export async function exportSolidStepAssembly(document: DirectDocument): Promise
   if (missing.length) throw Error(`STEP assembly requires exact B-rep geometry: ${missing.map(b => b.name).join(', ')}`)
   await warmGeometryKernel()
   const { exportDirectStepV9, exportSharedStepAssembly } = await import('./cadNurbsStep')
-  const groupNames = [...new Set([
-    ...(snapshot.groups ?? []).map(group => group.name),
-    ...snapshot.bodies.flatMap(body => body.group ? [body.group] : []),
-  ])]
+  validateDirectGroupHierarchy(snapshot.groups ?? [])
+  const groupNames = [
+    ...new Set([
+      ...(snapshot.groups ?? []).map(group => group.name),
+      ...snapshot.bodies.flatMap(body => (body.group ? [body.group] : [])),
+    ]),
+  ]
   if (snapshot.bodies.some(body => body.instance)) {
     const definitions = snapshot.bodies.filter(body => !body.instance)
     const indices = new Map(definitions.map((body, i) => [body.id, i]))
-    const identity = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+    const identity = [
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1],
+    ]
     const placements = snapshot.bodies.map(body => ({
       definition: indices.get(body.instance?.sourceId ?? body.id) ?? -1,
       transform: body.instance?.matrix ?? identity,
@@ -77,24 +87,37 @@ export async function exportSolidStepAssembly(document: DirectDocument): Promise
     let shared: string | undefined
     try {
       const materialCount = snapshot.bodies.filter(body => body.material).length
-      const hierarchy = groupNames.length || materialCount ? {
-        groups: groupNames,
-        ...(materialCount > 0 && { colours: snapshot.bodies.map(({ material }) => material
-          ? { name: material.name, rgb: solidMaterialRgb(material.color) }
-          : null) }),
-        parents: snapshot.bodies.map(body => body.group ? groupNames.indexOf(body.group) : null),
-      } : undefined
-      const text = exportSharedStepAssembly(definitions.map(body => body.brep!), placements, hierarchy)
+      const hierarchy =
+        groupNames.length || materialCount
+          ? {
+              groups: groupNames,
+              ...(materialCount > 0 && {
+                colours: snapshot.bodies.map(({ material }) =>
+                  material ? { name: material.name, rgb: solidMaterialRgb(material.color) } : null,
+                ),
+              }),
+              parents: snapshot.bodies.map(body => (body.group ? groupNames.indexOf(body.group) : null)),
+            }
+          : undefined
+      const text = exportSharedStepAssembly(
+        definitions.map(body => body.brep!),
+        placements,
+        hierarchy,
+      )
       // Older kernels accept unknown request fields and can return a flat assembly.
-      const retainsColours = !materialCount || (text.match(/^#\d+=PRESENTATION_STYLE_BY_CONTEXT\(/gm)?.length ?? 0) === materialCount
-      if (retainsColours && (!hierarchy || (text.match(/^#\d+=PRODUCT\('group-\d+',/gm)?.length ?? 0) === groupNames.length))
+      const retainsColours =
+        !materialCount || (text.match(/^#\d+=PRESENTATION_STYLE_BY_CONTEXT\(/gm)?.length ?? 0) === materialCount
+      if (
+        retainsColours &&
+        (!hierarchy || (text.match(/^#\d+=PRODUCT\('group-\d+',/gm)?.length ?? 0) === groupNames.length)
+      )
         shared = text
     } catch {
       // Open shells, shear and other unsupported placements can still export
       // through the independently materialized current bodies below.
     }
     if (shared) {
-      const labeledGroups = shared.replace(
+      const labeledGroups = nestSharedStepGroups(shared, groupNames, snapshot.groups ?? []).replace(
         /^(#\d+=(?:PRODUCT|NEXT_ASSEMBLY_USAGE_OCCURRENCE)\()'group-(\d+)'/gm,
         (_, prefix: string, index: string) => prefix + quoted('group:' + groupNames[Number(index)]),
       )
@@ -143,7 +166,11 @@ export async function exportSolidStepAssembly(document: DirectDocument): Promise
   for (const name of groupNames) {
     const group = product(`group:${name}`, name)
     groups.set(name, group)
-    attach(root, group, `group:${name}`, name)
+  }
+  const parents = new Map(snapshot.groups?.map(group => [group.name, group.parent]))
+  for (const [name, group] of groups) {
+    const parent = parents.get(name)
+    attach(parent ? groups.get(parent)! : root, group, `group:${name}`, name)
   }
   for (const body of snapshot.bodies) {
     const exported = exportDirectStepV9(body.brep!).text

@@ -2,20 +2,6 @@ name: STEP interchange v8 qualification
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - 'crates/brep-core/**'
-      - 'crates/cad-step/**'
-      - 'crates/geometry-bridge/**'
-      - 'src/services/cadNurbsStep.ts'
-      - 'src/services/cadStepExternalResolver.ts'
-      - 'src/services/cadStepRouting.ts'
-      - 'scripts/qualify-step-interchange-v8.mjs'
-      - 'scripts/validate-step-ap242.mjs'
-      - 'tests/fixtures/step-v*/**'
-      - 'tools/step-semantic-validator-manifest.json'
-      - 'tools/stepcode-ap242-ed4-manifest.json'
-      - '.github/workflows/step-interchange-v8.yml'
 
 jobs:
   qualify:

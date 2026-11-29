@@ -16,7 +16,8 @@ pub(super) fn full_side(
     if trim.is_some_and(|t| t.curve_parameter != world) {
         return (None, 0);
     }
-    if trim.is_none_or(|t| t.pcurve_parameter == coedge.pcurve.domain()) {
+    // Explicit trims must also prove their authored lift, even on a full linear side.
+    if trim.is_none() {
         if let Some(side) = super::coedge_side(surface, &coedge.pcurve, coedge.reversed) {
             return (Some(side), 0);
         }
@@ -310,5 +311,34 @@ pub(super) fn opposite_sides(surface: &Surface, a: &str, b: &str) -> bool {
         ("uMin", "uMax") | ("uMax", "uMin") => surface.periodic_u,
         ("vMin", "vMax") | ("vMax", "vMin") => surface.periodic_v,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_linear_trim_does_not_bypass_lift_validation() {
+        let model = crate::cuboid([0.; 3], [1.; 3]).unwrap();
+        let face = &model.faces[0];
+        let coedge = &model.loops[face.outer].coedges[0];
+        let expected = full_side(&model, &face.surface, coedge, 100).0;
+        assert!(expected.is_some());
+        let trim = brep_topology::CoedgeTrim {
+            curve_parameter: model.edges[coedge.edge].curve.domain(),
+            pcurve_parameter: coedge.pcurve.domain(),
+            periodic_lift: [[0; 2]; 2],
+        };
+        let exact = coedge.clone().with_trim(trim).unwrap();
+        assert_eq!(full_side(&model, &face.surface, &exact, 100).0, expected);
+        let wrong = coedge
+            .clone()
+            .with_trim(brep_topology::CoedgeTrim {
+                periodic_lift: [[0, 0], [1, 0]],
+                ..trim
+            })
+            .unwrap();
+        assert_eq!(full_side(&model, &face.surface, &wrong, 100).0, None);
     }
 }

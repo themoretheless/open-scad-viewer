@@ -8,8 +8,70 @@ pub(super) fn try_dispatch(v: &Value, op: &str) -> Option<Result<Value>> {
     try_dispatch_sculpt_coons_and_continuity(v, op)
 }
 
+fn differential_side(v: &Value, key: &str) -> Result<crate::curve_differential::Side> {
+    use crate::curve_differential::Side;
+    match optional_field::<String>(v,key)?.as_deref().unwrap_or("automatic") {
+        "automatic" => Ok(Side::Automatic),
+        "left" => Ok(Side::Left),
+        "right" => Ok(Side::Right),
+        _ => Err(input("Unknown differential side")),
+    }
+}
+
 fn try_dispatch_distance_trim_and_probes(v: &Value, op: &str) -> Option<Result<Value>> {
     let res = match op {
+        "curve_join_continuity" => (|| {
+            use crate::curve_join::{inspect,Endpoint,Tolerances};
+            let endpoint = |key| match field::<String>(v,key)?.as_str() {
+                "start" => Ok(Endpoint::Start), "end" => Ok(Endpoint::End), _ => Err(input("Invalid curve endpoint")),
+            };
+            let r = inspect(&field(v,"curve")?, endpoint("source_end")?, &field(v,"target")?, endpoint("target_end")?,
+                Tolerances {position:field(v,"tolerance_mm")?, tangent:field(v,"tangent_tolerance")?, curvature:field(v,"curvature_tolerance_per_mm")?})?;
+            Ok(json!({"g0":format!("{:?}",r.g0),"g1":format!("{:?}",r.g1),"g2":format!("{:?}",r.g2),
+                "positionErrorMm":r.position_error,"tangentError":r.tangent_error,"curvatureErrorPerMm":r.curvature_error}))
+        })(),
+        "curve_self_contacts" => (|| {
+            use crate::curve_self_intersection::{inspect, Status};
+            let r = inspect(&field(v,"curve")?, field(v,"tolerance_mm")?, field(v,"max_cells")?, field(v,"max_pairs")?)?;
+            let status = match r.status { Status::Absent => "absent", Status::Present => "present", Status::Unresolved => "unresolved" };
+            Ok(json!({"status":status,"axis":r.axis,"cells":r.cells,"pairs":r.pairs,
+                "witnessSpans":r.witness_spans,"witnessPoint":r.witness_point}))
+        })(),
+        "surface_span_regularity" => (|| {
+            let r = crate::surface_regularity::inspect(&field(v,"surface")?, field(v,"max_cells")?)?;
+            Ok(json!({"spanwiseRegular":r.spanwise_regular,"interiorBasisC1":r.interior_basis_c1,
+                "cells":r.cells,"provenCells":r.proven_cells,"unresolved":r.unresolved.iter().map(|c|c.domain).collect::<Vec<_>>()}))
+        })(),
+        "curve_curvature_torsion" => (|| {
+            let r = crate::curve_differential::at(&field(v,"curve")?, field(v,"parameter")?, differential_side(v,"query_side")?)?;
+            Ok(json!({"parameter":r.parameter,"side":format!("{:?}",r.side),"continuity":r.continuity,
+                "curvaturePerMm":r.curvature,"torsionPerMm":r.torsion,"curvatureStatus":format!("{:?}",r.curvature_status),
+                "torsionStatus":format!("{:?}",r.torsion_status),"frameStatus":format!("{:?}",r.frame_status),
+                "tangent":r.tangent,"normal":r.normal,"binormal":r.binormal}))
+        })(),
+        "surface_principal_curvatures" => (|| {
+            let r = crate::surface_differential::at(&field(v,"surface")?, field(v,"uv")?,
+                [differential_side(v,"u_side")?, differential_side(v,"v_side")?])?;
+            Ok(json!({"status":format!("{:?}",r.status),"directionStatus":format!("{:?}",r.direction_status),
+                "principalPerMm":r.principal,"meanPerMm":r.mean,"gaussianPerMm2":r.gaussian,"directions":r.directions}))
+        })(),
+        "curve_nearest_point" => (|| {
+            let point: Vec<f64> = field(v, "point")?;
+            let r = curve_distance::nearest_point(&field(v,"geometry")?, &point, field(v,"toleranceMm")?, field(v,"maxCells")?)?;
+            Ok(json!({"parameter":r.parameter,"point":r.point,"pointEnclosure":r.point_enclosure,
+                "distanceIntervalMm":r.distance_interval,"converged":r.converged,"reason":r.reason,"cells":r.cells}))
+        })(),
+        "surface_nearest_point" => (|| {
+            let r = surface_distance::nearest_point(&field(v,"geometry")?, field(v,"point")?, field(v,"toleranceMm")?, field(v,"maxCells")?)?;
+            Ok(json!({"parameters":r.parameters,"point":r.point,"pointEnclosure":r.point_enclosure,
+                "distanceIntervalMm":r.distance_interval,"converged":r.converged,"reason":r.reason,"cells":r.cells}))
+        })(),
+        "curve_surface_distance" => (|| {
+            let r = crate::curve_surface_distance::distance(&field(v,"a")?, &field(v,"b")?, field(v,"toleranceMm")?, field(v,"maxCells")?)?;
+            Ok(json!({"curveParameter":r.curve_parameter,"surfaceParameters":r.surface_parameters,"points":r.points,
+                "pointEnclosures":r.point_enclosures,"distanceIntervalMm":r.distance_interval,
+                "converged":r.converged,"reason":r.reason,"cells":r.cells}))
+        })(),
         "surface_distance" => (|| {
             Ok(surface_distance::distance(
                 &field(v, "a")?,

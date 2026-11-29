@@ -30,5 +30,7 @@ it.each([
   ['interval:[0,1]', 'interval:[0,2]'],
   ['axis_vector:[1,0,0]', 'axis_vector:[0,0,0]'],
 ])('rejects invalid peak measurement arguments %s', async (from, to) => {
-  await expect(async () => buildTextNurbsScene(compileRushFrontend(program.replace(from, to)).document)).rejects.toThrow()
+  await expect(async () =>
+    buildTextNurbsScene(compileRushFrontend(program.replace(from, to)).document),
+  ).rejects.toThrow()
 })

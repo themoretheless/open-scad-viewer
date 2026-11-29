@@ -84,6 +84,20 @@ fn normalize(n: [I; 3], reversed: bool) -> Result<Option<[[f64; 2]; 3]>> {
     }
     Ok(Some(out))
 }
+/// Unit outward-normal enclosure from a complete chart-normal interval.
+pub fn oriented_unit_normal_box(
+    raw: [[f64; 2]; 3],
+    reversed: bool,
+) -> Result<Option<[[f64; 2]; 3]>> {
+    normalize(
+        [
+            I::new(raw[0][0], raw[0][1])?,
+            I::new(raw[1][0], raw[1][1])?,
+            I::new(raw[2][0], raw[2][1])?,
+        ],
+        reversed,
+    )
+}
 fn hull(net: &Net, b: &mut Budget) -> Result<[I; 3]> {
     let mut out = [I::point(0.); 3];
     for k in 0..3 {

@@ -5,9 +5,9 @@ on:
     paths:
       - 'crates/cad-step/src/step_interchange_v3/**'
       - 'crates/geometry-bridge/src/**'
-      - 'src/services/cadStep*.ts'
-      - 'src/services/solidStepExchange.ts'
-      - 'src/features/DirectModeler.vue'
+      - 'src/kernel/cadStep*.ts'
+      - 'src/kernel/solidStepExchange.ts'
+      - 'src/features/DirectModeler.svt'
       - 'tests/solidStepExchange.test.ts'
       - 'tests/directModelerUi.test.ts'
       - 'tests/brepStepV10Product.test.ts'
@@ -17,6 +17,20 @@ on:
       - 'tools/browser-qualification/**'
       - '.github/workflows/step-interchange-v10.yml'
   pull_request:
+    paths:
+      - 'crates/cad-step/src/step_interchange_v3/**'
+      - 'crates/geometry-bridge/src/**'
+      - 'src/kernel/cadStep*.ts'
+      - 'src/kernel/solidStepExchange.ts'
+      - 'src/features/DirectModeler.svt'
+      - 'tests/solidStepExchange.test.ts'
+      - 'tests/directModelerUi.test.ts'
+      - 'tests/brepStepV10Product.test.ts'
+      - 'scripts/qualify-step-interchange-v10.mjs'
+      - 'scripts/qualification-step.mjs'
+      - 'tests/qualificationStep.test.mjs'
+      - 'tools/browser-qualification/**'
+      - '.github/workflows/step-interchange-v10.yml'
 jobs:
   qualify:
     runs-on: ubuntu-latest

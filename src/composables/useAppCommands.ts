@@ -35,6 +35,7 @@ export interface UsePaletteCommandsOptions {
   canExport: () => boolean
   canPreviousView: Ref<boolean>
   editorOpen: Ref<boolean>
+  sourceViewportVisible?: Ref<boolean>
   mainTools: () => MainToolsHandle | null
   viewport: Pick<ReturnType<typeof useViewportDisplayControls>, 'projection'>
   section: Pick<ReturnType<typeof useSectionPlaneControls>, 'sectionAvailable' | 'sectionEnabled'>
@@ -101,6 +102,10 @@ export function usePaletteCommands(options: UsePaletteCommandsOptions) {
     if (id === 'cancel-measure') return measureActive.value
     if (id === 'flip-section') return options.section.sectionEnabled.value
     if (id === 'hide-selected') return selectedMesh.value !== null
+    if (id === 'move-selected') {
+      const visible = options.sourceViewportVisible ? options.sourceViewportVisible.value : true
+      return visible && selectedMesh.value !== null && !options.rendering.value
+    }
     const target = paletteCommands.value.find(candidate => candidate.id === id)
     return target ? isPaletteCommandEnabled(target) : true
   }
@@ -116,6 +121,7 @@ export interface UseCommandDispatchOptions {
   blockingSurfaceOpen: () => boolean
   mainTools: () => MainToolsHandle | null
   openFunctionReferenceFromCommand: (paletteWasOpen: boolean) => void
+  openSkadisBox: () => void
   openCommandPalette: () => void
   renderFull: () => void
   toggleTheme: () => void
@@ -178,12 +184,17 @@ export function useCommandDispatch(options: UseCommandDispatchOptions) {
       section.setSectionEnabled(!section.sectionEnabled.value)
     },
     sidebar: () => (options.dockOpen.value = !options.dockOpen.value),
+    'skadis-voronoi-box': options.openSkadisBox,
     theme: options.toggleTheme,
     'cancel-measure': v.cancelMeasure,
     'flip-section': () => section.setSectionFlip(!section.sectionFlip.value),
     'hide-selected': () => {
       const index = options.selectedMesh.value
       if (index !== null) v.setSceneMeshVisibility(index, options.meshVisibility.value[index] === false)
+    },
+    'move-selected': () => {
+      v.beginMoveSelection()
+      options.mainTools()?.execute('toggle-move')
     },
     'cycle-selection-mode': () => {
       const next = SELECTION_MODES[(SELECTION_MODES.indexOf(v.selectionMode.value) + 1) % SELECTION_MODES.length]

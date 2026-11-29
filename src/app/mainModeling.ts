@@ -142,6 +142,27 @@ export function mainOperation(
   return d
 }
 export const mainSource = (d: DirectDocument) => directBodiesScad(d)
+export function translateMeshData(mesh: MeshData, dx: number, dy: number, dz: number): MeshData {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz) || (dx === 0 && dy === 0 && dz === 0)) {
+    return mesh
+  }
+  const transform = new Float32Array(mesh.transform)
+  const w = transform[15] || 1
+  transform[3] = (transform[3] ?? 0) + dx * w
+  transform[7] = (transform[7] ?? 0) + dy * w
+  transform[11] = (transform[11] ?? 0) + dz * w
+  return { ...mesh, transform }
+}
+export function translateSelectedMeshes(
+  meshes: readonly MeshData[],
+  indices: readonly number[],
+  dx: number,
+  dy: number,
+  dz: number,
+): MeshData[] {
+  const selected = new Set(indices)
+  return meshes.map((mesh, index) => (selected.has(index) ? translateMeshData(mesh, dx, dy, dz) : mesh))
+}
 export function previewMeshes(d: DirectDocument): MeshData[] {
   return d.bodies.map(b => {
     const indices = b.mesh.indices,

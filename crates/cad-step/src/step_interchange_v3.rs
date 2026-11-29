@@ -849,6 +849,34 @@ fn implicit_surface_knots(form: &str, degree: usize, control_count: usize) -> Re
 
 fn surface_v5(entities: &BTreeMap<usize, Entity>, id: usize, scale: f64) -> Result<Surface> {
     let parts = components(entities, id)?;
+    if let [("SURFACE_OF_LINEAR_EXTRUSION", args)] = parts.as_slice() {
+        if args.len() != 3 {
+            return Err(refuse("SURFACE_OF_LINEAR_EXTRUSION argument count mismatch"));
+        }
+        let basis_id = one_ref(&args[1], "extrusion basis curve")?;
+        let basis_parts = components(entities, basis_id)?;
+        if component(&basis_parts, "B_SPLINE_CURVE_WITH_KNOTS").is_none() {
+            return Err(refuse("Linear extrusion requires a bounded spline basis"));
+        }
+        let basis = curve_v5(entities, basis_id, 3, scale, false)?;
+        let axis = vector(entities, one_ref(&args[2], "extrusion vector")?, 3, scale)?;
+        // As for PLANE, retain a bounded chart for an unbounded STEP direction.
+        // The sweep preserves the basis knots and homogeneous weights in U.
+        const LIMIT: f64 = 1e6;
+        let control_points = basis.control_points.iter().map(|point| {
+            [-LIMIT, LIMIT].iter().map(|v| {
+                point.iter().zip(&axis).map(|(p, d)| p + v * d).collect()
+            }).collect()
+        }).collect();
+        let result = Surface {
+            degree_u: basis.degree, degree_v: 1, knots_u: basis.knots,
+            knots_v: vec![-LIMIT, -LIMIT, LIMIT, LIMIT], control_points,
+            weights: basis.weights.into_iter().map(|w| vec![w, w]).collect(),
+            periodic_u: basis.periodic, periodic_v: false,
+        };
+        result.validate()?;
+        return Ok(result);
+    }
     let knot_forms = [
         "B_SPLINE_SURFACE_WITH_KNOTS",
         "UNIFORM_SURFACE",
@@ -1740,10 +1768,32 @@ fn direct_bounded_curve(
             "AP242 direct EDGE_CURVE has ambiguous curve components",
         ));
     }
+    if kind == "LINE" {
+        let args = component(&parts, "LINE").unwrap();
+        if args.len() != 3 {
+            return Err(refuse("LINE argument count mismatch"));
+        }
+        let origin = point(entities, one_ref(&args[1], "LINE point")?, 3, scale)?;
+        let axis = vector(entities, one_ref(&args[2], "LINE vector")?, 3, scale)?;
+        let length = axis[0].hypot(axis[1]).hypot(axis[2]);
+        let direction = axis.iter().map(|x| x / length).collect::<Vec<_>>();
+        let station = |p: &[f64]| -> Result<f64> {
+            let t: f64 = (0..3).map(|i| (p[i] - origin[i]) * direction[i]).sum();
+            let residual: f64 = (0..3).map(|i| (p[i] - origin[i] - t * direction[i]).powi(2)).sum();
+            if !t.is_finite() || !residual.is_finite() || residual > 1e-14 {
+                return Err(refuse("AP242 direct EDGE_CURVE vertex is not uniquely on LINE: outside its support"));
+            }
+            Ok(t)
+        };
+        let a = station(start)?;
+        let b = station(end)?;
+        if a == b || (b > a) != same_sense {
+            return Err(refuse("AP242 direct EDGE_CURVE vertex is not uniquely on LINE in the declared orientation: empty or reversed interval"));
+        }
+        return Curve::from_polyline(vec![start.to_vec(), end.to_vec()]);
+    }
     let mut basis = curve_v5(entities, geometry, 3, scale, true)?;
-    if !same_sense && kind == "LINE" {
-        basis = basis.reverse()?;
-    } else if !same_sense && closed {
+    if !same_sense && closed {
         basis = basis.reverse()?;
     }
     if kind == "CIRCLE" && closed {
@@ -1795,14 +1845,6 @@ fn direct_bounded_curve(
     };
     let start_parameter = parameter(start)?;
     let end_parameter = parameter(end)?;
-    if kind == "LINE" {
-        if start_parameter >= end_parameter {
-            return Err(refuse(
-                "AP242 direct LINE has an empty or reversed vertex-bounded interval",
-            ));
-        }
-        return basis.trim(start_parameter, end_parameter);
-    }
     let (_, args) = parts.iter().find(|(name, _)| *name == "CIRCLE").ok_or_else(|| refuse("AP242 direct CIRCLE component is missing"))?;
     let (origin, x, mut y) = axis2(
         entities,
@@ -1986,10 +2028,11 @@ impl<'a> DirectBuilder<'a> {
         self.curve_bounded_used.insert(curve_3d);
         let start = self.vertices[va].point;
         let end = self.vertices[vb].point;
-        let mut c3 = if direct {
+        let bounded_line = self.ap242_composition && call(self.entities, curve_3d)?.0 == "LINE";
+        let mut c3 = if direct || bounded_line {
             direct_bounded_curve(
                 self.entities,
-                geometry,
+                curve_3d,
                 &start,
                 &end,
                 va == vb,
@@ -2012,7 +2055,9 @@ impl<'a> DirectBuilder<'a> {
             .transpose()?
             .unwrap_or_default();
         if !direct && !same_sense {
-            c3 = c3.reverse()?;
+            if !bounded_line {
+                c3 = c3.reverse()?;
+            }
             for pc in &mut matching {
                 *pc = pc.reverse()?;
             }
@@ -2136,7 +2181,10 @@ impl<'a> DirectBuilder<'a> {
         };
         let mut outer = None;
         let mut holes = Vec::new();
-        for bound in list(&a[1], "ADVANCED_FACE bounds")? {
+        let bounds = list(&a[1], "ADVANCED_FACE bounds")?;
+        let single_chart_bound = bounds.len() == 1 && self.ap242_composition
+            && !surface.periodic_u && !surface.periodic_v;
+        for bound in bounds {
             let bid = one_ref(bound, "ADVANCED_FACE bound")?;
             let (bty, ba) = call(self.entities, bid)?;
             if !matches!(bty, "FACE_OUTER_BOUND" | "FACE_BOUND") || ba.len() != 3 {
@@ -2163,7 +2211,7 @@ impl<'a> DirectBuilder<'a> {
                 }
                 self.loops[loop_index].coedges.reverse();
             }
-            if bty == "FACE_OUTER_BOUND" {
+            if bty == "FACE_OUTER_BOUND" || single_chart_bound {
                 if outer.replace(loop_index).is_some() {
                     return Err(refuse("ADVANCED_FACE has multiple outer bounds"));
                 }
@@ -2194,7 +2242,19 @@ impl<'a> DirectBuilder<'a> {
         // Unmarked self-authored V6 is the legacy canonical-mirrored encoding.
         let preserve_authored_chart = self.preserve_authored_charts && authored_chart_v1;
         let authored_mirror = self_authored && !preserve_authored_chart;
-        if !same_sense && !preserve_authored_chart && (self.ap242_composition || authored_mirror) {
+        let external_implicit_outer = single_chart_bound && !self_authored
+            && call(self.entities, one_ref(&bounds[0], "ADVANCED_FACE bound")?)?.0 == "FACE_BOUND";
+        if !same_sense && external_implicit_outer {
+            // STEP bounds traverse the oriented face. FaceUse carries the flip
+            // separately in the model, so store the loop in surface orientation.
+            if let Some(index) = outer {
+                for coedge in &mut self.loops[index].coedges {
+                    coedge.pcurve = coedge.pcurve.reverse()?;
+                    coedge.reversed = !coedge.reversed;
+                }
+                self.loops[index].coedges.reverse();
+            }
+        } else if !same_sense && !preserve_authored_chart && (self.ap242_composition || authored_mirror) {
             let sum = surface.knots_u[surface.degree_u]
                 + surface.knots_u[surface.knots_u.len() - surface.degree_u - 1];
             surface.control_points.reverse();

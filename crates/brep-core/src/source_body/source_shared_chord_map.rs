@@ -189,10 +189,22 @@ impl<'a, E: ChordCarrier> SharedBoundary<'a, E> {
             let s = self.surfaces[side];
             let knots = [&s.knots_u, &s.knots_v];
             let degrees = [s.degree_u, s.degree_v];
-            let direction = if self.fixed[side] == knots[axis][degrees[axis]] {
+            let fixed = self.fixed[side];
+            let counts = [s.control_points.len(), s.control_points[0].len()];
+            let natural_start = knots[axis][degrees[axis]];
+            let natural_end = knots[axis][counts[axis]];
+            // Boundary secant routines require a natural endpoint. Derivative
+            // integration also covers an interior isoparametric trim, provided
+            // every transverse displacement in the product has the same sign.
+            if method != 0 && fixed != natural_start && fixed != natural_end {
+                return Ok((false, spent, 0));
+            }
+            let direction = if fixed == natural_start || (fixed != natural_end && rectangles[side][axis][0] >= fixed) {
                 1.
-            } else {
+            } else if rectangles[side][axis][1] <= fixed {
                 -1.
+            } else {
+                return Ok((false, spent, 0));
             };
             let sign = direction * if side == 0 { -1. } else { 1. };
             let (components, used) = if method == 3 {
@@ -304,6 +316,17 @@ impl<'a, E: ChordCarrier> SharedBoundary<'a, E> {
         }
         if let Some((charts, common)) = self.partial {
             let q = charts[side].to_canonical(I::new(r[0], r[1])?)?;
+            // With identical represented endpoints both affine charts cover
+            // exactly the same interval, also when their directions differ.
+            // Outward rounding in to_canonical may cross the inner bounds at
+            // the endpoints. Membership follows from the checked free range.
+            let a = charts[0].canonical;
+            let b = charts[1].canonical;
+            if a == b || a == [b[1], b[0]] {
+                let [start, end] = charts[side].ends()?;
+                let bounded = q.intersect(start.lo.min(end.lo), start.hi.max(end.hi))?;
+                return Ok([bounded.lo, bounded.hi]);
+            }
             if q.lo < common[0] || q.hi > common[1] {
                 return Err(Error::new(
                     "BREP_SHARED_CHORD_MAP",
@@ -425,7 +448,11 @@ fn prepare_selected<'a, E: ChordCarrier>(
             let knots = [&s.knots_u, &s.knots_v];
             let axis = (0..2).find(|&a| {
                 p.control_points[0][a] == p.control_points[1][a]
-                    && [knots[a][degree[a]], knots[a][count[a]]].contains(&p.control_points[0][a])
+                    && (if allow_partial {
+                        (knots[a][degree[a]]..=knots[a][count[a]]).contains(&p.control_points[0][a])
+                    } else {
+                        [knots[a][degree[a]], knots[a][count[a]]].contains(&p.control_points[0][a])
+                    })
             });
             let Some(axis) = axis else {
                 supported = false;

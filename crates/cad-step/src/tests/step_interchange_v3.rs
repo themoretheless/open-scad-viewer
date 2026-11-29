@@ -4332,3 +4332,96 @@ fn subset_variant_stays_shared_after_edit_and_step_round_trip() {
         assert!((mass.signed_volume_mm3 - expected).abs() < 1e-8);
     }
 }
+
+#[test]
+fn extrusion_keeps_cubic_rim_and_signed_ruling_parameter() {
+    let entities = parse("
+        #1=SURFACE_OF_LINEAR_EXTRUSION('',#2,#7);
+        #2=B_SPLINE_CURVE_WITH_KNOTS('',3,(#3,#4,#5,#6),.UNSPECIFIED.,.F.,.F.,(4,4),(0.,1.),.PIECEWISE_BEZIER_KNOTS.);
+        #3=CARTESIAN_POINT('',(0.,0.,0.));
+        #4=CARTESIAN_POINT('',(12.,-2.,0.));
+        #5=CARTESIAN_POINT('',(34.,-1.,0.));
+        #6=CARTESIAN_POINT('',(46.,0.,0.));
+        #7=VECTOR('',#8,1.);
+        #8=DIRECTION('',(0.,0.,-1.));").unwrap();
+    let surface = surface_v5(&entities, 1, 1.).unwrap();
+    for (u, x, y) in [(0., 0., 0.), (0.5, 23., -1.125), (1., 46., 0.)] {
+        for v in [-26., 0., 3.] {
+            let point = surface.evaluate(u, v).unwrap().point;
+            for (actual, expected) in point.iter().zip([x, y, -v]) {
+                assert!((actual - expected).abs() < 1e-8);
+            }
+        }
+    }
+}
+
+#[test]
+fn linear_edge_vertices_can_extend_past_both_vector_ends() {
+    let entities = parse("
+        #1=LINE('',#2,#3);
+        #2=CARTESIAN_POINT('',(0.,0.,0.));
+        #3=VECTOR('',#4,1.);
+        #4=DIRECTION('',(0.,0.,1.));").unwrap();
+    let a = [0., 0., -3.];
+    let b = [0., 0., 26.];
+    for (from, to, sense) in [(a, b, true), (b, a, false)] {
+        let edge = direct_bounded_curve(&entities, 1, &from, &to, false, sense, 1.).unwrap();
+        assert_eq!(edge.control_points, vec![from.to_vec(), to.to_vec()]);
+        assert!(direct_bounded_curve(&entities, 1, &from, &to, false, !sense, 1.).is_err());
+    }
+    assert!(direct_bounded_curve(&entities, 1, &a, &[0.1, 0., 26.], false, true, 1.).is_err());
+}
+
+#[test]
+fn curved_bracket_import_has_one_cubic_rim_shared_by_two_faces() {
+    let text = include_str!("../../tests/fixtures/curved-bracket-ap242.step");
+    let (model, _, _) = import_step_v10(text).unwrap();
+    assert_eq!(model.bodies.len(), 1);
+    let shell = &model.shells[model.bodies[0].outer_shell];
+    assert!(shell.closed);
+    assert_eq!(shell.faces.len(), 8);
+    let mut rims = model.edges.iter().enumerate().filter(|(_, edge)| {
+        edge.curve.degree == 3 && edge.curve.control_points == [
+            vec![0., 0., 26.], vec![12., -2., 26.], vec![34., -1., 26.], vec![46., 0., 26.]
+        ]
+    });
+    let (rim, _) = rims.next().unwrap();
+    assert!(rims.next().is_none());
+    let mut uses = Vec::new();
+    for face_use in &shell.faces {
+        let face = &model.faces[face_use.face];
+        for coedge in &model.loops[face.outer].coedges {
+            if coedge.edge == rim {
+                uses.push((face_use.face, coedge.reversed ^ face_use.reversed));
+            }
+        }
+    }
+    assert_eq!(uses.len(), 2);
+    assert_ne!(uses[0].0, uses[1].0);
+    assert_ne!(uses[0].1, uses[1].1);
+}
+
+#[test]
+fn cubic_rim_frame_follows_shell_orientation_after_face_reordering() {
+    let text = include_str!("../../tests/fixtures/curved-bracket-ap242.step");
+    let (mut model, _, _) = import_step_v10(text).unwrap();
+    let rim = model.edges.iter().position(|edge| edge.curve.degree == 3
+        && edge.curve.control_points.iter().all(|p| p[2] == 26.)).unwrap();
+    let frame = brep_core::region_replacement::open_rim_frame;
+    let before = frame(&model, rim, 1.).unwrap();
+    assert_eq!(before.supports.map(|s| s.direction), [[0., 0., -1.], [0., 1., 0.]]);
+    assert!(frame(&model, rim, 5.).is_err());
+    let last = model.faces.len() - 1;
+    model.0.faces.reverse();
+    for shell in &mut model.0.shells {
+        for usage in &mut shell.faces {
+            usage.face = last - usage.face;
+        }
+    }
+    model.rebuild_topology_ids();
+    let after = frame(&model, rim, 1.).unwrap();
+    assert_eq!(before.end_faces.map(|i| last-i), after.end_faces);
+    for (a, b) in before.supports.iter().zip(after.supports) {
+        assert_eq!((last-a.face, a.direction, a.uv_per_mm), (b.face, b.direction, b.uv_per_mm));
+    }
+}

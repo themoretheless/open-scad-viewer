@@ -7,6 +7,9 @@ import {loadQualificationPlaywrightPackage} from './qualificationPlaywrightPacka
 const root=path.resolve(process.env.SOLID_QUALIFICATION_DIST??'dist'),directory=path.resolve(process.argv[2]??'/tmp/solid-profile-offset')
 const history20=true
 const keyboard=process.argv.includes('--keyboard')
+const allParts=['bracket','enclosure','flange']
+const parts=process.env.CAD_ACCEPTANCE_PART ? [process.env.CAD_ACCEPTANCE_PART] : allParts
+assert.ok(parts.every(part=>allParts.includes(part)), 'Unknown acceptance part')
 const gpuBackend=process.env.CAD_GPU_BACKEND??(process.platform==='darwin'?'metal':'auto')
 assert.ok(['auto','metal','swiftshader'].includes(gpuBackend),'Unknown GPU backend')
 await mkdir(directory,{recursive:true})
@@ -31,8 +34,32 @@ try{
  const gpuArgs=gpuBackend==='metal'?['--use-angle=metal','--enable-features=WebGPU']:gpuBackend==='swiftshader'?['--use-webgpu-adapter=swiftshader']:[]
  const {playwright}=await loadQualificationPlaywrightPackage();browser=await playwright.chromium.launch({headless:true,args:['--enable-unsafe-webgpu',...gpuArgs]})
  page=await browser.newPage({acceptDownloads:true,viewport:{width:1440,height:1000}});page.on('pageerror',e=>errors.push(String(e)))
+ const checkCommitExport=process.argv.includes('--check-commit-export')
+ if(checkCommitExport)await page.addInitScript(()=>{
+  const gate=window.commitReplyGate={armed:false,release:null}
+  const NativeWorker=window.Worker
+  window.Worker=class extends NativeWorker {
+   constructor(...args){
+    super(...args)
+    this.addEventListener('message',event=>{
+     const data=event.data
+     if(!gate.armed||data?.kind!=='restoreDocument'||!data.ok)return
+     event.stopImmediatePropagation()
+     gate.armed=false
+     const deliver=this.onmessage
+     gate.release=reject=>{
+      gate.release=null
+      deliver.call(this,reject?new MessageEvent('message',{data:{
+       version:data.version,id:data.id,kind:data.kind,ok:false,error:{code:'CAD_TEST_REFUSAL',message:'Injected commit refusal'}
+      }}):event)
+     }
+    })
+   }
+  }
+ })
  await page.goto(`http://127.0.0.1:${server.address().port}`)
- const solid=page.getByRole('region',{name:'Solid — CAD-лепка',exact:true}),menu=solid.locator('summary[title="Файл"]')
+ const solid=page.getByRole('region',{name:'Solid — CAD-лепка',exact:true}),topbar=page.locator('#solid-topbar-slot'),menu=topbar.locator('summary[title="Файл"]')
+ const tabStopsByControl = new Map()
  let tabs=0
  async function focusByTab(locator){
   // Choose a direction once: hidden details descendants can make the estimated
@@ -46,7 +73,13 @@ try{
    return from>=0&&to>=0&&(from-to+n)%n<(to-from+n)%n
   })
   for(let i=0;i<500;i++){
-   if(await locator.evaluate(e=>e===document.activeElement))return
+   if(await locator.evaluate(e=>e===document.activeElement)){
+    if(i){
+     const label=await locator.evaluate(e=>e.getAttribute('aria-label')||e.getAttribute('title')||e.getAttribute('data-roving')||e.textContent.trim().slice(0,80)||e.tagName)
+     tabStopsByControl.set(label,(tabStopsByControl.get(label)??0)+i)
+    }
+    return
+   }
    await page.keyboard.press(reverse?'Shift+Tab':'Tab');tabs++
   }
   throw new Error('Control is not reachable by Tab: '+await locator.getAttribute('aria-label'))
@@ -58,29 +91,43 @@ try{
  if(await hideSketch.isVisible())await activate(hideSketch)
  async function ready(){for(const name of ['history-restore','display-refinement','topology-preparation'])await solid.getByRole('status',{name,exact:true}).waitFor({state:'hidden'})}
  let lastDownload=0
- async function exportDoc(name){if(history20){const wait=1100-(Date.now()-lastDownload);if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));lastDownload=Date.now()}await ready();if(!await menu.evaluate(e=>e.parentElement.open))await activate(menu);const event=page.waitForEvent('download');await activate(solid.getByRole('button',{name:'Скачать проект JSON',exact:true}));await(await event).saveAs(path.join(directory,name));await activate(menu);return JSON.parse(await readFile(path.join(directory,name),'utf8'))}
+ async function exportDoc(name){if(history20){const wait=1100-(Date.now()-lastDownload);if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));lastDownload=Date.now()}await ready()
+ if(keyboard){
+  const event=page.waitForEvent('download')
+  await command('Скачать проект JSON')
+  await(await event).saveAs(path.join(directory,name))
+ }else{
+  if(!await menu.evaluate(e=>e.parentElement.open))await activate(menu)
+  const event=page.waitForEvent('download')
+  await activate(topbar.getByRole('button',{name:'Скачать проект JSON',exact:true}))
+  await(await event).saveAs(path.join(directory,name))
+  await activate(menu)
+ }
+ return JSON.parse(await readFile(path.join(directory,name),'utf8'))}
 
  const fixtureRoot=process.env.CAD_MIXED20_UI_OUTPUT??'/tmp/cad-mixed20-ui-fixtures'
  const apply=solid.getByRole('button',{name:'Готово · Enter',exact:true})
  async function command(name){
-  await activate(page.getByRole('button',{name:'Команды',exact:true}))
+  if(keyboard)await page.keyboard.press('ControlOrMeta+k')
+  else await activate(page.getByRole('button',{name:'Команды',exact:true}))
   const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'})
   if(keyboard){await focusByTab(search);await page.keyboard.insertText(name);await page.keyboard.press('Enter')}
   else {await search.fill(name);await search.press('Enter')}
  }
  async function input(label,value){const field=solid.getByLabel(label,{exact:true});if(keyboard){await focusByTab(field);await page.keyboard.press('ControlOrMeta+A');await page.keyboard.insertText(value)}else await field.fill(value)}
  const bounds=b=>[0,1,2].map(axis=>{const values=b.brep.vertices.map(v=>v.point[axis]);return [Math.min(...values),Math.max(...values)]})
- for(const name of ['bracket','enclosure','flange']){
+ for(const name of parts){
   const initial=JSON.parse(await readFile(path.join(fixtureRoot,name,'initial.json'),'utf8'))
   const expected=JSON.parse(await readFile(path.join(fixtureRoot,name,'expected.json'),'utf8'))
   const title=initial.bodies[0].name
-  await activate(menu);await solid.locator('input[accept=".json,application/json"]').setInputFiles({name:'mixed.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(initial))});await activate(menu);await ready()
+  await activate(menu);await topbar.locator('input[accept=".json,application/json"]').setInputFiles({name:'mixed.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(initial))});await activate(menu);await ready()
   await activate(solid.getByRole('tab',{name:'Сцена',exact:true}))
   await solid.getByRole('button',{name:title,exact:true}).waitFor({state:'visible'})
   await ready()
   const snapshots=[await exportDoc(name+'-0.json')]
   let current=snapshots[0],step=0
   async function save(){
+   await apply.waitFor({state:'hidden'})
    current=await exportDoc(name+'-'+(++step)+'.json')
    const actual=current.bodies.find(b=>b.id===name),oracle=expected[step].bodies[0]
    assert.ok(actual);const ab=bounds(actual),eb=bounds(oracle)
@@ -90,10 +137,51 @@ try{
    }
    snapshots.push(current)
   }
-  async function select(){await ready();await activate(solid.getByRole('button',{name:title,exact:true}))}
-  async function move(){await select();await command('Transform selection');await input('X','1 mm');await activate(apply);await save()}
+  async function select(){await ready();if(keyboard)await command('Focus scene objects');await activate(solid.getByRole('button',{name:title,exact:true}))}
+  async function selectMode(label) {
+  const target=solid.getByRole('button',{name:label,exact:true})
+  if(!keyboard){await target.click();return}
+  const active=solid.locator('[data-roving]:is([data-roving="body"],[data-roving="face"],[data-roving="edge"],[data-roving="vertex"])[tabindex="0"]')
+  await focusByTab(active)
+  for(let i=0;i<4;i++){
+   if(await target.evaluate(e=>e===document.activeElement))return
+   await page.keyboard.press('ArrowRight')
+  }
+  throw new Error('Selection mode unreachable with arrow keys: '+label)
+ }
+ async function move(){await select();await command('Transform selection');await input('X','1 mm');await activate(apply);await save()}
+  async function toggleFileMenu(){
+   if(keyboard){await focusByTab(menu);await page.keyboard.press('Space')}
+   else await menu.click()
+  }
+  async function checkPendingCommit(operation,reopen){
+    for(const outcome of ['refuse','cancel','apply']){
+     await page.evaluate(()=>{window.commitReplyGate.armed=true})
+     await activate(apply)
+     await page.waitForFunction(()=>typeof window.commitReplyGate.release==='function')
+     if(!await menu.evaluate(e=>e.parentElement.open))await toggleFileMenu()
+     const downloadButton=topbar.getByRole('button',{name:'Скачать проект JSON',exact:true})
+     assert.ok(await downloadButton.isDisabled())
+     for(const name of ['STEP выбранного тела · текущая геометрия','STEP сборки · тела и группы']){
+      assert.ok(await topbar.getByRole('button',{name,exact:true}).isDisabled(),name)
+     }
+     await toggleFileMenu()
+     await page.keyboard.press('ControlOrMeta+k')
+     const search=page.getByRole('combobox',{name:'Search commands / Поиск команд'})
+     await search.fill('Скачать проект JSON')
+     const option=page.getByRole('option').filter({hasText:'Скачать проект JSON'}).first()
+     assert.equal(await option.getAttribute('aria-disabled'),'true')
+     await page.keyboard.press('Escape')
+     if(outcome==='cancel')await activate(solid.getByRole('button',{name:'Отмена · Esc',exact:true}))
+     await page.evaluate(reject=>window.commitReplyGate.release(reject),outcome==='refuse')
+     if(outcome!=='apply')assert.deepEqual(await exportDoc(name+'-'+operation+'-'+outcome+'.json'),current)
+     if(outcome==='cancel'){
+      await reopen()
+     }
+    }
+  }
   for(let cycle=0;cycle<6;cycle++){
-   await select();await activate(solid.getByRole('button',{name:'Грани',exact:true}));await ready()
+   await select();await selectMode('Грани');await ready()
    const selector=solid.getByRole('combobox',{name:'Выбрать грань',exact:true}),z=bounds(current.bodies.find(b=>b.id===name))[2][1]
    const top=await selector.locator('option').evaluateAll((options,z)=>{const o=options.find(o=>o.value!=='-1'&&Math.abs(Number(o.textContent.split('·')[1]?.replace('mm','').split(',')[2])-z)<1e-8);return o?Number(o.value):-1},z)
    assert.ok(top>=0)
@@ -115,14 +203,19 @@ try{
     }
     assert.ok(picked,`${name}: native canvas selection of the visible top cap`)
    }
-   await command('Push / Pull');await input('Расстояние, мм','1 mm');await activate(apply);await save()
+   await command('Push / Pull');await input('Расстояние, мм','1 mm')
+   if(checkCommitExport && cycle===0)await checkPendingCommit('push-pull',async()=>{
+    await command('Push / Pull');await input('Расстояние, мм','1 mm')
+   })
+   else await activate(apply)
+   await save()
    await select();const tool=solid.getByRole('button',{name:`Tool ${cycle}`,exact:true})
    if(keyboard){await focusByTab(tool);await page.keyboard.press('Shift+Enter')}else await tool.click({modifiers:['Shift']})
    await command(name==='bracket'?'Union bodies':'B-rep A − B')
-   if(name!=='bracket')await activate(solid.getByRole('button',{name:'OK',exact:true}))
+   if(name!=='bracket')await activate(apply)
    await tool.waitFor({state:'detached'});await save();await move()
   }
-  await select();await activate(solid.getByRole('button',{name:'Рёбра',exact:true}));await ready()
+  await select();await selectMode('Рёбра');await ready()
   const b=current.bodies.find(b=>b.id===name).brep,z=bounds(current.bodies.find(b=>b.id===name))[2][1]
   const edges=b.edges.flatMap((e,i)=>e.vertices.every(v=>{const p=b.vertices[v].point;return name==='flange'?e.curve.degree===2&&Math.abs(p[2]-z)<1e-8&&Math.abs(Math.hypot(p[0]-6,p[1])-20)<1e-8:Math.abs(p[0]-6)<1e-8&&Math.abs(p[1])<1e-8})?[i]:[])
   assert.ok(edges.length)
@@ -135,29 +228,36 @@ try{
     assert.ok(point,'Visible edge target');if(j)await page.keyboard.down('Shift');try{await page.mouse.click(point.x,point.y)}finally{if(j)await page.keyboard.up('Shift')}
    }
   }
-  await command('Скруглить 3D');await input('Радиус / размер, мм','1 mm');await activate(apply);await save();await move()
+  async function startFillet(){await command('Скруглить 3D');await input('Радиус / размер, мм','1 mm')}
+  await startFillet()
+  if(checkCommitExport)await checkPendingCommit('fillet',startFillet)
+  else await activate(apply)
+  await save();await move()
   assert.equal(step,20);assert.equal(new Set(snapshots.map(d=>JSON.stringify(d))).size,21)
   const gpu=await solid.locator('canvas.gpu-layer').isVisible()
   if(gpuBackend!=='auto')assert.ok(gpu,`${name}: requested GPU renderer must be active`)
   renderers[name]=gpu?'webgpu':'svg'
   await page.screenshot({path:path.join(directory,name+'.png')})
-  for(let i=19;i>=0;i--){await activate(solid.getByRole('button',{name:'↶',exact:true}));assert.deepEqual(await exportDoc(name+'-undo-'+i+'.json'),snapshots[i])}
-  for(let i=1;i<=20;i++){await activate(solid.getByRole('button',{name:'↷',exact:true}));assert.deepEqual(await exportDoc(name+'-redo-'+i+'.json'),snapshots[i])}
-  await solid.getByRole('status',{name:'Сохранено в браузере',exact:true}).waitFor();await page.reload();await solid.getByRole('button',{name:title,exact:true}).waitFor();assert.deepEqual(await exportDoc(name+'-reload.json'),current)
-  if(stepManifest){
+  async function exportMeasuredStep(stage){
+   if(!stepManifest)return
    const oracle=stepManifest.parts.find(p=>p.name===name+'-mixed20-0')
    assert.ok(oracle,`${name}: independent STEP measurement oracle`)
    await select();await ready()
    if(!await menu.evaluate(e=>e.parentElement.open))await activate(menu)
    const pending=page.waitForEvent('download')
-   await activate(solid.getByRole('button',{name:'STEP выбранного тела · текущая геометрия',exact:true}))
-   const file=name+'-browser.step';await(await pending).saveAs(path.join(directory,file))
+   await activate(topbar.getByRole('button',{name:'STEP выбранного тела · текущая геометрия',exact:true}))
+   const file=name+'-'+stage+'.step';await(await pending).saveAs(path.join(directory,file))
    await activate(menu)
    const bytes=await readFile(path.join(directory,file))
-   stepParts.push({...oracle,name:name+'-browser',file,sha256:createHash('sha256').update(bytes).digest('hex')})
+   stepParts.push({...oracle,name:name+'-'+stage,file,sha256:createHash('sha256').update(bytes).digest('hex')})
   }
+  await exportMeasuredStep('before-history')
+  for(let i=19;i>=0;i--){if(keyboard)await command('Undo');else await activate(topbar.getByRole('button',{name:'↶',exact:true}));assert.deepEqual(await exportDoc(name+'-undo-'+i+'.json'),snapshots[i])}
+  for(let i=1;i<=20;i++){if(keyboard)await command('Redo');else await activate(topbar.getByRole('button',{name:'↷',exact:true}));assert.deepEqual(await exportDoc(name+'-redo-'+i+'.json'),snapshots[i])}
+  await topbar.getByRole('status',{name:'Сохранено в браузере',exact:true}).waitFor();await page.reload();await solid.getByRole('button',{name:title,exact:true}).waitFor();assert.deepEqual(await exportDoc(name+'-reload.json'),current)
+  await exportMeasuredStep('browser')
  }
  if(stepManifest)await writeFile(path.join(directory,'manifest.json'),JSON.stringify({...stepManifest,parts:stepParts},null,2)+'\n')
- assert.deepEqual(errors,[]);await writeFile(path.join(directory,'result.json'),JSON.stringify({ok:true,keyboard,gpuBackend,renderers,tabs,edits:20,cases:['bracket','enclosure','flange'],errors},null,2))
+ assert.deepEqual(errors,[]);await writeFile(path.join(directory,'result.json'),JSON.stringify({ok:true,keyboard,gpuBackend,renderers,tabs,tabStopsByControl:Object.fromEntries([...tabStopsByControl].sort((a,b)=>b[1]-a[1])),edits:20,cases:parts,errors},null,2))
 }catch(e){if(page){await page.screenshot({path:path.join(directory,'failure.png')}).catch(()=>{});await writeFile(path.join(directory,'failure.txt'),await page.locator('body').innerText().catch(()=>''))}throw e}
 finally{await browser?.close();await new Promise(resolve=>server.close(resolve))}
