@@ -424,8 +424,7 @@
     "src/render/gpuMarchingCubes.ts::referenceMarchingTetrahedra@1": 185,
     "src/render/gpuSubdivision.ts::runGpuSubdivisionRefine@1": 199,
     "src/render/gpuSubdivisionReference.ts::referenceRefineSubdivision@1": 181,
-    "src/render/gpuTrussSolver.ts::referenceSolveTrussPcg@1": 162,
-    "src/workers/geometry.worker.ts::runBuild@1": 170
+    "src/render/gpuTrussSolver.ts::referenceSolveTrussPcg@1": 162
   },
   "clippy": {
     "brep-core": 905,
