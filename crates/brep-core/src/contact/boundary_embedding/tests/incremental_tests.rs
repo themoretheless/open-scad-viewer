@@ -295,6 +295,12 @@ fn cap_cover_queries_share_the_existing_contact_budget() {
     let model=crate::cuboid([0.;3],[1.;3]).unwrap();
     let budget=crate::sweep_cap_contacts::Budgets {max_walls:1024,max_exact_work:1000000,
         max_chart_cells:1000,max_trim_pairs:100000,max_trim_cells:100000,max_trim_domain_cells:1000000};
+    let missing = model.faces.len();
+    let err = inspect_sweep(&model, 1e-8, limits(), 10000, &[0, missing], budget).err().unwrap();
+    assert_eq!(err.code, "BREP_SWEEP_CAP_CONTACT_INVALID");
+    let err = Inspector::new(std::sync::Arc::new(model.clone()), 1e-8, limits(), 10000,
+        Some((vec![missing], budget)), Vec::new(), true).err().unwrap();
+    assert_eq!(err.code, "BREP_SWEEP_CAP_CONTACT_INVALID");
     let full=inspect_sweep(&model,1e-8,limits(),10000,&[0,1],budget).unwrap();
     assert!(full.proven);
     let (_,preparation)=crate::face_contact_groups::Cover::prepare(&model,10000);

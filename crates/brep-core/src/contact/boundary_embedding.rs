@@ -223,12 +223,7 @@ fn inspect_impl(
     let mut cap_contacts = Vec::new();
     let mut allowed_caps = Vec::new();
     if let Some((caps, budget)) = caps {
-        if caps.is_empty() || caps.len() > 16 {
-            return Err(Error::new(
-                "BREP_SWEEP_CAP_CONTACT_INVALID",
-                "Select 1..16 cap faces",
-            ));
-        }
+        validate_cap_selection(caps, model.faces.len())?;
         // Recompute even when another stage is unresolved so diagnostics remain
         // observable, but never authorize a pair without joint prerequisites.
         for &cap in caps {
@@ -318,6 +313,13 @@ pub(crate) struct Inspector {
     prepared: bool,
     failed: bool,
 }
+fn validate_cap_selection(caps: &[usize], face_count: usize) -> Result<()> {
+    if !(1..=16).contains(&caps.len()) || caps.iter().any(|&cap| cap >= face_count) {
+        return Err(Error::new("BREP_SWEEP_CAP_CONTACT_INVALID", "Select 1..16 existing cap faces"));
+    }
+    Ok(())
+}
+
 impl Inspector {
     pub(crate) fn new(
         model: std::sync::Arc<Model>,
@@ -335,6 +337,9 @@ impl Inspector {
                 "BREP_INVALID_INPUT",
                 "Embedding audit requires nonempty closed shells",
             ));
+        }
+        if let Some((selected, _)) = &caps {
+            validate_cap_selection(selected, model.faces.len())?;
         }
         let agreement = boundary_agreement::verify_exact(&model, limits.exact_work)?;
         let trim = face_domain::audit_trim_regions(
@@ -461,16 +466,6 @@ impl Inspector {
             self.cover_cells = cover_cells;
             self.cap_contacts = cap_contacts;
             self.allowed_caps = allowed_caps;
-            if self
-                .caps
-                .as_ref()
-                .is_some_and(|(caps, _)| caps.is_empty() || caps.len() > 16)
-            {
-                return Err(Error::new(
-                    "BREP_SWEEP_CAP_CONTACT_INVALID",
-                    "Select 1..16 cap faces",
-                ));
-            }
             self.prepared = true;
             return Ok(1);
         }
@@ -636,12 +631,7 @@ fn frozen_inspect_impl(
     let mut cap_contacts = Vec::new();
     let mut allowed_caps = Vec::new();
     if let Some((caps, budget)) = caps {
-        if caps.is_empty() || caps.len() > 16 {
-            return Err(Error::new(
-                "BREP_SWEEP_CAP_CONTACT_INVALID",
-                "Select 1..16 cap faces",
-            ));
-        }
+        validate_cap_selection(caps, model.faces.len())?;
         // Recompute even when another stage is unresolved so diagnostics remain
         // observable, but never authorize a pair without joint prerequisites.
         for &cap in caps {
