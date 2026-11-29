@@ -476,8 +476,30 @@ fn selected_g2_joins_two_distinct_periodic_wall_faces() {
     assert!(!complete.extraction_complete);
 }
 
-#[test]
-fn full_and_classified_g2_join_a_closed_torus_of_two_periodic_bands() {
+fn assert_periodic_band_factorization(band: &Surface) {
+    let count = band.control_points.len() * band.control_points[0].len();
+    let factors = nurbs_core::surface_injectivity::factor_radial_tensor(band, 0, 2, count)
+        .unwrap().unwrap();
+    assert_eq!(factors.center, [0.; 2]);
+    assert_eq!(factors.height_axis, 2);
+    assert!(factors.angular.periodic && !factors.meridian.periodic);
+    let angular = nurbs_core::surface_injectivity::certify_angular_ring(
+        &factors.angular, 10_000, 100,
+    ).unwrap();
+    assert!(angular.proven);
+    assert!(!nurbs_core::surface_injectivity::certify_angular_ring(
+        &factors.angular, 1, 100,
+    ).unwrap().proven);
+    assert!(nurbs_core::surface_injectivity::factor_radial_tensor(band, 0, 2, count - 1)
+        .unwrap().is_none());
+    let mut perturbation = band.clone();
+    let x = &mut perturbation.control_points[2][1][0];
+    *x = x.next_up();
+    assert!(nurbs_core::surface_injectivity::factor_radial_tensor(&perturbation, 0, 2, count)
+        .unwrap().is_none());
+}
+
+fn closed_torus_of_two_periodic_bands() -> crate::Model {
     use crate::{Body, Coedge, Curve, Edge, Face, FaceUse, Loop, Shell, Vertex};
     use nurbs_core::{editing::{exact_periodic_surface::open_exact_periodic_surface_axis,
         exact_surface_knot_insertion::split_tensor_surface}, surface::Axis};
@@ -487,26 +509,7 @@ fn full_and_classified_g2_join_a_closed_torus_of_two_periodic_bands() {
     let [lower, upper] = split_tensor_surface(&opened, Axis::V, 2., 1_000_000)
         .unwrap().parts.unwrap();
     for band in [&lower, &upper] {
-        let count = band.control_points.len() * band.control_points[0].len();
-        let factors = nurbs_core::surface_injectivity::factor_radial_tensor(band, 0, 2, count)
-            .unwrap().unwrap();
-        assert_eq!(factors.center, [0.; 2]);
-        assert_eq!(factors.height_axis, 2);
-        assert!(factors.angular.periodic && !factors.meridian.periodic);
-        let angular = nurbs_core::surface_injectivity::certify_angular_ring(
-            &factors.angular, 10_000, 100,
-        ).unwrap();
-        assert!(angular.proven);
-        assert!(!nurbs_core::surface_injectivity::certify_angular_ring(
-            &factors.angular, 1, 100,
-        ).unwrap().proven);
-        assert!(nurbs_core::surface_injectivity::factor_radial_tensor(band, 0, 2, count - 1)
-            .unwrap().is_none());
-        let mut perturbation = band.clone();
-        let x = &mut perturbation.control_points[2][1][0];
-        *x = x.next_up();
-        assert!(nurbs_core::surface_injectivity::factor_radial_tensor(&perturbation, 0, 2, count)
-            .unwrap().is_none());
+        assert_periodic_band_factorization(band);
     }
     let make_rim = |s: &Surface| Curve {
         degree: s.degree_u, knots: s.knots_u.clone(),
@@ -546,6 +549,13 @@ fn full_and_classified_g2_join_a_closed_torus_of_two_periodic_bands() {
     }, crate::TopologyIds::default());
     model.rebuild_topology_ids();
     model.validate().unwrap();
+    model
+}
+
+#[test]
+fn full_and_classified_g2_join_a_closed_torus_of_two_periodic_bands() {
+    use crate::{Coedge, Curve};
+    let mut model = closed_torus_of_two_periodic_bands();
     let limits = super::super::super::Limits {
         order: 2, exact_work: 16_000_000, agreement_work: 1_000_000, regularity_cells: 100_000,
     };
