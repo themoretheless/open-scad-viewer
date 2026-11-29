@@ -142,6 +142,83 @@ pub(super) fn section_interpolation_with_length(sweep:&Sweep<'_>,count:usize,max
 pub(super) fn original_arc_length_section_interpolation(sweep:&Sweep<'_>,count:usize,max_cells:usize,shared_length:Option<&crate::curve_measure::DivisionReport>)->Result<SectionInterpolationReport>{
     original_arc_length_section_interpolation_with_chord(sweep,count,max_cells,shared_length,None)
 }
+/// Bounds the relative pose between stations across frame knots using the
+/// original value image and both inverse-length endpoint enclosures.
+fn relative_endpoint_hull_error(
+    image: [[f64; 2]; 3],
+    division: &crate::curve_measure::DivisionReport,
+    sections: &[Curve],
+    station: usize,
+    control: usize,
+) -> Result<f64> {
+    let mut delta = [I::point(0.); 3];
+    for k in 0..3 {
+        let endpoint = |s: usize| -> Result<I> {
+            let point = &division.points[s];
+            let position = I::new(point.point_bounds[k][0], point.point_bounds[k][1])?
+                .add(I::new(-point.residual_upper, point.residual_upper)?)?;
+            I::point(sections[s].control_points[control][k]).sub(position)
+        };
+        let a = endpoint(station)?;
+        let b = endpoint(station + 1)?;
+        delta[k] = I::new(image[k][0], image[k][1])?
+            .sub(I::new(a.lo.min(b.lo), a.hi.max(b.hi))?)?;
+    }
+    Ok(crate::numerics::interval_vec3::norm(delta)?.hi)
+}
+
+fn certify_arc_position_seam(
+    sweep: &Sweep<'_>,
+    closed: bool,
+    max_cells: usize,
+    out: &mut SectionInterpolationReport,
+) -> Result<bool> {
+    let path = sweep.path;
+    if path.periodic || (closed&&sweep.frame_laws.is_none()) {
+        // The inverse-length Lipschitz owner needs the actual one-sided
+        // original seam, not merely the periodic flag or copied section.
+        if sweep.options.orientation!=Orientation::Fixed{return Ok(false);}
+        let mut seam=super::super::endpoint_jets::certify(path,1,max_cells as u64)?;
+        out.cells+=seam.exact_work as usize;
+        // Fixed arc position is length-Lipschitz, not parameter-C1 dependent.
+        // A charged exact original C0/positive tangent-direction seam is also
+        // sufficient when endpoint parameter speeds differ. Keep the cheaper
+        // existing C1 proof and charge a failed proposal before this fallback.
+        // Periodic storage keeps its separate original-basis seam owner.
+        if !seam.certified&&!path.periodic&&out.cells<max_cells {
+            let direction=super::super::endpoint_jets::certify_direction(path,0,true,false,(max_cells-out.cells) as u64)?;
+            out.cells+=direction.exact_work as usize;
+            seam.certified=direction.certified;
+        }
+        if !seam.certified||out.cells>=max_cells{
+            out.reason=Some(if sweep.frame_laws.is_some(){"periodic-authored-arc-original-seam-unproved"}
+                else if path.periodic{"periodic-fixed-arc-original-seam-unproved"}
+                else{"arc-length-correspondence-unproved"});return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Returns None when the original control-pole comparison exhausts its budget.
+fn constant_relative_pose(sweep: &Sweep<'_>, cells: &mut usize, max_cells: usize) -> Option<bool> {
+    if sweep.frame_laws.is_some() {
+        return Some(false);
+    }
+    let affine = sweep.affine_laws.into_iter().flat_map(|(axis, center)| [axis, center]);
+    for law in [sweep.scale, sweep.twist].into_iter().chain(affine) {
+        for pole in &law.control_points {
+            if *cells == max_cells {
+                return None;
+            }
+            *cells += 1;
+            if pole != &law.control_points[0] {
+                return Some(false);
+            }
+        }
+    }
+    Some(true)
+}
+
 pub(super) fn original_arc_length_section_interpolation_with_chord(sweep:&Sweep<'_>,count:usize,max_cells:usize,shared_length:Option<&crate::curve_measure::DivisionReport>,shared_chord:Option<&GlobalChord>)->Result<SectionInterpolationReport>{
     let mut out=SectionInterpolationReport {status:Status::Unresolved,cells:0,error_upper:None,refinement_error_upper:None,
         endpoint_displacement_upper:None,cap_endpoint_displacement_upper:None,reason:Some("arc-length-correspondence-unproved")};
@@ -159,27 +236,8 @@ pub(super) fn original_arc_length_section_interpolation_with_chord(sweep:&Sweep<
         *k>domain[0]&&*k<domain[1]&&path.knots.iter().filter(|x|*x==k).count()>path.degree){return Ok(out);}
     let Spacing::ArcLength {tolerance,max_cells:constructor_budget}=sweep.options.spacing else {return Ok(out);};
     if max_cells==0{return Ok(out);}
-    if path.periodic || (closed&&sweep.frame_laws.is_none()) {
-        // The inverse-length Lipschitz owner needs the actual one-sided
-        // original seam, not merely the periodic flag or copied section.
-        if sweep.options.orientation!=Orientation::Fixed{return Ok(out);}
-        let mut seam=super::super::endpoint_jets::certify(path,1,max_cells as u64)?;
-        out.cells+=seam.exact_work as usize;
-        // Fixed arc position is length-Lipschitz, not parameter-C1 dependent.
-        // A charged exact original C0/positive tangent-direction seam is also
-        // sufficient when endpoint parameter speeds differ. Keep the cheaper
-        // existing C1 proof and charge a failed proposal before this fallback.
-        // Periodic storage keeps its separate original-basis seam owner.
-        if !seam.certified&&!path.periodic&&out.cells<max_cells {
-            let direction=super::super::endpoint_jets::certify_direction(path,0,true,false,(max_cells-out.cells) as u64)?;
-            out.cells+=direction.exact_work as usize;
-            seam.certified=direction.certified;
-        }
-        if !seam.certified||out.cells>=max_cells{
-            out.reason=Some(if sweep.frame_laws.is_some(){"periodic-authored-arc-original-seam-unproved"}
-                else if path.periodic{"periodic-fixed-arc-original-seam-unproved"}
-                else{"arc-length-correspondence-unproved"});return Ok(out);
-        }
+    if !certify_arc_position_seam(sweep, closed, max_cells, &mut out)? {
+        return Ok(out);
     }
     let owned;
     let division=if let Some(shared)=shared_length {shared} else {
@@ -206,24 +264,18 @@ pub(super) fn original_arc_length_section_interpolation_with_chord(sweep:&Sweep<
     // Original equal rational poles prove a constant relative Fixed pose.
     // Own that proof once per invocation; endpoint positions and inverse-
     // length residuals remain independent, fully charged source queries.
-    let mut constant_relative=frame_laws.is_none();
-    if constant_relative {
-        let mut laws=[Some(sweep.scale),Some(sweep.twist),None,None];
-        if let Some((axis,center))=sweep.affine_laws {laws[2]=Some(axis);laws[3]=Some(center);}
-        'laws: for law in laws.into_iter().flatten() {for pole in &law.control_points {
-            if out.cells==max_cells {return Ok(out);}
-            out.cells+=1;
-            if pole!=&law.control_points[0] {constant_relative=false;break 'laws;}
-        }}
-    }
+    let Some(constant_relative) = constant_relative_pose(sweep, &mut out.cells, max_cells) else {
+        return Ok(out);
+    };
+    let relative_laws = crate::sweeps::progressive_sweep::SweepLaws {
+        path,
+        scale: sweep.scale,
+        twist: sweep.twist,
+        affine: sweep.affine_laws,
+    };
     let constant_values=if constant_relative {
         let batch=authored_frame_certificate::certify_fixed_relative_values(
-            crate::sweeps::progressive_sweep::SweepLaws {
-                path,
-                scale: sweep.scale,
-                twist: sweep.twist,
-                affine: sweep.affine_laws,
-            },
+            relative_laws,
             sweep.options.normal,
             &coordinates,
             [0.,1.],
@@ -238,20 +290,15 @@ pub(super) fn original_arc_length_section_interpolation_with_chord(sweep:&Sweep<
     for station in 0..count{
         let t=station as f64/(count-1) as f64;
         let point=&division.points[station];
-        let batch=if let Some(values)=&constant_values {Some(values.clone())}
+        let batch=if let Some(values)=&constant_values {values.clone()}
         else if let Some(laws)=zero_laws {
             let batch=authored_frame_certificate::certify_control_values(laws,&coordinates,[t,t],max_cells-out.cells)?;
             out.cells+=batch.cells;
             if batch.status!=Status::Certified {out.reason=batch.reason;return Ok(out);}
-            let Some(values)=batch.values else {return Ok(out);};Some(values)
+            let Some(values)=batch.values else {return Ok(out);};values
         }else {
             let batch=authored_frame_certificate::certify_fixed_relative_values(
-                crate::sweeps::progressive_sweep::SweepLaws {
-                    path,
-                    scale: sweep.scale,
-                    twist: sweep.twist,
-                    affine: sweep.affine_laws,
-                },
+                relative_laws,
                 sweep.options.normal,
                 &coordinates,
                 [t,t],
@@ -259,25 +306,12 @@ pub(super) fn original_arc_length_section_interpolation_with_chord(sweep:&Sweep<
             )?;
             out.cells+=batch.cells;
             if batch.status!=Status::Certified {out.reason=batch.reason;return Ok(out);}
-            let Some(values)=batch.values else {return Ok(out);};Some(values)
+            let Some(values)=batch.values else {return Ok(out);};values
         };
-        for (control,&q) in coordinates.iter().enumerate(){
-            let value=if let Some(values)=&batch {
-                authored_frame_certificate::ControlValueReport {status:Status::Certified,cells:0,value:Some(values[control]),reason:None}
-            }else{authored_frame_certificate::certify_fixed_relative_value(
-                crate::sweeps::progressive_sweep::SweepLaws {
-                    path,
-                    scale: sweep.scale,
-                    twist: sweep.twist,
-                    affine: sweep.affine_laws,
-                },
-                sweep.options.normal,
-                q,
-                [t,t],
-                max_cells-out.cells,
-            )?};
-            out.cells+=value.cells;
-            let Some(relative)=value.value.filter(|_|value.status==Status::Certified) else {out.reason=value.reason;return Ok(out);};
+        if batch.len() != coordinates.len() {
+            return Ok(out);
+        }
+        for (control, relative) in batch.iter().enumerate() {
             let mut delta=[I::point(0.);3];
             for k in 0..3{delta[k]=I::new(relative[k][0],relative[k][1])?
                 .add(I::new(point.point_bounds[k][0],point.point_bounds[k][1])?)?
@@ -329,12 +363,7 @@ pub(super) fn original_arc_length_section_interpolation_with_chord(sweep:&Sweep<
             Some(batch)
         }else {
             let batch=authored_frame_certificate::certify_fixed_relative_trajectories(
-                crate::sweeps::progressive_sweep::SweepLaws {
-                    path,
-                    scale: sweep.scale,
-                    twist: sweep.twist,
-                    affine: sweep.affine_laws,
-                },
+                relative_laws,
                 sweep.options.normal,
                 &coordinates,
                 interval,
@@ -349,12 +378,7 @@ pub(super) fn original_arc_length_section_interpolation_with_chord(sweep:&Sweep<
                 authored_frame_certificate::certify_control_values(laws,&coordinates,interval,max_cells-out.cells)?
             }else {
                 authored_frame_certificate::certify_fixed_relative_values(
-                    crate::sweeps::progressive_sweep::SweepLaws {
-                        path,
-                        scale: sweep.scale,
-                        twist: sweep.twist,
-                        affine: sweep.affine_laws,
-                    },
+                    relative_laws,
                     sweep.options.normal,
                     &coordinates,
                     interval,
@@ -371,12 +395,7 @@ pub(super) fn original_arc_length_section_interpolation_with_chord(sweep:&Sweep<
                 authored_frame_certificate::TrajectoryReport {traversal:interval,status:Status::Certified,cells:0,
                     jet:Some(jets[control].clone()),single_span:batch.single_span,reason:None}
             }else{authored_frame_certificate::certify_fixed_relative_trajectory(
-                crate::sweeps::progressive_sweep::SweepLaws {
-                    path,
-                    scale: sweep.scale,
-                    twist: sweep.twist,
-                    affine: sweep.affine_laws,
-                },
+                relative_laws,
                 sweep.options.normal,
                 q,
                 interval,
@@ -385,23 +404,7 @@ pub(super) fn original_arc_length_section_interpolation_with_chord(sweep:&Sweep<
             out.cells+=jet.cells;
             let relative=if let Some(relative)=jet.linear_error_upper([endpoints[station][control],endpoints[station+1][control]])? {relative}
             else if let Some(values)=&values {
-                // Original value image versus retained relative endpoint hull.
-                // True endpoint positions lie in the evaluated point enclosure
-                // enlarged by their certified length residual. This avoids a
-                // global second-derivative premise across original frame knots.
-                let mut delta=[I::point(0.);3];
-                for k in 0..3 {
-                    let endpoint=|s:usize|->Result<I>{
-                        let point=&division.points[s];
-                        let position=I::new(point.point_bounds[k][0],point.point_bounds[k][1])?
-                            .add(I::new(-point.residual_upper,point.residual_upper)?)?;
-                        I::point(sections[s].control_points[control][k]).sub(position)
-                    };
-                    let a=endpoint(station)?;let b=endpoint(station+1)?;
-                    delta[k]=I::new(values[control][k][0],values[control][k][1])?
-                        .sub(I::new(a.lo.min(b.lo),a.hi.max(b.hi))?)?;
-                }
-                crate::numerics::interval_vec3::norm(delta)?.hi
+                relative_endpoint_hull_error(values[control], division, &sections, station, control)?
             }else {out.reason=jet.reason.or(Some("arc-length-relative-pose-remainder-unproved"));return Ok(out);};
             error=error.max(position.add(I::point(relative))?.hi);
         }
