@@ -141,6 +141,8 @@ function estimateSites(mode: string, spanX: number, spanY: number, effCell: numb
   return base
 }
 
+const RUST_PATTERNS = new Set(['voronoi', 'honeycomb', 'isogrid', 'triangles', 'grid'])
+
 function validateLatticeGeometry(p: SkadisVoronoiBoxParams, enforceNozzle: boolean): void {
   const usesCircles = p.lattice_mode === 'circles' || p.floor_lattice_mode === 'circles' || (p.drain && !p.floor_mesh)
   if (usesCircles && p.hole_pitch < p.hole_diameter + 1.2)

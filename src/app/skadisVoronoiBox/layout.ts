@@ -83,8 +83,6 @@ const LATTICE_LABELS: Record<'ru' | 'en', Record<string, string>> = {
   },
 }
 
-const RUST_PATTERNS = new Set(['voronoi', 'honeycomb', 'isogrid', 'triangles', 'grid'])
-
 const LINER_GRIP_LABELS: Record<'ru' | 'en', Record<string, string>> = {
   ru: {
     lip: 'бортик 45°',
