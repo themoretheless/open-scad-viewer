@@ -670,12 +670,6 @@ pub fn place(v: Value) -> Result<Value> {
             budget,
         )?
     };
-    if history.len() > 64 {
-        return Err(nurbs_core::Error::new(
-            "NURBS_INVALID_INPUT",
-            "Too many affine replay steps",
-        ));
-    }
     let mut final_budget = budget;
     for (index, step) in history.iter().enumerate() {
         let Some(model) = report.placement.as_ref().and_then(|p| p.model.as_ref()) else {
@@ -721,12 +715,7 @@ pub fn place(v: Value) -> Result<Value> {
             proposals[*face] = Some(chart.projection);
         }
     }
-    let first_matrix = field::<[[f64; 4]; 4]>(&v, "matrix")?;
-    for proposal in &mut proposals {
-        *proposal =
-            proposal.and_then(|p| brep_core::affine_lattice::transport_projection(p, first_matrix));
-    }
-    for step in &history {
+    for step in std::iter::once(&v).chain(&history) {
         let matrix = field::<[[f64; 4]; 4]>(step, "matrix")?;
         for proposal in &mut proposals {
             *proposal =
