@@ -13,6 +13,8 @@ export default {
       wasmStreaming: 185_800,
     }),
     exactJsChunkBytes: Object.freeze({
+      'assets/5xXCl4FL.js': 226_300,
+      'assets/B2O0Fk_M.js': 115_000,
       'assets/B5FX1rgQ.js': 119_200,
       'assets/Cj1hUp0g.js': 119_200,
       'assets/BVgfXLSW.js': 146_100,
@@ -20,6 +22,8 @@ export default {
       'assets/DkDINXQN.js': 151_200,
       'assets/KFSpy7pF.js': 115_000,
       'assets/cIPcd_uu.js': 226_300,
+      'assets/gmIvoTjJ.js': 119_200,
+      'assets/mainSolid.worker-_3bJBZ7x.js': 297_900,
       'assets/mainSolid.worker-B2PWxtvY.js': 297_500,
       'assets/mainSolid.worker-DDQOtiRu.js': 297_900,
     }),

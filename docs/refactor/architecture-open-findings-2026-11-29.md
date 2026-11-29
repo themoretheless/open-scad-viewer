@@ -1,6 +1,6 @@
 # Незакрытые замечания архитектурного аудита
 
-Снимок `51eb5d3ff` от 29 ноября 2026 года. Полный список из 310 замечаний. Актуальное состояние проверяется командой `node scripts/audit-architecture.mjs`.
+После блока локальных матриц и STEP (`f2c3a7a89`), выделения операций редактирования NURBS-поверхностей и разделения подсказок для двух вариантов спиннера остаётся 305 замечаний. Актуальное состояние проверяется командой `node scripts/audit-architecture.mjs`.
 
 ```text
 crates/brep-core/src/body_analysis/analysis/exact_polyhedral_volume.rs: 1012 lines exceeds limit 800; split it
@@ -43,10 +43,9 @@ scripts/check-sweep-miter-matrix-browser.mjs: 899 lines exceeds limit 500; split
 scripts/qualificationPathRenamesV106.mjs: 2267 lines exceeds limit 500; split it
 src/App.svt: grew to 1069 lines (pinned at 894); oversized files may only shrink
 src/app/buildCoordinator.ts: grew to 1020 lines (pinned at 911); oversized files may only shrink
-src/app/directModeling.ts: 1084 lines exceeds limit 500; split it
+src/app/directModeling.ts: 1086 lines exceeds limit 500; split it
 src/app/skadisVoronoiBox/skadisScad.ts: 1409 lines exceeds limit 500; split it
 src/app/skadisVoronoiBox/validation.ts: 511 lines exceeds limit 500; split it
-src/app/workspacePersistence.ts: 521 lines exceeds limit 500; split it
 src/components/InspectPanel.svt: 422 lines exceeds limit 400; split it
 src/components/ViewCube.svt: 438 lines exceeds limit 400; split it
 src/composables/useViewportDisplayControls.ts: 509 lines exceeds limit 500; split it
@@ -73,7 +72,6 @@ src/kernel/geometryWorkerProtocol/isGeometryEvaluationResultPayload.ts: 722 line
 src/kernel/mainSolidProtocol.ts: 769 lines exceeds limit 500; split it
 src/kernel/manifoldPlanBackend.ts: 535 lines exceeds limit 500; split it
 src/kernel/nurbsConstructors.ts: 1424 lines exceeds limit 500; split it
-src/kernel/nurbsSurface.ts: 518 lines exceeds limit 500; split it
 src/kernel/solidFaceContacts.ts: 637 lines exceeds limit 500; split it
 src/kernel/solidGpuView.ts: 678 lines exceeds limit 500; split it
 src/kernel/solidSelfIntersection.ts: 585 lines exceeds limit 500; split it
@@ -97,7 +95,6 @@ src/mcp/directGeometryProtocol/isDirectGeometryBuildRequest.ts: 516 lines exceed
 src/mcp/manifoldPlanQualificationSupervisor.ts: 503 lines exceeds limit 500; split it
 src/render/framePassEncoder/encodeAndSubmitFrame.ts: 548 lines exceeds limit 500; split it
 src/render/gpuCsgPrimitives.ts: 573 lines exceeds limit 500; split it
-src/render/gpuImageTrace.ts: 516 lines exceeds limit 500; split it
 src/render/gpuPicker.ts: 527 lines exceeds limit 500; split it
 src/render/recordingRenderer.ts: 693 lines exceeds limit 500; split it
 src/render/webgpuRenderer.ts: grew to 2405 lines (pinned at 2274); oversized files may only shrink
@@ -223,7 +220,6 @@ src/app/directModeling.ts::directDocumentValidation@1: function grew to 359 line
 src/app/modelingSnaps.ts::resolveModelingSnap@1: function has 194 lines, limit 150; split it
 src/app/skadisVoronoiBox/skadisScad.ts::emitPanelsAndCorners@1: function has 208 lines, limit 150; split it
 src/app/skadisVoronoiBox/skadisScad.ts::emitSkadisVoronoiScad@1: function has 800 lines, limit 150; split it
-src/app/spinnerGenerator.ts::computeSpinnerParameterSuggestions@1: function has 151 lines, limit 150; split it
 src/composables/useBuildAndRendererLifecycle.ts::useBuildAndRendererLifecycle@1: function grew to 385 lines (pinned at 304); long functions may only shrink
 src/composables/useBuildAndRendererLifecycle/rendererOperations.ts::createRendererOperations@1: function grew to 350 lines (pinned at 309); long functions may only shrink
 src/composables/useViewportDisplayControls.ts::useViewportDisplayControls@1: function grew to 456 lines (pinned at 423); long functions may only shrink
@@ -276,7 +272,6 @@ src/kernel/solidDistance.ts::validSolidDistance@1: function has 187 lines, limit
 src/kernel/solidFaceContacts.ts::validFaceContacts@1: function has 442 lines, limit 150; split it
 src/kernel/solidMaterialVolume.ts::validMaterial@1: function has 166 lines, limit 150; split it
 src/kernel/solidSelfIntersection.ts::validSelfIntersection@1: function has 241 lines, limit 150; split it
-src/kernel/solidStepAssembly.ts::exportSolidStepAssembly@1: function has 169 lines, limit 150; split it
 src/kernel/sourceBody.ts::validSourceBody@1: function has 204 lines, limit 150; split it
 src/kernel/sourceWallCoverageTransport.ts::validCoverage@1: function has 399 lines, limit 150; split it
 src/kernel/sweep/viewport/boundaryEvidence.ts::readSweepPatchViewportEvidence@1: function has 183 lines, limit 150; split it

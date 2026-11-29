@@ -274,16 +274,24 @@ export function computeSpinnerParameterSuggestions(
     }
   }
 
-  // Variant 2: hole, inner_rim, outer_rim
-  const innerRim = num('inner_rim')
-  const outerRim = num('outer_rim')
+  addRimSuggestions(suggestions, changedName, hole, num('inner_rim'), num('outer_rim'), num('gap'))
+  return suggestions
+}
+
+function addRimSuggestions(
+  suggestions: SpinnerParameterSuggestion[],
+  changedName: string,
+  hole: number | undefined,
+  innerRim: number | undefined,
+  outerRim: number | undefined,
+  gap: number | undefined,
+): void {
   if (hole !== undefined && innerRim !== undefined && outerRim !== undefined) {
     const sunRootRadius = hole / 2 + innerRim
     const gearScale = sunRootRadius / 22.4
     const ringRootRadius = 31.6 * gearScale
     const outerDiameter = round2(2 * (ringRootRadius + outerRim))
     const maxSafeGap = round2(Math.max(0.05, 0.6 * gearScale))
-    const gap = num('gap')
 
     if (gap !== undefined && gap > maxSafeGap) {
       suggestions.push({
@@ -331,6 +339,4 @@ export function computeSpinnerParameterSuggestions(
       }
     }
   }
-
-  return suggestions
 }
