@@ -32,6 +32,24 @@ pub struct RetainedGapLimits {
     pub cells_per_pair:usize,pub spans_per_pair:usize,pub domain_cells_per_pair:usize,
     pub domain_cells_per_query:usize,pub tolerance_uv:f64,
 }
+impl RetainedGapLimits {
+    fn valid_domain_work(self) -> bool {
+        [
+            self.cells,
+            self.spans,
+            self.cells_per_pair,
+            self.spans_per_pair,
+            self.domain_cells_per_pair,
+            self.domain_cells_per_query,
+        ]
+        .into_iter()
+        .all(|n| (1..=100_000).contains(&n))
+            && (1..=1_000_000).contains(&self.domain_cells)
+            && self.tolerance_uv.is_finite()
+            && self.tolerance_uv > 0.
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct MixedPairLimits {
     pub domains: RetainedGapLimits,
@@ -255,29 +273,15 @@ pub fn qualify_with_mixed_pair_pass<'a, E: crate::source_shared_chord_map::Chord
     let WallLimits { limits, products, factors } = limits;
     let RetainedGapPass { certificates: mut retained_gaps, limits: retained } = retained;
     let MixedPairPass { certificates: mut mixed_pairs, limits: mixed } = mixed;
-    if let Some(m) = mixed {
-        let r = m.domains;
-        if [
-            m.normal_spans,
-            m.normal_spans_per_pair,
-            r.cells,
-            r.spans,
-            r.cells_per_pair,
-            r.spans_per_pair,
-            r.domain_cells_per_pair,
-            r.domain_cells_per_query,
-        ]
-        .iter()
-        .any(|n| !(1..=100000).contains(n))
-            || !(1..=1000000).contains(&r.domain_cells)
-            || !r.tolerance_uv.is_finite()
-            || r.tolerance_uv <= 0.
-        {
-            return Err(Error::new(
-                "BREP_SOURCE_MIXED_WALL_LIMIT",
-                "Choose bounded total and per-pair mixed proof work",
-            ));
-        }
+    if mixed.is_some_and(|m| {
+        !m.domains.valid_domain_work()
+            || !(1..=100_000).contains(&m.normal_spans)
+            || !(1..=100_000).contains(&m.normal_spans_per_pair)
+    }) {
+        return Err(Error::new(
+            "BREP_SOURCE_MIXED_WALL_LIMIT",
+            "Choose bounded total and per-pair mixed proof work",
+        ));
     }
     let mut mixed_faces = std::collections::HashSet::new();
     for proof in &mixed_pairs {
@@ -294,26 +298,11 @@ pub fn qualify_with_mixed_pair_pass<'a, E: crate::source_shared_chord_map::Chord
             ));
         }
     }
-    if let Some(r) = retained {
-        if [
-            r.cells,
-            r.spans,
-            r.cells_per_pair,
-            r.spans_per_pair,
-            r.domain_cells_per_pair,
-            r.domain_cells_per_query,
-        ]
-        .iter()
-        .any(|n| !(1..=100000).contains(n))
-            || !(1..=1000000).contains(&r.domain_cells)
-            || !r.tolerance_uv.is_finite()
-            || r.tolerance_uv <= 0.
-        {
-            return Err(Error::new(
-                "BREP_SOURCE_RETAINED_GAP_LIMIT",
-                "Choose positive bounded total and per-pair retained domain work",
-            ));
-        }
+    if retained.is_some_and(|r| !r.valid_domain_work()) {
+        return Err(Error::new(
+            "BREP_SOURCE_RETAINED_GAP_LIMIT",
+            "Choose positive bounded total and per-pair retained domain work",
+        ));
     }
     let mut retained_pairs = std::collections::HashSet::new();
     for gap in &retained_gaps {
