@@ -93,26 +93,6 @@ pub(crate) fn certify_fixed_relative_values(
         None,
     )
 }
-pub(crate) fn certify_fixed_relative_value(
-    laws: super::ProfileLaws<'_>,
-    normal:[f64;3],
-    q:[[f64;2];3],
-    traversal:[f64;2],
-    max_cells:usize,
-)->Result<ControlValueReport>{
-    let super::ProfileLaws { path, scale, twist, affine } = laws;
-    let frame=certify_fixed_path_values(path,normal,twist,traversal,max_cells)?;
-    let zero=crate::sweeps::progressive_sweep::constant_vector_law([0.;3])?;
-    let batch=super::trajectory::control_values_with_fit(
-        super::ControlLaws { path: &zero, scale, affine },
-        &[q],
-        traversal,
-        max_cells,
-        frame,
-        None,
-    )?;
-    Ok(ControlValueReport {status:batch.status,cells:batch.cells,value:batch.values.map(|mut v|v.remove(0)),reason:batch.reason})
-}
 pub(crate) fn certify_fixed_relative_trajectory(
     laws: super::ProfileLaws<'_>,
     normal:[f64;3],
