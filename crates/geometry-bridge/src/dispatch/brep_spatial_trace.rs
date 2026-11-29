@@ -42,7 +42,7 @@ fn coordinates(points: Vec<[Q; 3]>) -> Vec<[String; 3]> {
 pub(super) fn measure(v: &Value, op: &str) -> Result<Value> {
     let points = path(v, "query_path_mm")?;
     let work = field(v, "max_work")?;
-    let report = match op {
+    match op {
         "intersect_transverse_profiles"
         | "measure_profile_overlap_area"
         | "measure_profile_overlap_centroid"
@@ -63,313 +63,367 @@ pub(super) fn measure(v: &Value, op: &str) -> Result<Value> {
         | "clip_profile_extrusion_path"
         | "bound_profile_extrusion_area"
         | "extrude_profile_boolean_shell"
-        | "decompose_profile_overlap" => {
-            let second = path(v, "other_path_mm")?;
-            let h1 = hole_paths(&v["holes_mm"])?;
-            let h2 = hole_paths(&v["other_holes_mm"])?;
-            let first_holes = h1.iter().map(Vec::as_slice).collect::<Vec<_>>();
-            let second_holes = h2.iter().map(Vec::as_slice).collect::<Vec<_>>();
-            match op {
-                "measure_parallel_sweep_overlap" => {
-                    let r = a::exact_parallel_planar_profile_extrusion_overlap(
-                        &points,
-                        &first_holes,
-                        &point(&v["sweep_mm"])?,
-                        &second,
-                        &second_holes,
-                        &point(&v["other_sweep_mm"])?,
-                        work,
-                    )?;
-                    json!({"range":r.common_sweep_range.map(|p|p.map(|q|q.to_string())),"volumeMm3":r.volume_mm3.to_string(),"workUsed":r.exact_work})
-                }
-                "mesh_parallel_sweep_overlap" => {
-                    let r = a::mesh_exact_parallel_planar_profile_extrusion_overlap(
-                        &points,
-                        &first_holes,
-                        &point(&v["sweep_mm"])?,
-                        &second,
-                        &second_holes,
-                        &point(&v["other_sweep_mm"])?,
-                        work,
-                    )?;
-                    json!({"verticesMm":coordinates(r.vertices_mm),"triangles":r.triangles,"volumeMm3":r.volume_mm3.to_string(),"workUsed":r.exact_work})
-                }
-                "build_parallel_sweep_overlap" => {
-                    let r = a::brep_exact_parallel_planar_profile_extrusion_overlap(
-                        &points,
-                        &first_holes,
-                        &point(&v["sweep_mm"])?,
-                        &second,
-                        &second_holes,
-                        &point(&v["other_sweep_mm"])?,
-                        field(v, "tolerance_mm")?,
-                        super::closed_ss::closed_solid_policy(field(v, "tolerance_uv")?),
-                        work,
-                    )?;
-                    let solid = r.solid.ok_or_else(|| {
-                        nurbs_core::Error::new(
-                            "BREP_EMPTY_RESULT",
-                            "The sweeps have no common material volume",
-                        )
-                    })?;
-                    return Ok(
-                        json!({"model":solid.model(),"report":{"volumeMm3":r.volume_mm3.to_string(),"workUsed":r.exact_work}}),
-                    );
-                }
-                "intersect_transverse_profiles" => {
-                    let r = a::intersect_transverse_exact_planar_polyline_regions(
-                        &points,
-                        &first_holes,
-                        &second,
-                        &second_holes,
-                        work,
-                    )?;
-                    let segments = r
-                        .segments_mm
-                        .into_iter()
-                        .map(|s| s.map(|p| p.map(|q| q.to_string())))
-                        .collect::<Vec<_>>();
-                    json!({"segmentsMm":segments,"workUsed":r.exact_work})
-                }
-                "measure_profile_overlap_area" => {
-                    let r = a::exact_coplanar_planar_polyline_region_overlap_area(
-                        &points,
-                        &first_holes,
-                        &second,
-                        &second_holes,
-                        work,
-                    )?;
-                    json!({"areaVectorMm2":r.area_vector_mm2.map(|q|q.to_string()),"areaSquaredMm4":r.area_squared_mm4.to_string(),"workUsed":r.exact_work})
-                }
-                "measure_profile_overlap_centroid" => {
-                    let r = a::exact_coplanar_planar_polyline_region_overlap_mass(
-                        &points,
-                        &first_holes,
-                        &second,
-                        &second_holes,
-                        work,
-                    )?;
-                    json!({"centroidMm":r.centroid_mm.map(|p|p.map(|q|q.to_string())),"areaSquaredMm4":r.area_squared_mm4.to_string(),"workUsed":r.exact_work})
-                }
-                "classify_profile_overlap" => {
-                    let r = a::classify_exact_coplanar_planar_polyline_regions(
-                        &points,
-                        &first_holes,
-                        &second,
-                        &second_holes,
-                        work,
-                    )?;
-                    json!({"relation":format!("{:?}",r.relation),"areaSquaredMm4":r.overlap_area_squared_mm4.to_string(),"workUsed":r.exact_work})
-                }
-                "decompose_profile_overlap" => {
-                    let r = a::decompose_exact_coplanar_planar_polyline_region_overlap(
-                        &points,
-                        &first_holes,
-                        &second,
-                        &second_holes,
-                        work,
-                    )?;
-                    let cells = r.cells_mm.into_iter().map(coordinates).collect::<Vec<_>>();
-                    json!({"cellsMm":cells,"workUsed":r.exact_work})
-                }
-                _ => {
-                    let mode = match v["boolean_mode"].as_str() {
-                        Some("intersection") => a::CoplanarPolylineBoolean::Intersection,
-                        Some("union") => a::CoplanarPolylineBoolean::Union,
-                        Some("difference") => a::CoplanarPolylineBoolean::Difference,
-                        Some("symmetric_difference") => {
-                            a::CoplanarPolylineBoolean::SymmetricDifference
-                        }
-                        _ => {
-                            return Err(nurbs_core::Error::new(
-                                "BREP_INVALID_INPUT",
-                                "Unknown profile Boolean mode",
-                            ));
-                        }
-                    };
-                    match op {
-                        "decompose_profile_boolean" => {
-                            let r = a::decompose_exact_coplanar_planar_polyline_region_boolean(
-                                &points,
-                                &first_holes,
-                                &second,
-                                &second_holes,
-                                mode,
-                                work,
-                            )?;
-                            let cells = r.cells_mm.into_iter().map(coordinates).collect::<Vec<_>>();
-                            json!({"cellsMm":cells,"workUsed":r.exact_work})
-                        }
-                        "extract_profile_boolean_edges" => {
-                            let r = a::boundary_of_exact_coplanar_planar_polyline_region_boolean(
-                                &points,
-                                &first_holes,
-                                &second,
-                                &second_holes,
-                                mode,
-                                work,
-                            )?;
-                            let edges = r
-                                .edges_mm
-                                .into_iter()
-                                .map(|e| e.map(|p| p.map(|q| q.to_string())))
-                                .collect::<Vec<_>>();
-                            json!({"edgesMm":edges,"workUsed":r.exact_work})
-                        }
-                        "assemble_profile_boolean_loops" => {
-                            let r = a::loops_of_exact_coplanar_planar_polyline_region_boolean(
-                                &points,
-                                &first_holes,
-                                &second,
-                                &second_holes,
-                                mode,
-                                work,
-                            )?;
-                            let rings = r.loops_mm.into_iter().map(coordinates).collect::<Vec<_>>();
-                            json!({"loopsMm":rings,"workUsed":r.exact_work})
-                        }
-                        "triangulate_profile_boolean" => {
-                            let r = a::triangulate_exact_coplanar_planar_polyline_region_boolean(
-                                &points,
-                                &first_holes,
-                                &second,
-                                &second_holes,
-                                mode,
-                                work,
-                            )?;
-                            json!({"verticesMm":coordinates(r.vertices_mm),"triangles":r.triangles,"workUsed":r.exact_work})
-                        }
-                        "build_profile_boolean_solid" => {
-                            let r = a::extrude_exact_coplanar_polyline_boolean_brep(
-                                &points,
-                                &first_holes,
-                                &second,
-                                &second_holes,
-                                mode,
-                                &point(&v["sweep_mm"])?,
-                                field(v, "tolerance_mm")?,
-                                super::closed_ss::closed_solid_policy(field(v, "tolerance_uv")?),
-                                work,
-                            )?;
-                            return Ok(
-                                json!({"model":r.solid.model(),"report":{"volumeMm3":r.volume_mm3.to_string(),"workUsed":r.exact_work}}),
-                            );
-                        }
-                        "measure_profile_extrusion_inertia" => {
-                            let r = a::exact_coplanar_polyline_boolean_extrusion_inertia(
-                                &points,
-                                &first_holes,
-                                &second,
-                                &second_holes,
-                                mode,
-                                &point(&v["sweep_mm"])?,
-                                work,
-                            )?;
-                            json!({"volumeMm3":r.volume_mm3.to_string(),"centroidMm":r.centroid_mm.map(|q|q.to_string()),"inertiaMm5":r.inertia_mm5.map(|row|row.map(|q|q.to_string())),"workUsed":r.exact_work})
-                        }
-                        "locate_profile_extrusion_points" => {
-                            let r = a::locate_points_in_exact_coplanar_polyline_boolean_extrusion(
-                                &points,
-                                &first_holes,
-                                &second,
-                                &second_holes,
-                                mode,
-                                &point(&v["sweep_mm"])?,
-                                &path(v, "samples_mm")?,
-                                work,
-                            )?;
-                            let locations = r
-                                .locations
-                                .into_iter()
-                                .map(|l| format!("{l:?}"))
-                                .collect::<Vec<_>>();
-                            json!({"locations":locations,"workUsed":r.exact_work})
-                        }
-                        "section_profile_extrusion" | "section_profile_extrusion_parallel" => {
-                            let section = if op == "section_profile_extrusion" {
-                                a::section_exact_coplanar_polyline_boolean_extrusion
-                            } else {
-                                a::section_parallel_exact_coplanar_polyline_boolean_extrusion
-                            };
-                            let r = section(
-                                &points,
-                                &first_holes,
-                                &second,
-                                &second_holes,
-                                mode,
-                                &point(&v["sweep_mm"])?,
-                                &point(&v["cut_normal"])?,
-                                &coordinate(&v["cut_offset"])?,
-                                work,
-                            )?;
-                            let cells = r.cells_mm.into_iter().map(coordinates).collect::<Vec<_>>();
-                            json!({"cellsMm":cells,"workUsed":r.exact_work})
-                        }
-                        "split_profile_extrusion_volume" => {
-                            let r = a::split_volume_of_exact_coplanar_polyline_boolean_extrusion(
-                                &points,
-                                &first_holes,
-                                &second,
-                                &second_holes,
-                                mode,
-                                &point(&v["sweep_mm"])?,
-                                &point(&v["cut_normal"])?,
-                                &coordinate(&v["cut_offset"])?,
-                                work,
-                            )?;
-                            json!({"belowMm3":r.below_mm3.to_string(),"aboveMm3":r.above_mm3.to_string(),"totalMm3":r.total_mm3.to_string(),"workUsed":r.exact_work})
-                        }
-                        "clip_profile_extrusion_path" => {
-                            let r = a::clip_path_to_exact_coplanar_polyline_boolean_extrusion(
-                                &points,
-                                &first_holes,
-                                &second,
-                                &second_holes,
-                                mode,
-                                &point(&v["sweep_mm"])?,
-                                &path(v, "samples_mm")?,
-                                work,
-                            )?;
-                            let spans = r
-                                .span_intervals
-                                .into_iter()
-                                .map(|s| {
-                                    s.into_iter()
-                                        .map(|p| p.map(|q| q.to_string()))
-                                        .collect::<Vec<_>>()
-                                })
-                                .collect::<Vec<_>>();
-                            json!({"spans":spans,"workUsed":r.exact_work})
-                        }
-                        "bound_profile_extrusion_area" => {
-                            let r = a::bounded_coplanar_polyline_boolean_extrusion_area(
-                                &points,
-                                &first_holes,
-                                &second,
-                                &second_holes,
-                                mode,
-                                &point(&v["sweep_mm"])?,
-                                field(v, "tolerance_mm2")?,
-                                work,
-                            )?;
-                            json!({"capsMm2":r.cap_bounds_mm2.map(|q|q.to_string()),"wallsMm2":r.wall_bounds_mm2.map(|q|q.to_string()),"totalMm2":r.total_bounds_mm2.map(|q|q.to_string()),"workUsed":r.exact_work})
-                        }
-                        _ => {
-                            let r = a::extrude_exact_coplanar_planar_polyline_region_boolean(
-                                &points,
-                                &first_holes,
-                                &second,
-                                &second_holes,
-                                mode,
-                                &point(&v["sweep_mm"])?,
-                                work,
-                            )?;
-                            json!({"verticesMm":coordinates(r.vertices_mm),"triangles":r.triangles,"volumeMm3":r.volume_mm3.to_string(),"workUsed":r.exact_work})
-                        }
-                    }
-                }
-            }
+        | "decompose_profile_overlap" => profile_measure(v, op, points, work),
+        _ => path_measure(v, op, points, work),
+    }
+}
+
+fn profile_measure(v: &Value, op: &str, points: Vec<[Q; 3]>, work: u64) -> Result<Value> {
+    let second = path(v, "other_path_mm")?;
+    let h1 = hole_paths(&v["holes_mm"])?;
+    let h2 = hole_paths(&v["other_holes_mm"])?;
+    let first_holes = h1.iter().map(Vec::as_slice).collect::<Vec<_>>();
+    let second_holes = h2.iter().map(Vec::as_slice).collect::<Vec<_>>();
+    let report = match op {
+        "measure_parallel_sweep_overlap" => {
+            let r = a::exact_parallel_planar_profile_extrusion_overlap(
+                &points,
+                &first_holes,
+                &point(&v["sweep_mm"])?,
+                &second,
+                &second_holes,
+                &point(&v["other_sweep_mm"])?,
+                work,
+            )?;
+            json!({"range":r.common_sweep_range.map(|p|p.map(|q|q.to_string())),"volumeMm3":r.volume_mm3.to_string(),"workUsed":r.exact_work})
         }
+        "mesh_parallel_sweep_overlap" => {
+            let r = a::mesh_exact_parallel_planar_profile_extrusion_overlap(
+                &points,
+                &first_holes,
+                &point(&v["sweep_mm"])?,
+                &second,
+                &second_holes,
+                &point(&v["other_sweep_mm"])?,
+                work,
+            )?;
+            json!({"verticesMm":coordinates(r.vertices_mm),"triangles":r.triangles,"volumeMm3":r.volume_mm3.to_string(),"workUsed":r.exact_work})
+        }
+        "build_parallel_sweep_overlap" => {
+            let r = a::brep_exact_parallel_planar_profile_extrusion_overlap(
+                &points,
+                &first_holes,
+                &point(&v["sweep_mm"])?,
+                &second,
+                &second_holes,
+                &point(&v["other_sweep_mm"])?,
+                field(v, "tolerance_mm")?,
+                super::closed_ss::closed_solid_policy(field(v, "tolerance_uv")?),
+                work,
+            )?;
+            let solid = r.solid.ok_or_else(|| {
+                nurbs_core::Error::new(
+                    "BREP_EMPTY_RESULT",
+                    "The sweeps have no common material volume",
+                )
+            })?;
+            return Ok(
+                json!({"model":solid.model(),"report":{"volumeMm3":r.volume_mm3.to_string(),"workUsed":r.exact_work}}),
+            );
+        }
+        "intersect_transverse_profiles" => {
+            let r = a::intersect_transverse_exact_planar_polyline_regions(
+                &points,
+                &first_holes,
+                &second,
+                &second_holes,
+                work,
+            )?;
+            let segments = r
+                .segments_mm
+                .into_iter()
+                .map(|s| s.map(|p| p.map(|q| q.to_string())))
+                .collect::<Vec<_>>();
+            json!({"segmentsMm":segments,"workUsed":r.exact_work})
+        }
+        "measure_profile_overlap_area" => {
+            let r = a::exact_coplanar_planar_polyline_region_overlap_area(
+                &points,
+                &first_holes,
+                &second,
+                &second_holes,
+                work,
+            )?;
+            json!({"areaVectorMm2":r.area_vector_mm2.map(|q|q.to_string()),"areaSquaredMm4":r.area_squared_mm4.to_string(),"workUsed":r.exact_work})
+        }
+        "measure_profile_overlap_centroid" => {
+            let r = a::exact_coplanar_planar_polyline_region_overlap_mass(
+                &points,
+                &first_holes,
+                &second,
+                &second_holes,
+                work,
+            )?;
+            json!({"centroidMm":r.centroid_mm.map(|p|p.map(|q|q.to_string())),"areaSquaredMm4":r.area_squared_mm4.to_string(),"workUsed":r.exact_work})
+        }
+        "classify_profile_overlap" => {
+            let r = a::classify_exact_coplanar_planar_polyline_regions(
+                &points,
+                &first_holes,
+                &second,
+                &second_holes,
+                work,
+            )?;
+            json!({"relation":format!("{:?}",r.relation),"areaSquaredMm4":r.overlap_area_squared_mm4.to_string(),"workUsed":r.exact_work})
+        }
+        "decompose_profile_overlap" => {
+            let r = a::decompose_exact_coplanar_planar_polyline_region_overlap(
+                &points,
+                &first_holes,
+                &second,
+                &second_holes,
+                work,
+            )?;
+            let cells = r.cells_mm.into_iter().map(coordinates).collect::<Vec<_>>();
+            json!({"cellsMm":cells,"workUsed":r.exact_work})
+        }
+        _ => {
+            return boolean_measure(
+                v,
+                op,
+                ProfilePair {
+                    points: &points,
+                    first_holes: &first_holes,
+                    second: &second,
+                    second_holes: &second_holes,
+                },
+                work,
+            );
+        }
+    };
+    display_report(&points, report)
+}
+
+struct ProfilePair<'a> {
+    points: &'a [[Q; 3]],
+    first_holes: &'a [&'a [[Q; 3]]],
+    second: &'a [[Q; 3]],
+    second_holes: &'a [&'a [[Q; 3]]],
+}
+
+fn boolean_measure(v: &Value, op: &str, profiles: ProfilePair, work: u64) -> Result<Value> {
+    let mode = match v["boolean_mode"].as_str() {
+        Some("intersection") => a::CoplanarPolylineBoolean::Intersection,
+        Some("union") => a::CoplanarPolylineBoolean::Union,
+        Some("difference") => a::CoplanarPolylineBoolean::Difference,
+        Some("symmetric_difference") => a::CoplanarPolylineBoolean::SymmetricDifference,
+        _ => {
+            return Err(nurbs_core::Error::new(
+                "BREP_INVALID_INPUT",
+                "Unknown profile Boolean mode",
+            ));
+        }
+    };
+    let ProfilePair {
+        points,
+        first_holes,
+        second,
+        second_holes,
+    } = profiles;
+    let report = match op {
+        "decompose_profile_boolean" => {
+            let r = a::decompose_exact_coplanar_planar_polyline_region_boolean(
+                points,
+                first_holes,
+                second,
+                second_holes,
+                mode,
+                work,
+            )?;
+            let cells = r.cells_mm.into_iter().map(coordinates).collect::<Vec<_>>();
+            json!({"cellsMm":cells,"workUsed":r.exact_work})
+        }
+        "extract_profile_boolean_edges" => {
+            let r = a::boundary_of_exact_coplanar_planar_polyline_region_boolean(
+                points,
+                first_holes,
+                second,
+                second_holes,
+                mode,
+                work,
+            )?;
+            let edges = r
+                .edges_mm
+                .into_iter()
+                .map(|e| e.map(|p| p.map(|q| q.to_string())))
+                .collect::<Vec<_>>();
+            json!({"edgesMm":edges,"workUsed":r.exact_work})
+        }
+        "assemble_profile_boolean_loops" => {
+            let r = a::loops_of_exact_coplanar_planar_polyline_region_boolean(
+                points,
+                first_holes,
+                second,
+                second_holes,
+                mode,
+                work,
+            )?;
+            let rings = r.loops_mm.into_iter().map(coordinates).collect::<Vec<_>>();
+            json!({"loopsMm":rings,"workUsed":r.exact_work})
+        }
+        "triangulate_profile_boolean" => {
+            let r = a::triangulate_exact_coplanar_planar_polyline_region_boolean(
+                points,
+                first_holes,
+                second,
+                second_holes,
+                mode,
+                work,
+            )?;
+            json!({"verticesMm":coordinates(r.vertices_mm),"triangles":r.triangles,"workUsed":r.exact_work})
+        }
+        _ => return extrusion_measure(v, op, profiles, mode, work),
+    };
+    display_report(points, report)
+}
+
+fn extrusion_measure(
+    v: &Value,
+    op: &str,
+    profiles: ProfilePair,
+    mode: a::CoplanarPolylineBoolean,
+    work: u64,
+) -> Result<Value> {
+    let ProfilePair {
+        points,
+        first_holes,
+        second,
+        second_holes,
+    } = profiles;
+    let report = match op {
+        "build_profile_boolean_solid" => {
+            let r = a::extrude_exact_coplanar_polyline_boolean_brep(
+                points,
+                first_holes,
+                second,
+                second_holes,
+                mode,
+                &point(&v["sweep_mm"])?,
+                field(v, "tolerance_mm")?,
+                super::closed_ss::closed_solid_policy(field(v, "tolerance_uv")?),
+                work,
+            )?;
+            return Ok(
+                json!({"model":r.solid.model(),"report":{"volumeMm3":r.volume_mm3.to_string(),"workUsed":r.exact_work}}),
+            );
+        }
+        "measure_profile_extrusion_inertia" => {
+            let r = a::exact_coplanar_polyline_boolean_extrusion_inertia(
+                points,
+                first_holes,
+                second,
+                second_holes,
+                mode,
+                &point(&v["sweep_mm"])?,
+                work,
+            )?;
+            json!({"volumeMm3":r.volume_mm3.to_string(),"centroidMm":r.centroid_mm.map(|q|q.to_string()),"inertiaMm5":r.inertia_mm5.map(|row|row.map(|q|q.to_string())),"workUsed":r.exact_work})
+        }
+        "locate_profile_extrusion_points" => {
+            let r = a::locate_points_in_exact_coplanar_polyline_boolean_extrusion(
+                points,
+                first_holes,
+                second,
+                second_holes,
+                mode,
+                &point(&v["sweep_mm"])?,
+                &path(v, "samples_mm")?,
+                work,
+            )?;
+            let locations = r
+                .locations
+                .into_iter()
+                .map(|l| format!("{l:?}"))
+                .collect::<Vec<_>>();
+            json!({"locations":locations,"workUsed":r.exact_work})
+        }
+        "section_profile_extrusion" | "section_profile_extrusion_parallel" => {
+            let section = if op == "section_profile_extrusion" {
+                a::section_exact_coplanar_polyline_boolean_extrusion
+            } else {
+                a::section_parallel_exact_coplanar_polyline_boolean_extrusion
+            };
+            let r = section(
+                points,
+                first_holes,
+                second,
+                second_holes,
+                mode,
+                &point(&v["sweep_mm"])?,
+                &point(&v["cut_normal"])?,
+                &coordinate(&v["cut_offset"])?,
+                work,
+            )?;
+            let cells = r.cells_mm.into_iter().map(coordinates).collect::<Vec<_>>();
+            json!({"cellsMm":cells,"workUsed":r.exact_work})
+        }
+        "split_profile_extrusion_volume" => {
+            let r = a::split_volume_of_exact_coplanar_polyline_boolean_extrusion(
+                points,
+                first_holes,
+                second,
+                second_holes,
+                mode,
+                &point(&v["sweep_mm"])?,
+                &point(&v["cut_normal"])?,
+                &coordinate(&v["cut_offset"])?,
+                work,
+            )?;
+            json!({"belowMm3":r.below_mm3.to_string(),"aboveMm3":r.above_mm3.to_string(),"totalMm3":r.total_mm3.to_string(),"workUsed":r.exact_work})
+        }
+        "clip_profile_extrusion_path" => {
+            let r = a::clip_path_to_exact_coplanar_polyline_boolean_extrusion(
+                points,
+                first_holes,
+                second,
+                second_holes,
+                mode,
+                &point(&v["sweep_mm"])?,
+                &path(v, "samples_mm")?,
+                work,
+            )?;
+            let spans = r
+                .span_intervals
+                .into_iter()
+                .map(|s| {
+                    s.into_iter()
+                        .map(|p| p.map(|q| q.to_string()))
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>();
+            json!({"spans":spans,"workUsed":r.exact_work})
+        }
+        "bound_profile_extrusion_area" => {
+            let r = a::bounded_coplanar_polyline_boolean_extrusion_area(
+                points,
+                first_holes,
+                second,
+                second_holes,
+                mode,
+                &point(&v["sweep_mm"])?,
+                field(v, "tolerance_mm2")?,
+                work,
+            )?;
+            json!({"capsMm2":r.cap_bounds_mm2.map(|q|q.to_string()),"wallsMm2":r.wall_bounds_mm2.map(|q|q.to_string()),"totalMm2":r.total_bounds_mm2.map(|q|q.to_string()),"workUsed":r.exact_work})
+        }
+        _ => {
+            let r = a::extrude_exact_coplanar_planar_polyline_region_boolean(
+                points,
+                first_holes,
+                second,
+                second_holes,
+                mode,
+                &point(&v["sweep_mm"])?,
+                work,
+            )?;
+            json!({"verticesMm":coordinates(r.vertices_mm),"triangles":r.triangles,"volumeMm3":r.volume_mm3.to_string(),"workUsed":r.exact_work})
+        }
+    };
+    display_report(points, report)
+}
+
+fn path_measure(v: &Value, op: &str, points: Vec<[Q; 3]>, work: u64) -> Result<Value> {
+    let report = match op {
         "node_spatial_path" => {
             let r = a::node_exact_spatial_polyline(&points, work)?;
             let edges=r.edges.into_iter().map(|e|json!({"sourceSpan":e.source_span,"parameters":e.parameters.map(|q|q.to_string()),"nodes":e.nodes})).collect::<Vec<_>>();
@@ -393,41 +447,7 @@ pub(super) fn measure(v: &Value, op: &str) -> Result<Value> {
         }
         "measure_region_mass"
         | "clip_path_to_perforated_region"
-        | "measure_region_second_moments" => {
-            let holes = hole_paths(&v["holes_mm"])?;
-            let rings = holes.iter().map(Vec::as_slice).collect::<Vec<_>>();
-            match op {
-                "measure_region_mass" => {
-                    let r = a::exact_planar_spatial_polyline_region_mass(&points, &rings, work)?;
-                    json!({"centroidMm":r.centroid_mm.map(|q|q.to_string()),"areaVectorMm2":r.area_vector_mm2.map(|q|q.to_string()),"areaSquaredMm4":r.area_squared_mm4.to_string(),"workUsed":r.exact_work})
-                }
-                "clip_path_to_perforated_region" => {
-                    let r = a::clip_spatial_path_to_exact_planar_polyline_region(
-                        &points,
-                        &rings,
-                        &path(v, "other_path_mm")?,
-                        work,
-                    )?;
-                    let spans = r
-                        .span_intervals
-                        .into_iter()
-                        .map(|intervals| {
-                            intervals
-                                .into_iter()
-                                .map(|p| p.map(|q| q.to_string()))
-                                .collect::<Vec<_>>()
-                        })
-                        .collect::<Vec<_>>();
-                    json!({"spans":spans,"workUsed":r.exact_work})
-                }
-                _ => {
-                    let r = a::exact_planar_spatial_polyline_region_second_moments(
-                        &points, &rings, work,
-                    )?;
-                    json!({"centroidMm":r.centroid_mm.map(|q|q.to_string()),"normalizedMomentsMm2":r.normalized_central_moments_mm2.map(|row|row.map(|q|q.to_string())),"areaSquaredMm4":r.area_squared_mm4.to_string(),"workUsed":r.exact_work})
-                }
-            }
-        }
+        | "measure_region_second_moments" => region_measure(v, op, &points, work)?,
         "measure_planar_path_area" => {
             let r = a::exact_planar_spatial_polyline_area(&points, work)?;
             json!({"areaVectorMm2":r.area_vector_mm2.map(|q|q.to_string()),"areaSquaredMm4":r.area_squared_mm4.to_string(),"workUsed":r.exact_work})
@@ -526,6 +546,44 @@ pub(super) fn measure(v: &Value, op: &str) -> Result<Value> {
     } else {
         points
     };
+    display_report(&display, report)
+}
+
+fn region_measure(v: &Value, op: &str, points: &[[Q; 3]], work: u64) -> Result<Value> {
+    let holes = hole_paths(&v["holes_mm"])?;
+    let rings = holes.iter().map(Vec::as_slice).collect::<Vec<_>>();
+    Ok(match op {
+        "measure_region_mass" => {
+            let r = a::exact_planar_spatial_polyline_region_mass(points, &rings, work)?;
+            json!({"centroidMm":r.centroid_mm.map(|q|q.to_string()),"areaVectorMm2":r.area_vector_mm2.map(|q|q.to_string()),"areaSquaredMm4":r.area_squared_mm4.to_string(),"workUsed":r.exact_work})
+        }
+        "clip_path_to_perforated_region" => {
+            let r = a::clip_spatial_path_to_exact_planar_polyline_region(
+                points,
+                &rings,
+                &path(v, "other_path_mm")?,
+                work,
+            )?;
+            let spans = r
+                .span_intervals
+                .into_iter()
+                .map(|intervals| {
+                    intervals
+                        .into_iter()
+                        .map(|p| p.map(|q| q.to_string()))
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>();
+            json!({"spans":spans,"workUsed":r.exact_work})
+        }
+        _ => {
+            let r = a::exact_planar_spatial_polyline_region_second_moments(points, &rings, work)?;
+            json!({"centroidMm":r.centroid_mm.map(|q|q.to_string()),"normalizedMomentsMm2":r.normalized_central_moments_mm2.map(|row|row.map(|q|q.to_string())),"areaSquaredMm4":r.area_squared_mm4.to_string(),"workUsed":r.exact_work})
+        }
+    })
+}
+
+fn display_report(display: &[[Q; 3]], report: Value) -> Result<Value> {
     use num_traits::ToPrimitive;
     let mut vertices = display
         .iter()
@@ -547,4 +605,22 @@ pub(super) fn measure(v: &Value, op: &str) -> Result<Value> {
     }
     let curve = Curve::from_polyline(vertices)?;
     Ok(json!({"curve":curve,"report":report}))
+}
+
+#[cfg(test)]
+mod spatial_dispatch_tests {
+    use super::*;
+
+    #[test]
+    fn region_and_path_area_keep_exact_report_and_display_curve() {
+        let request = json!({
+            "query_path_mm": [[0,0,0],["1/2",0,0],["1/2",1,0],[0,1,0],[0,0,0]],
+            "holes_mm": [], "max_work": 100000
+        });
+        for op in ["measure_planar_path_area", "measure_region_mass"] {
+            let result = measure(&request, op).unwrap();
+            assert_eq!(result["report"]["areaSquaredMm4"].as_str(), Some("1/4"));
+            assert!(result.get("curve").is_some());
+        }
+    }
 }
