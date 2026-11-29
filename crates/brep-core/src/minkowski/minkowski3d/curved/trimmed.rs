@@ -56,12 +56,12 @@ pub(super) fn preflight(m: &Model, work: &mut Work) -> Result<()> {
         sb::continuous(s, work)?;
         if rectangle(m, u.face).is_ok() {
             let a = [
-                Q::from_float(s.knots_u[s.degree_u]).unwrap(),
-                Q::from_float(s.knots_v[s.degree_v]).unwrap(),
+                exact_parameter(s.knots_u[s.degree_u])?,
+                exact_parameter(s.knots_v[s.degree_v])?,
             ];
             let b = [
-                Q::from_float(s.knots_u[s.control_points.len()]).unwrap(),
-                Q::from_float(s.knots_v[s.control_points[0].len()]).unwrap(),
+                exact_parameter(s.knots_u[s.control_points.len()])?,
+                exact_parameter(s.knots_v[s.control_points[0].len()])?,
             ];
             let c = [
                 [a[0].clone(), a[1].clone()],
@@ -99,8 +99,8 @@ pub(super) fn preflight(m: &Model, work: &mut Work) -> Result<()> {
                 for coedge in &m.loops[l].coedges {
                     let c = &coedge.pcurve;
                     let d = c.domain();
-                    let a = Q::from_float(d[0]).unwrap();
-                    let len = Q::from_float(d[1]).unwrap() - &a;
+                    let a = exact_parameter(d[0])?;
+                    let len = exact_parameter(d[1])? - &a;
                     for t in values.windows(2) {
                         work.charge(1)?;
                         let pc = sb::curve(c, &(&a + &len * &t[0]), &(&a + &len * &t[1]))?;
@@ -161,11 +161,11 @@ pub(super) fn stations(
                 let c = &coedge.pcurve;
                 c.validate()?;
                 let d = c.domain();
-                let a = Q::from_float(d[0]).unwrap();
-                let len = Q::from_float(d[1]).unwrap() - &a;
+                let a = exact_parameter(d[0])?;
+                let len = exact_parameter(d[1])? - &a;
                 for k in &c.knots {
                     if *k >= d[0] && *k <= d[1] {
-                        let t = (Q::from_float(*k).unwrap() - &a) / &len;
+                        let t = (exact_parameter(*k)? - &a) / &len;
                         stations.insert(t.clone());
                         stations.insert(Q::one() - t);
                     }
@@ -178,12 +178,12 @@ pub(super) fn stations(
                         .windows(2)
                         .filter(|k| k[0] < k[1] && k[0] >= d[0] && k[1] <= d[1])
                     {
-                        let ka = Q::from_float(k[0]).unwrap();
-                        let kb = Q::from_float(k[1]).unwrap();
+                        let ka = exact_parameter(k[0])?;
+                        let kb = exact_parameter(k[1])?;
                         let p = sb::curve(c, &ka, &kb)?;
                         for (axis, knots) in [(0, &s.knots_u), (1, &s.knots_v)] {
                             for knot in knots {
-                                let knot = Q::from_float(*knot).unwrap();
+                                let knot = exact_parameter(*knot)?;
                                 let x = &p[0][axis] - &knot * &p[0][3];
                                 let y = &p[1][axis] - &knot * &p[1][3];
                                 if &x * &y < Q::zero() {
@@ -240,13 +240,13 @@ pub(super) fn append(
     } = output;
     let face = &m.faces[use_.face];
     let s = &face.surface;
-    let lo = [s.knots_u[s.degree_u], s.knots_v[s.degree_v]];
+    let lo = [exact_parameter(s.knots_u[s.degree_u])?, exact_parameter(s.knots_v[s.degree_v])?];
     let hi = [
-        s.knots_u[s.control_points.len()],
-        s.knots_v[s.control_points[0].len()],
+        exact_parameter(s.knots_u[s.control_points.len()])?,
+        exact_parameter(s.knots_v[s.control_points[0].len()])?,
     ];
     let anchor: [Q; 2] = std::array::from_fn(|k| {
-        (Q::from_float(lo[k]).unwrap() + Q::from_float(hi[k]).unwrap()) / integer(2)
+        (&lo[k] + &hi[k]) / integer(2)
     });
     let loops = std::iter::once(face.outer)
         .chain(face.holes.iter().copied())
@@ -267,23 +267,22 @@ pub(super) fn append(
             let d = c.domain();
             let a = sb::curve(
                 c,
-                &Q::from_float(d[0]).unwrap(),
-                &Q::from_float(c.knots[c.degree + 1]).unwrap(),
+                &exact_parameter(d[0])?,
+                &exact_parameter(c.knots[c.degree + 1])?,
             )?;
             let start = sb::point(&a[0]);
             let knots = c
                 .knots
                 .iter()
                 .copied()
-                .filter(|t| *t < d[1])
-                .last()
-                .unwrap();
+                .rfind(|t| *t < d[1])
+                .ok_or_else(|| fail("trim curve has no active knot span"))?;
             let b = sb::curve(
                 c,
-                &Q::from_float(knots).unwrap(),
-                &Q::from_float(d[1]).unwrap(),
+                &exact_parameter(knots)?,
+                &exact_parameter(d[1])?,
             )?;
-            let end = sb::point(b.last().unwrap());
+            let end = sb::point(b.last().ok_or_else(|| fail("empty trim curve span"))?);
             if last.as_ref().is_some_and(|p| *p != start) {
                 return Err(fail("trim wire is not exactly joined"));
             }
@@ -300,8 +299,8 @@ pub(super) fn append(
     let radial = if affine.is_some() { 1 } else { 1usize << depth };
     for c in loops.iter().flatten() {
         let d = c.domain();
-        let a = Q::from_float(d[0]).unwrap();
-        let len = Q::from_float(d[1]).unwrap() - &a;
+        let a = exact_parameter(d[0])?;
+        let len = exact_parameter(d[1])? - &a;
         let mut previous = None;
         for t in stations.windows(2) {
             work.charge(1)?;
@@ -311,7 +310,7 @@ pub(super) fn append(
             if previous.as_ref().is_some_and(|p| *p != start) {
                 return Err(fail("trim pcurve is discontinuous at an internal knot"));
             }
-            previous = Some(sb::point(pc.last().unwrap()));
+            previous = Some(sb::point(pc.last().ok_or_else(|| fail("empty trim pcurve span"))?));
             insert_seam(
                 sb::Trace::Surface {
                     surface: s.clone(),
@@ -343,7 +342,7 @@ pub(super) fn append(
                         .map(|p| p[k].clone())
                         .min()
                         .unwrap()
-                        .max(Q::from_float(lo[k]).unwrap())
+                        .max(lo[k].clone())
                 });
                 let high = std::array::from_fn(|k| {
                     box_points
@@ -351,7 +350,7 @@ pub(super) fn append(
                         .map(|p| p[k].clone())
                         .max()
                         .unwrap()
-                        .min(Q::from_float(hi[k]).unwrap())
+                        .min(hi[k].clone())
                 });
                 let composed = if affine.is_none() {
                     sb::fan(s, &pc, &anchor, &rs, work)?

@@ -63,12 +63,12 @@ fn binary(q: &Q) -> Result<f64> {
 }
 fn reverse(c: &mut Curve) -> Result<()> {
     let d = c.domain();
-    let sum = Q::from_float(d[0]).unwrap() + Q::from_float(d[1]).unwrap();
+    let sum = exact_parameter(d[0])? + exact_parameter(d[1])?;
     c.knots = c
         .knots
         .iter()
         .rev()
-        .map(|x| binary(&(&sum - Q::from_float(*x).unwrap())))
+        .map(|x| binary(&(&sum - exact_parameter(*x)?)))
         .collect::<Result<_>>()?;
     c.control_points.reverse();
     c.weights.reverse();
@@ -222,10 +222,10 @@ fn stations(m: &Model, depth: u8) -> Result<Vec<Q>> {
             (&s.knots_u, s.degree_u, s.control_points.len()),
             (&s.knots_v, s.degree_v, s.control_points[0].len()),
         ] {
-            let a = Q::from_float(ks[d]).unwrap();
-            let b = Q::from_float(ks[n]).unwrap();
+            let a = exact_parameter(ks[d])?;
+            let b = exact_parameter(ks[n])?;
             for k in &ks[d..=n] {
-                let t = (Q::from_float(*k).unwrap() - &a) / (&b - &a);
+                let t = (exact_parameter(*k)? - &a) / (&b - &a);
                 st.insert(t.clone());
                 st.insert(Q::one() - t);
             }
@@ -244,8 +244,8 @@ fn sample(wire: &[Curve], stations: &[Q]) -> Result<Ring> {
     let mut ring = Vec::new();
     for c in wire {
         let d = c.domain();
-        let lo = Q::from_float(d[0]).unwrap();
-        let len = Q::from_float(d[1]).unwrap() - &lo;
+        let lo = exact_parameter(d[0])?;
+        let len = exact_parameter(d[1])? - &lo;
         for t in &stations[..stations.len() - 1] {
             let t = &lo + &len * t;
             let net = sb::curve(c, &t, &t)?;

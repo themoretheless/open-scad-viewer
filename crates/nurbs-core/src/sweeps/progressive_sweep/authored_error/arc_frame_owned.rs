@@ -16,7 +16,8 @@ pub(super) fn original_frame_arc_length_section_interpolation_with_rmf_steps(swe
         endpoint_displacement_upper:None,cap_endpoint_displacement_upper:None,reason:Some("arc-length-correspondence-unproved")};
     let phase=if matches!(mode,OriginalTransport::Contact|OriginalTransport::Guided) {
         let Spacing::ArcLength {max_cells:constructor_budget,..}=sweep.options.spacing else{return Ok(out);};
-        let phase=super::super::arc_guide::certify(sweep.path,sweep.orientation_guide.unwrap(),max_cells.min(constructor_budget))?;
+        let Some(guide) = sweep.orientation_guide else { return Ok(out); };
+        let phase=super::super::arc_guide::certify(sweep.path,guide,max_cells.min(constructor_budget))?;
         out.cells+=phase.cells;Some(phase)
     }else{None};
     let same_phase=phase.as_ref().is_some_and(|p|p.scale_upper.is_some());
@@ -180,7 +181,9 @@ pub(super) fn original_frame_arc_length_section_interpolation_with_rmf_steps(swe
         let certificate=super::super::contact_anchor::certify(sweep,max_cells-out.cells)?;
         out.cells+=certificate.cells;
         if certificate.status!=Status::Certified{out.reason=certificate.reason;return Ok(out);}
-        Some(certificate.coordinates.unwrap()[0])
+        let Some(coordinates) = certificate.coordinates else { return Ok(out); };
+        let Some(anchor) = coordinates.first().copied() else { return Ok(out); };
+        Some(anchor)
     }else{None};
     // Exact source-plane proof above makes the original Bishop normal
     // constant, even in a nonaxial plane. The actual constructor may acquire
@@ -194,7 +197,7 @@ pub(super) fn original_frame_arc_length_section_interpolation_with_rmf_steps(swe
     }
     let domain=sweep.path.domain();let width=I::point(domain[1]).sub(I::point(domain[0]))?;
     let inverse_speed=if closed_rmf||closed_fixed_normal||closed_frenet||matches!(mode,OriginalTransport::RmfSpatial|OriginalTransport::CorrectedPlanar|OriginalTransport::CorrectedRegular|OriginalTransport::Guided|OriginalTransport::Contact) {
-        let (cells,lower,reason)=if mode==OriginalTransport::CorrectedRegular&&shared_pose.is_some(){let (cells,lower)=shared_pose.as_deref_mut().unwrap().speed(sweep.path,max_cells-out.cells)?;(cells,lower,None)}
+        let (cells,lower,reason)=if mode==OriginalTransport::CorrectedRegular && let Some(pose) = shared_pose.as_deref_mut() {let (cells,lower)=pose.speed(sweep.path,max_cells-out.cells)?;(cells,lower,None)}
             else{let (cover,lower)=crate::curve_regularity::inspect_speed(sweep.path,max_cells-out.cells)?;(cover.cells,lower,cover.reason)};
         out.cells+=cells;
         let Some(lower)=lower else{out.reason=reason.or(Some("corrected-arc-speed-lower-unproved"));return Ok(out);};
@@ -333,7 +336,7 @@ pub(super) fn original_frame_arc_length_section_interpolation_with_rmf_steps(swe
         let needs_second=coarse_errors.iter().any(|upper|*upper>sweep.options.max_deviation);
         if mode==OriginalTransport::CorrectedRegular&&needs_second&&out.cells<max_cells {
             let speed=inverse_speed.unwrap();
-            let relative=if let Some(pose)=shared_pose.as_deref_mut(){pose.arc_jets(sweep,&qs,authored_frame_certificate::ArcTraversal{source:path_interval,station:station,length:division.total.bounds,speed_lower:speed},max_cells-out.cells)?}
+            let relative=if let Some(pose)=shared_pose.as_deref_mut(){pose.arc_jets(sweep,&qs,authored_frame_certificate::ArcTraversal{source:path_interval,station,length:division.total.bounds,speed_lower:speed},max_cells-out.cells)?}
                 else{let trav = authored_frame_certificate::ArcTraversal { source: path_interval, station, length: division.total.bounds, speed_lower: speed };
                     authored_frame_certificate::certify_c4_frenet_arc_relative_trajectories(profile_laws, &qs, trav, max_cells-out.cells)?};
             out.cells+=relative.cells;

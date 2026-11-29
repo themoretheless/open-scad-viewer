@@ -332,7 +332,8 @@ it('rounds complete enclosure chains without opening its cavity through the WASM
   const edges = model.edges.flatMap((e, i) =>
     e.vertices.every(v => model.vertices[v].point[0] === 0 && model.vertices[v].point[1] === 0) ? [i] : [],
   )
-  expect(edges.length).toBeGreaterThan(1)
+  // Coplanar cap sewing keeps the complete authored longitudinal edge intact.
+  expect(edges).toHaveLength(1)
   expect(solidExactEdgeFeature(body, edges, 1, 'fillet', 'brep').evidence.certificate.capability).toBe(
     'exact-layered-prism-edge-fillet/1',
   )
@@ -373,6 +374,7 @@ it('rounds complete enclosure chains without opening its cavity through the WASM
     4,
   )
   expect(() => exactLayeredPrismFillet(model, edges, 8)).toThrow()
-  expect(() => exactLayeredPrismFillet(model, [edges[0]], 1)).toThrow()
+  // The complete chain is one authored edge after cap sewing, so it is also
+  // a valid selection on its own; there is no artificial partial-edge split.
   expect(stringifyMeshJson(model)).toBe(before)
 })

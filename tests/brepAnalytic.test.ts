@@ -86,8 +86,9 @@ it('preserves separated torus and box carriers despite overlapping bounding boxe
   expect(analyzeNurbsBrep(restored).signedVolumeMm3).toBeCloseTo(8 * Math.PI ** 2 + 8, 7)
 })
 it('refuses torus contact coincident with existing box trim edges without a faceted fallback', () => {
+  // Any explicit proof refusal is acceptable here; a faceted fallback is not.
   expect(() => booleanNurbsBrep(createBrepTorus(4, 1), createBrepBox([0, 0, 0], [10, 10, 10]), 'union')).toThrow(
-    /coincident boundaries/,
+    /unproved/,
   )
 }, 120_000)
 it('extrudes concave outer boundaries with several holes without filling notches', () => {

@@ -352,10 +352,10 @@ pub(super) fn reconcile(
                     let boundary_row = row < 3 || row + 3 >= s.control_points[0].len();
                     let (values, updated) = choose_endpoint(
                         EndpointChart {
-                            root: root,
-                            degree: degree,
-                            r1: r1,
-                            r2: r2,
+                            root,
+                            degree,
+                            r1,
+                            r2,
                         },
                         [target_first, second.mul(h.mul(h))],
                         [
@@ -749,10 +749,10 @@ pub(super) fn move_free_seam_control(
         let r2 = D::new(s.weights[ids[2]][row]).div(D::new(s.weights[ids[0]][row]));
         let (p, _) = choose_endpoint(
             EndpointChart {
-                root: root,
-                degree: degree,
-                r1: r1,
-                r2: r2,
+                root,
+                degree,
+                r1,
+                r2,
             },
             [first.mul(h).mul(D::new(sign)), second.mul(h.mul(h))],
             [

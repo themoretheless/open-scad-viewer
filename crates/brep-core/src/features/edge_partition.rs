@@ -417,12 +417,12 @@ fn partition_at_proved_root(
     }
     Ok(RootPartition {
         partition: result,
-        root_parameter: root_parameter,
+        root_parameter,
         root_position_bounds: position_bounds,
         support_uv_bounds,
         crossing_sign,
         root_position_error_upper: error_upper,
-        root_cells: root_cells,
+        root_cells,
     })
 }
 

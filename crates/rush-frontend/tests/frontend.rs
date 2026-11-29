@@ -108,7 +108,7 @@ fn curve_extrusion_keeps_nested_geometry_references_and_units() {
 #[test]
 fn rush_release_keeps_cad_units_ranges_fluent_calls_and_offsets() {
     let legacy = "// @rush/1\n// 🧱\nparam radius: 2mm range 1mm..8mm\nfn make x: length -> length\n  ret x\nshow circle(make(radius)).extrude(4mm)";
-    let rush = legacy.replace("@rush/1", "@rush/1").replace("ret x", "return x");
+    let rush = legacy.replace("ret x", "return x");
     let old = compile(legacy).unwrap();
     let new = compile(&rush).unwrap();
     assert_eq!(old["nodes"], new["nodes"]);

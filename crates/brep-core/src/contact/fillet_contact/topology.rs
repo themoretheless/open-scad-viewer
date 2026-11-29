@@ -260,7 +260,7 @@ pub fn propose_bound_edge(
                 skin,
                 [&contacts[0], &contacts[1]],
                 super::convex_branch::BranchBudget {
-                    max_visits: max_visits,
+                    max_visits,
                     max_cells: max_cells
                         .saturating_sub(candidate.cells)
                         .saturating_sub(first.cells),
