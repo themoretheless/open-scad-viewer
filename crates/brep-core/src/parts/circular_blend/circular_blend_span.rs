@@ -553,7 +553,7 @@ pub(crate) fn angular_unit(angle: f64) -> [f64; 2] {
     if quadrant.is_finite() && quadrant.fract() == 0. {
         [[1., 0.], [0., 1.], [-1., 0.], [0., -1.]][quadrant.rem_euclid(4.) as usize]
     } else {
-        [angle.cos(), angle.sin()]
+        [libm::cos(angle), libm::sin(angle)]
     }
 }
 

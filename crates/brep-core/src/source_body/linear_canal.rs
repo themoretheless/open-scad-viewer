@@ -111,7 +111,8 @@ impl Span {
         if r == 0. {
             return Ok(Vec::new());
         }
-        let join = f.slope.acos();
+        // Authored control-point bits contribute to persistent topology IDs.
+        let join = libm::acos(f.slope);
         let (lo, hi) = if index == 0 {
             (0., join)
         } else {
@@ -132,7 +133,7 @@ impl Span {
                 } else if a == std::f64::consts::PI {
                     [0., 1.]
                 } else {
-                    [a.sin(), -a.cos()]
+                    [libm::sin(a), -libm::cos(a)]
                 }
             })
             .collect::<Vec<_>>();
@@ -141,10 +142,10 @@ impl Span {
         let mut out = Vec::new();
         for i in 0..count {
             let middle = (angles[i] + angles[i + 1]) * 0.5;
-            let w = ((angles[i + 1] - angles[i]) * 0.5).cos();
+            let w = libm::cos((angles[i + 1] - angles[i]) * 0.5);
             let meridian = [
                 meridians[i],
-                [middle.sin() / w, -middle.cos() / w],
+                [libm::sin(middle) / w, -libm::cos(middle) / w],
                 meridians[i + 1],
             ];
             let mut controls = meridian
@@ -229,7 +230,7 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3).map(|k| a[k] * b[k]).sum()
 }
 fn length(a: [f64; 3]) -> f64 {
-    a[0].hypot(a[1]).hypot(a[2])
+    libm::hypot(libm::hypot(a[0], a[1]), a[2])
 }
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     std::array::from_fn(|k| a[(k + 1) % 3] * b[(k + 2) % 3] - a[(k + 2) % 3] * b[(k + 1) % 3])
@@ -296,8 +297,8 @@ pub fn construct(
     let mut out = Vec::new();
     for i in 0..count {
         let middle = (angles[i] + angles[i + 1]) * 0.5;
-        let w = ((angles[i + 1] - angles[i]) * 0.5).cos();
-        let unit = [ends[i], [middle.cos() / w, middle.sin() / w], ends[i + 1]];
+        let w = libm::cos((angles[i + 1] - angles[i]) * 0.5);
+        let unit = [ends[i], [libm::cos(middle) / w, libm::sin(middle) / w], ends[i + 1]];
         let controls = (0..2)
             .map(|u| {
                 unit.iter()
