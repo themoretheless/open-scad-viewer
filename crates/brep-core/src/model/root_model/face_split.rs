@@ -12,6 +12,63 @@ pub struct RootFaceChordSplit {
     new_edge: usize,
     periodic: bool,
 }
+fn qualified_chord_endpoints(
+    source: &RootBrep,
+    outer: usize,
+    chord: &ss::OriginalSsRootEdge,
+    support: usize,
+    periodic: bool,
+) -> Result<[usize; 2]> {
+    let t = source.topology();
+    let uses = &t.loops[outer].coedges;
+    let mut positions = [Vec::new(), Vec::new()];
+    for (i, c) in uses.iter().enumerate() {
+        let edge = &t.edges[c.edge].curve;
+        let start = if c.reversed { edge.end() } else { edge.start() };
+        for (k, p) in [chord.start(), chord.end()].into_iter().enumerate() {
+            if start.point().same_selector(p.point()) {
+                positions[k].push(i);
+            }
+        }
+    }
+    if positions.iter().any(|v| v.len() != 1) || positions[0][0] == positions[1][0] {
+        return Err(unproved(
+            "Chord endpoints must be distinct unique outer-loop vertices",
+        ));
+    }
+    let a = positions[0][0];
+    let b = positions[1][0];
+    // Check both incident boundary ports at each endpoint, preserving UV
+    // branches even on surfaces that are not world-injective.
+    let qualify_joint =
+        |a: &ss::QualifiedOriginalSsPort, sa, b: &ss::QualifiedOriginalSsPort, sb| {
+            if periodic {
+                qualify_root_uv_joint_period_delta(a, sa, b, sb).map(|_| ())
+            } else {
+                qualify_root_uv_joint(a, sa, b, sb)
+            }
+        };
+    for (index, port) in [(a, chord.start()), (b, chord.end())] {
+        let prev = &uses[(index + uses.len() - 1) % uses.len()];
+        let next = &uses[index];
+        let ep = &t.edges[prev.edge].curve;
+        let en = &t.edges[next.edge].curve;
+        qualify_joint(
+            if prev.reversed { ep.start() } else { ep.end() },
+            prev.pcurve.support,
+            port,
+            support,
+        )?;
+        qualify_joint(
+            port,
+            support,
+            if next.reversed { en.end() } else { en.start() },
+            next.pcurve.support,
+        )?;
+    }
+    Ok([a, b])
+}
+
 impl RootFaceChordSplit {
     /// Hole sides are explicit candidate assignments (false: original face,
     /// true: appended face). This operation proves incidence, not material or
@@ -67,51 +124,7 @@ impl RootFaceChordSplit {
             return Err(unproved("Chord split needs a uniquely owned outer loop"));
         }
         let uses = &t.loops[f.outer].coedges;
-        let mut positions = [Vec::new(), Vec::new()];
-        for (i, c) in uses.iter().enumerate() {
-            let edge = &t.edges[c.edge].curve;
-            let start = if c.reversed { edge.end() } else { edge.start() };
-            for (k, p) in [chord.start(), chord.end()].into_iter().enumerate() {
-                if start.point().same_selector(p.point()) {
-                    positions[k].push(i);
-                }
-            }
-        }
-        if positions.iter().any(|v| v.len() != 1) || positions[0][0] == positions[1][0] {
-            return Err(unproved(
-                "Chord endpoints must be distinct unique outer-loop vertices",
-            ));
-        }
-        let a = positions[0][0];
-        let b = positions[1][0];
-        // Check both incident boundary ports at each endpoint, preserving UV
-        // branches even on surfaces that are not world-injective.
-        let qualify_joint =
-            |a: &ss::QualifiedOriginalSsPort, sa, b: &ss::QualifiedOriginalSsPort, sb| {
-                if periodic {
-                    qualify_root_uv_joint_period_delta(a, sa, b, sb).map(|_| ())
-                } else {
-                    qualify_root_uv_joint(a, sa, b, sb)
-                }
-            };
-        for (index, port) in [(a, chord.start()), (b, chord.end())] {
-            let prev = &uses[(index + uses.len() - 1) % uses.len()];
-            let next = &uses[index];
-            let ep = &t.edges[prev.edge].curve;
-            let en = &t.edges[next.edge].curve;
-            qualify_joint(
-                if prev.reversed { ep.start() } else { ep.end() },
-                prev.pcurve.support,
-                port,
-                support,
-            )?;
-            qualify_joint(
-                port,
-                support,
-                if next.reversed { en.end() } else { en.start() },
-                next.pcurve.support,
-            )?;
-        }
+        let [a, b] = qualified_chord_endpoints(&source, f.outer, &chord, support, periodic)?;
         let mut output = t.clone();
         let new_edge = output.edges.len();
         let new_face = output.faces.len();
