@@ -41,33 +41,16 @@ pub fn auto_repair_impl(
 
     for (sequence, operation) in operations.iter().enumerate() {
         let target = operation.target(&staged);
-        let result = match operation {
-            AutoRepairOperation::SnapVertex { vertex, to } => {
-                if let Some((per_entity, cumulative_cap)) = tolerant_caps {
-                    authorized_heal_endpoint_tolerant(
-                        &staged,
-                        *vertex,
-                        *to,
-                        per_entity,
-                        cumulative_cap - cumulative,
-                        defer_material_roles,
-                    )
-                } else if defer_material_roles {
-                    crate::transactions::snap_before_shell_repair(&staged, *vertex, *to)
-                } else {
-                    authorized_heal_endpoint(&staged, *vertex, *to)
-                }
-            }
-            AutoRepairOperation::RefitEdge { edge, replacement } if defer_material_roles => {
-                crate::transactions::refit_before_shell_repair(&staged, *edge, replacement.clone())
-            }
-            AutoRepairOperation::RefitEdge { edge, replacement } => {
-                authorized_heal_refit(&staged, *edge, replacement.clone())
-            }
-        };
+        let result = apply_operation(
+            &staged,
+            operation,
+            tolerant_caps,
+            cumulative,
+            defer_material_roles,
+        );
         match result {
             Ok(result) => {
-                let mut entries = result.displacement.clone();
+                let mut entries = result.displacement;
                 for entry in &mut entries {
                     entry.operation = sequence;
                     entry.cumulative_mm += cumulative;
@@ -163,7 +146,7 @@ pub fn auto_repair_impl(
                         unresolved_defects: vec![refusal.clone()],
                         refusal_reasons: vec![refusal],
                         tolerance_unification: None,
-        stages: Vec::new(),
+                        stages: Vec::new(),
                     },
                 };
             }
@@ -190,5 +173,38 @@ pub fn auto_repair_impl(
     HealingRun {
         model: staged,
         report,
+    }
+}
+
+fn apply_operation(
+    model: &Model,
+    operation: &AutoRepairOperation,
+    tolerant_caps: Option<(f64, f64)>,
+    cumulative: f64,
+    defer_material_roles: bool,
+) -> Result<crate::transactions::AuthorizedHealResult> {
+    match operation {
+        AutoRepairOperation::SnapVertex { vertex, to } => {
+            if let Some((per_entity, cumulative_cap)) = tolerant_caps {
+                authorized_heal_endpoint_tolerant(
+                    model,
+                    *vertex,
+                    *to,
+                    per_entity,
+                    cumulative_cap - cumulative,
+                    defer_material_roles,
+                )
+            } else if defer_material_roles {
+                crate::transactions::snap_before_shell_repair(model, *vertex, *to)
+            } else {
+                authorized_heal_endpoint(model, *vertex, *to)
+            }
+        }
+        AutoRepairOperation::RefitEdge { edge, replacement } if defer_material_roles => {
+            crate::transactions::refit_before_shell_repair(model, *edge, replacement.clone())
+        }
+        AutoRepairOperation::RefitEdge { edge, replacement } => {
+            authorized_heal_refit(model, *edge, replacement.clone())
+        }
     }
 }
