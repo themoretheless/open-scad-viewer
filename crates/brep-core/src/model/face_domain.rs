@@ -225,8 +225,7 @@ pub fn distance_between_faces(
 mod tests {
     use super::*;
     use nurbs_core::{curve::Curve, trim_domain::Location};
-    #[test]
-    fn restricted_periodic_wire_uses_exact_seam_lifts() {
+    fn restricted_periodic_face() -> (Model, usize, usize, brep_topology::CoedgeTrim) {
         let mut model = crate::cuboid([0.; 3], [1.; 3]).unwrap();
         let profile = [[0., 0.], [1., 0.], [1., 1.], [0., 1.], [0., 0.]];
         model.faces[1].surface = Surface {
@@ -262,6 +261,12 @@ mod tests {
             )).collect(),
         });
         model.faces[1].holes.push(hole);
+        (model, outer, hole, trim)
+    }
+
+    #[test]
+    fn restricted_periodic_wire_uses_exact_seam_lifts() {
+        let (mut model, outer, hole, trim) = restricted_periodic_face();
         for period in [-1, 0, 1] {
             let mut shifted = model.clone();
             for wire in [outer, hole] {
@@ -281,6 +286,16 @@ mod tests {
             assert_eq!(domain.classify([[0.75; 2], [0.5; 2]], 1_000).unwrap().location, Location::Outside);
             assert!(domain.on_linear_boundary([[1.; 2], [0.25, 0.5]]));
         }
+        let seam = &mut model.loops[outer].coedges[1];
+        *seam = seam.clone().with_trim(brep_topology::CoedgeTrim {
+            periodic_lift: [[0; 2]; 2], ..trim
+        }).unwrap();
+        assert!(FaceDomain::new(&model, 1, 1e-8).is_err());
+    }
+
+    #[test]
+    fn periodic_face_classifies_curved_trims_across_the_seam() {
+        let (model, outer, hole, _) = restricted_periodic_face();
         let mut straddling = model.clone();
         for wire in [outer, hole] {
             for coedge in &mut straddling.loops[wire].coedges {
@@ -310,6 +325,11 @@ mod tests {
         }
         assert_eq!(curved.classify([[-0.75; 2], [0.5; 2]], 1_000).unwrap().location, Location::Outside);
         assert!(!curved.on_linear_boundary([[1.; 2], [0.25, 0.5]]));
+    }
+
+    #[test]
+    fn wide_periodic_wire_checks_overlapping_copies() {
+        let (model, outer, _, _) = restricted_periodic_face();
         let make_wide = |points: [[f64; 2]; 4]| {
             let mut wide = model.clone();
             wide.faces[1].holes.clear();
@@ -348,6 +368,11 @@ mod tests {
             assert_eq!(domain.classify([[0.5; 2], [v; 2]], 10_000).unwrap().location, Location::Inside);
         }
         assert_eq!(domain.classify([[0.5; 2], [0.34375; 2]], 10_000).unwrap().location, Location::Outside);
+    }
+
+    #[test]
+    fn periodic_belt_checks_holes_orientation_and_seam_cutouts() {
+        let (model, outer, hole, _) = restricted_periodic_face();
         let mut belt = model.clone();
         let bottom = crate::line(vec![-1., 0.25], vec![1., 0.25]);
         belt.loops[outer].coedges = vec![crate::Coedge::new(0, false, bottom).with_trim(
@@ -413,11 +438,6 @@ mod tests {
         assert!(!rotated.on_linear_boundary([[1.; 2], [0.25, 0.5]]));
         belt.loops[hole].coedges[0].pcurve = belt.loops[hole].coedges[0].pcurve.reverse().unwrap();
         assert!(FaceDomain::new(&belt, 1, 1e-8).is_err());
-        let seam = &mut model.loops[outer].coedges[1];
-        *seam = seam.clone().with_trim(brep_topology::CoedgeTrim {
-            periodic_lift: [[0; 2]; 2], ..trim
-        }).unwrap();
-        assert!(FaceDomain::new(&model, 1, 1e-8).is_err());
     }
 
     #[test]
