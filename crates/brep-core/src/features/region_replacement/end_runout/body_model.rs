@@ -27,6 +27,46 @@ fn edge_curve(h: Vec<[Q; 4]>) -> Result<Curve> {
     Ok(curve)
 }
 
+fn axial_cap_chart(
+    model: &Model,
+    edges: &[(usize, bool)],
+    plane: &[Q; 4],
+) -> Result<(Surface, Vec<Coedge>)> {
+    if !plane[1].is_zero() || !plane[2].is_zero() || plane[0].is_zero() {
+        return Err(refused("Body export requires axial caps"));
+    }
+    let x = finite(&(-&plane[3] / &plane[0]))?;
+    let mut wire = Vec::new();
+    let mut lo = [f64::INFINITY; 2];
+    let mut hi = [f64::NEG_INFINITY; 2];
+    for &(e, rev) in edges {
+        let mut c = model.edges[e].curve.clone();
+        for p in &mut c.control_points {
+            p.remove(0);
+            for k in 0..2 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        wire.push(Coedge::new(e, rev, if rev { c.reverse()? } else { c }));
+    }
+    let [a, b] = lo;
+    let [c, d] = hi;
+    let s = Surface {
+        degree_u: 1,
+        degree_v: 1,
+        knots_u: vec![a, a, c, c],
+        knots_v: vec![b, b, d, d],
+        control_points: [a, c]
+            .map(|y| [b, d].map(|z| vec![x, y, z]).to_vec())
+            .to_vec(),
+        weights: vec![vec![1.; 2]; 2],
+        periodic_u: false,
+        periodic_v: false,
+    };
+    Ok((s, wire))
+}
+
 impl CappedRunoutShell<'_> {
     /// Build physical YZ cap charts and preserve all fifteen edge identities.
     pub fn axial_body_model(&self, tolerance_mm: f64) -> Result<Model> {
@@ -106,40 +146,7 @@ impl CappedRunoutShell<'_> {
                     .collect::<Result<Vec<_>>>()?;
                 (s.clone(), wire)
             } else {
-                let plane = self.caps()[i - 5].plane();
-                if !plane[1].is_zero() || !plane[2].is_zero() || plane[0].is_zero() {
-                    return Err(refused("Body export requires axial caps"));
-                }
-                let x = finite(&(-&plane[3] / &plane[0]))?;
-                let mut wire = Vec::new();
-                let mut lo = [f64::INFINITY; 2];
-                let mut hi = [f64::NEG_INFINITY; 2];
-                for &(e, rev) in edges {
-                    let mut c = m.edges[e].curve.clone();
-                    for p in &mut c.control_points {
-                        p.remove(0);
-                        for k in 0..2 {
-                            lo[k] = lo[k].min(p[k]);
-                            hi[k] = hi[k].max(p[k]);
-                        }
-                    }
-                    wire.push(Coedge::new(e, rev, if rev { c.reverse()? } else { c }));
-                }
-                let [a, b] = lo;
-                let [c, d] = hi;
-                let s = Surface {
-                    degree_u: 1,
-                    degree_v: 1,
-                    knots_u: vec![a, a, c, c],
-                    knots_v: vec![b, b, d, d],
-                    control_points: [a, c]
-                        .map(|y| [b, d].map(|z| vec![x, y, z]).to_vec())
-                        .to_vec(),
-                    weights: vec![vec![1.; 2]; 2],
-                    periodic_u: false,
-                    periodic_v: false,
-                };
-                (s, wire)
+                axial_cap_chart(&m, edges, self.caps()[i - 5].plane())?
             };
             let area: f64 = coedges
                 .iter()
