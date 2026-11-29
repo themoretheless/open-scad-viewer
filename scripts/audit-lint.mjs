@@ -2,7 +2,8 @@
 // Pins live in `architecture-baseline.json` under `eslint` and `prettier`; `--update` lowers them.
 // Only tracked files are checked, so local untracked files never change the result.
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { auditClippy, lowerPins } from './audit-clippy.mjs'
@@ -25,13 +26,102 @@ export function countByGroup(entries) {
   return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)))
 }
 
+function computePrettierConfigDigest(root, prettierVersion) {
+  const hash = createHash('sha256').update(`v1:${prettierVersion}\n`)
+  for (const rel of [
+    '.prettierignore',
+    '.prettierrc',
+    '.prettierrc.json',
+    '.prettierrc.js',
+    '.prettierrc.cjs',
+    '.prettierrc.mjs',
+    'prettier.config.js',
+    'prettier.config.cjs',
+    'prettier.config.mjs',
+  ]) {
+    const full = resolve(root, rel)
+    if (existsSync(full)) {
+      hash.update(`${rel}:`).update(readFileSync(full)).update('\n')
+    }
+  }
+  const pkgPath = resolve(root, 'package.json')
+  if (existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+      hash.update(`pkg.prettier:${JSON.stringify(pkg.prettier ?? null)}\n`)
+    } catch {
+      /* ignore unreadable package.json */
+    }
+  }
+  return hash.digest('hex')
+}
+
+async function checkPrettierWithCache(root, prettier, tracked) {
+  const cacheDir = resolve(root, 'node_modules/.cache/prettier')
+  const cacheFile = resolve(cacheDir, 'audit-lint-v1.json')
+  const configDigest = computePrettierConfigDigest(root, prettier.version ?? 'unknown')
+  let previousFiles = {}
+  try {
+    if (existsSync(cacheFile)) {
+      const parsed = JSON.parse(readFileSync(cacheFile, 'utf8'))
+      if (parsed?.configDigest === configDigest && parsed?.files && typeof parsed.files === 'object') {
+        previousFiles = parsed.files
+      }
+    }
+  } catch {
+    previousFiles = {}
+  }
+
+  const ignorePath = resolve(root, '.prettierignore')
+  const nextFiles = {}
+  const unformatted = []
+  let dirtyCache = false
+
+  for (const file of tracked) {
+    const fullPath = resolve(root, file)
+    const st = statSync(fullPath)
+    const sig = `${st.size}:${Math.trunc(st.mtimeMs)}`
+    const cached = previousFiles[file]
+    if (cached && cached.sig === sig && typeof cached.ignored === 'boolean' && typeof cached.formatted === 'boolean') {
+      nextFiles[file] = cached
+      if (!cached.ignored && !cached.formatted) unformatted.push([file, 1])
+      continue
+    }
+    dirtyCache = true
+    const ignored = Boolean((await prettier.getFileInfo(fullPath, { ignorePath })).ignored)
+    let formatted = true
+    if (!ignored) {
+      const options = { ...(await prettier.resolveConfig(fullPath)), filepath: fullPath }
+      formatted = await prettier.check(readFileSync(fullPath, 'utf8'), options)
+    }
+    nextFiles[file] = { sig, ignored, formatted }
+    if (!ignored && !formatted) unformatted.push([file, 1])
+  }
+
+  if (dirtyCache || Object.keys(previousFiles).length !== Object.keys(nextFiles).length) {
+    const tmp = `${cacheFile}.${process.pid}.${randomUUID()}.tmp`
+    try {
+      mkdirSync(cacheDir, { recursive: true })
+      writeFileSync(tmp, JSON.stringify({ configDigest, files: nextFiles }))
+      renameSync(tmp, cacheFile)
+    } catch {
+      rmSync(tmp, { force: true })
+    }
+  }
+  return unformatted
+}
+
 async function observe(root) {
   const { ESLint } = await import('eslint')
   const prettier = await import('prettier')
   const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 })
     .split('\0')
     .filter(file => LINT_EXTENSIONS.test(file) && existsSync(resolve(root, file)))
-  const eslint = new ESLint({ cwd: root })
+  const eslint = new ESLint({
+    cwd: root,
+    cache: true,
+    cacheLocation: resolve(root, 'node_modules/.cache/eslint/audit-lint-v1'),
+  })
   const lintable = []
   for (const file of tracked) if (!(await eslint.isPathIgnored(file))) lintable.push(file)
   const results = await eslint.lintFiles(lintable)
@@ -44,14 +134,7 @@ async function observe(root) {
       r.messages.length,
     ]),
   )
-  const ignorePath = resolve(root, '.prettierignore')
-  const unformatted = []
-  for (const file of tracked) {
-    const path = resolve(root, file)
-    if ((await prettier.getFileInfo(path, { ignorePath })).ignored) continue
-    const options = { ...(await prettier.resolveConfig(path)), filepath: path }
-    if (!(await prettier.check(readFileSync(path, 'utf8'), options))) unformatted.push([file, 1])
-  }
+  const unformatted = await checkPrettierWithCache(root, prettier, tracked)
   return { eslint: eslintCounts, prettier: countByGroup(unformatted) }
 }
 

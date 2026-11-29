@@ -1,13 +1,16 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, isAbsolute } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads'
 import { cachedWasmOptimization } from './wasm-opt-cache.mjs'
+
 // Binaryen's size pass after cargo: measured -11% on the geometry kernel, which also keeps it under
 // the 8 MB ceiling browsers place on main-thread instantiation. Required, so every build of a
 // fingerprinted artifact produces the same bytes on every machine.
 const wasmOpt = fileURLToPath(new URL('../node_modules/binaryen/bin/wasm-opt', import.meta.url))
+
 export function optimizeWasm(
   file,
   {
@@ -39,6 +42,37 @@ export function optimizeWasm(
     flags,
     cacheDir: join(dirname(file), '.osv-wasm-opt-cache'),
     optimize: () => optimizeSnapshot(input, flags, driver),
+  })
+}
+
+export function optimizeWasmAsync(file, options = {}) {
+  const payload = {
+    file,
+    options: {
+      ...options,
+      input: options.input ? Uint8Array.prototype.slice.call(options.input) : undefined,
+    },
+  }
+  return new Promise((resolvePromise, rejectPromise) => {
+    const worker = new Worker(new URL(import.meta.url), { workerData: payload })
+    let settled = false
+    worker.once('message', msg => {
+      settled = true
+      if (msg?.ok) resolvePromise(Buffer.from(msg.bytes))
+      else rejectPromise(new Error(msg?.message ?? 'wasm-opt worker failed'))
+    })
+    worker.once('error', err => {
+      if (!settled) {
+        settled = true
+        rejectPromise(err)
+      }
+    })
+    worker.once('exit', code => {
+      if (!settled) {
+        settled = true
+        rejectPromise(new Error(`wasm-opt worker exited with code ${code}`))
+      }
+    })
   })
 }
 
@@ -93,5 +127,14 @@ function optimizeSnapshot(input, flags, driver) {
     return bytes
   } finally {
     rmSync(temporary, { recursive: true, force: true })
+  }
+}
+
+if (!isMainThread && workerData?.file) {
+  try {
+    const bytes = optimizeWasm(workerData.file, workerData.options)
+    parentPort?.postMessage({ ok: true, bytes })
+  } catch (err) {
+    parentPort?.postMessage({ ok: false, message: err instanceof Error ? err.message : String(err) })
   }
 }

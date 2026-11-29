@@ -85,7 +85,7 @@
     "predev": "npm run build:forma-solid && node --import tsx scripts/prepare-dev-runtime.mts && node scripts/materialize-qualification-kernels.mjs && node --import tsx scripts/audit-runtime-manifests.mts",
     "prebuild": "npm run build:forma-solid && npm run build:geometry",
     "pretest": "npm run build:forma-solid && npm run build:geometry",
-    "pretypecheck": "npm run build:geometry",
+    "pretypecheck": "node scripts/ensure-typecheck-generated.mjs",
     "premcp": "npm run build:geometry",
     "precodemode": "npm run build:geometry",
     "build:vr": "node scripts/build-vr.mjs",
