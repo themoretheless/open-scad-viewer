@@ -1,44 +1,47 @@
+import { quoted } from './solidStepStrings'
+import { exportMaterializedSolidStepAssembly } from './materializedSolidStepAssembly'
 import { validateDirectGroupHierarchy } from '../app/directGroupHierarchy'
 import { nestSharedStepGroups } from './solidStepGroupHierarchy'
 import type { DirectDocument } from '../app/directModeling'
 import { warmGeometryKernel } from './geometry/kernel'
 import { solidMaterialRgb } from './solidMaterial'
 
-// Part 21 transport only: all geometry is exported and validated by the Rust kernel.
-const quoted = (value: string) => {
-  let out = "'"
-  for (const c of value) {
-    const n = c.codePointAt(0)!
-    if (c === "'") out += "''"
-    else if (n >= 32 && n <= 126 && c !== '\\') out += c
-    else
-      out +=
-        n <= 0xffff
-          ? `\\X2\\${n.toString(16).padStart(4, '0').toUpperCase()}\\X0\\`
-          : `\\X4\\${n.toString(16).padStart(8, '0').toUpperCase()}\\X0\\`
-  }
-  return out + "'"
-}
-
-/** Remap entity references without interpreting hashes inside STEP string literals. */
-function remap(text: string, offset: number) {
-  return text.replace(/'(?:[^']|'')*'|#(\d+)/g, (token, id: string | undefined) =>
-    id === undefined ? token : `#${Number(id) + offset}`,
+/** Products from the native writer, including variants created by baking scale. */
+function bodiesBySharedProduct(text: string, bodies: DirectDocument['bodies']) {
+  const productByFormation = new Map(
+    [...text.matchAll(/^#(\d+)=PRODUCT_DEFINITION_FORMATION\('1','',#(\d+)\)/gm)].map(
+      ([, formation, product]) => [formation, product],
+    ),
   )
+  const productByDefinition = new Map(
+    [...text.matchAll(/^#(\d+)=PRODUCT_DEFINITION\('design','',#(\d+),#/gm)].map(
+      ([, definition, formation]) => [definition, productByFormation.get(formation)],
+    ),
+  )
+  const byProduct = new Map<string, DirectDocument['bodies'][number]>()
+  for (const [, index, definition] of text.matchAll(
+    /^#\d+=NEXT_ASSEMBLY_USAGE_OCCURRENCE\('gear-occurrence-(\d+)','Gear occurrence \d+','',#\d+,#(\d+),/gm,
+  )) {
+    const product = productByDefinition.get(definition)
+    const body = bodies[Number(index)]
+    if (product && body && (!byProduct.has(product) || !body.instance)) byProduct.set(product, body)
+  }
+  return byProduct
 }
 
 /** Attach Solid identifiers to the native writer's flat assembly records. */
-function labelSharedAssembly(text: string, definitions: DirectDocument['bodies'], bodies: DirectDocument['bodies']) {
+function labelSharedAssembly(text: string, bodies: DirectDocument['bodies']) {
+  const byProduct = bodiesBySharedProduct(text, bodies)
   return text.replace(
-    /^(#\d+=)(?:PRODUCT\('(?:model|gear-(\d+))','(?:model|Gear \d+)'|PRODUCT\('planet-set','Planet gear set'|NEXT_ASSEMBLY_USAGE_OCCURRENCE\('gear-occurrence-(\d+)','Gear occurrence \d+')/gm,
-    (record, prefix: string, definition: string | undefined, occurrence: string | undefined) => {
+    /^(#(\d+)=)(?:PRODUCT\('(?:model|gear-\d+)','(?:model|Gear \d+)'|PRODUCT\('planet-set','Planet gear set'|NEXT_ASSEMBLY_USAGE_OCCURRENCE\('gear-occurrence-(\d+)','Gear occurrence \d+')/gm,
+    (record, prefix: string, product: string, occurrence: string | undefined) => {
       if (occurrence !== undefined) {
         const body = bodies[Number(occurrence)]!
         return prefix + `NEXT_ASSEMBLY_USAGE_OCCURRENCE(${quoted(body.id)},${quoted(body.name)}`
       }
       if (record.includes("'planet-set'")) return prefix + "PRODUCT('solid-scene','Solid scene'"
-      const body = definitions[Number(definition ?? 0)]!
-      return prefix + `PRODUCT(${quoted(body.id)},${quoted(body.name)}`
+      const body = byProduct.get(product)
+      return body ? prefix + `PRODUCT(${quoted(body.id)},${quoted(body.name)}` : record
     },
   )
 }
@@ -121,97 +124,8 @@ export async function exportSolidStepAssembly(document: DirectDocument): Promise
         /^(#\d+=(?:PRODUCT|NEXT_ASSEMBLY_USAGE_OCCURRENCE)\()'group-(\d+)'/gm,
         (_, prefix: string, index: string) => prefix + quoted('group:' + groupNames[Number(index)]),
       )
-      return labelSharedAssembly(labeledGroups, definitions, snapshot.bodies)
+      return labelSharedAssembly(labeledGroups, snapshot.bodies)
     }
   }
-  const rows: string[] = []
-  let next = 1
-  const emit = (row: string) => {
-    const id = next++
-    rows.push(`#${id}=${row};`)
-    return id
-  }
-  const app = emit("APPLICATION_CONTEXT('managed model based 3d engineering')")
-  const pc = emit(`PRODUCT_CONTEXT('',#${app},'mechanical')`)
-  const dc = emit(`PRODUCT_DEFINITION_CONTEXT('part definition',#${app},'design')`)
-  const unit = emit('(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))')
-  const context = emit(
-    `(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#${unit}))REPRESENTATION_CONTEXT('','3D'))`,
-  )
-  const point = emit("CARTESIAN_POINT('',(0.,0.,0.))")
-  const axis = emit(`AXIS2_PLACEMENT_3D('',#${point},$,$)`)
-  const transformation = emit(`ITEM_DEFINED_TRANSFORMATION('','',#${axis},#${axis})`)
-  const product = (id: string, name: string) => {
-    const p = emit(`PRODUCT(${quoted(id)},${quoted(name)},'',(#${pc}))`)
-    const f = emit(`PRODUCT_DEFINITION_FORMATION('1','',#${p})`)
-    const definition = emit(`PRODUCT_DEFINITION('design','',#${f},#${dc})`)
-    const shape = emit(`PRODUCT_DEFINITION_SHAPE('','',#${definition})`)
-    const representation = emit(`SHAPE_REPRESENTATION('',(#${axis}),#${context})`)
-    emit(`SHAPE_DEFINITION_REPRESENTATION(#${shape},#${representation})`)
-    return { definition, representation }
-  }
-  const root = product('solid-scene', 'Solid scene')
-  type Node = typeof root
-  const attach = (parent: Node, child: Node, id: string, name: string) => {
-    const usage = emit(
-      `NEXT_ASSEMBLY_USAGE_OCCURRENCE(${quoted(id)},${quoted(name)},'',#${parent.definition},#${child.definition},$)`,
-    )
-    const shape = emit(`PRODUCT_DEFINITION_SHAPE('','',#${usage})`)
-    const relation = emit(
-      `(REPRESENTATION_RELATIONSHIP('','',#${child.representation},#${parent.representation})REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#${transformation})SHAPE_REPRESENTATION_RELATIONSHIP())`,
-    )
-    emit(`CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#${relation},#${shape})`)
-  }
-  const groups = new Map<string, Node>()
-  for (const name of groupNames) {
-    const group = product(`group:${name}`, name)
-    groups.set(name, group)
-  }
-  const parents = new Map(snapshot.groups?.map(group => [group.name, group.parent]))
-  for (const [name, group] of groups) {
-    const parent = parents.get(name)
-    attach(parent ? groups.get(parent)! : root, group, `group:${name}`, name)
-  }
-  for (const body of snapshot.bodies) {
-    const exported = exportDirectStepV9(body.brep!).text
-    const data = exported.split('\nDATA;\n')[1]?.split('\nENDSEC;')[0]
-    if (!data) throw Error('Unexpected native STEP export format.')
-    const offset = next - 1
-    const mapped = remap(data, offset)
-    const definition = Number(mapped.match(/^#(\d+)=PRODUCT_DEFINITION\(/m)?.[1])
-    const representation = Number(
-      mapped.match(/^#(\d+)=(?:ADVANCED_BREP|MANIFOLD_SURFACE)_SHAPE_REPRESENTATION\(/m)?.[1],
-    )
-    if (!definition || !representation) throw Error('Native STEP export is missing its product representation.')
-    const renamed = mapped.replace(/PRODUCT\('model','model'/, () => `PRODUCT(${quoted(body.id)},${quoted(body.name)}`)
-    rows.push(renamed)
-    for (const match of mapped.matchAll(/^#(\d+)=/gm)) next = Math.max(next, Number(match[1]) + 1)
-    if (body.material) {
-      const color = emit(
-        `COLOUR_RGB(${quoted(body.material.name)},${solidMaterialRgb(body.material.color)
-          .map(c => (c === 0 ? '0.' : c === 1 ? '1.' : String(c)))
-          .join(',')})`,
-      )
-      const fillColor = emit(`FILL_AREA_STYLE_COLOUR('',#${color})`)
-      const fill = emit(`FILL_AREA_STYLE('',(#${fillColor}))`)
-      const surfaceFill = emit(`SURFACE_STYLE_FILL_AREA(#${fill})`)
-      const side = emit(`SURFACE_SIDE_STYLE('',(#${surfaceFill}))`)
-      const usage = emit(`SURFACE_STYLE_USAGE(.BOTH.,#${side})`)
-      const assignment = emit(`PRESENTATION_STYLE_ASSIGNMENT((#${usage}))`)
-      const items = Array.from(
-        mapped.matchAll(/^#(\d+)=(?:MANIFOLD_SOLID_BREP|BREP_WITH_VOIDS|SHELL_BASED_SURFACE_MODEL)\(/gm),
-        m => emit(`STYLED_ITEM('',(#${assignment}),#${m[1]})`),
-      )
-      if (items.length)
-        emit(
-          `MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(${items.map(id => '#' + id).join(',')}),#${context})`,
-        )
-    }
-    attach(body.group ? groups.get(body.group)! : root, { definition, representation }, body.id, body.name)
-  }
-  return (
-    "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Current Solid assembly'),'2;1');\nFILE_NAME('scene.step','',(''),(''),'OpenSCAD Viewer','OpenSCAD Viewer','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nDATA;\n" +
-    rows.join('\n') +
-    '\nENDSEC;\nEND-ISO-10303-21;\n'
-  )
+  return exportMaterializedSolidStepAssembly(snapshot, groupNames, exportDirectStepV9)
 }

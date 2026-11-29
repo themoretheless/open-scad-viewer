@@ -1,3 +1,4 @@
+import { groupLocalPlacement, validateGroupPlacement, worldGroupPlacement } from './directGroupPlacement'
 import type { DirectGroup } from './directModeling'
 
 export function validateDirectGroupHierarchy(groups: readonly DirectGroup[]): void {
@@ -15,14 +16,29 @@ export function validateDirectGroupHierarchy(groups: readonly DirectGroup[]): vo
 }
 
 export function editDirectGroupParent(groups: readonly DirectGroup[], name: string, parent: string): DirectGroup[] {
-  if (!groups.some(group => group.name === name)) throw Error('Select a saved group.')
-  const next = groups.map(group => {
-    if (group.name !== name) return group
+  const current = groups.find(group => group.name === name)
+  if (!current) throw Error('Select a saved group.')
+  if ((current.parent ?? '') === parent) return [...groups]
+  const next: DirectGroup[] = groups.map(group => {
+    if (group.name !== name || (group.parent ?? '') === parent) return group
     const { parent: _, ...rest } = group
     return parent ? { ...rest, parent } : rest
   })
   validateDirectGroupHierarchy(next)
-  return next
+  if (!groups.some(group => group.matrix)) return next
+  return next.map(group => {
+    if (group.name !== name) return group
+    const matrix = groupLocalPlacement(next, group.parent, worldGroupPlacement(groups, name))
+    return { ...group, matrix }
+  })
+}
+
+export function removeDirectGroup(groups: readonly DirectGroup[], name: string): DirectGroup[] {
+  const parent = groups.find(group => group.name === name)?.parent
+  let remaining = [...groups]
+  for (const group of groups)
+    if (group.parent === name) remaining = editDirectGroupParent(remaining, group.name, parent ?? '')
+  return remaining.filter(group => group.name !== name)
 }
 
 export function directGroupBranch(groups: readonly DirectGroup[], name: string): Set<string> {
@@ -46,6 +62,7 @@ export function validateDirectGroups(groups: DirectGroup[] | undefined): void {
     if (!g || typeof g.name !== 'string' || g.name.length === 0 || g.name.length > 100 || groupNames.has(g.name))
       throw new Error('Invalid group name.')
     if (typeof g.source !== 'string' || g.source.length > 100_000) throw new Error('Invalid group source.')
+    if (g.matrix !== undefined) validateGroupPlacement(g.matrix)
     groupNames.add(g.name)
   }
   validateDirectGroupHierarchy(groups ?? [])

@@ -5,6 +5,8 @@ import importlib.metadata
 import json
 from pathlib import Path
 
+from OCP.Bnd import Bnd_Box
+from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
@@ -28,6 +30,7 @@ parser.add_argument('--definition-volume-mm3', type=float, default=6)
 parser.add_argument('--grouped-colours', action='store_true')
 parser.add_argument('--nested-groups', action='store_true')
 parser.add_argument('--expected-placement', type=Path)
+parser.add_argument('--materialized-scale', action='store_true')
 args = parser.parse_args()
 fixture = args.fixture
 reader = STEPCAFControl_Reader()
@@ -45,6 +48,7 @@ def label_name(label):
 
 
 occurrences = []
+world_locations = {}
 def visit(label, world, groups):
     children = Sequence_TDF_Label()
     assert tool.GetComponents_s(label, children)
@@ -60,13 +64,17 @@ def visit(label, world, groups):
             matrix = [[transform.Value(row, column) for column in range(1, 5)]
                       for row in range(1, 4)]
             occurrences.append((matrix, referred, groups))
+            world_locations[tuple(groups)] = location
 
 
 visit(roots.Value(1), TopLoc_Location(), [])
 assert len(occurrences) == 2
 occurrences.sort(key=lambda row: row[0][0][3])
 placements, definitions, parents = zip(*occurrences)
-assert definitions[0].IsEqual(definitions[1]), 'Occurrences must reference the same XCAF definition'
+if args.materialized_scale:
+    assert not definitions[0].IsEqual(definitions[1])
+else:
+    assert definitions[0].IsEqual(definitions[1]), 'Occurrences must reference the same XCAF definition'
 child = (json.loads(args.expected_placement.read_text()) if args.expected_placement
          else [[1, 0, 0, args.offset_x_mm], [0, 1, 0, 0], [0, 0, 1, 0]])
 assert len(child) == 3 and all(len(row) == 4 for row in child)
@@ -113,12 +121,37 @@ if args.grouped_colours:
         colours[offset] = [rgb.Red(), rgb.Green(), rgb.Blue()]
         targets.add(item.Item())
     assert len(occurrence_ids) == 2 and None not in occurrence_ids
-    assert len(shared_definitions) == 1 and None not in shared_definitions
-    assert len(targets) == 1 and None not in targets
+    assert len(shared_definitions) == (2 if args.materialized_scale else 1) and None not in shared_definitions
+    assert len(targets) == (2 if args.materialized_scale else 1) and None not in targets
     assert len(colours) == 2 and colours.get(0) == [1, 0, 0], colours
     assert any(abs(offset - child[0][3]) < 1e-9 and rgb == [0, 0, 1] for offset, rgb in colours.items()), colours
 else:
     assert parents == ([], []), parents
+
+if args.materialized_scale:
+    records = []
+    expected = [
+        ([], [-10, -10, 0, 10, 10, 20], 8000),
+        (['Группа 2', 'Группа 1'], [-6, -17, -10, 34, 23, 30], 64000),
+    ]
+    for path, bounds, volume_mm3 in expected:
+        index = parents.index(path)
+        located = tool.GetShape_s(definitions[index]).Moved(world_locations[tuple(path)])
+        assert BRepCheck_Analyzer(located).IsValid()
+        box = Bnd_Box()
+        BRepBndLib.AddOptimal_s(located, box, False, False)
+        box.SetGap(0.0)
+        actual = [*box.CornerMin().Coord(), *box.CornerMax().Coord()]
+        assert max(abs(x - y) for x, y in zip(actual, bounds)) < 2e-7, actual
+        properties = GProp_GProps()
+        BRepGProp.VolumeProperties_s(located, properties)
+        assert abs(properties.Mass() - volume_mm3) < 1e-7
+        records.append(dict(groups=path, boundsMm=actual, volumeMm3=properties.Mass(),
+                            rgb=colours[placements[index][0][3]]))
+    print(json.dumps(dict(passed=True, oracle='OpenCascade XCAF', version=importlib.metadata.version('cadquery-ocp'),
+                          stepSha256=hashlib.sha256(fixture.read_bytes()).hexdigest(), bodies=records),
+                     ensure_ascii=False, indent=2))
+    raise SystemExit()
 
 print(json.dumps(dict(
     passed=True, oracle='OpenCascade XCAF', version=importlib.metadata.version('cadquery-ocp'),

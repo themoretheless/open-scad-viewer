@@ -183,3 +183,26 @@ it('round-trips parent links in the editor document and rejects missing parents 
   doc.groups![0]!.parent = 'Inner'
   expect(restore).toThrow(/cycle/)
 })
+
+it('labels native scale variants using their occurrences in a nested assembly', async () => {
+  const { createSolidInstance } = await import('../src/kernel/solidInstances')
+  const { importDirectStepV9 } = await import('../src/kernel/cadNurbsStep')
+  const source = scene().bodies[0]
+  delete source.group
+  source.material = { name: 'Red', color: '#ff0000' }
+  const doc = createSolidInstance({ version: 1, sketches: [], bodies: [source] }, source.id, 'scaled-copy', [
+    [0, -2, 0, 14],
+    [2, 0, 0, 3],
+    [0, 0, 2, -10],
+    [0, 0, 0, 1],
+  ])
+  doc.groups = [{ name: 'Inner', source: '', parent: 'Outer' }, { name: 'Outer', source: '' }]
+  doc.bodies[1].group = 'Inner'
+  doc.bodies[1].material = { name: 'Blue', color: '#0000ff' }
+  const text = await exportSolidStepAssembly(doc)
+  expect(text).toContain(`PRODUCT('${source.id}','${source.name}'`)
+  expect(text).toContain("PRODUCT('scaled-copy',")
+  expect(text.match(/=MANIFOLD_SOLID_BREP\(/g)).toHaveLength(2)
+  expect(text.match(/=PRESENTATION_STYLE_BY_CONTEXT\(/g)).toHaveLength(2)
+  expect(importDirectStepV9(text).model.bodies).toHaveLength(2)
+})

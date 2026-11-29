@@ -256,7 +256,7 @@ try {
         await openSolid(page, solid)
         assert.deepEqual(await download('Скачать проект JSON', 'instance-nested-reloaded.json'), moved)
         await download('STEP сборки · тела и группы', 'instance-nested.step', false)
-        if (process.argv.includes('--nested-rotation'))
+        if (process.argv.includes('--nested-rotation') || process.argv.includes('--nested-scale'))
           await checkNestedStepQuarterTurn({
             page,
             solid,

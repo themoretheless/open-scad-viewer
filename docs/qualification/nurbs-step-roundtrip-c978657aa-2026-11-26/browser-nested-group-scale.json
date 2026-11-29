@@ -1,0 +1,135 @@
+{
+  "browser": {
+    "browser": "151.0.7922.34",
+    "wasmSha256": "eeb1dd7c02cf6593712e327583036951bdc079f73e1b3cf1e001bc28b8082bfb",
+    "downloads": 15,
+    "group": "Группа 1",
+    "nestedGroups": true,
+    "offsetXmm": 10,
+    "undoRedoReload": true
+  },
+  "distIndexSha256": "5b4e2e45d4a3a1ceb985c35b0a355349249aa3f8dc5674cf67e4a001220fd967",
+  "editorTransform": {
+    "rotationZDegrees": 90,
+    "uniformScale": 2,
+    "deltaMm": [
+      4,
+      3,
+      0
+    ]
+  },
+  "localGroupMatrices": {
+    "Группа 1": null,
+    "Группа 2": [
+      [
+        1.2246467991473532e-16,
+        -2,
+        0,
+        13.999999999999998
+      ],
+      [
+        2,
+        1.2246467991473532e-16,
+        0,
+        -11
+      ],
+      [
+        0,
+        0,
+        2,
+        -10
+      ],
+      [
+        0,
+        0,
+        0,
+        1
+      ]
+    ]
+  },
+  "expectedLinkedPlacement": [
+    [
+      0,
+      -2,
+      0,
+      14
+    ],
+    [
+      2,
+      0,
+      0,
+      3
+    ],
+    [
+      0,
+      0,
+      2,
+      -10
+    ]
+  ],
+  "bakedStepPlacement": [
+    [
+      1,
+      0,
+      0,
+      14
+    ],
+    [
+      0,
+      1,
+      0,
+      3
+    ],
+    [
+      0,
+      0,
+      1,
+      -10
+    ]
+  ],
+  "scale": {
+    "passed": true,
+    "oracle": "OpenCascade XCAF",
+    "version": "8.0.1.1.0",
+    "stepSha256": "aee4d3a436a63b80931c1aa75b012de133bbdf4ec36f80143a7c456bbcdc0b9d",
+    "bodies": [
+      {
+        "groups": [],
+        "boundsMm": [
+          -10.0000001,
+          -10.0000001,
+          -1e-07,
+          10.0000001,
+          10.0000001,
+          20.0000001
+        ],
+        "volumeMm3": 7999.999999999999,
+        "rgb": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "groups": [
+          "Группа 2",
+          "Группа 1"
+        ],
+        "boundsMm": [
+          -6.0000001,
+          -17.0000001,
+          -10.0000001,
+          34.0000001,
+          23.0000001,
+          30.0000001
+        ],
+        "volumeMm3": 63999.99999999999,
+        "rgb": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    ]
+  }
+}

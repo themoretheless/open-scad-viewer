@@ -1,4 +1,4 @@
-import { directGroupBranch, orderDirectGroups } from '../../app/directGroupHierarchy'
+import { directGroupBranch, orderDirectGroups, removeDirectGroup } from '../../app/directGroupHierarchy'
 import type { CommitInWorker } from './prepareDocumentCommit'
 import { type DirectBody, type DirectDocument, type DirectSketch, type DirectHistory } from '../../app/directModeling'
 import { type Pane, DEFAULT_GROUP_SOURCE } from './helpers'
@@ -143,14 +143,7 @@ export function useSceneTree(options: SceneTreeOptions) {
           next.sketches = pruneSketchCurveConstraints(next.sketches.filter(item => item.group !== name))
           if (next.curves) next.curves = next.curves.filter(item => item.group !== name)
           if (next.surfaces) next.surfaces = next.surfaces.filter(item => item.group !== name)
-          const parent = next.groups?.find(group => group.name === name)?.parent
-          const remaining = (next.groups ?? [])
-            .filter(group => group.name !== name)
-            .map(group => {
-              if (group.parent !== name) return group
-              const { parent: _, ...rest } = group
-              return parent ? { ...rest, parent } : rest
-            })
+          const remaining = removeDirectGroup(next.groups ?? [], name)
           if (remaining.length) next.groups = remaining
           else delete next.groups
           return next
