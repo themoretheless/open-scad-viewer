@@ -393,7 +393,6 @@
     "src/features/MeshModeler/useMeshModeler.ts::useMeshModeler@1": 386,
     "src/features/MeshModeler/useMeshModeler/meshCommands.ts::createMeshCommands@1": 315,
     "src/forma/svet-component.ts::createComponentOperations@1": 295,
-    "src/forma/svet-component.ts::mountComponent@1": 195,
     "src/forma/svet-renderer.ts::createRenderer@1": 424,
     "src/kernel/cadKernelOps.ts::createCadKernelOps@1": 271,
     "src/kernel/manifoldPlanQualificationWorkerLane.ts::(anonymous)@3": 166,
