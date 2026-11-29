@@ -46,19 +46,101 @@ export interface StagedSceneMeshesResult {
   readonly metrics: SceneUploadMetrics
 }
 
+function meshDisplayData(m: MeshData, defaultShadingModel: ShadingModel) {
+  return {
+    entityId: m.entityId,
+    nativeGeometry: m.nativeGeometry,
+    faceIdsAuthoritative: m.faceIdsAuthoritative,
+    ic: m.indices.length,
+    vertices: m.vertices,
+    indices: m.indices,
+    edgeIndices: m.edgeIndices,
+    faceIds: m.faceIds,
+    bvh: m.bvh,
+    provenance: m.provenance,
+    color: [...m.color] as GMesh['color'],
+    visible: true,
+    styleSelected: 0,
+    styleHovered: 0,
+    material: m.material,
+    shadingModel: m.material?.shadingModel ?? defaultShadingModel,
+  }
+}
+
+function uploadInitialUniform(
+  ctx: StageSceneMeshesContext,
+  m: MeshData,
+  ub: GPUBuffer,
+  transform: Mat4,
+  inverseTransform: Mat4,
+  initialAlpha: number,
+  initialEdge: number,
+) {
+  // One contiguous upload per entity. writeBuffer snapshots the data,
+  // so the same bounded scratch storage can serve the next entity.
+  const uniform = ctx.objectUniformScratch
+  fillObjectUniform(
+    uniform,
+    transform,
+    inverseTransform,
+    m.color,
+    initialAlpha,
+    initialEdge,
+    m.material,
+    ctx.defaultMaterial,
+  )
+  ctx.dev.queue.writeBuffer(ub, 0, uniform)
+}
+
+function retainPreviousBuffers(
+  retainedGeometryBuffers: Set<GPUBuffer>,
+  previousSet: Set<GMesh>,
+  reusable: GMesh | undefined,
+  old: GMesh | undefined,
+  added: GMesh,
+) {
+  if (reusable && previousSet.has(reusable)) {
+    retainedGeometryBuffers.add(reusable.vb)
+    retainedGeometryBuffers.add(reusable.ib)
+    if (reusable.edgeIB && added.edgeIB === reusable.edgeIB) retainedGeometryBuffers.add(reusable.edgeIB)
+  }
+  if (old && previousSet.has(old) && old.morphVB && added.morphVB === old.morphVB) {
+    // The new mesh took over the morph source buffer.
+    retainedGeometryBuffers.add(old.morphVB)
+  }
+}
+
+function indexMeshAsset(index: Map<GeometryAssetId, GMesh[]>, assetId: GeometryAssetId, mesh: GMesh) {
+  const candidates = index.get(assetId) ?? []
+  candidates.push(mesh)
+  index.set(assetId, candidates)
+}
+
+function indexPreviousAssets(previous: readonly GMesh[]) {
+  const reusableByAsset = new Map<GeometryAssetId, GMesh[]>()
+  for (const mesh of previous) {
+    if (!mesh.assetId) continue
+    indexMeshAsset(reusableByAsset, mesh.assetId, mesh)
+  }
+  return reusableByAsset
+}
+
+function indexStagedScene(meshes: readonly GMesh[]) {
+  return buildSceneAabbIndex(
+    meshes.map((mesh, id) => ({
+      id,
+      bounds: { min: mesh.worldBounds.min, max: mesh.worldBounds.max },
+    })),
+  )
+}
+
 export function stageSceneMeshes(meshes: readonly MeshData[], ctx: StageSceneMeshesContext): StagedSceneMeshesResult {
   const { dev, previous, animate } = ctx
   const metrics: SceneUploadMetrics = { geometryUploadBytes: 0, geometryBuffersCreated: 0, reusedEntities: 0 }
   const previousSet = new Set(previous)
   const previousById = new Map(previous.filter(mesh => mesh.entityId).map(mesh => [mesh.entityId, mesh]))
   const started = performance.now()
-  const reusableByAsset = new Map<GeometryAssetId, GMesh[]>()
-  for (const mesh of previous) {
-    if (!mesh.assetId) continue
-    const candidates = reusableByAsset.get(mesh.assetId) ?? []
-    candidates.push(mesh)
-    reusableByAsset.set(mesh.assetId, candidates)
-  }
+  const reusableByAsset = indexPreviousAssets(previous)
   const retainedGeometryBuffers = new Set<GPUBuffer>()
   const claimedUniforms = new Map<GPUBuffer, GMesh>()
   const next: GMesh[] = []
@@ -132,20 +214,7 @@ export function stageSceneMeshes(meshes: readonly MeshData[], ctx: StageSceneMes
           }
           dev.queue.writeBuffer(morphVB, 0, morphFrom)
         }
-        // One contiguous upload per entity. writeBuffer snapshots the data,
-        // so the same bounded scratch storage can serve the next entity.
-        const uniform = ctx.objectUniformScratch
-        fillObjectUniform(
-          uniform,
-          transform,
-          inverseTransform,
-          m.color,
-          initialAlpha,
-          initialEdge,
-          m.material,
-          ctx.defaultMaterial,
-        )
-        dev.queue.writeBuffer(ub, 0, uniform)
+        uploadInitialUniform(ctx, m, ub, transform, inverseTransform, initialAlpha, initialEdge)
         const bg =
           keptUniform?.bg ??
           dev.createBindGroup({
@@ -160,40 +229,25 @@ export function stageSceneMeshes(meshes: readonly MeshData[], ctx: StageSceneMes
             ? { from: morphFrom, target: m.vertices, started, matrix: matrix ?? undefined, currentMatrix: matrix?.(0) }
             : undefined)
         next.push({
-          entityId: m.entityId,
+          ...meshDisplayData(m, ctx.defaultShadingModel),
           morph,
           morphVB,
           morphVBCapacity,
           morphSlot: morph ? morphVB : ctx.morphDummyVB,
           assetId: animate ? undefined : m.geometryAssetId,
-          nativeGeometry: m.nativeGeometry,
-          faceIdsAuthoritative: m.faceIdsAuthoritative,
           vb,
           ib,
-          ic: m.indices.length,
           ub,
           bg,
           edgeIB: reuseEdges ? reusable.edgeIB : null,
           edgeIC: reuseEdges ? reusable.edgeIC : 0,
-          vertices: m.vertices,
-          indices: m.indices,
-          edgeIndices: m.edgeIndices,
-          faceIds: m.faceIds,
-          bvh: m.bvh,
-          provenance: m.provenance,
           transform,
           inverseTransform,
-          color: [...m.color],
           alpha: initialAlpha,
           localBounds: measured.local,
           worldBounds: measured.world,
-          visible: true,
           styleAlpha: initialAlpha,
-          styleSelected: 0,
           styleEdge: initialEdge,
-          styleHovered: 0,
-          material: m.material,
-          shadingModel: m.material?.shadingModel ?? ctx.defaultShadingModel,
         })
         const added = next[next.length - 1]!
         added.lod = createMeshLodState(added, m.lods)
@@ -203,19 +257,9 @@ export function stageSceneMeshes(meshes: readonly MeshData[], ctx: StageSceneMes
         }
         if (added.assetId) {
           ctx.geometryCache?.adopt(added.assetId, m.vertices, m.indices, vb, ib)
-          const candidates = reusableByAsset.get(added.assetId) ?? []
-          candidates.push(added)
-          reusableByAsset.set(added.assetId, candidates)
+          indexMeshAsset(reusableByAsset, added.assetId, added)
         }
-        if (reusable && previousSet.has(reusable)) {
-          retainedGeometryBuffers.add(reusable.vb)
-          retainedGeometryBuffers.add(reusable.ib)
-          if (reusable.edgeIB && added.edgeIB === reusable.edgeIB) retainedGeometryBuffers.add(reusable.edgeIB)
-        }
-        if (old && previousSet.has(old) && old.morphVB && morphVB === old.morphVB) {
-          // The new mesh took over the morph source buffer.
-          retainedGeometryBuffers.add(old.morphVB)
-        }
+        retainPreviousBuffers(retainedGeometryBuffers, previousSet, reusable, old, added)
       } catch (error) {
         if (ownsGeometryBuffers) {
           vb?.destroy()
@@ -228,12 +272,7 @@ export function stageSceneMeshes(meshes: readonly MeshData[], ctx: StageSceneMes
         throw error
       }
     }
-    nextSceneIndex = buildSceneAabbIndex(
-      next.map((mesh, id) => ({
-        id,
-        bounds: { min: mesh.worldBounds.min, max: mesh.worldBounds.max },
-      })),
-    )
+    nextSceneIndex = indexStagedScene(next)
   } catch (error) {
     // Kept uniforms belong to the live scene again: restore their contents.
     for (const old of claimedUniforms.values()) restoreObjectUniform(dev, old, ctx)
