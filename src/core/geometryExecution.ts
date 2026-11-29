@@ -1,3 +1,4 @@
+import { RUNTIME_GEOMETRY_EVIDENCE_V215 } from './runtimeGeometryEvidenceV215'
 import { ownRustCadManifestV1 } from './geometryExecution/ownRustCadManifestV1'
 import { RUNTIME_GEOMETRY_EVIDENCE_V214 } from './runtimeGeometryEvidenceV214'
 import { RUNTIME_GEOMETRY_EVIDENCE_V213 } from './runtimeGeometryEvidenceV213'
@@ -3293,16 +3294,31 @@ const ownRustCadRuntimeV215 = bindCurrentRuntime(
   ownRustCadManifestV1,
   'own-rust-node-v215',
   'own-rust-cad-v215',
-  CURRENT_RUNTIME_GEOMETRY_EVIDENCE,
+  RUNTIME_GEOMETRY_EVIDENCE_V215,
 )
 const brepClosedRuntimeV215 = bindCurrentRuntime(
   brepClosedManifestV1,
   'brep-closed-v215',
   'rust-brep-closed-v215',
+  RUNTIME_GEOMETRY_EVIDENCE_V215,
+)
+
+const ownRustCadRuntimeV217 = bindCurrentRuntime(
+  ownRustCadManifestV1,
+  'own-rust-node-v217',
+  'own-rust-cad-v217',
+  CURRENT_RUNTIME_GEOMETRY_EVIDENCE,
+)
+const brepClosedRuntimeV217 = bindCurrentRuntime(
+  brepClosedManifestV1,
+  'brep-closed-v217',
+  'rust-brep-closed-v217',
   CURRENT_RUNTIME_GEOMETRY_EVIDENCE,
 )
 
 export const GEOMETRY_MANIFEST_ARCHIVE = deepFreeze({
+  'own-rust-node-v217': ownRustCadRuntimeV217,
+  'brep-closed-v217': brepClosedRuntimeV217,
   'own-rust-node-v215': ownRustCadRuntimeV215,
   'brep-closed-v215': brepClosedRuntimeV215,
   'own-rust-node-v214': ownRustCadRuntimeV214,
@@ -3789,8 +3805,8 @@ export const GEOMETRY_MANIFEST_ARCHIVE = deepFreeze({
 } satisfies Record<string, GeometryEngineStaticManifest>)
 
 export const CURRENT_GEOMETRY_MANIFEST_VERSIONS = Object.freeze({
-  mesh: 'own-rust-node-v215',
-  brep: 'brep-closed-v215',
+  mesh: 'own-rust-node-v217',
+  brep: 'brep-closed-v217',
 } as const)
 
 export type GeometryProviderAdmissionMode = 'legacy-grandfathered' | 'qualified' | 'denied'
