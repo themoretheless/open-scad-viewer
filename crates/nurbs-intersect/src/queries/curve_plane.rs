@@ -72,6 +72,56 @@ fn sign_variations(coefficients: &[Coefficient]) -> usize {
     count
 }
 
+fn record_span_endpoints(
+    curve: &Curve,
+    plane: Plane,
+    distance_tolerance: f64,
+    interval: [f64; 2],
+    values: &[Coefficient],
+    report: &mut Report<CurvePlaneComponent>,
+) -> Result<()> {
+    // Endpoints belong to both neighboring spans; only exact numerical
+    // zeros are merged, never distinct roots merely closer than a tol.
+    for (parameter, coefficient) in [
+        (interval[0], values[0]),
+        (interval[1], values[values.len() - 1]),
+    ] {
+        if coefficient.value == 0. {
+            let jet = curve.evaluate(parameter)?;
+            let point = point3(&jet.point);
+            if plane.distance(point).abs() <= distance_tolerance {
+                // At a C0 knot the two-sided jet does not exist; screen
+                // transversality with the one-sided span jets and accept
+                // either side that confirms a transverse crossing.
+                let transverse = curve_tangents(curve, parameter)?
+                    .iter()
+                    .any(|d| dot(plane.normal, *d).abs() > distance_tolerance);
+                if parameter != curve.domain()[0]
+                    && parameter != curve.domain()[1]
+                    && !transverse
+                {
+                    report.unresolved(interval, UnresolvedReason::TangencyOrMultipleRoot);
+                } else if !report.components.iter().any(
+                    |c| matches!(c, CurvePlaneComponent::Point(p) if p.parameter == parameter),
+                ) {
+                    report
+                        .components
+                        .push(CurvePlaneComponent::Point(CurvePoint {
+                            parameter,
+                            parameter_interval: [parameter, parameter],
+                            point,
+                            plane_residual: plane.distance(point).abs(),
+                            contact: Contact::Boundary,
+                        }));
+                }
+            } else {
+                report.unresolved(interval, UnresolvedReason::NearCoincidence);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Isolate intersections of any validated positive-weight 3D NURBS curve with
 /// a plane, over the curve's entire active knot domain. Tangent and multiple
 /// roots that exact Bernstein sign arithmetic can certify are returned as
@@ -116,45 +166,7 @@ pub fn curve_plane(
             report.bernstein_excluded += 1;
             continue;
         }
-        // Endpoints belong to both neighboring spans; only exact numerical
-        // zeros are merged, never distinct roots merely closer than a tol.
-        for (parameter, coefficient) in [
-            (interval[0], values[0]),
-            (interval[1], values[values.len() - 1]),
-        ] {
-            if coefficient.value == 0. {
-                let jet = curve.evaluate(parameter)?;
-                let point = point3(&jet.point);
-                if plane.distance(point).abs() <= options.distance_tolerance {
-                    // At a C0 knot the two-sided jet does not exist; screen
-                    // transversality with the one-sided span jets and accept
-                    // either side that confirms a transverse crossing.
-                    let transverse = curve_tangents(curve, parameter)?
-                        .iter()
-                        .any(|d| dot(plane.normal, *d).abs() > options.distance_tolerance);
-                    if parameter != curve.domain()[0]
-                        && parameter != curve.domain()[1]
-                        && !transverse
-                    {
-                        report.unresolved(interval, UnresolvedReason::TangencyOrMultipleRoot);
-                    } else if !report.components.iter().any(
-                        |c| matches!(c, CurvePlaneComponent::Point(p) if p.parameter == parameter),
-                    ) {
-                        report
-                            .components
-                            .push(CurvePlaneComponent::Point(CurvePoint {
-                                parameter,
-                                parameter_interval: [parameter, parameter],
-                                point,
-                                plane_residual: plane.distance(point).abs(),
-                                contact: Contact::Boundary,
-                            }));
-                    }
-                } else {
-                    report.unresolved(interval, UnresolvedReason::NearCoincidence);
-                }
-            }
-        }
+        record_span_endpoints(curve, plane, options.distance_tolerance, interval, &values, &mut report)?;
         let variations = sign_variations(&values);
         if variations == 0 {
             // A root bitwise on a shared box face leaves no sign variation:
