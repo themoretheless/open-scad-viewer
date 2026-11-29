@@ -214,6 +214,17 @@ pub fn intersect_cylinder_torus(
             terms,
         );
     }
+    coaxial_circles(report, domain, &cylinder, &torus, band)
+}
+
+fn coaxial_circles(
+    mut report: Report<CylinderTorusComponent>,
+    domain: Vec<f64>,
+    cylinder: &CanonicalCylinder,
+    torus: &CanonicalTorus,
+    band: f64,
+) -> Result<Report<CylinderTorusComponent>> {
+    let axis = cylinder.axis;
     let (r, big_r, r_c, half) = (
         torus.minor,
         torus.major,
@@ -318,7 +329,7 @@ pub fn intersect_cylinder_torus(
     for (z, site) in found {
         report
             .components
-            .push(circle_component(&cylinder, &torus, z, site)?);
+            .push(circle_component(cylinder, torus, z, site)?);
     }
     Ok(report)
 }

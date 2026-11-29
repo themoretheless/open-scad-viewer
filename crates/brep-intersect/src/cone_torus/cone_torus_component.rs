@@ -214,6 +214,25 @@ pub fn intersect_cone_torus(
             terms,
         );
     }
+    coaxial_circles(report, domain, &cone, &torus, band)
+}
+
+fn rim_touches_torus(cone: &CanonicalCone, torus: &CanonicalTorus, z_bottom: f64, orientation: f64, band: f64) -> bool {
+    [(0., cone.r_bottom), (cone.height, cone.r_top)].into_iter().any(|(height, radius)| {
+        let z = z_bottom + orientation * height;
+        let radial_gap = radius - torus.major;
+        let distance = (radial_gap * radial_gap + z * z).sqrt();
+        (distance - torus.minor).abs() <= band
+    })
+}
+
+fn coaxial_circles(
+    mut report: Report<ConeTorusComponent>,
+    domain: Vec<f64>,
+    cone: &CanonicalCone,
+    torus: &CanonicalTorus,
+    band: f64,
+) -> Result<Report<ConeTorusComponent>> {
     let (r, big_r) = (torus.minor, torus.major);
     let (r_b, m, h) = (cone.r_bottom, cone.slope, cone.height);
     // Orientation: the torus-axial height of the point at cone-axial t is
@@ -282,19 +301,7 @@ pub fn intersect_cone_torus(
             }
         }
     }
-    // Rim bands: a rim circle lying on the torus within the band —
-    // (r_ring - R)^2 + h_q^2 == r^2 — is a tangent boundary contact, never a
-    // guessed circle (independent of the side classification above; this
-    // also owns the zero-radius apex ring).
-    for slot in 0..2 {
-        let t_ring = if slot == 0 { 0. } else { h };
-        let r_ring = if slot == 0 { r_b } else { cone.r_top };
-        let h_q = z_b + s * t_ring;
-        let rim = ((r_ring - big_r) * (r_ring - big_r) + h_q * h_q).sqrt();
-        if (rim - r).abs() <= band {
-            tangency = true;
-        }
-    }
+    tangency |= rim_touches_torus(cone, torus, z_b, s, band);
     // Cap-plane contacts: the ring plane at torus-axial height h_c cuts the
     // tube at the circles of radii R +- sqrt(r^2 - h_c^2) — the plane/torus
     // perpendicular branch, reduced to the ring disk.
@@ -357,7 +364,7 @@ pub fn intersect_cone_torus(
     for (z, site) in found {
         report
             .components
-            .push(circle_component(&cone, &torus, z, site)?);
+            .push(circle_component(cone, torus, z, site)?);
     }
     Ok(report)
 }
