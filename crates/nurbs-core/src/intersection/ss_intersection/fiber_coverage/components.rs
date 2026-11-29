@@ -160,6 +160,40 @@ fn point_box_in_charts(first: &QualifiedFiber, second: &QualifiedFiber, domain: 
         .and_then(|proof| proof.matching_parameter(axis, domain[axis][0]))
         .is_ok_and(|mapped| contains(paired, mapped))
 }
+
+fn certify_point_bridge(
+    first: &QualifiedFiber,
+    second: &QualifiedFiber,
+    domain: Box4,
+    axis: usize,
+    work: &mut Work,
+) -> Result<Option<QualifiedFiber>> {
+    check(
+        (0..4).all(|k| {
+            domain[k].iter().all(|v| v.is_finite())
+                && domain[k][0] <= domain[k][1]
+                && (k == axis || domain[k][0] < domain[k][1])
+        }) && point_box_in_charts(first, second, domain, axis),
+        "Point bridge must prove membership in both original charts with one fixed coordinate",
+    )?;
+    let axis = [
+        FiberAxis::FirstU,
+        FiberAxis::FirstV,
+        FiberAxis::SecondU,
+        FiberAxis::SecondV,
+    ][axis];
+    let r = first.source().certify(
+        domain,
+        axis,
+        FiberLimits {
+            max_rectangles: work.max - work.used,
+            preconditioner: None,
+        },
+    )?;
+    work.used += r.report().rectangles;
+    Ok(r.into_fiber())
+}
+
 /// Prove connected components of the complete original PARAMETER root set.
 /// Every chart root graph is compact and connected by original uniform
 /// contraction on its closed interval. Source-owned bridges prove connections.
@@ -213,30 +247,10 @@ pub fn connect_mixed_fiber_cover(
             .collect::<Vec<_>>();
         if singleton.len() == 1 {
             let axis = singleton[0];
-            check(
-                (0..4).all(|k| {
-                    spec.domain[k].iter().all(|v| v.is_finite())
-                        && spec.domain[k][0] <= spec.domain[k][1]
-                        && (k == axis || spec.domain[k][0] < spec.domain[k][1])
-                }) && point_box_in_charts(&fs[spec.charts[0]], &fs[spec.charts[1]], spec.domain, axis),
-                "Point bridge must prove membership in both original charts with one fixed coordinate",
+            let point = certify_point_bridge(
+                &fs[spec.charts[0]], &fs[spec.charts[1]], spec.domain, axis, &mut work,
             )?;
-            let axis = [
-                FiberAxis::FirstU,
-                FiberAxis::FirstV,
-                FiberAxis::SecondU,
-                FiberAxis::SecondV,
-            ][axis];
-            let r = fs[spec.charts[0]].source().certify(
-                spec.domain,
-                axis,
-                FiberLimits {
-                    max_rectangles: work.max - work.used,
-                    preconditioner: None,
-                },
-            )?;
-            work.used += r.report().rectangles;
-            let Some(point) = r.into_fiber() else {
+            let Some(point) = point else {
                 out.reason = "original-point-bridge-unproven";
                 out.rectangles = work.used;
                 return Ok(out);
