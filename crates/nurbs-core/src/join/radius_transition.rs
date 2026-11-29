@@ -178,6 +178,44 @@ fn circular_error(
             .hi,
     ))
 }
+fn certify_centerline_width(
+    centerline: &Curve,
+    axis: [f64; 3],
+    width_mm: f64,
+    tolerance_mm: f64,
+) -> Result<f64> {
+    let mut length = I::point(0.);
+    let mut axial = I::point(0.);
+    let mut axis_squared = I::point(0.);
+    for k in 0..3 {
+        let d = I::point(centerline.control_points[1][k])
+            .sub(I::point(centerline.control_points[0][k]))?;
+        length = length.add(d.mul(d)?)?;
+        axial = axial.add(d.mul(I::point(axis[k]))?)?;
+        axis_squared = axis_squared.add(I::point(axis[k]).mul(I::point(axis[k]))?)?;
+    }
+    let length = I::new(
+        length.lo.max(0.).sqrt().next_down().max(0.),
+        length.hi.sqrt().next_up(),
+    )?;
+    let error = length.sub(I::point(width_mm))?;
+    let axis_length = I::new(
+        axis_squared.lo.max(0.).sqrt().next_down(),
+        axis_squared.hi.sqrt().next_up(),
+    )?;
+    let spacing_error = axial.div(axis_length)?.sub(I::point(width_mm))?;
+    let width_error_upper_mm = error
+        .lo
+        .abs()
+        .max(error.hi.abs())
+        .max(spacing_error.lo.abs().max(spacing_error.hi.abs()));
+    check(
+        width_error_upper_mm <= tolerance_mm,
+        "Requested transition width is not representable within position tolerance",
+    )?;
+    Ok(width_error_upper_mm)
+}
+
 fn run(candidate: Option<&Surface>, o: Options) -> Result<Report> {
     check(
         o.origin_mm
@@ -215,35 +253,7 @@ fn run(candidate: Option<&Surface>, o: Options) -> Result<Report> {
     };
     let center = |z: [f64; 2]| Curve::from_polyline(z.iter().map(|&z| point(0., 0., z)).collect());
     let centerline = center([0., o.width_mm])?;
-    let mut length = I::point(0.);
-    let mut axial = I::point(0.);
-    let mut axis_squared = I::point(0.);
-    for k in 0..3 {
-        let d = I::point(centerline.control_points[1][k])
-            .sub(I::point(centerline.control_points[0][k]))?;
-        length = length.add(d.mul(d)?)?;
-        axial = axial.add(d.mul(I::point(axis[k]))?)?;
-        axis_squared = axis_squared.add(I::point(axis[k]).mul(I::point(axis[k]))?)?;
-    }
-    let length = I::new(
-        length.lo.max(0.).sqrt().next_down().max(0.),
-        length.hi.sqrt().next_up(),
-    )?;
-    let error = length.sub(I::point(o.width_mm))?;
-    let axis_length = I::new(
-        axis_squared.lo.max(0.).sqrt().next_down(),
-        axis_squared.hi.sqrt().next_up(),
-    )?;
-    let spacing_error = axial.div(axis_length)?.sub(I::point(o.width_mm))?;
-    let width_error_upper_mm = error
-        .lo
-        .abs()
-        .max(error.hi.abs())
-        .max(spacing_error.lo.abs().max(spacing_error.hi.abs()));
-    check(
-        width_error_upper_mm <= o.tolerances[0],
-        "Requested transition width is not representable within position tolerance",
-    )?;
+    let width_error_upper_mm = certify_centerline_width(&centerline, axis, o.width_mm, o.tolerances[0])?;
     let support = |r: f64, z: [f64; 2]| Surface {
         degree_u: 2,
         degree_v: 1,
