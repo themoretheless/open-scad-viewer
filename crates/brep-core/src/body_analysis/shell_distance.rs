@@ -47,6 +47,20 @@ pub fn distance(
         },
     )
 }
+fn vertex_bounds_center<const N: usize>(models: [&Model; N]) -> [f64; 3] {
+    let mut lower = [f64::INFINITY; 3];
+    let mut upper = [f64::NEG_INFINITY; 3];
+    for model in models {
+        for vertex in &model.vertices {
+            for axis in 0..3 {
+                lower[axis] = lower[axis].min(vertex.point[axis]);
+                upper[axis] = upper[axis].max(vertex.point[axis]);
+            }
+        }
+    }
+    std::array::from_fn(|axis| lower[axis] / 2. + upper[axis] / 2.)
+}
+
 /// Complete clearance between selected unions of authored trimmed faces.
 /// Every selected pair retains a lower bound, including pairs not subdivided.
 /// This does not certify a wall-thickness direction or a material chord.
@@ -102,21 +116,7 @@ pub fn distance_between_face_sets(
     // Any shared finite center gives a valid radial lower bound. Retain the
     // world origin and also center the bounds on the placed models, so a rigid
     // translation cannot erase the useful concentric-wall estimate.
-    let center = std::array::from_fn::<_, 3, _>(|axis| {
-        let lo = a
-            .vertices
-            .iter()
-            .chain(&b.vertices)
-            .map(|v| v.point[axis])
-            .fold(f64::INFINITY, f64::min);
-        let hi = a
-            .vertices
-            .iter()
-            .chain(&b.vertices)
-            .map(|v| v.point[axis])
-            .fold(f64::NEG_INFINITY, f64::max);
-        lo / 2. + hi / 2.
-    });
+    let center = vertex_bounds_center([a, b]);
     let origins = [
         [0.; 3],
         if center.iter().all(|x| x.is_finite()) {
@@ -128,23 +128,9 @@ pub fn distance_between_face_sets(
     // Each patch can also be enclosed in a ball about its model's own center.
     // Bernstein radius bounds prove that enclosure from authored controls;
     // no analytic-shape recognition or sampled radius is used.
-    let model_center = |m: &Model| {
-        std::array::from_fn::<_, 3, _>(|axis| {
-            let lo = m
-                .vertices
-                .iter()
-                .map(|v| v.point[axis])
-                .fold(f64::INFINITY, f64::min);
-            let hi = m
-                .vertices
-                .iter()
-                .map(|v| v.point[axis])
-                .fold(f64::NEG_INFINITY, f64::max);
-            let value = lo / 2. + hi / 2.;
-            if value.is_finite() { value } else { 0. }
-        })
-    };
-    let centers = [model_center(a), model_center(b)];
+    let centers = [a, b].map(|model| {
+        vertex_bounds_center([model]).map(|x| if x.is_finite() { x } else { 0. })
+    });
     let center_distance =
         enclosure_distance(&centers[0].map(|x| [x; 2]), &centers[1].map(|x| [x; 2]));
     let prepare = |m: &Model, selected: &[usize], own_center: [f64; 3]| -> Result<_> {
