@@ -334,7 +334,7 @@ export function closestPointOnNurbsSurface(
   }
 }
 
-import { runGpuNurbsTessellate, type GpuNurbsTessellationResult } from '../render/gpuNurbsTessellate'
+import type { GpuNurbsTessellationResult } from '../render/gpuNurbsTessellate'
 
 /**
  * Evaluates and tessellates a tensor-product rational B-spline surface on the
@@ -367,6 +367,7 @@ export async function tessellateNurbsSurfaceOnGpu(
     }
   }
 
+  const { runGpuNurbsTessellate } = await import('../render/gpuNurbsTessellate')
   return runGpuNurbsTessellate(
     {
       degreeU: surface.degreeU,

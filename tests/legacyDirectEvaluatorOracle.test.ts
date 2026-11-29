@@ -102,11 +102,11 @@ type OwnOracle = {
   cases: Record<string, OwnSnapshot>
 }
 const PREVIOUS_SNAPSHOTS = JSON.parse(
-  readFileSync(new URL('./fixtures/own-rust-cad-oracle-v2.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('./fixtures/own-rust-cad-oracle-v3.json', import.meta.url), 'utf8'),
 ).cases as Record<string, Omit<OwnSnapshot, 'source' | 'quality'>>
 function currentOracle(): OwnOracle {
   return JSON.parse(
-    readFileSync(new URL('./fixtures/own-rust-cad-oracle-v3.json', import.meta.url), 'utf8'),
+    readFileSync(new URL('./fixtures/own-rust-cad-oracle-v4.json', import.meta.url), 'utf8'),
   ) as OwnOracle
 }
 
@@ -183,7 +183,7 @@ describe('independent pinned direct-evaluator differential oracle', () => {
     }
   })
 
-  it('retains immutable v1 and pins the explicit v2 capture contract', () => {
+  it('retains immutable v1 and pins the explicit v4 capture contract', () => {
     expect(
       createHash('sha256')
         .update(readFileSync(new URL('./fixtures/own-rust-cad-oracle-v1.json', import.meta.url)))
@@ -191,7 +191,7 @@ describe('independent pinned direct-evaluator differential oracle', () => {
     ).toBe('4564124cc236974f353d66944cff953f4ae4fbd71f546d5c10310bf645c0a9c7')
     expect(ORACLE_CASES).toEqual(SUCCESS_FIXTURES.map(({ id, source, quality }) => ({ id, source, quality })))
     const oracle = currentOracle()
-    expect(oracle.id).toBe('own-rust-cad-oracle-v3')
+    expect(oracle.id).toBe('own-rust-cad-oracle-v4')
     expect(oracle.previous).toEqual({ path: PREVIOUS_ORACLE, sha256: PREVIOUS_ORACLE_SHA256 })
     expect(oracle.review).toBe(ORACLE_REVIEW)
     expect(oracle.source.sha256).toMatch(/^[a-f0-9]{64}$/)
@@ -201,10 +201,10 @@ describe('independent pinned direct-evaluator differential oracle', () => {
     expect(oracle.verification).toEqual({
       freshProcesses: 2,
       deterministic: true,
-      semanticContract: 'own-rust-cad-oracle-v3',
+      semanticContract: 'own-rust-cad-oracle-v4',
     })
     expect(Object.keys(oracle.cases)).toEqual(SUCCESS_FIXTURES.map(fixture => fixture.id))
-    for (const fixture of SUCCESS_FIXTURES.filter(item => item.id === 'colored-transform')) {
+    for (const fixture of SUCCESS_FIXTURES.filter(item => item.id !== 'boolean-difference')) {
       expect(oracle.cases[fixture.id]).toMatchObject(PREVIOUS_SNAPSHOTS[fixture.id])
     }
   })
@@ -282,7 +282,7 @@ describe('independent pinned direct-evaluator differential oracle', () => {
   })
 
   it.each(SUCCESS_FIXTURES)(
-    'checks fixed geometry and semantic invariants independently of v2 hashes for $id',
+    'checks fixed geometry and semantic invariants independently of snapshot hashes for $id',
     fixture => {
       expect(() => assertOwnCadSemantics(fixture, success(fixture.id))).not.toThrow()
     },

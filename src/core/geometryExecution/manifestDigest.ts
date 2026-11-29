@@ -1,0 +1,123 @@
+import type { GeometryEngineStaticManifest } from '../geometryExecution'
+import { canonicalJson } from '../canonicalJson'
+import { sha256Hex } from '../sha256'
+
+export function assertExactObjectKeys(
+  value: unknown,
+  expected: readonly string[],
+  label: string,
+): asserts value is Record<string, unknown> {
+  if (value === null || Array.isArray(value) || typeof value !== 'object') {
+    throw new TypeError(`${label} must be an object`)
+  }
+  const actual = Object.keys(value).sort()
+  const sortedExpected = [...expected].sort()
+  if (actual.length !== sortedExpected.length || actual.some((key, index) => key !== sortedExpected[index])) {
+    throw new TypeError(`${label} has unknown or missing fields`)
+  }
+}
+
+/**
+ * Snake-case wire mapping of every immutable static-manifest field except the
+ * digest itself and its derived MCP resource URI. Snake-case names preserve
+ * the already-published v1 digest bytes.
+ */
+export function toWireManifest(engine: GeometryEngineStaticManifest) {
+  return {
+    engine_class: engine.engineClass,
+    display_name: engine.displayName,
+    permanent: engine.permanent,
+    maturity: engine.maturity,
+    engine_key: engine.engineKey,
+    kernel_fingerprint: engine.kernelFingerprint,
+    semantic_program_version: engine.semanticProgramVersion,
+    capability_manifest_version: engine.capabilityManifestVersion,
+    language_contracts: engine.languageContracts,
+    input_contract: engine.inputContract,
+    capabilities: engine.capabilities,
+    planned_capabilities: engine.plannedCapabilities,
+    qualities: engine.qualities,
+    representations: engine.representations,
+    planned_representations: engine.plannedRepresentations,
+    export_formats: engine.exportFormats,
+    planned_export_formats: engine.plannedExportFormats,
+    limits: engine.limits,
+    isolation: engine.isolation,
+    deployment: engine.deployment,
+    qualification: {
+      status: engine.qualification.status,
+      record_id: engine.qualification.recordId,
+      corpus_version: engine.qualification.corpusVersion,
+      target: engine.qualification.target,
+    },
+    dependency: {
+      package_name: engine.dependency.packageName,
+      version: engine.dependency.version,
+      license_expression: engine.dependency.licenseExpression,
+      sbom_ref: engine.dependency.sbomRef,
+      sbom_sha256: engine.dependency.sbomSha256,
+      lockfile_sha256: engine.dependency.lockfileSha256,
+    },
+    rollback_compatibility: {
+      disable_engine_capability: engine.rollbackCompatibility.disableEngineCapability,
+      source_contract_preserved: engine.rollbackCompatibility.sourceContractPreserved,
+      cross_engine_fallback: engine.rollbackCompatibility.crossEngineFallback,
+      minimum_catalog_schema: engine.rollbackCompatibility.minimumCatalogSchema,
+    },
+    automatic_fallback: engine.automaticFallback,
+  }
+}
+
+/**
+ * Browser-safe digest of every immutable static-manifest field except the
+ * digest itself and its derived MCP resource URI.
+ */
+export function computeGeometryManifestDigest(engine: GeometryEngineStaticManifest): string {
+  assertExactObjectKeys(
+    engine,
+    [
+      'engineClass',
+      'displayName',
+      'permanent',
+      'maturity',
+      'engineKey',
+      'kernelFingerprint',
+      'semanticProgramVersion',
+      'capabilityManifestVersion',
+      'languageContracts',
+      'inputContract',
+      'capabilities',
+      'plannedCapabilities',
+      'qualities',
+      'representations',
+      'plannedRepresentations',
+      'exportFormats',
+      'plannedExportFormats',
+      'limits',
+      'isolation',
+      'deployment',
+      'qualification',
+      'dependency',
+      'rollbackCompatibility',
+      'manifestDigest',
+      'automaticFallback',
+    ],
+    'Geometry manifest',
+  )
+  assertExactObjectKeys(
+    engine.qualification,
+    ['status', 'recordId', 'corpusVersion', 'target'],
+    'Geometry manifest qualification',
+  )
+  assertExactObjectKeys(
+    engine.dependency,
+    ['packageName', 'version', 'licenseExpression', 'sbomRef', 'sbomSha256', 'lockfileSha256'],
+    'Geometry manifest dependency evidence',
+  )
+  assertExactObjectKeys(
+    engine.rollbackCompatibility,
+    ['disableEngineCapability', 'sourceContractPreserved', 'crossEngineFallback', 'minimumCatalogSchema'],
+    'Geometry manifest rollback compatibility',
+  )
+  return sha256Hex(canonicalJson(toWireManifest(engine)))
+}

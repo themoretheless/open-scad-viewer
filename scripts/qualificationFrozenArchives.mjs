@@ -45,6 +45,16 @@ const historicalPlanHashes = [
 ]
 export const FROZEN_ARCHIVES = Object.freeze({
   'scripts/refresh-qualification-fingerprints-v110-v127.mjs': '5b1c96dcb4723be5acf0bf1d089da6a4bd9525b5f7fa8863042f009c433951b4',
+  'docs/qualification/g0-toolchain-fingerprints-v117.json': '6efc36891ba0d7390b71a622a13272350b1390250ad50edb6b0a2975739e86bd',
+  'docs/qualification/semantic-manifold-g1-plan-v134.json': '5a7b766b1ed51028807d268cb8f104642fa4f813e7aecc34b82748b4d995194d',
+  'docs/qualification/g0-v117-g1-v134-refreeze-status-v1.json': 'f86f6cdcb7f92a04be4a633bbad3cc2aee2cffd90456c35422549f943af65b62',
+  'docs/qualification/g0-v117-g1-v134-refreeze-review.md': '90f47b43e1bc5c800642ac20be9d4f7c87e7423be3c0c68e0aba36aa01800d92',
+  'scripts/refresh-qualification-fingerprints-v117-v134.mjs': '1b4f151a849701ad67ae6e316d541858d20c35dcb27f15397076515ceebbd586',
+  'docs/qualification/g0-toolchain-fingerprints-v116.json': 'f63dfde1306516f5710f0de59929bc10b56697626aa9a642d929f938ed03fe70',
+  'docs/qualification/semantic-manifold-g1-plan-v133.json': '335708977cb57af086212c7ed12fd53ce6f1c5d9fc2f172df2b2686c7bbe16fd',
+  'docs/qualification/g0-v116-g1-v133-refreeze-status-v1.json': '640e76ca8cafbce275d138e78e344d248ef3eb70330fa92d96adae0f5caeace0',
+  'docs/qualification/g0-v116-g1-v133-refreeze-review.md': '9def60a79cbc6c46040f6b40295ede544ad908f1b3fd2bb1b4d316a926f458b9',
+  'scripts/refresh-qualification-fingerprints-v116-v133.mjs': '0500769581ce1ffdea3acea5c692d730d5c995268a08490c1eae5c311d1b3aea',
   'docs/qualification/g0-toolchain-fingerprints-v115.json': '008068e8a8dd202529e2693c3b7ce6f10f279055229413122e5a8a11062776a2',
   'docs/qualification/semantic-manifold-g1-plan-v132.json': 'b4190ae8ab916ebae355fbf5cb9dee911cf3d2ffc8c5894070f6fed9cd59ef05',
   'docs/qualification/g0-v115-g1-v132-refreeze-status-v1.json': 'f50302b5cf653199eddbfef1b33e3927b46eec7d2f8421d92a918b552c2c35c8',

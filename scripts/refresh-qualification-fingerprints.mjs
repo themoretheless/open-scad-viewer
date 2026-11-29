@@ -9,9 +9,14 @@ import { REFREEZE_CORE, digest, jsonBytes, shaRecord, bundleBytes, ordinaryBytes
 
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const REFRESH_SCRIPT = 'scripts/refresh-qualification-fingerprints.mjs'
-export const REFRESH_REVIEW = 'docs/qualification/g0-v116-g1-v133-refreeze-review.md'
+export const REFRESH_REVIEW = 'docs/qualification/g0-v118-g1-v135-refreeze-review.md'
 export const OWN_RUST_EVIDENCE = 'docs/qualification/own-rust-cad-v86.json'
 const RUNTIME_EVIDENCE_PATHS = [
+  'docs/qualification/runtime-provider-eeb1dd7c02cf-2026-11-28.json',
+  'docs/qualification/runtime-direct-api-eeb1dd-2026-11-28/node.json',
+  'docs/qualification/runtime-direct-api-eeb1dd-2026-11-28/report.json',
+  'docs/qualification/runtime-direct-api-eeb1dd-2026-11-28/runtime-api-baseline.json',
+  'docs/qualification/runtime-direct-api-eeb1dd-2026-11-28/runtime-binding.json',
   'docs/qualification/runtime-provider-8fd1d445d233-2026-11-20.json',
   'docs/qualification/runtime-direct-api-8fd1d4-2026-11-20/runtime-api-baseline.json',
   'docs/qualification/runtime-direct-api-8fd1d4-2026-11-20/runtime-binding.json',
@@ -97,6 +102,23 @@ const INTEGRATION_INPUT_PATHS = [
   'tests/directModelerUi.test.ts',
 ]
 const MODULE_DELIVERY_PATHS = [
+  'src/kernel/nurbsSurface.ts',
+  'scripts/qualificationKernelModuleDelivery.mjs',
+  'src/core/geometryExecution.ts',
+  'src/core/geometryExecution/geometryEngineClassForLanguageContract.ts',
+  'src/core/geometryExecution/manifestDigest.ts',
+  'src/core/geometryExecution/ownRustCadManifestV1.ts',
+  'src/kernel/geometry/qualificationGeometryPack.d.ts',
+  'src/kernel/geometry/qualificationKernelCompilation.ts',
+  'src/kernel/geometryWorkerProtocol.ts',
+  'src/kernel/geometryWorkerProtocol/evaluationResult.ts',
+  'src/kernel/geometryWorkerProtocol/executionDescriptor.ts',
+  'src/kernel/geometryWorkerProtocol/isGeometryEvaluationResultPayload.ts',
+  'src/kernel/geometryWorkerProtocol/isRecord.ts',
+  'src/kernel/geometryWorkerProtocol/limits.ts',
+  'src/kernel/manifoldPlanQualificationProtocol.ts',
+  'src/kernel/readExactWasmResponse.ts',
+  'src/kernel/wasmStreaming.ts',
   'src/kernel/geometry/kernel.ts',
   'src/kernel/geometry/kernelCompilation.ts',
   'src/kernel/geometry/kernelCompilationRequired.ts',
@@ -104,6 +126,10 @@ const MODULE_DELIVERY_PATHS = [
   'vite.qualification.config.ts',
 ]
 export const REFRESH_EXECUTORS = Object.freeze([
+  'scripts/record-own-cad-oracle.mjs',
+  'tests/fixtures/own-rust-cad-oracle-v3.json',
+  'tests/fixtures/own-rust-cad-oracle-v4.json',
+  'docs/qualification/own-rust-cad-oracle-v4-review.md',
   '.gitattributes',
   'scripts/qualificationFrozenArchives.mjs',
   'scripts/qualificationLegacyArchives.mjs',
@@ -155,15 +181,15 @@ export const REFRESH_EXECUTORS = Object.freeze([
   'scripts/qualificationPathRenamesV106.mjs',
 ])
 export const REFRESH_OUTPUTS = Object.freeze({
-  fingerprint: 'docs/qualification/g0-toolchain-fingerprints-v116.json',
-  plan: 'docs/qualification/semantic-manifold-g1-plan-v133.json',
-  status: 'docs/qualification/g0-v116-g1-v133-refreeze-status-v1.json',
+  fingerprint: 'docs/qualification/g0-toolchain-fingerprints-v118.json',
+  plan: 'docs/qualification/semantic-manifold-g1-plan-v135.json',
+  status: 'docs/qualification/g0-v118-g1-v135-refreeze-status-v1.json',
 })
-const oldFingerprint = 'docs/qualification/g0-toolchain-fingerprints-v115.json'
-const oldPlan = 'docs/qualification/semantic-manifold-g1-plan-v132.json'
-const oldStatus = 'docs/qualification/g0-v115-g1-v132-refreeze-status-v1.json'
-const oldReview = 'docs/qualification/g0-v115-g1-v132-refreeze-review.md'
-const githubEnvironment = 'docs/qualification/environment-freeze/g1-github-actions-v43.json'
+const oldFingerprint = 'docs/qualification/g0-toolchain-fingerprints-v117.json'
+const oldPlan = 'docs/qualification/semantic-manifold-g1-plan-v134.json'
+const oldStatus = 'docs/qualification/g0-v117-g1-v134-refreeze-status-v1.json'
+const oldReview = 'docs/qualification/g0-v117-g1-v134-refreeze-review.md'
+const githubEnvironment = 'docs/qualification/environment-freeze/g1-github-actions-v44.json'
 import {FROZEN_ARCHIVES} from './qualificationFrozenArchives.mjs'
 import {PATH_RENAMES_SINCE_V105} from './qualificationPathRenamesV106.mjs'
 
@@ -224,7 +250,7 @@ export function assertRefreshStable(prepared) {
 }
 
 function assertNoCandidateResults(root) {
-  assertCandidateResultsAbsent(root, 'semantic-manifold-g1-candidate-run-v133')
+  assertCandidateResultsAbsent(root, 'semantic-manifold-g1-candidate-run-v135')
 }
 
 /** Pure preparation apart from reading ordinary files; it writes no artifacts. */
@@ -264,14 +290,14 @@ export function prepareQualificationRefresh({
     .match(/^channel\s*=\s*"([^"]+)"/mu)?.[1]
   assert(channel, 'Pinned Rust toolchain channel is missing')
   const fingerprint = structuredClone(previousFingerprint)
-  fingerprint.fingerprintId = 'g0-toolchain-fingerprints-v116'
+  fingerprint.fingerprintId = 'g0-toolchain-fingerprints-v118'
   fingerprint.recordedAt = recordedAt
   fingerprint.previousFingerprintId = previousFingerprint.fingerprintId
   fingerprint.previousFingerprintSha256 = FROZEN_ARCHIVES[oldFingerprint]
   fingerprint.purpose = reason.trim()
   fingerprint.claimBoundary.excludes = [
     'Full SPDX SBOM', 'Playwright qualification locks',
-    'Any rewrite of G0 v1-v115 or G1 v1 through v132',
+    'Any rewrite of G0 v1-v117 or G1 v1 through v134',
     'G0 closure, G1 qualification, completed clean work, or production cutover',
   ]
   fingerprint.claimBoundary.includes = [
@@ -326,11 +352,11 @@ export function prepareQualificationRefresh({
     .filter(item => !existingArtifactIds.has(item.id))
     .map(item => ({ ...item, ...snapshot.get(item.path) })))
   const qualificationArtifacts = [
-    { id: 'g1-v133-github-workflow', path: '.github/workflows/g1-qualification-clean.yml' },
-    { id: 'g1-v133-github-harness', path: 'scripts/g1-github-actions.mjs' },
-    { id: 'g1-v133-clean-fragment-selector', path: 'scripts/run-g1-candidate-clean-fragment.mjs' },
-    { id: 'g1-v133-ubuntu-selector', path: 'scripts/run-g1-ubuntu-docker-fragment.mjs' },
-    { id: 'g1-v133-github-environment', path: githubEnvironment },
+    { id: 'g1-v135-github-workflow', path: '.github/workflows/g1-qualification-clean.yml' },
+    { id: 'g1-v135-github-harness', path: 'scripts/g1-github-actions.mjs' },
+    { id: 'g1-v135-clean-fragment-selector', path: 'scripts/run-g1-candidate-clean-fragment.mjs' },
+    { id: 'g1-v135-ubuntu-selector', path: 'scripts/run-g1-ubuntu-docker-fragment.mjs' },
+    { id: 'g1-v135-github-environment', path: githubEnvironment },
   ]
   fingerprint.artifacts.push(...qualificationArtifacts
     .filter(item => !existingArtifactPaths.has(item.path))
@@ -338,22 +364,22 @@ export function prepareQualificationRefresh({
   fingerprint.knownDrift = previousFingerprint.artifacts
     .filter(item => item.sha256 !== snapshot.get(followPathRename(root, item.path))?.sha256)
     .map(item => ({ relativeTo: oldFingerprint, bindingId: item.id,
-      note: `Current bytes are newly bound in v116; v115 remains archived. ${reason.trim()}` }))
+      note: `Current bytes are newly bound in v118; v117 remains archived. ${reason.trim()}` }))
 
   const plan = structuredClone(previousPlan)
   for (const artifact of plan.bindings.artifacts) artifact.path = followPathRename(root, artifact.path)
   for (const bundle of plan.bindings.bundles) {
     bundle.paths = [...new Set(bundle.paths.map(path => followPathRename(root, path)))].sort()
   }
-  plan.planId = 'semantic-manifold-g1-plan-v133'
+  plan.planId = 'semantic-manifold-g1-plan-v135'
   plan.processAmendment = {
     kind: 'post-freeze-harness-amendment', previousPlanId: previousPlan.planId,
     previousPlanSha256: FROZEN_ARCHIVES[oldPlan], reason: reason.trim(),
     changes: [
       'Recompute artifact and canonical bundle digests from current source bytes.',
       'Bind the exact GitHub Actions workflow, evidence-producing harness, selectors, and hosted-runner image identities.',
-      'Start semantic-manifold-g1-candidate-run-v133 with zero completed clean runs and zero completed work units; no prior result is imported.',
-      'Retain G0 v1-v115 and G1 v1 through v132 byte-for-byte; G0 toolchain fingerprints advance separately to v116.',
+      'Start semantic-manifold-g1-candidate-run-v135 with zero completed clean runs and zero completed work units; no prior result is imported.',
+      'Retain G0 v1-v117 and G1 v1 through v134 byte-for-byte; G0 toolchain fingerprints advance separately to v118.',
     ],
     preserved: [
       'All 65 oracle cases, 18 comparator mutations, boundary cases, matrix rows, environment IDs, seeds, budgets, required clean runs and all 4740 work units.',
@@ -374,9 +400,9 @@ export function prepareQualificationRefresh({
     if (!harnessBundle.paths.includes(path)) harnessBundle.paths.push(path)
   }
   harnessBundle.paths.sort()
-  if (!plan.bindings.artifacts.some(artifact => artifact.id === 'g1-github-actions-environment-v43')) {
+  if (!plan.bindings.artifacts.some(artifact => artifact.id === 'g1-github-actions-environment-v44')) {
     plan.bindings.artifacts.push({
-      id: 'g1-github-actions-environment-v43',
+      id: 'g1-github-actions-environment-v44',
       path: githubEnvironment,
       purpose: 'Exact hosted runner labels/image versions, action commit pins, source-SHA protocol, and downloaded archive identity-only boundary for V42 (observed hosted images and downloaded browser payloads).',
       sha256: {
@@ -410,10 +436,10 @@ export function prepareQualificationRefresh({
     const bytes = bundleBytes(bundle.paths, snapshot)
     bundle.sha256 = { ...bundle.sha256, value: digest(bytes), byteLength: bytes.byteLength }
   }
-  plan.executionProtocol.candidateRunId = 'semantic-manifold-g1-candidate-run-v133'
-  plan.executionProtocol.resultPath = 'output/qualification/semantic-manifold-g1-candidate-run-v133/result.json'
+  plan.executionProtocol.candidateRunId = 'semantic-manifold-g1-candidate-run-v135'
+  plan.executionProtocol.resultPath = 'output/qualification/semantic-manifold-g1-candidate-run-v135/result.json'
   plan.executionProtocol.cleanRunDefinition[0] = previousPlan.executionProtocol.cleanRunDefinition[0]
-    .replace('exact v132 frozen artifact', 'exact v133 frozen artifact')
+    .replace('exact v134 frozen artifact', 'exact v135 frozen artifact')
   assert.equal(plan.executionProtocol.priorResultsMayBeImported, false)
   assert.equal(plan.approvals.qualificationApproval, 'not-approved')
   assert(plan.matrix.every(row => row.evidenceState === 'not-executed-clean-post-freeze'))
@@ -426,7 +452,7 @@ export function prepareQualificationRefresh({
   ].flatMap(([kind,before,after])=>artifactBindingChanges(kind,before,after))
   const status = {
     schema: 'open-scad-viewer/qualification-refreeze-status', schemaVersion: 1,
-    statusId: 'g0-v116-g1-v133-refreeze-status-v1', recordedAt, reason: reason.trim(),
+    statusId: 'g0-v118-g1-v135-refreeze-status-v1', recordedAt, reason: reason.trim(),
     qualificationClaim: 'none', qualificationApproval: 'not-approved', g0Closed: false,
     priorEvidenceTreatment: 'discovery-only', priorResultsMayBeImported: false,
     candidateRunId: plan.executionProtocol.candidateRunId,
@@ -445,7 +471,7 @@ export function prepareQualificationRefresh({
     changedBindings: changes,
     executionNotes: [
       'This artifact records a new freeze, not an execution result. All 4740 units remain mandatory.',
-      'The workflow, GitHub harness, and two fragment helpers select v133 and are frozen inputs; no earlier fragment is imported.',
+      'The workflow, GitHub harness, and two fragment helpers select v135 and are frozen inputs; no earlier fragment is imported.',
       'No result artifact, test invocation, clean-run approval or production authorization is created by this script.',
     ],
   }
