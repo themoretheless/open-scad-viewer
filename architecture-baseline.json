@@ -281,7 +281,6 @@
     "crates/nurbs-core/src/intersection/ss_intersection/arbitration.rs::arbitrate_near_degenerate_branches_with_limits@1": 186,
     "crates/nurbs-core/src/intersection/ss_intersection/fiber_coverage.rs::cover_fiber_atlas_box@1": 163,
     "crates/nurbs-core/src/intersection/ss_intersection/fiber_coverage/closed_branches/trace/replay.rs::verify@1": 176,
-    "crates/nurbs-core/src/intersection/ss_intersection/fiber_coverage/components/discovery.rs::connect_mixed_fiber_cover_automatic@1": 172,
     "crates/nurbs-core/src/intersection/ss_intersection/planar.rs::plane_plane_line@1": 159,
     "crates/nurbs-core/src/intersection/ss_intersection/quadratic_graph/curves/mod.rs::construct_with_proposals@1": 155,
     "crates/nurbs-core/src/intersection/ss_intersection/qualified_dispatch/periodic_plane.rs::attempt@1": 158,
