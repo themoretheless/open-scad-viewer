@@ -1,0 +1,1 @@
+G1 v135 includes the fresh-process evaluator, its v4 five-case oracle, the immutable v3 predecessor, and the GPU module loading boundary. The semantic comparison thresholds, work units, clean-run counts and Chromium memory budgets are unchanged. Every fragment starts again on the new source commit.
