@@ -440,6 +440,13 @@ fn pair_slot(pairs: &[[usize; 2]], slot: u32) -> Option<usize> {
     pairs.as_flattened().get(slot as usize).copied()
 }
 
+fn buffer_or_count(pairs: &[[usize; 2]], counts: &[u32], slot: u32) -> usize {
+    let index = slot as usize;
+    pair_slot(pairs, slot)
+        .or_else(|| counts.get(index.checked_sub(pairs.len() * 2)?).map(|&value| value as usize))
+        .unwrap_or(0)
+}
+
 pub fn field(handle: usize, slot: u32) -> usize {
     RESULTS.with(|results| {
         let results = results.borrow();
@@ -484,13 +491,7 @@ pub fn field(handle: usize, slot: u32) -> usize {
             AnalysisBuffers::Edges {
                 indices,
                 diagnostics,
-            } => pair_slot(&[ptr_len(indices)], slot)
-                .or_else(|| {
-                    diagnostics
-                        .get(slot.checked_sub(2)? as usize)
-                        .map(|&v| v as usize)
-                })
-                .unwrap_or(0),
+            } => buffer_or_count(&[ptr_len(indices)], diagnostics, slot),
             AnalysisBuffers::Render(mesh) => render_field(mesh, slot),
             AnalysisBuffers::ManifoldCheck {
                 boundary_edges,
@@ -502,8 +503,7 @@ pub fn field(handle: usize, slot: u32) -> usize {
                 zero_area_triangles,
                 sliver_triangles,
                 summary,
-            } => pair_slot(
-                &[
+            } => buffer_or_count(&[
                     ptr_len(boundary_edges),
                     ptr_len(non_manifold_edges),
                     ptr_len(orientation_edges),
@@ -512,82 +512,41 @@ pub fn field(handle: usize, slot: u32) -> usize {
                     ptr_len(isolated_vertices),
                     ptr_len(zero_area_triangles),
                     ptr_len(sliver_triangles),
-                ],
-                slot,
-            )
-            .or_else(|| {
-                summary
-                    .get(slot.checked_sub(16)? as usize)
-                    .map(|&v| v as usize)
-            })
-            .unwrap_or(0),
+                ], summary, slot),
             AnalysisBuffers::ManifoldRepair {
                 positions,
                 indices,
                 vertex_remap,
                 stats,
-            } => pair_slot(
-                &[ptr_len(positions), ptr_len(indices), ptr_len(vertex_remap)],
-                slot,
-            )
-                .or_else(|| {
-                    stats
-                        .get(slot.checked_sub(6)? as usize)
-                        .map(|&v| v as usize)
-                })
-                .unwrap_or(0),
+            } => buffer_or_count(&[ptr_len(positions), ptr_len(indices), ptr_len(vertex_remap)], stats, slot),
             AnalysisBuffers::ManifoldMetrics {
                 component_stats,
                 component_floats,
                 floats,
                 summary,
-            } => pair_slot(
-                &[
+            } => buffer_or_count(&[
                     ptr_len(component_stats),
                     ptr_len(component_floats),
                     ptr_len(floats),
-                ],
-                slot,
-            )
-            .or_else(|| {
-                summary
-                    .get(slot.checked_sub(6)? as usize)
-                    .map(|&v| v as usize)
-            })
-            .unwrap_or(0),
+                ], summary, slot),
             AnalysisBuffers::ManifoldDiagnostics {
                 intersection_pairs,
                 thin_triangles,
                 clearance_pairs,
                 floats,
                 summary,
-            } => pair_slot(
-                &[
+            } => buffer_or_count(&[
                     ptr_len(intersection_pairs),
                     ptr_len(thin_triangles),
                     ptr_len(clearance_pairs),
                     ptr_len(floats),
-                ],
-                slot,
-            )
-            .or_else(|| {
-                summary
-                    .get(slot.checked_sub(8)? as usize)
-                    .map(|&v| v as usize)
-            })
-            .unwrap_or(0),
+                ], summary, slot),
             AnalysisBuffers::ManifoldBoolean {
                 positions,
                 indices,
                 floats,
                 stats,
-            } => pair_slot(&[ptr_len(positions), ptr_len(indices), ptr_len(floats)], slot)
-                .or_else(|| {
-                    stats
-                        .get(slot.checked_sub(6)? as usize)
-                        .map(|&v| v as usize)
-                })
-                .unwrap_or(0),
+            } => buffer_or_count(&[ptr_len(positions), ptr_len(indices), ptr_len(floats)], stats, slot),
             AnalysisBuffers::Solid(result) => solid_field(result, slot),
             AnalysisBuffers::SmoothTriangleList { positions, normals } => {
                 pair_slot(&[ptr_len(positions), ptr_len(normals)], slot).unwrap_or(0)
@@ -674,3 +633,19 @@ pub fn live_result_count() -> usize {
 
 #[cfg(test)]
 mod cooperative_tests;
+
+#[cfg(test)]
+mod buffer_slot_tests {
+    use super::buffer_or_count;
+
+    #[test]
+    fn scalar_counts_follow_pointer_length_pairs() {
+        let buffers = [[101, 3], [201, 5]];
+        let counts = [7, 11];
+        for (slot, expected) in [101, 3, 201, 5, 7, 11, 0].into_iter().enumerate() {
+            assert_eq!(buffer_or_count(&buffers, &counts, slot as u32), expected);
+        }
+        assert_eq!(buffer_or_count(&[], &counts, 0), 7);
+        assert_eq!(buffer_or_count(&buffers, &counts, u32::MAX), 0);
+    }
+}
