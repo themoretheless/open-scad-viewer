@@ -291,6 +291,23 @@ pub struct PocketRegion<'a> {
     pub factors: &'a [DomainPolynomial],
     pub window: [[ExactRatio; 2]; 2],
 }
+fn decode_guard_window(window: &[[ExactRatio; 2]; 2]) -> Result<[[Q; 2]; 2]> {
+    let win: [[Q; 2]; 2] = [
+        [roots::decode(&window[0][0])?, roots::decode(&window[0][1])?],
+        [roots::decode(&window[1][0])?, roots::decode(&window[1][1])?],
+    ];
+    if win
+        .iter()
+        .any(|r| r[0] <= Q::zero() || r[0] >= r[1] || r[1] >= Q::one())
+        || &win[0][1] + &win[1][1] >= Q::one()
+    {
+        return Err(fail(
+            "pocket guard window must be strictly inside the common triangle",
+        ));
+    }
+    Ok(win)
+}
+
 /// Remove arbitrary selected two-dimensional CAD cells inside a proved window,
 /// replacing the original face region with an independent floor and exact
 /// algebraic ruled walls. Singular D is allowed when the selected union has
@@ -332,19 +349,7 @@ pub fn certify_model_pocket(
     if uses[0].reversed != orientation {
         return Err(fail("pocket target must face outward along positive Z"));
     }
-    let win: [[Q; 2]; 2] = [
-        [roots::decode(&window[0][0])?, roots::decode(&window[0][1])?],
-        [roots::decode(&window[1][0])?, roots::decode(&window[1][1])?],
-    ];
-    if win
-        .iter()
-        .any(|r| r[0] <= Q::zero() || r[0] >= r[1] || r[1] >= Q::one())
-        || &win[0][1] + &win[1][1] >= Q::one()
-    {
-        return Err(fail(
-            "pocket guard window must be strictly inside the common triangle",
-        ));
-    }
+    let win = decode_guard_window(&window)?;
     let d = decode(domain)?;
     if d.is_empty() {
         return Err(fail("pocket domain must be a nonzero source polynomial"));
