@@ -296,14 +296,7 @@ pub fn solve_unparameterized(
         None,
     )
 }
-fn run(
-    seed: &Surface,
-    input: Input<'_>,
-    hard: &[Constraint],
-    locks: Option<network::BoundaryLocks<'_>>,
-    options: Options,
-    physical: Option<&loading::Settings<'_>>,
-) -> Result<Qualified> {
+fn validate_seed_and_limits(seed: &Surface, hard: &[Constraint], options: Options) -> Result<()> {
     seed.validate()?;
     if seed.periodic_u
         || seed.periodic_v
@@ -321,6 +314,17 @@ fn run(
             "Bounded nonperiodic positive adaptive surface problem required",
         ));
     }
+    Ok(())
+}
+fn run(
+    seed: &Surface,
+    input: Input<'_>,
+    hard: &[Constraint],
+    locks: Option<network::BoundaryLocks<'_>>,
+    options: Options,
+    physical: Option<&loading::Settings<'_>>,
+) -> Result<Qualified> {
+    validate_seed_and_limits(seed, hard, options)?;
     let limits = settings(options.method);
     network::validate_guides(seed, &[], &[], limits.network)?;
     match &input {

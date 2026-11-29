@@ -217,28 +217,17 @@ fn run(
         let mut pc = Vec::new();
         let mut support_pc = Vec::new();
         for g in guides {
-            let (p, work) = projection::propose(
-                g.spatial,
-                &current,
-                segments,
-                options.inversion_iterations,
-                round % 2 == 0,
-            )?;
-            inversions += work;
-            pc.push(p);
+            let mut project = |surface: &Surface| -> Result<Curve> {
+                let (pcurve, work) = projection::propose(
+                    g.spatial, surface, segments, options.inversion_iterations, round % 2 == 0,
+                )?;
+                inversions += work;
+                Ok(pcurve)
+            };
+            pc.push(project(&current)?);
             support_pc.push(match g.continuity {
                 Continuity::Position => None,
-                Continuity::Tangent(s) | Continuity::Curvature(s) => {
-                    let (p, work) = projection::propose(
-                        g.spatial,
-                        s,
-                        segments,
-                        options.inversion_iterations,
-                        round % 2 == 0,
-                    )?;
-                    inversions += work;
-                    Some(p)
-                }
+                Continuity::Tangent(s) | Continuity::Curvature(s) => Some(project(s)?),
             });
         }
         // A common authored chart can yield two inverses differing only by
