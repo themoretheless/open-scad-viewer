@@ -89,6 +89,44 @@ fn upper(a: &Surface, b: &Surface, spans: [[usize; 2]; 2], rect: [[f64; 2]; 2]) 
     }
     Ok(maximum)
 }
+fn control_difference_upper(a: &Surface, b: &Surface) -> Result<f64> {
+    let mut maximum = 0_f64;
+    for (pa, pb) in a
+        .control_points
+        .iter()
+        .flatten()
+        .zip(b.control_points.iter().flatten())
+    {
+        if pa == pb {
+            continue;
+        }
+        let d = [0, 1, 2]
+            .map(|k| I::point(pa[k]).sub(I::point(pb[k])))
+            .into_iter()
+            .collect::<Result<Vec<_>>>()?;
+        maximum = maximum.max(norm_upper([d[0], d[1], d[2]])?);
+    }
+    Ok(maximum)
+}
+
+fn common_breaks(a: &Surface, b: &Surface, axis: usize) -> Vec<f64> {
+    let (ka, kb) = if axis == 0 {
+        (&a.knots_u, &b.knots_u)
+    } else {
+        (&a.knots_v, &b.knots_v)
+    };
+    let d = domain(a)[axis];
+    let mut k: Vec<_> = ka
+        .iter()
+        .chain(kb)
+        .copied()
+        .filter(|x| *x >= d[0] && *x <= d[1])
+        .collect();
+    k.sort_by(f64::total_cmp);
+    k.dedup();
+    k
+}
+
 /// All unfinished cells invalidate the bound. Work is shared over the complete
 /// common knot partition, never restarted per span or subdivision child.
 pub fn inspect(a: &Surface, b: &Surface, tolerance: f64, limits: Limits) -> Result<Report> {
@@ -147,22 +185,7 @@ pub fn inspect(a: &Surface, b: &Surface, tolerance: f64, limits: Limits) -> Resu
         }
         out.cells = 1;
         out.products += cost;
-        let mut maximum = 0_f64;
-        for (pa, pb) in a
-            .control_points
-            .iter()
-            .flatten()
-            .zip(b.control_points.iter().flatten())
-        {
-            if pa == pb {
-                continue;
-            }
-            let d = [0, 1, 2]
-                .map(|k| I::point(pa[k]).sub(I::point(pb[k])))
-                .into_iter()
-                .collect::<Result<Vec<_>>>()?;
-            maximum = maximum.max(norm_upper([d[0], d[1], d[2]])?);
-        }
+        let maximum = control_difference_upper(a, b)?;
         out.error_upper = Some(maximum);
         out.within_budget = maximum <= tolerance;
         out.reason = if out.within_budget {
@@ -172,26 +195,12 @@ pub fn inspect(a: &Surface, b: &Surface, tolerance: f64, limits: Limits) -> Resu
         };
         return Ok(out);
     }
-    let knots = |axis: usize| {
-        let (ka, kb) = if axis == 0 {
-            (&a.knots_u, &b.knots_u)
-        } else {
-            (&a.knots_v, &b.knots_v)
-        };
-        let d = domain(a)[axis];
-        let mut k: Vec<_> = ka
-            .iter()
-            .chain(kb)
-            .copied()
-            .filter(|x| *x >= d[0] && *x <= d[1])
-            .collect();
-        k.sort_by(f64::total_cmp);
-        k.dedup();
-        k
-    };
-    let u = knots(0);
-    let v = knots(1);
-    if (u.len() - 1) * (v.len() - 1) > limits.cells {
+    let u = common_breaks(a, b, 0);
+    let v = common_breaks(a, b, 1);
+    if (u.len() - 1)
+        .checked_mul(v.len() - 1)
+        .is_none_or(|cells| cells > limits.cells)
+    {
         return Ok(out);
     }
     let mut stack = Vec::new();
