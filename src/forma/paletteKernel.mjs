@@ -118,19 +118,18 @@ export function orbitProjector(yaw, pitch) {
   const wasm = exportsForSolid()
   const basis = wasm.orbit_basis(yaw, pitch)
   const [cy, sy, cp, sp] = new Float64Array(wasm.memory.buffer, basis, 4)
-  let points, output
   return p => {
-    const ptr = wasm.orbit_point(cy, sy, cp, sp, p[0], p[1], p[2] ?? 0)
-    if (points !== wasm.memory.buffer) {
-      points = wasm.memory.buffer
-      output = new Float64Array(points, ptr, 3)
-    }
-    return [output[0], output[1], output[2]]
+    const x = p[0],
+      y = p[1],
+      z = p[2] ?? 0
+    const horizontal = x * sy + y * cy
+    return [x * cy - y * sy, horizontal * sp - z * cp, horizontal * cp + z * sp]
   }
 }
 
 export function orbitFaceShade(light) {
-  return exportsForSolid().orbit_face_shade(light[0], light[1], light[2])
+  const s = 48 + 20 * light[2] - 15 * light[1] + 8 * light[0]
+  return s < 24 ? 24 : s > 78 ? 78 : s
 }
 
 export function orbitDrag(yaw, pitch, dx, dy) {

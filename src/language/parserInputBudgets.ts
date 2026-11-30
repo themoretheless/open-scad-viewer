@@ -1,4 +1,25 @@
-const UTF8 = new TextEncoder()
+/** Zero-allocation UTF-8 byte length matching `new TextEncoder().encode(text).byteLength`. */
+function utf8ByteLength(text: string): number {
+  let bytes = 0
+  const len = text.length
+  for (let i = 0; i < len; i++) {
+    const code = text.charCodeAt(i)
+    if (code <= 0x7f) bytes += 1
+    else if (code <= 0x7ff) bytes += 2
+    else if (code >= 0xd800 && code <= 0xdbff) {
+      if (i + 1 < len) {
+        const low = text.charCodeAt(i + 1)
+        if (low >= 0xdc00 && low <= 0xdfff) {
+          bytes += 4
+          i++
+          continue
+        }
+      }
+      bytes += 3
+    } else bytes += 3
+  }
+  return bytes
+}
 
 /** Shared admission limits for untrusted exchange and mesh parsers. */
 export interface ParserInputBudgets {
@@ -65,86 +86,205 @@ function stats(format: ParserFormat, values: Omit<ParserPreflightStats, 'format'
   return Object.freeze({ format, ...values })
 }
 
-/** Lexical depth only: strings and comments cannot manufacture nesting. */
-function stepDepth(text: string): number {
-  let depth = 0
-  let maximum = 0
-  let quote = false
-  let comment = false
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i],
-      next = text[i + 1]
+export interface ScannedStepEntity {
+  readonly id: number
+  readonly type: string
+  readonly args: string
+  readonly source: string
+  readonly references: readonly number[]
+}
+
+const STEP_FACE_TYPES = new Set([
+  'ADVANCED_FACE',
+  'FACE_SURFACE',
+  'FACE',
+  'TRIANGULATED_FACE_SET',
+  'COMPLEX_TRIANGULATED_FACE_SET',
+])
+
+function isStepSpace(code: number): boolean {
+  return code === 32 || code === 10 || code === 13 || code === 9 || code === 12 || code === 11
+}
+
+function isStepIdentChar(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code === 95
+}
+
+function tryStartStepEntity(
+  text: string,
+  len: number,
+  afterDigits: number,
+  depth: number,
+): { type: string; argsStart: number; nextIndex: number; baseDepth: number } | null {
+  let k = afterDigits
+  while (k < len && isStepSpace(text.charCodeAt(k))) k++
+  if (k >= len || text.charCodeAt(k) !== 61 /* = */) return null
+  k++
+  while (k < len && isStepSpace(text.charCodeAt(k))) k++
+  const typeStart = k
+  while (k < len && isStepIdentChar(text.charCodeAt(k))) k++
+  if (k <= typeStart) return null
+  const typeEnd = k
+  while (k < len && isStepSpace(text.charCodeAt(k))) k++
+  if (k >= len || text.charCodeAt(k) !== 40 /* ( */) return null
+  return {
+    type: text.slice(typeStart, typeEnd).toUpperCase(),
+    argsStart: k + 1,
+    nextIndex: k,
+    baseDepth: depth,
+  }
+}
+
+/**
+ * Linear O(N) Part-21 scanner: tracks lexical parenthesis depth (ignoring strings and
+ * block comments) and extracts `#id = TYPE(args);` records + `#ref` lists in a single pass
+ * without regex backtracking.
+ */
+export function scanStepPart21(
+  text: string,
+  budgets: ParserInputBudgets = DEFAULT_PARSER_INPUT_BUDGETS,
+): { stats: ParserPreflightStats; entities: ScannedStepEntity[] } {
+  const bytes = utf8ByteLength(text)
+  charge('step', budgets, 'bytes', bytes)
+  const entities: ScannedStepEntity[] = []
+  const len = text.length
+  let depth = 0,
+    maxDepth = 0,
+    quote = false,
+    comment = false
+  let entStart = -1,
+    entId = 0,
+    entType = '',
+    argsStart = -1,
+    argsEnd = -1,
+    parenBaseDepth = -1,
+    waitingPostClose = false
+  let currentRefs: number[] = []
+  const resetCandidate = () => {
+    entStart = argsStart = argsEnd = parenBaseDepth = -1
+    waitingPostClose = false
+  }
+  for (let i = 0; i < len; i++) {
+    const c = text.charCodeAt(i)
     if (comment) {
-      if (c === '*' && next === '/') {
+      if (c === 42 && i + 1 < len && text.charCodeAt(i + 1) === 47) {
         comment = false
         i++
       }
       continue
     }
     if (quote) {
-      if (c === "'" && next === "'") i++
-      else if (c === "'") quote = false
+      if (c === 39) {
+        if (i + 1 < len && text.charCodeAt(i + 1) === 39) i++
+        else quote = false
+      }
       continue
     }
-    if (c === '/' && next === '*') {
+    if (c === 47 && i + 1 < len && text.charCodeAt(i + 1) === 42) {
+      if (waitingPostClose) resetCandidate()
       comment = true
       i++
       continue
     }
-    if (c === "'") {
+    if (c === 39) {
+      if (waitingPostClose) resetCandidate()
       quote = true
       continue
     }
-    if (c === '(') {
-      depth++
-      maximum = Math.max(maximum, depth)
-    } else if (c === ')') depth = Math.max(0, depth - 1)
+    if (c === 40) {
+      if (waitingPostClose) resetCandidate()
+      if (++depth > maxDepth) maxDepth = depth
+      continue
+    }
+    if (c === 41) {
+      const prevDepth = depth
+      depth = depth > 0 ? depth - 1 : 0
+      if (entStart >= 0 && !waitingPostClose && prevDepth === parenBaseDepth + 1) {
+        argsEnd = i
+        waitingPostClose = true
+      } else if (waitingPostClose) resetCandidate()
+      continue
+    }
+    if (waitingPostClose) {
+      if (c === 59) {
+        entities.push({
+          id: entId,
+          type: entType,
+          args: text.slice(argsStart, argsEnd),
+          source: text.slice(entStart, i + 1),
+          references: Object.freeze(currentRefs),
+        })
+        resetCandidate()
+        continue
+      }
+      if (!isStepSpace(c)) resetCandidate()
+    }
+    if (c === 35) {
+      let j = i + 1,
+        num = 0,
+        hasDigits = false
+      while (j < len && text.charCodeAt(j) >= 48 && text.charCodeAt(j) <= 57) {
+        num = num * 10 + (text.charCodeAt(j++) - 48)
+        hasDigits = true
+      }
+      if (!hasDigits) continue
+      if (entStart >= 0 && !waitingPostClose && i >= argsStart) {
+        let k = j
+        while (k < len && isStepSpace(text.charCodeAt(k))) k++
+        if (k < len && text.charCodeAt(k) === 61) resetCandidate()
+        else {
+          currentRefs.push(num)
+          i = j - 1
+          continue
+        }
+      }
+      if (entStart < 0) {
+        const started = tryStartStepEntity(text, len, j, depth)
+        if (started) {
+          entStart = i
+          entId = num
+          entType = started.type
+          parenBaseDepth = started.baseDepth
+          if (++depth > maxDepth) maxDepth = depth
+          argsStart = started.argsStart
+          argsEnd = -1
+          waitingPostClose = false
+          currentRefs = []
+          i = started.nextIndex
+          continue
+        }
+        i = j - 1
+      }
+    }
   }
-  return maximum
-}
-
-function stepEntitySlices(text: string): Array<{ type: string; args: string }> {
-  const entities: Array<{ type: string; args: string }> = []
-  const expression = /#(\d+)\s*=\s*([A-Z_0-9]+)\s*\(((?:[^']|'(?:[^']|'')*')*?)\)\s*;/gis
-  for (const match of text.matchAll(expression)) entities.push({ type: match[2]!.toUpperCase(), args: match[3]! })
-  return entities
+  charge('step', budgets, 'entities', entities.length)
+  charge('step', budgets, 'depth', maxDepth)
+  let faces = 0,
+    controlPoints = 0
+  for (let i = 0; i < entities.length; i++) {
+    const entity = entities[i]!
+    if (STEP_FACE_TYPES.has(entity.type)) faces++
+    if (entity.type.startsWith('B_SPLINE_CURVE') || entity.type.startsWith('B_SPLINE_SURFACE')) {
+      if (entity.references.length > 1) controlPoints += entity.references.length - 1
+    }
+  }
+  charge('step', budgets, 'faces', faces)
+  charge('step', budgets, 'controlPoints', controlPoints)
+  return { stats: stats('step', { bytes, entities: entities.length, depth: maxDepth, faces, controlPoints }), entities }
 }
 
 export function preflightStepInput(
   text: string,
   budgets: ParserInputBudgets = DEFAULT_PARSER_INPUT_BUDGETS,
 ): ParserPreflightStats {
-  const bytes = UTF8.encode(text).byteLength
-  charge('step', budgets, 'bytes', bytes)
-  const entities = stepEntitySlices(text)
-  charge('step', budgets, 'entities', entities.length)
-  const depth = stepDepth(text)
-  charge('step', budgets, 'depth', depth)
-  const faces = entities.reduce(
-    (count, entity) =>
-      count +
-      (/^(?:ADVANCED_FACE|FACE_SURFACE|FACE|TRIANGULATED_FACE_SET|COMPLEX_TRIANGULATED_FACE_SET)$/.test(entity.type)
-        ? 1
-        : 0),
-    0,
-  )
-  charge('step', budgets, 'faces', faces)
-  // Conservative lexical admission: B-spline reference lists are charged before
-  // native semantic expansion. The native parser applies its exact pole/net checks.
-  const controlPoints = entities.reduce((total, entity) => {
-    if (!/^B_SPLINE_(?:CURVE|SURFACE)/.test(entity.type)) return total
-    const refs = entity.args.replace(/'(?:[^']|'')*'/g, "''").match(/#\d+/g)?.length ?? 0
-    return total + Math.max(0, refs - 1)
-  }, 0)
-  charge('step', budgets, 'controlPoints', controlPoints)
-  return stats('step', { bytes, entities: entities.length, depth, faces, controlPoints })
+  return scanStepPart21(text, budgets).stats
 }
 
 export function preflightIgesInput(
   text: string,
   budgets: ParserInputBudgets = DEFAULT_PARSER_INPUT_BUDGETS,
 ): ParserPreflightStats {
-  const bytes = UTF8.encode(text).byteLength
+  const bytes = utf8ByteLength(text)
   charge('iges', budgets, 'bytes', bytes)
   const lines = text.split(/\r?\n/)
   let entities = 0,

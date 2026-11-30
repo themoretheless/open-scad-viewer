@@ -23,5 +23,5 @@ pub fn rail(model: &Model, width: f64, height: f64) -> Result<Document, String> 
     }).collect();
     let toggle = &project["dockToggle"][if open { "collapse" } else { "expand" }];
     let state = json!({"width":width,"height":height,"spacer":(height-134.).max(0.),"tabs":tabs,"toggleLabel":toggle["ru"],"toggleSource":icon("toggle",&toggle["path"],false),"togglePath":toggle["path"]});
-    crate::project::document_json(&files.to_string(), "SolidDockRail.ui", &state.to_string())
+    crate::project::document(&files.to_string(), "SolidDockRail.ui", &state)
 }

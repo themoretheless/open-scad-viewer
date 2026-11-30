@@ -85,7 +85,7 @@ printer-core = { version = "0.1.0", path = "printer-core" }
 slicer-core = { version = "0.1.0", path = "slicer-core" }
 # Internal crate paths and versions have one owner. Adapters opt into codecs.
 polygon-core = { version = "0.1.0", path = "polygon-core", default-features = false }
-math-core = { package = "osv-math", version = "0.1.0", git = "https://github.com/themoretheless/forma", branch = "release" }
+math-core = { version = "0.1.0", git = "https://github.com/themoretheless/forma", branch = "release" }
 value-codec = { version = "0.1.0", path = "value-codec" }
 geometry-ops = { version = "0.1.0", path = "geometry-ops", default-features = false }
 planar-geometry = { version = "0.1.0", path = "planar-geometry" }
@@ -110,7 +110,7 @@ bridge-cam = { version = "0.1.0", path = "bridge-cam", default-features = false 
 bridge-codec = { version = "0.1.0", path = "bridge-codec", default-features = false }
 bridge-svg = { version = "0.1.0", path = "bridge-svg", default-features = false }
 cad-step = { version = "0.1.0", path = "cad-step", default-features = false }
-math-compute = { version = "0.1.0", git = "https://github.com/themoretheless/forma", branch = "release", default-features = false, package = "osv-math-compute" }
+math-compute = { version = "0.1.0", git = "https://github.com/themoretheless/forma", branch = "release", default-features = false }
 nurbs-intersect = { version = "0.1.0", path = "nurbs-intersect", default-features = false }
 
 [profile.dev]

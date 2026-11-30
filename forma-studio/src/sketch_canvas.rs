@@ -28,34 +28,53 @@ pub fn scale(width: f64, height: f64) -> f64 {
 }
 
 pub fn layer(model: &Model, width: f64, height: f64) -> Image {
-    let mut image = Image {
-        width,
-        height,
-        shapes: Vec::new(),
-    };
+    use std::cell::RefCell;
+    thread_local! {
+        static GRID_CACHE: RefCell<Option<([u64; 2], Vec<(Vec<[f64; 2]>, String)>)>> = const { RefCell::new(None) };
+    }
     let cx = width / 2.;
     let cy = height / 2.;
     let scale = scale(width, height);
     let project = |[x, y]: Point| [cx + x * scale, cy - y * scale];
-    image.shapes.push((
-        vec![[0., 0.], [width, 0.], [width, height], [0., height]],
-        "#1e1d1b".into(),
-    ));
-    let step = 10. * scale;
-    if step >= 1. {
-        for i in 1..=(cx / step).floor() as usize {
-            for x in [cx - i as f64 * step, cx + i as f64 * step] {
-                stroke(&mut image, [x, 0.], [x, height], 0.5, "#2b2926");
+    let grid_key = [width.to_bits(), height.to_bits()];
+    let base_shapes = GRID_CACHE.with(|cache| {
+        if let Some((k, shapes)) = cache.borrow().as_ref() {
+            if *k == grid_key {
+                return shapes.clone();
             }
         }
-        for i in 1..=(cy / step).floor() as usize {
-            for y in [cy - i as f64 * step, cy + i as f64 * step] {
-                stroke(&mut image, [0., y], [width, y], 0.5, "#2b2926");
+        let mut grid = Image {
+            width,
+            height,
+            shapes: Vec::new(),
+        };
+        grid.shapes.push((
+            vec![[0., 0.], [width, 0.], [width, height], [0., height]],
+            "#1e1d1b".into(),
+        ));
+        let step = 10. * scale;
+        if step >= 1. {
+            for i in 1..=(cx / step).floor() as usize {
+                for x in [cx - i as f64 * step, cx + i as f64 * step] {
+                    stroke(&mut grid, [x, 0.], [x, height], 0.5, "#2b2926");
+                }
+            }
+            for i in 1..=(cy / step).floor() as usize {
+                for y in [cy - i as f64 * step, cy + i as f64 * step] {
+                    stroke(&mut grid, [0., y], [width, y], 0.5, "#2b2926");
+                }
             }
         }
-    }
-    stroke(&mut image, [cx, 0.], [cx, height], 1., "#59554e");
-    stroke(&mut image, [0., cy], [width, cy], 1., "#59554e");
+        stroke(&mut grid, [cx, 0.], [cx, height], 1., "#59554e");
+        stroke(&mut grid, [0., cy], [width, cy], 1., "#59554e");
+        *cache.borrow_mut() = Some((grid_key, grid.shapes.clone()));
+        grid.shapes
+    });
+    let mut image = Image {
+        width,
+        height,
+        shapes: base_shapes,
+    };
     for (index, sketch) in model.sketches().iter().enumerate() {
         let points: Vec<Point> = sketch.points.iter().copied().map(project).collect();
         if sketch.closed && model.selected_sketch() == Some(index) {

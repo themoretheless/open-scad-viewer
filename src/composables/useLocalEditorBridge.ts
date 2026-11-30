@@ -9,6 +9,7 @@ import type { OpenScadHandoffDocument } from '../core/handoffBundle'
 import {
   LOCAL_EDITOR_HEADER,
   LOCAL_EDITOR_PATH,
+  LOCAL_EDITOR_TAB_HEADER,
   type EditorBridgeCommandReply,
   type EditorBridgeCommandRequest,
   type EditorTabStateSnapshot,
@@ -293,6 +294,12 @@ async function executeBridgeCommand(
 export function useLocalEditorBridge(input: LocalEditorBridgeInput) {
   let timer: ReturnType<typeof setTimeout> | undefined
   const lifecycle = new AbortController()
+  const tabId =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : Math.random().toString(36).slice(2, 12)
+  const tabHeader = () =>
+    `${tabId}:${typeof document !== 'undefined' && document.visibilityState === 'hidden' ? '0' : '1'}`
   const openHandoff = async (doc: OpenScadHandoffDocument): Promise<boolean> => {
     if (typeof input === 'function') return input(doc)
     if (!input.canReplaceDocument() || workspaceSourceByteLength(doc.source) > MAX_WORKSPACE_SOURCE_LENGTH) return false
@@ -307,7 +314,10 @@ export function useLocalEditorBridge(input: LocalEditorBridgeInput) {
     try {
       const response = await fetch(LOCAL_EDITOR_PATH, {
         cache: 'no-store',
-        headers: { [LOCAL_EDITOR_HEADER]: 'poll' },
+        headers: {
+          [LOCAL_EDITOR_HEADER]: 'poll',
+          [LOCAL_EDITOR_TAB_HEADER]: tabHeader(),
+        },
         signal: lifecycle.signal,
       })
       if (response.headers.get(LOCAL_EDITOR_HEADER) !== 'bridge') {
@@ -331,6 +341,7 @@ export function useLocalEditorBridge(input: LocalEditorBridgeInput) {
           method: 'POST',
           headers: {
             [LOCAL_EDITOR_HEADER]: `reply:${httpStatus}:${id}`,
+            [LOCAL_EDITOR_TAB_HEADER]: tabHeader(),
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(reply),
@@ -346,7 +357,10 @@ export function useLocalEditorBridge(input: LocalEditorBridgeInput) {
       } finally {
         await fetch(LOCAL_EDITOR_PATH, {
           method: 'POST',
-          headers: { [LOCAL_EDITOR_HEADER]: `${opened ? 'opened' : 'blocked'}:${id}` },
+          headers: {
+            [LOCAL_EDITOR_HEADER]: `${opened ? 'opened' : 'blocked'}:${id}`,
+            [LOCAL_EDITOR_TAB_HEADER]: tabHeader(),
+          },
           signal: lifecycle.signal,
         })
       }

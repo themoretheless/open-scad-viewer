@@ -12,13 +12,32 @@ static FILES: LazyLock<String> = LazyLock::new(|| {
     .to_string()
 });
 
+static EXTRUSION_FILES: LazyLock<String> = LazyLock::new(|| {
+    json!({
+        "RevolveSettings.ui":include_str!("../project/RevolveSettings.ui"),
+        "ExtrusionModes.ui":include_str!("../project/ExtrusionModes.ui"),
+        "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),
+        "Button.component.ui":forma::BUTTON_COMPONENT,
+        "ProfileOperation.ui":include_str!("../project/ProfileOperation.ui"),
+        "ProfileContours.ui":include_str!("../project/ProfileContours.ui"),
+        "SolidHint.component.ui":include_str!("../project/SolidHint.component.ui"),
+        "CommandText.component.ui":include_str!("../project/CommandText.component.ui")
+    })
+    .to_string()
+});
+
+static EXTRUSION_MODES: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../project/extrusion-modes.json"))
+        .expect("Valid extrusion modes JSON")
+});
+
 pub fn actions(ready: bool, reason: &str) -> Result<Document, String> {
     let state = json!({
         "applyLabel":"Готово · Enter","cancelLabel":"Отмена · Esc",
         "ready":ready,"reason":if ready {""} else {reason},"showReason":!ready && !reason.is_empty(),
         "description":"command-blocked","groupLabel":"Действия команды"
     });
-    crate::project::document_json(&FILES, "CommandActions.ui", &state.to_string())
+    crate::project::document(&FILES, "CommandActions.ui", &state)
 }
 
 pub fn runtime(ready: bool, reason: &str) -> Result<Runtime, String> {
@@ -48,8 +67,6 @@ pub fn click(ui: &mut Runtime, x: f32, y: f32) -> Result<String, String> {
 }
 
 pub fn extrusion(model: &crate::Model, width: f64) -> Result<Document, String> {
-    let files = json!({"RevolveSettings.ui":include_str!("../project/RevolveSettings.ui"),"ExtrusionModes.ui":include_str!("../project/ExtrusionModes.ui"),"SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT,"ProfileOperation.ui":include_str!("../project/ProfileOperation.ui"),
-        "ProfileContours.ui":include_str!("../project/ProfileContours.ui"),"SolidHint.component.ui":include_str!("../project/SolidHint.component.ui"),"CommandText.component.ui":include_str!("../project/CommandText.component.ui")});
     let options:Vec<_> = model.sketches().iter().enumerate().filter(|(_,s)|s.closed).map(|(i,_)|{
         let checked=model.extrude_profiles.contains(&i);
         json!({"key":format!("profile-{i}"),"id":i.to_string(),"checked":checked,"name":format!("{} Эскиз {}",if checked {"☑"}else{"☐"},i+1)})
@@ -70,15 +87,12 @@ pub fn extrusion(model: &crate::Model, width: f64) -> Result<Document, String> {
     let state = json!({"revolving":revolving,"chooseBodies":mode!="new","bodyListHeight":(bodies.len()*26).min(120),"bodies":bodies,"hasContours":!revolving && options.len()>1,"cardWidth":width,"title":if revolving{"Вращение профиля"}else{"Выдавливание"},"heightLabel":"Высота, мм",
         "offsetLabel":"Смещение от плоскости, мм","heightText":model.state["extrudeHeight"].to_string(),
         "offsetText":model.state["extrudeOffset"].to_string()});
-    let mut doc = crate::project::document_json(
-        &files.to_string(),
+    let mut doc = crate::project::document(
+        &EXTRUSION_FILES,
         "ProfileOperation.ui",
-        &state.to_string(),
+        &state,
     )?;
-    let modes: serde_json::Value =
-        serde_json::from_str(include_str!("../project/extrusion-modes.json"))
-            .map_err(|e| e.to_string())?;
-    let modes:Vec<_>=modes.as_array().ok_or("Invalid extrusion modes")?.iter().map(|option|{
+    let modes:Vec<_>=EXTRUSION_MODES.as_array().ok_or("Invalid extrusion modes")?.iter().map(|option|{
         let active=option["id"]==mode;
         let label=option["ru"].as_str().unwrap_or_default();
         json!({"id":option["id"],"active":active,"tab":if active{0}else{-1},"label":if active{format!("• {label}")}else{label.into()}})
@@ -87,10 +101,10 @@ pub fn extrusion(model: &crate::Model, width: f64) -> Result<Document, String> {
     crate::project::mount(
         &mut doc,
         "modes",
-        crate::project::document_json(
-            &files.to_string(),
+        crate::project::document(
+            &EXTRUSION_FILES,
             "ExtrusionModes.ui",
-            &mode_state.to_string(),
+            &mode_state,
         )?,
     )?;
     if revolving {
@@ -100,10 +114,10 @@ pub fn extrusion(model: &crate::Model, width: f64) -> Result<Document, String> {
         crate::project::mount(
             &mut doc,
             "revolution",
-            crate::project::document_json(
-                &files.to_string(),
+            crate::project::document(
+                &EXTRUSION_FILES,
                 "RevolveSettings.ui",
-                &state.to_string(),
+                &state,
             )?,
         )?;
     } else if options.len() > 1 {
@@ -112,10 +126,10 @@ pub fn extrusion(model: &crate::Model, width: f64) -> Result<Document, String> {
         crate::project::mount(
             &mut doc,
             "contours",
-            crate::project::document_json(
-                &files.to_string(),
+            crate::project::document(
+                &EXTRUSION_FILES,
                 "ProfileContours.ui",
-                &choices.to_string(),
+                &choices,
             )?,
         )?;
     }

@@ -14,8 +14,8 @@ ALLOWED = {
     "compute-cuda": {"gpu-compute", "tensor-core"},
     "compute-mlx": {"tensor-core"},
     "raster-core": {"gpu-compute"},
-    "osv-math": set(),
-    "osv-math-compute": {"osv-math", "compute-core", "gpu-compute", "tensor-core", "compute-cuda", "compute-mlx"},
+    "math-core": set(),
+    "math-compute": {"math-core", "compute-core", "gpu-compute", "tensor-core", "compute-cuda", "compute-mlx"},
 }
 
 
@@ -40,7 +40,7 @@ def main():
             target = dependency["name"]
             if target in ALLOWED and target not in allowed:
                 problems.append(f"{name} must not depend on {target}")
-            if name == "osv-math-compute" and target in allowed - {"osv-math"} and not dependency["optional"]:
+            if name == "math-compute" and target in allowed - {"math-core"} and not dependency["optional"]:
                 problems.append(f"{name} -> {target} must remain optional")
     def normal_dependencies(name, *features):
         tree = cargo(
@@ -54,7 +54,7 @@ def main():
         "wgpu", "gpu-compute", "compute-core", "compute-cuda", "compute-mlx",
         "raster-core", "cudarc",
     }
-    for name in ("osv-math", "tensor-core"):
+    for name in ("math-core", "tensor-core"):
         if name not in packages:
             continue
         forbidden = normal_dependencies(name) & gpu_dependencies
@@ -65,10 +65,10 @@ def main():
     if "compute-mlx" in packages:
         for dependency in sorted(normal_dependencies("compute-mlx") & (gpu_dependencies - {"compute-mlx"})):
             problems.append(f"MLX adapter unexpectedly includes {dependency}")
-    if "osv-math-compute" in packages:
-        for dependency in sorted(normal_dependencies("osv-math-compute", "--features", "tensor") & gpu_dependencies):
+    if "math-compute" in packages:
+        for dependency in sorted(normal_dependencies("math-compute", "--features", "tensor") & gpu_dependencies):
             problems.append(f"Tensor geometry contracts unexpectedly include {dependency}")
-        for dependency in sorted(normal_dependencies("osv-math-compute", "--features", "tensor-mlx") & (gpu_dependencies - {"compute-mlx"})):
+        for dependency in sorted(normal_dependencies("math-compute", "--features", "tensor-mlx") & (gpu_dependencies - {"compute-mlx"})):
             problems.append(f"MLX-only tensor geometry unexpectedly includes {dependency}")
     if problems:
         print("\n".join(problems), file=sys.stderr)

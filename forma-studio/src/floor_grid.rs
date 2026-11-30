@@ -23,6 +23,23 @@ pub fn layer(
     enabled: bool,
 ) -> forma::form_document::Image {
     use forma::form_document::Image;
+    use std::cell::RefCell;
+    type Key = ([u64; 2], [u64; 3], [u64; 2], bool);
+    thread_local! {
+        static CACHE: RefCell<Option<(Key, Image)>> = const { RefCell::new(None) };
+    }
+    let key: Key = (
+        [width.to_bits(), height.to_bits()],
+        camera.map(f64::to_bits),
+        center.map(f64::to_bits),
+        enabled,
+    );
+    if let Some(hit) = CACHE.with(|c| {
+        let borrow = c.borrow();
+        borrow.as_ref().filter(|(k, _)| *k == key).map(|(_, img)| img.clone())
+    }) {
+        return hit;
+    }
     let mut image = Image {
         width,
         height,
@@ -80,5 +97,6 @@ pub fn layer(
             }
         }
     }
+    CACHE.with(|c| *c.borrow_mut() = Some((key, image.clone())));
     image
 }

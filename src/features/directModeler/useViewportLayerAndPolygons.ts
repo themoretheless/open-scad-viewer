@@ -20,7 +20,7 @@ import { SolidDisplayCache } from '../../kernel/solidDisplayCache'
 import { SolidDisplayQueue } from '../../kernel/solidDisplayQueue'
 import { smoothTriangleList, SolidGpuLayer, type SolidGpuBody } from '../../kernel/solidGpuView'
 import { solidMaterialRgb } from '../../kernel/solidMaterial'
-import { createSolidPreviewWorker } from '../../kernel/solidPreviewWorker'
+import { createSolidPreviewWorker, releaseIdleSolidWorkers } from '../../kernel/solidPreviewWorker'
 import type { SolidSurfaceDisplayQueue } from '../../kernel/solidSurfaceDisplayQueue'
 import { TransparentBsp } from '../../render/transparentBsp'
 import { type Pane } from './helpers'
@@ -70,7 +70,7 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
   const {
     hasDragNodes,
     setDragNodes,
-    fpsTick,
+    wakeFpsMeter,
     applyDragPreviewTransform,
     clearDragPreview,
     settleAfterDrag,
@@ -277,24 +277,10 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
       if (!open) {
         stopGpuLayer()
         gpuRetryVisible.value = false
+        releaseIdleSolidWorkers()
       } else if (gpuCanvas) {
         void nextTick(retryGpuLayer)
       }
-    },
-  )
-
-  onUnmounted(() => {
-    stopGpuLayer()
-    gpuCanvas = null
-    if (fpsHandle) cancelAnimationFrame(fpsHandle)
-    fpsHandle = 0
-    clearTimeout(settleHandle)
-  })
-
-  watch(
-    () => options.props.open,
-    open => {
-      // The DOM-less test renderer has no frame callbacks, and a hidden workspace need not count.
       if (typeof requestAnimationFrame !== 'function') return
       if (fpsHandle) {
         cancelAnimationFrame(fpsHandle)
@@ -303,14 +289,32 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
       if (!open) {
         fps.value = 0
         frameMs.value = 0
-        return
-      }
-      fpsIntervals = []
-      fpsPrevious = 0
-      fpsSince = performance.now()
-      fpsHandle = requestAnimationFrame(fpsTick)
+      } else wakeFpsMeter()
     },
     { immediate: true },
+  )
+
+  onUnmounted(() => {
+    stopGpuLayer()
+    gpuCanvas = null
+    releaseIdleSolidWorkers()
+    if (fpsHandle) cancelAnimationFrame(fpsHandle)
+    fpsHandle = 0
+    clearTimeout(settleHandle)
+  })
+
+  watch(
+    [
+      options.camera,
+      () => options.views.value['3d'],
+      () => options.centers.value['3d'],
+      options.document,
+      options.cameraDragging,
+      options.heightDragging,
+      options.previewingTransform,
+      displayPending,
+    ],
+    () => wakeFpsMeter(),
   )
 
   watch(

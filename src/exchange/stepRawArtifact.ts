@@ -1,4 +1,4 @@
-import { preflightStepInput, type ParserInputBudgets, type ParserPreflightStats } from '../language/parserInputBudgets'
+import { scanStepPart21, type ParserInputBudgets, type ParserPreflightStats } from '../language/parserInputBudgets'
 
 export interface RawStepEntity {
   readonly id: number
@@ -26,40 +26,32 @@ export interface StepRawArtifact {
   readonly stats: ParserPreflightStats
 }
 
-function references(args: string): readonly number[] {
-  const withoutStrings = args.replace(/'(?:[^']|'')*'/g, "''")
-  return Object.freeze([...withoutStrings.matchAll(/#(\d+)/g)].map(match => Number(match[1])))
-}
-
 export function buildStepRawArtifact(text: string, budgets?: ParserInputBudgets): StepRawArtifact {
-  const stats = preflightStepInput(text, budgets)
+  const { stats, entities: scanned } = scanStepPart21(text, budgets)
   const entities: RawStepEntity[] = []
   const index: Record<number, RawStepEntity> = {}
   const diagnostics: StepRawDiagnostic[] = []
-  const expression = /#(\d+)\s*=\s*([A-Z_0-9]+)\s*\(((?:[^']|'(?:[^']|'')*')*?)\)\s*;/gis
-  for (const match of text.matchAll(expression)) {
-    const id = Number(match[1]),
-      type = match[2]!.toUpperCase(),
-      args = match[3]!
+  for (let i = 0; i < scanned.length; i++) {
+    const raw = scanned[i]!
     const entity: RawStepEntity = Object.freeze({
-      id,
-      type,
-      args,
-      source: match[0],
-      references: references(args),
+      id: raw.id,
+      type: raw.type,
+      args: raw.args,
+      source: raw.source,
+      references: raw.references,
     })
-    if (index[id]) {
+    if (index[raw.id]) {
       diagnostics.push(
         Object.freeze({
           code: 'duplicate-entity' as const,
-          entityId: id,
-          message: `Duplicate STEP entity #${id}`,
+          entityId: raw.id,
+          message: `Duplicate STEP entity #${raw.id}`,
         }),
       )
       continue
     }
     entities.push(entity)
-    index[id] = entity
+    index[raw.id] = entity
   }
   for (const entity of entities) {
     for (const referenceId of entity.references) {

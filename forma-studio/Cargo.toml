@@ -31,7 +31,7 @@ nurbs-geometry = { path = "../crates/nurbs-geometry", features = ["codec"] }
 uuid = { version = "1", features = ["v4"] }
 value-codec = { path = "../crates/value-codec" }
 serde = {version="1",features=["derive"]}
-osv-math = { git = "https://github.com/themoretheless/forma", branch = "release" }
+math-core = { git = "https://github.com/themoretheless/forma", branch = "release" }
 winit = { version = "0.30.13", default-features = false, optional = true }
 png = { version = "0.17.16", optional = true }
 zip = { version = "=2.6.1", default-features = false, optional = true }

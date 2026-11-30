@@ -1,12 +1,7 @@
 import { shadedMaterialColor } from '../../../forma/paletteKernel.mjs'
 import { type ComponentPublicInstance } from 'svet'
 import type { DirectDocument } from '../../../app/directModeling'
-import {
-  createDirectProjector,
-  directExtrusionTool,
-  directFaceShade,
-  projectDirectPoint,
-} from '../../../app/directModelingTools'
+import { directExtrusionTool, directFaceShade, projectDirectPoint } from '../../../app/directModelingTools'
 import type { PolygonMesh } from '../../../kernel/geometry/polygon'
 import { type DisplayMesh } from '../../../kernel/solidDisplayCache'
 import { isSolidGpuSupported, SolidGpuLayer } from '../../../kernel/solidGpuView'
@@ -17,6 +12,21 @@ import { COARSE_DISPLAY } from '.././helpers'
 import { currentRenderSeam } from '../../../dev/testSeam'
 import type { ViewportOperationsContext } from './viewportOperationsContext'
 export function createViewportOperations(context: ViewportOperationsContext) {
+  const coarseDisplayCache = new WeakMap<PolygonMesh, DisplayMesh>()
+  let fpsSleepUntil = 0
+
+  function wakeFpsMeter() {
+    if (!context.options.props.open || typeof requestAnimationFrame !== 'function') return
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    fpsSleepUntil = now + 900
+    if (!context.fpsHandle) {
+      context.fpsIntervals = []
+      context.fpsPrevious = 0
+      context.fpsSince = now
+      context.fpsHandle = requestAnimationFrame(fpsTick)
+    }
+  }
+
   function hasDragNodes(): boolean {
     return context.dragNodes.length > 0
   }
@@ -35,9 +45,23 @@ export function createViewportOperations(context: ViewportOperationsContext) {
       context.fpsIntervals = []
       context.fpsSince = now
     }
-    context.fpsHandle = requestAnimationFrame(fpsTick)
+    const active =
+      context.options.cameraDragging.value ||
+      context.options.heightDragging.value ||
+      context.options.previewingTransform.value ||
+      context.settling.value ||
+      context.displayPending.value ||
+      context.dragOffsetIds.length > 0 ||
+      now < fpsSleepUntil
+    if (active && context.options.props.open) {
+      context.fpsHandle = requestAnimationFrame(fpsTick)
+    } else {
+      context.fpsHandle = 0
+      context.fpsPrevious = 0
+    }
   }
   function applyDragPreviewTransform(offset: string, ids: string[], worldDelta: [number, number, number]) {
+    wakeFpsMeter()
     for (const node of context.dragNodes) node.setAttribute('transform', offset)
     context.dragOffsetIds = ids
     context.gpuLayer?.setDragOffset(context.dragOffsetIds, worldDelta)
@@ -94,6 +118,14 @@ export function createViewportOperations(context: ViewportOperationsContext) {
     }
     return normals
   }
+  function coarseDisplayFor(mesh: PolygonMesh): DisplayMesh {
+    let cached = coarseDisplayCache.get(mesh)
+    if (!cached) {
+      cached = { mesh, map: null, normals: triangleNormals(mesh) }
+      coarseDisplayCache.set(mesh, cached)
+    }
+    return cached
+  }
   function displayMeshFor(b: ReturnType<typeof directExtrusionTool>): DisplayMesh {
     void context.displayVersion.value
     const transforming =
@@ -110,12 +142,32 @@ export function createViewportOperations(context: ViewportOperationsContext) {
       const cached = context.displayQueue.get(b)
       if (cached) return cached
     }
-    return { mesh: b.mesh, map: null, normals: triangleNormals(b.mesh) }
+    return coarseDisplayFor(b.mesh)
   }
-  function shadeFromNormal(n: number[], projectPoint?: (p: number[]) => [number, number, number]): number {
-    const light = projectPoint
-      ? projectPoint(n)
-      : projectDirectPoint([n[0]!, n[1]!, n[2]!], context.options.camera.value)
+  function shadeFromNormal(
+    n: number[],
+    projectPoint?: (p: number[]) => [number, number, number],
+    cy?: number,
+    sy?: number,
+    cp?: number,
+    sp?: number,
+  ): number {
+    if (projectPoint) {
+      const light = projectPoint(n)
+      return Math.max(24, Math.min(78, 48 + 20 * light[2] - 15 * light[1] + 8 * light[0]))
+    }
+    if (cy !== undefined && sy !== undefined && cp !== undefined && sp !== undefined) {
+      const nx = n[0]!,
+        ny = n[1]!,
+        nz = n[2]!
+      const h = nx * sy + ny * cy
+      const lx = nx * cy - ny * sy
+      const ly = h * sp - nz * cp
+      const lz = h * cp + nz * sp
+      const s = 48 + 20 * lz - 15 * ly + 8 * lx
+      return s < 24 ? 24 : s > 78 ? 78 : s
+    }
+    const light = projectDirectPoint([n[0]!, n[1]!, n[2]!], context.options.camera.value)
     return Math.max(24, Math.min(78, 48 + 20 * light[2] - 15 * light[1] + 8 * light[0]))
   }
   function stopGpuLayer() {
@@ -124,6 +176,7 @@ export function createViewportOperations(context: ViewportOperationsContext) {
     context.gpuResize = null
     context.gpuLayer?.destroy()
     context.gpuLayer = null
+    context.gpuInitStarted = false
     context.gpuActive.value = false
     context.gpuInitializing.value = false
   }
@@ -224,12 +277,12 @@ export function createViewportOperations(context: ViewportOperationsContext) {
   function meshPolygons(
     b: ReturnType<typeof directExtrusionTool>,
     preview = 0,
-    projectPoint = createDirectProjector(context.options.camera.value),
+    projectPoint?: (p: number[]) => [number, number, number],
     world = false,
   ) {
     const display: DisplayMesh =
       context.options.cameraDragging.value || context.gpuActive.value
-        ? { ...COARSE_DISPLAY, mesh: b.mesh, normals: world ? triangleNormals(b.mesh) : [] }
+        ? { ...COARSE_DISPLAY, mesh: b.mesh, normals: world ? coarseDisplayFor(b.mesh).normals : [] }
         : displayMeshFor(b)
     const closed =
       display.closed ?? (b.brep?.shells.some(s => !s.closed) ? context.displayQueue.get(b)?.workClosed : null)
@@ -238,7 +291,28 @@ export function createViewportOperations(context: ViewportOperationsContext) {
     const pos = mesh.positions
     const vertCount = pos.length / 3
     const points = new Array<[number, number, number]>(vertCount)
-    for (let v = 0, o = 0; v < vertCount; v++, o += 3) points[v] = projectPoint([pos[o]!, pos[o + 1]!, pos[o + 2]!])
+    const cam = context.options.camera.value
+    const cy = Math.cos(cam.yaw),
+      sy = Math.sin(cam.yaw),
+      cp = Math.cos(cam.pitch),
+      sp = Math.sin(cam.pitch)
+    const scratchPt = [0, 0, 0]
+    if (!projectPoint) {
+      for (let v = 0, o = 0; v < vertCount; v++, o += 3) {
+        const x = pos[o]!,
+          y = pos[o + 1]!,
+          z = pos[o + 2]!
+        const h = x * sy + y * cy
+        points[v] = [x * cy - y * sy, h * sp - z * cp, h * cp + z * sp]
+      }
+    } else {
+      for (let v = 0, o = 0; v < vertCount; v++, o += 3) {
+        scratchPt[0] = pos[o]!
+        scratchPt[1] = pos[o + 1]!
+        scratchPt[2] = pos[o + 2]!
+        points[v] = projectPoint(scratchPt)
+      }
+    }
     const indices = mesh.indices
     const triCount = indices.length / 3
     const out: Array<{
@@ -264,11 +338,12 @@ export function createViewportOperations(context: ViewportOperationsContext) {
       if (checkBackface && isClosed && (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]) <= 0)
         continue
       const triangle = display.map ? display.map[i]! : i
+      const normal = display.normals[i]!
       const face = [p0, p1, p2]
       out.push({
         preview,
         surface: false,
-        normal: display.normals[i]!,
+        normal,
         closed: isClosed,
         vertices: face,
         id: b.id,
@@ -278,8 +353,8 @@ export function createViewportOperations(context: ViewportOperationsContext) {
         points: `${p0[0]},${p0[1]} ${p1[0]},${p1[1]} ${p2[0]},${p2[1]}`,
         shade: world
           ? 0
-          : display.map
-            ? shadeFromNormal(display.normals[i]!, projectPoint)
+          : normal
+            ? shadeFromNormal(normal, projectPoint, cy, sy, cp, sp)
             : directFaceShade(mesh, i, context.options.camera.value, projectPoint),
         depth: p0[2] + p1[2] + p2[2],
       })
@@ -331,6 +406,7 @@ export function createViewportOperations(context: ViewportOperationsContext) {
     hasDragNodes,
     setDragNodes,
     fpsTick,
+    wakeFpsMeter,
     applyDragPreviewTransform,
     clearDragPreview,
     settleAfterDrag,

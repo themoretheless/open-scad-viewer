@@ -560,7 +560,7 @@ name = "brep-topology"
 version = "0.1.0"
 dependencies = [
  "cad-predicates",
- "osv-math",
+ "math-core",
  "rustc-hash 2.1.1",
  "sha2",
  "value-codec",
@@ -596,7 +596,7 @@ dependencies = [
 name = "bridge-codec"
 version = "0.1.0"
 dependencies = [
- "osv-math",
+ "math-core",
  "value-codec",
 ]
 
@@ -1295,7 +1295,7 @@ name = "gcode-core"
 version = "0.1.0"
 dependencies = [
  "crc32fast",
- "osv-math",
+ "math-core",
  "printer-core",
 ]
 
@@ -1304,7 +1304,7 @@ name = "gcode-optimize"
 version = "0.1.0"
 dependencies = [
  "gcode-core",
- "osv-math",
+ "math-core",
 ]
 
 [[package]]
@@ -1326,6 +1326,7 @@ dependencies = [
  "geometry-ops",
  "manifold-core",
  "manifold-ops",
+ "math-core",
  "mechanical-core",
  "mechanics-core",
  "mesh-io",
@@ -1337,7 +1338,6 @@ dependencies = [
  "nurbs-core",
  "nurbs-intersect",
  "nurbs-numerics",
- "osv-math",
  "planar-geometry",
  "polygon-core",
  "sdf-core",
@@ -1351,7 +1351,7 @@ dependencies = [
 name = "geometry-ops"
 version = "0.1.0"
 dependencies = [
- "osv-math",
+ "math-core",
  "value-codec",
 ]
 
@@ -1797,7 +1797,7 @@ dependencies = [
 name = "laser-core"
 version = "0.1.0"
 dependencies = [
- "osv-math",
+ "math-core",
  "planar-geometry",
 ]
 
@@ -1902,13 +1902,18 @@ name = "manifold-ops"
 version = "0.1.0"
 dependencies = [
  "manifold-core",
+ "math-core",
  "mesh-query",
  "mesh-section",
  "mesh-topology",
- "osv-math",
  "polygon-core",
  "subdivision-core",
 ]
+
+[[package]]
+name = "math-core"
+version = "0.1.0"
+source = "git+https://github.com/themoretheless/forma?branch=release#c9dcadbd37f6df9fdfa28d383019450319e68b0c"
 
 [[package]]
 name = "matrixmultiply"
@@ -1931,8 +1936,8 @@ dependencies = [
 name = "mechanics-core"
 version = "0.1.0"
 dependencies = [
+ "math-core",
  "nalgebra",
- "osv-math",
  "planar-geometry",
 ]
 
@@ -1970,24 +1975,24 @@ version = "0.1.0"
 dependencies = [
  "crc32fast",
  "flate2",
+ "math-core",
  "mesh-topology",
- "osv-math",
 ]
 
 [[package]]
 name = "mesh-query"
 version = "0.1.0"
 dependencies = [
+ "math-core",
  "mesh-topology",
- "osv-math",
 ]
 
 [[package]]
 name = "mesh-section"
 version = "0.1.0"
 dependencies = [
+ "math-core",
  "mesh-topology",
- "osv-math",
  "planar-geometry",
 ]
 
@@ -1996,7 +2001,7 @@ name = "mesh-topology"
 version = "0.1.0"
 dependencies = [
  "geometry-ops",
- "osv-math",
+ "math-core",
 ]
 
 [[package]]
@@ -2184,13 +2189,13 @@ dependencies = [
  "brep-topology",
  "cad-predicates",
  "geometry-ops",
+ "math-core",
  "num-bigint",
  "num-rational",
  "num-traits",
  "nurbs-foundation",
  "nurbs-geometry",
  "nurbs-numerics",
- "osv-math",
  "value-codec",
 ]
 
@@ -2199,12 +2204,12 @@ name = "nurbs-foundation"
 version = "0.1.0"
 dependencies = [
  "cad-predicates",
+ "math-core",
  "num-bigint",
  "num-rational",
  "num-traits",
  "nurbs-geometry",
  "nurbs-numerics",
- "osv-math",
  "value-codec",
 ]
 
@@ -2213,11 +2218,11 @@ name = "nurbs-geometry"
 version = "0.1.0"
 dependencies = [
  "cad-predicates",
+ "math-core",
  "num-bigint",
  "num-rational",
  "num-traits",
  "nurbs-numerics",
- "osv-math",
  "value-codec",
 ]
 
@@ -2226,8 +2231,8 @@ name = "nurbs-intersect"
 version = "0.1.0"
 dependencies = [
  "cad-predicates",
+ "math-core",
  "nurbs-core",
- "osv-math",
  "value-codec",
 ]
 
@@ -2235,8 +2240,8 @@ dependencies = [
 name = "nurbs-numerics"
 version = "0.1.0"
 dependencies = [
+ "math-core",
  "num-rational",
- "osv-math",
  "value-codec",
 ]
 
@@ -2568,12 +2573,12 @@ dependencies = [
  "geometry-bridge",
  "geometry-ops",
  "js-sys",
+ "math-core",
  "mesh-io",
  "mesh-topology",
  "nurbs-core",
  "nurbs-geometry",
  "openscad-core",
- "osv-math",
  "planar-geometry",
  "png 0.17.16",
  "polygon-core",
@@ -2616,11 +2621,6 @@ dependencies = [
  "futures-core",
  "pin-project-lite",
 ]
-
-[[package]]
-name = "osv-math"
-version = "0.1.0"
-source = "git+https://github.com/themoretheless/forma?branch=release#2fe6a7bb10da93b8fc1421281daf1e42de204cb8"
 
 [[package]]
 name = "parking"
@@ -2760,8 +2760,8 @@ name = "planar-geometry"
 version = "0.1.0"
 dependencies = [
  "cad-predicates",
+ "math-core",
  "num-bigint",
- "osv-math",
  "rustc-hash 2.1.1",
 ]
 
@@ -2827,11 +2827,11 @@ dependencies = [
  "brep-topology",
  "geometry-ops",
  "manifold-core",
+ "math-core",
  "mesh-io",
  "mesh-query",
  "mesh-section",
  "mesh-topology",
- "osv-math",
  "planar-geometry",
  "rustc-hash 2.1.1",
  "sdf-core",
@@ -2881,7 +2881,7 @@ checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
 name = "printer-core"
 version = "0.1.0"
 dependencies = [
- "osv-math",
+ "math-core",
 ]
 
 [[package]]
@@ -3221,7 +3221,7 @@ name = "sdf-core"
 version = "0.1.0"
 dependencies = [
  "geometry-ops",
- "osv-math",
+ "math-core",
  "planar-geometry",
  "rustc-hash 2.1.1",
  "value-codec",
@@ -3368,7 +3368,7 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 name = "sketch-core"
 version = "0.1.0"
 dependencies = [
- "osv-math",
+ "math-core",
  "value-codec",
 ]
 
@@ -3394,7 +3394,7 @@ version = "0.1.0"
 dependencies = [
  "gcode-core",
  "gcode-optimize",
- "osv-math",
+ "math-core",
  "planar-geometry",
 ]
 
@@ -3515,7 +3515,7 @@ version = "0.1.0"
 dependencies = [
  "cad-predicates",
  "geometry-ops",
- "osv-math",
+ "math-core",
  "rustc-hash 2.1.1",
  "value-codec",
 ]

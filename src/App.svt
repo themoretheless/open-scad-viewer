@@ -264,8 +264,11 @@ const meshVisibility = computed({
 })
 const measurement = computed(() => sceneState.value.measurement)
 const measureActive = computed(() => sceneState.value.measureActive)
-const dockTab = ref<DockTab>('scene')
-const dockOpen = ref(true)
+const initialDockTab = storageGet('scad-dock-tab')
+const dockTab = ref<DockTab>(dockTabs.includes(initialDockTab as DockTab) ? (initialDockTab as DockTab) : 'scene')
+const dockOpen = ref(storageGet('scad-dock-open') !== 'false')
+watch(dockTab, tab => storageSet('scad-dock-tab', tab))
+watch(dockOpen, open => storageSet('scad-dock-open', String(open)))
 const viewport = useViewportDisplayControls({
   viewportController, viewportState, sceneController, sceneState, sceneMeshes, meshVisibility, selectedMesh, selectedHit, hoveredHit, isolated, measurement,
   measureActive, renderedSource, code, surfaceArea, volume, mainCameraRevision, dockOpen, dockTab, getRenderer: () => getRenderer(), showNotice, translate: t
@@ -353,9 +356,13 @@ const files = useWorkspaceFileActions({
 })
 const {
   fileInputRef, convertInputRef, exportDialogOpen, additionalExportFormat, exportMeshQuality, exportSplitByGroups, exportAsZip, exportElementCount, exportGroups, exportGroupCount, conversionPending, conversionProgress, conversionOperation,
-  cancelConversion, openExportDialog, confirmExport, triggerOpen, openSelectedFile, handleDrop, triggerConvert, convertSelectedFile, saveSource, exportStl,
+  cancelConversion, openExportDialog, confirmExport, triggerOpen, openSelectedFile: rawOpenSelectedFile, handleDrop, triggerConvert, convertSelectedFile, saveSource, exportStl,
   exportPerformance, exportObj, shareSource
 } = files
+function openSelectedFile(event: Event) {
+  cancelSolidBuild(); groupEdit.value = null; editorOpen.value = true
+  return rawOpenSelectedFile(event)
+}
 const conversionStatus = computed(() => {
   const progress = conversionProgress.value
   if (!progress) return ''
@@ -616,21 +623,25 @@ async function loadEditorDocument(example: string, nextFileName: string) {
 useLocalEditorBridge({
   canReplaceDocument: () => !workspaceConflict.value && workspacePersistenceStatus.value !== 'error' && !isRestoringWorkspace() && !editor.isComposing() && !groupEdit.value,
   openSourceInEditor: async (nextSource, nextFileName, language) => {
+    cancelSolidBuild(); groupEdit.value = null
     functionReferenceOpen.value = false; exampleGalleryOpen.value = false; mechanicalGeneratorOpen.value = false; skadisBoxOpen.value = false
-    directModelerOpen.value = false; meshModelerOpen.value = false; editorOpen.value = true; dockOpen.value = true
+    if (!directModelerOpen.value && !meshModelerOpen.value) directModelerOpen.value = true
+    editorOpen.value = true; dockOpen.value = true
     dockTab.value = language === 'rush' ? 'params' : 'parameters'
     await loadEditorDocument(nextSource, nextFileName)
     doRender('full')
   },
   openSolidInEditor: doc => { functionReferenceOpen.value = false; exampleGalleryOpen.value = false; openSolidDocument(doc) },
-  readWorkspaceState: () => ({ mode: directModelerOpen.value ? 'solid' : meshModelerOpen.value ? 'mesh' : 'code', editorOpen: editorOpen.value, fileName: fileName.value, source: code.value, rendering: rendering.value, renderedQuality: renderedQuality.value, error: error.value, warnings: warnings.value, meshCount: meshCount.value, triangleCount: triangleCount.value, volume: volume.value, surfaceArea: surfaceArea.value, selectedMeshIndex: selectedMesh.value, selectedIndices: mainSelectedIndices.value, isolated: isolated.value, selectedHit: selectedHit.value }),
+  readWorkspaceState: () => ({ mode: editorOpen.value && !groupEdit.value ? 'code' : meshModelerOpen.value ? 'mesh' : 'solid', editorOpen: editorOpen.value, fileName: fileName.value, source: code.value, rendering: rendering.value, renderedQuality: renderedQuality.value, error: error.value, warnings: warnings.value, meshCount: meshCount.value, triangleCount: triangleCount.value, volume: volume.value, surfaceArea: surfaceArea.value, selectedMeshIndex: selectedMesh.value, selectedIndices: mainSelectedIndices.value, isolated: isolated.value, selectedHit: selectedHit.value }),
   getCanvas: () => canvasRef.value,
   getSceneMeshes: () => sceneMeshes.value,
 })
 
 async function loadExample(id: string) {
   const example = EXAMPLES[id]
-  if (example) await loadEditorDocument(example, `${id}${sourceFileExtension(example)}`)
+  if (!example) return
+  cancelSolidBuild(); groupEdit.value = null; editorOpen.value = true
+  await loadEditorDocument(example, `${id}${sourceFileExtension(example)}`)
 }
 
 async function loadMechanicalModel(source: string, name: string) {

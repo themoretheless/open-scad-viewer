@@ -202,6 +202,7 @@ export class WebGPURenderer {
   private depthView: GPUTextureView | null = null
   private csgRenderer: GpuCsgRenderer | null = null
   private csgPreviewTree: GpuCsgTree | null = null
+  private csgPreviewSeq = 0
   private readonly csgDepthStencil = new CsgDepthStencil()
   private readonly canvasPicker = new CanvasPicker()
   private wboit: GpuWboitRenderer | null = null
@@ -515,6 +516,7 @@ export class WebGPURenderer {
   }
 
   setCsgPreviewTree(tree: GpuCsgTree | null) {
+    this.csgPreviewSeq++
     this.csgPreviewTree = tree
     this.requestRender()
   }
@@ -524,17 +526,20 @@ export class WebGPURenderer {
   }
 
   previewCsgSource(source: string) {
-    if (!source.trim()) {
-      this.setCsgPreviewTree(null)
-      return
-    }
+    if (!source.trim()) return this.setCsgPreviewTree(null)
+    const seq = ++this.csgPreviewSeq
     void import('./gpuCsgParse')
       .then(({ parseOpenScadCsgTree }) => {
+        if (seq !== this.csgPreviewSeq) return
         const tree = parseOpenScadCsgTree(source)
-        this.setCsgPreviewTree(tree && tree.terms.length > 0 ? tree : null)
+        this.csgPreviewTree = tree && tree.terms.length > 0 ? tree : null
+        this.requestRender()
       })
       .catch(() => {
-        this.setCsgPreviewTree(null)
+        if (seq === this.csgPreviewSeq) {
+          this.csgPreviewTree = null
+          this.requestRender()
+        }
       })
   }
 
@@ -606,9 +611,10 @@ export class WebGPURenderer {
 
   setMeshes(meshes: MeshData[], options: SetMeshesOptions = {}) {
     this.cancelPendingHover()
+    this.csgPreviewSeq++
+    this.csgPreviewTree = null
     const dev = this.dev
     if (!dev || !this.initialized || this.dead || this.lost) return
-
     const previous = this.meshes
     const animate =
       (options.animate || this.geometryFade !== null || this.meshes.some(mesh => mesh.morph)) &&

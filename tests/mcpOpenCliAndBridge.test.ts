@@ -17,6 +17,7 @@ import { emptyDirectDocument, parseDirectDocument, serializeDirectDocument } fro
 import {
   LOCAL_EDITOR_HEADER,
   LOCAL_EDITOR_PATH,
+  LOCAL_EDITOR_TAB_HEADER,
   type EditorBridgeCommandReply,
   type EditorBridgeCommandRequest,
 } from '../src/core/localEditorProtocol'
@@ -264,6 +265,155 @@ describe('STEP/Direct MCP completeness, bidirectional browser bridge, and OpenCL
       height: 480,
     })
     expect(shot.content.some(c => c.type === 'image' && c.mimeType === 'image/png')).toBe(true)
+  })
+
+  it('broadcasts open commands across hidden and visible tabs without letting a background tab starve the visible tab', async () => {
+    const plugin = localEditorBridge()
+    let middlewareFn!: (req: IncomingMessage, res: ServerResponse, next: () => void) => void
+    const configure = plugin.configureServer as (srv: { middlewares: { use: typeof middlewareFn } }) => void
+    configure({
+      middlewares: {
+        use: fn => {
+          middlewareFn = fn
+        },
+      },
+    })
+    const httpServer = createServer((req, res) => middlewareFn(req, res, () => res.writeHead(404).end()))
+    await new Promise<void>(resolve => httpServer.listen(0, '127.0.0.1', resolve))
+    const port = (httpServer.address() as { port: number }).port
+    let running = true
+    const seenByHidden: string[] = []
+    const seenByVisible: string[] = []
+    let inspectedBy = ''
+
+    const startTab = (tabId: string, visible: boolean, intervalMs: number, out: string[]) =>
+      (async () => {
+        while (running) {
+          try {
+            const pollRes = await fetch(`http://127.0.0.1:${port}${LOCAL_EDITOR_PATH}`, {
+              headers: {
+                [LOCAL_EDITOR_HEADER]: 'poll',
+                [LOCAL_EDITOR_TAB_HEADER]: `${tabId}:${visible ? '1' : '0'}`,
+                'sec-fetch-site': 'same-origin',
+              },
+            })
+            if (pollRes.status === 200) {
+              const job = (await pollRes.json()) as {
+                id: string
+                bundle?: { document?: { id?: string } }
+                request?: EditorBridgeCommandRequest
+              }
+              if (job.bundle) {
+                out.push(`handoff:${job.bundle.document?.id ?? 'unknown'}`)
+                await fetch(`http://127.0.0.1:${port}${LOCAL_EDITOR_PATH}`, {
+                  method: 'POST',
+                  headers: {
+                    [LOCAL_EDITOR_HEADER]: `opened:${job.id}`,
+                    [LOCAL_EDITOR_TAB_HEADER]: `${tabId}:${visible ? '1' : '0'}`,
+                    'sec-fetch-site': 'same-origin',
+                  },
+                })
+              } else if (job.request?.action === 'open_document') {
+                out.push(`doc:${job.request.file_name ?? 'untitled'}`)
+                await fetch(`http://127.0.0.1:${port}${LOCAL_EDITOR_PATH}`, {
+                  method: 'POST',
+                  headers: {
+                    [LOCAL_EDITOR_HEADER]: `reply:200:${job.id}`,
+                    [LOCAL_EDITOR_TAB_HEADER]: `${tabId}:${visible ? '1' : '0'}`,
+                    'sec-fetch-site': 'same-origin',
+                    'Content-Type': 'application/json',
+                  },
+                  body: JSON.stringify({
+                    ok: true,
+                    status: 'opened',
+                    opened_format: job.request.format,
+                    file_name: job.request.file_name ?? 'untitled',
+                  } satisfies EditorBridgeCommandReply),
+                })
+              } else if (job.request?.action === 'inspect_state') {
+                inspectedBy = tabId
+                await fetch(`http://127.0.0.1:${port}${LOCAL_EDITOR_PATH}`, {
+                  method: 'POST',
+                  headers: {
+                    [LOCAL_EDITOR_HEADER]: `reply:200:${job.id}`,
+                    [LOCAL_EDITOR_TAB_HEADER]: `${tabId}:${visible ? '1' : '0'}`,
+                    'sec-fetch-site': 'same-origin',
+                    'Content-Type': 'application/json',
+                  },
+                  body: JSON.stringify({
+                    ok: true,
+                    status: 'ok',
+                    state: {
+                      mode: 'code',
+                      editor_open: true,
+                      file_name: 'hook.scad',
+                      language: 'openscad',
+                      source_sha256: 'b'.repeat(64),
+                      source_length: 8,
+                      rendering: false,
+                      rendered_quality: 'full',
+                      error: null,
+                      warnings: [],
+                      mesh_count: 1,
+                      triangle_count: 82,
+                      volume: 100,
+                      surface_area: 200,
+                      selection: {
+                        selected_mesh_index: null,
+                        selected_indices: [],
+                        isolated: false,
+                        selected_hit: null,
+                      },
+                      solid: { has_solid_draft: false, body_count: null, group_count: null, sketch_count: null },
+                    },
+                  } satisfies EditorBridgeCommandReply),
+                })
+              }
+            }
+          } catch {
+            break
+          }
+          await new Promise<void>(r => setTimeout(r, intervalMs))
+        }
+      })()
+
+    // Hidden tab polls much faster (10ms) than visible tab (45ms); previously hidden stole every command.
+    const hiddenLoop = startTab('tab-hidden', false, 10, seenByHidden)
+    const visibleLoop = startTab('tab-visible', true, 45, seenByVisible)
+    closeables.push(async () => {
+      running = false
+      httpServer.closeAllConnections()
+      await new Promise<void>(resolve => httpServer.close(() => resolve()))
+      await Promise.all([hiddenLoop, visibleLoop])
+    })
+
+    await new Promise<void>(r => setTimeout(r, 70))
+    const { callTool } = await createConnectedBackend()
+    await callTool('openscad_save_model', {
+      id: 'hook-demo',
+      name: 'hook.scad',
+      source: 'cube(4);',
+    })
+
+    const openedCatalog = await callTool('openscad_open_in_editor', { model_id: 'hook-demo', port })
+    expect(openedCatalog.isError).not.toBe(true)
+    expect(openedCatalog.structuredContent).toMatchObject({ model_id: 'hook-demo', status: 'opened' })
+    expect(seenByVisible).toContain('handoff:hook-demo')
+    expect(seenByHidden).toContain('handoff:hook-demo')
+
+    const openedDirect = await callTool('editor_open_document', {
+      port,
+      format: 'openscad',
+      content: 'sphere(3);',
+      file_name: 'sphere.scad',
+    })
+    expect(openedDirect.isError).not.toBe(true)
+    expect(seenByVisible).toContain('doc:sphere.scad')
+    expect(seenByHidden).toContain('doc:sphere.scad')
+
+    const inspected = await callTool('editor_inspect_state', { port })
+    expect(inspected.isError).not.toBe(true)
+    expect(inspectedBy).toBe('tab-visible')
   })
 
   it('generates valid OpenCLI Specification, executes smart file check/export, parses @file CLI args, and validates @jackwener/opencli adapters', async () => {

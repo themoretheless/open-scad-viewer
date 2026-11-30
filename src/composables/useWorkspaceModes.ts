@@ -1,7 +1,7 @@
 import { computed, ref, watch, type Ref } from 'svet'
 import type { DirectBody, DirectDocument } from '../app/directModeling'
 import type { WorkspaceMode } from '../app/workspaceModes'
-import { storageSet } from '../core/safeStorage'
+import { storageGet, storageSet } from '../core/safeStorage'
 import type { MeshData } from '../core/mesh'
 import { stringifyMeshJson } from '../exchange/meshJson'
 import { emptyMeshDocument, type MeshWorkspaceDocument } from '../kernel/meshEditing'
@@ -31,6 +31,8 @@ export interface UseWorkspaceModesOptions {
 }
 
 const SOLID_DRAFT_KEY = 'scad-solid-modeler-v1'
+const WORKSPACE_MODE_KEY = 'scad-workspace-mode'
+const EDITOR_OPEN_KEY = 'scad-editor-open'
 const message = (caught: unknown) => (caught instanceof Error ? caught.message : String(caught))
 
 function sceneMeshesToMeshDocument(meshes: readonly MeshData[], lang: 'ru' | 'en'): MeshWorkspaceDocument {
@@ -46,61 +48,19 @@ function sceneMeshesToMeshDocument(meshes: readonly MeshData[], lang: 'ru' | 'en
   return doc
 }
 
-/**
- * Solid and Mesh workspaces, the Source drawer over them, and the hand-offs between
- * them (code to Solid or Mesh, Mesh to Solid, one group's source built as exact solids).
- */
-export function useWorkspaceModes(options: UseWorkspaceModesOptions) {
-  const { code, fileName, lang, error } = options
-  const directModelerOpen = ref(false)
-  const meshModelerOpen = ref(false)
-  const solidSeedDocument = ref<DirectDocument | null>(null)
-  const meshSeedDocument = ref<MeshWorkspaceDocument | null>(null)
-  /** Source is no longer a workspace of its own; it opens as a drawer over either one. */
-  const editorOpen = ref(false)
-  const workspaceMode = computed<WorkspaceMode>(() => (meshModelerOpen.value ? 'mesh' : 'solid'))
-  const solidBuilding = ref(false)
+function createSolidGroupBuilder(params: {
+  lang: Ref<'ru' | 'en'>
+  error: Ref<string>
+  solidBuilding: Ref<boolean>
+  solidAppendBodies: Ref<{ bodies: DirectBody[]; token: number; group?: GroupSourceRequest } | null>
+  groupEdit: Ref<GroupSourceRequest | null>
+}) {
+  const { lang, error, solidBuilding, solidAppendBodies, groupEdit } = params
   let solidBuildAbort: AbortController | null = null
-  const solidAppendBodies = ref<{ bodies: DirectBody[]; token: number; group?: GroupSourceRequest } | null>(null)
-  /** Set while the left panel edits one scene group's source instead of the document. */
-  const groupEdit = ref<GroupSourceRequest | null>(null)
-
-  function cancelSolidBuild() {
+  const cancelSolidBuild = () => {
     solidBuildAbort?.abort()
   }
-  // A completed worker must not publish a superseded source snapshot.
-  watch([code, fileName, () => groupEdit.value?.source], cancelSolidBuild, { flush: 'sync' })
-
-  function showSolid(seed?: DirectDocument | null) {
-    if (seed !== undefined) solidSeedDocument.value = seed
-    meshModelerOpen.value = false
-    directModelerOpen.value = true
-  }
-  function showMesh() {
-    directModelerOpen.value = false
-    meshModelerOpen.value = true
-  }
-
-  function openGroupEditor(request: GroupSourceRequest) {
-    cancelSolidBuild()
-    groupEdit.value = { ...request }
-    editorOpen.value = true
-  }
-
-  function openWorkspaceMode(mode: WorkspaceMode) {
-    if (mode === 'solid') showSolid()
-    else showMesh()
-  }
-
-  function openSolidDocument(seed: DirectDocument) {
-    cancelSolidBuild()
-    groupEdit.value = null
-    editorOpen.value = false
-    showSolid(seed)
-  }
-
-  /** Builds one group's own source and hands the bodies back tagged with its name. */
-  async function buildSolidGroup(request: GroupSourceRequest) {
+  const buildSolidGroup = async (request: GroupSourceRequest) => {
     if (solidBuilding.value) return false
     solidBuilding.value = true
     const abort = new AbortController()
@@ -133,6 +93,72 @@ export function useWorkspaceModes(options: UseWorkspaceModesOptions) {
       if (solidBuildAbort === abort) solidBuildAbort = null
       solidBuilding.value = false
     }
+  }
+  return { cancelSolidBuild, buildSolidGroup }
+}
+
+/**
+ * Solid and Mesh workspaces, the Source drawer over them, and the hand-offs between
+ * them (code to Solid or Mesh, Mesh to Solid, one group's source built as exact solids).
+ */
+export function useWorkspaceModes(options: UseWorkspaceModesOptions) {
+  const { code, fileName, lang, error } = options
+  const initialMode = storageGet(WORKSPACE_MODE_KEY)
+  const directModelerOpen = ref(initialMode !== 'mesh')
+  const meshModelerOpen = ref(initialMode === 'mesh')
+  const solidSeedDocument = ref<DirectDocument | null>(null)
+  const meshSeedDocument = ref<MeshWorkspaceDocument | null>(null)
+  /** Source is no longer a workspace of its own; it opens as a drawer over either one. */
+  const editorOpen = ref(storageGet(EDITOR_OPEN_KEY) === 'true')
+  const workspaceMode = computed<WorkspaceMode>(() => (meshModelerOpen.value ? 'mesh' : 'solid'))
+  const solidBuilding = ref(false)
+  const solidAppendBodies = ref<{ bodies: DirectBody[]; token: number; group?: GroupSourceRequest } | null>(null)
+  /** Set while the left panel edits one scene group's source instead of the document. */
+  const groupEdit = ref<GroupSourceRequest | null>(null)
+  const { cancelSolidBuild, buildSolidGroup } = createSolidGroupBuilder({
+    lang,
+    error,
+    solidBuilding,
+    solidAppendBodies,
+    groupEdit,
+  })
+
+  // A completed worker must not publish a superseded source snapshot.
+  watch([code, fileName, () => groupEdit.value?.source], cancelSolidBuild, { flush: 'sync' })
+  watch([workspaceMode, editorOpen, () => Boolean(groupEdit.value)], ([mode, open, editingGroup]) => {
+    storageSet(WORKSPACE_MODE_KEY, mode)
+    if (!editingGroup) storageSet(EDITOR_OPEN_KEY, String(open))
+  })
+
+  function showSolid(seed?: DirectDocument | null) {
+    if (seed !== undefined) solidSeedDocument.value = seed
+    meshModelerOpen.value = false
+    directModelerOpen.value = true
+  }
+  function showMesh() {
+    directModelerOpen.value = false
+    meshModelerOpen.value = true
+  }
+
+  function openGroupEditor(request: GroupSourceRequest) {
+    cancelSolidBuild()
+    groupEdit.value = { ...request }
+    editorOpen.value = true
+  }
+
+  function openWorkspaceMode(mode: WorkspaceMode) {
+    cancelSolidBuild()
+    groupEdit.value = null
+    editorOpen.value = false
+    if (mode === 'solid') showSolid()
+    else showMesh()
+  }
+
+  function openSolidDocument(seed: DirectDocument) {
+    cancelSolidBuild()
+    groupEdit.value = null
+    editorOpen.value = false
+    showSolid(seed)
   }
 
   /**
@@ -182,9 +208,6 @@ export function useWorkspaceModes(options: UseWorkspaceModesOptions) {
   function meshToSolid(doc: MeshWorkspaceDocument) {
     continueInSolid(meshDocumentToSolidDocument(doc))
   }
-
-  // Solid is the resting workspace: with no Code tab there is nothing else to show.
-  directModelerOpen.value = true
 
   return {
     directModelerOpen,

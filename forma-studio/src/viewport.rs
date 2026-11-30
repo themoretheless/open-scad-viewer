@@ -29,7 +29,7 @@ fn sketch_toolbar(model: &Model, width: f64, height: f64) -> Result<Document, St
         tools.push(json!({"id":id,"source":source,"path":path,"label":labels["ru"],"active":active,"disabled":false,"tab":if active{0}else{-1}}));
     }
     let state = json!({"barWidth":width,"barHeight":height,"buttonWidth":(width/tools.len() as f64).min(36.),"tools":tools});
-    crate::project::document_json(&files.to_string(), "SketchTools.ui", &state.to_string())
+    crate::project::document(&files.to_string(), "SketchTools.ui", &state)
 }
 
 pub fn planar_panel_height(model: &Model) -> u32 {
@@ -185,10 +185,36 @@ fn plane_center(axis: usize, distance: f64, mesh: &polygon_core::Mesh) -> Option
     Some(center)
 }
 
+fn default_shade_palette(selected: bool) -> &'static [String; 1025] {
+    static BASE: std::sync::OnceLock<[String; 1025]> = std::sync::OnceLock::new();
+    static SELECTED: std::sync::OnceLock<[String; 1025]> = std::sync::OnceLock::new();
+    let hue: f64 = if selected { 266. } else { 220. };
+    let build = || {
+        std::array::from_fn(|step| {
+            let lightness = step as f64 / 1024.;
+            let chroma = 0.45 * lightness.min(1. - lightness);
+            let rgb = [0., 8., 4.].map(|n| {
+                let k = (n + hue / 30.) % 12.;
+                let channel = lightness - chroma * (k - 3.).min(9. - k).clamp(-1., 1.);
+                (255. * channel).round() as u8
+            });
+            let color = u32::from_be_bytes([0, rgb[0], rgb[1], rgb[2]]);
+            format!("#{color:06x}")
+        })
+    };
+    if selected {
+        SELECTED.get_or_init(build)
+    } else {
+        BASE.get_or_init(build)
+    }
+}
+
 fn mesh_layer(model: &Model, width: f64, height: f64) -> Result<Option<Image>, String> {
-    let mut faces = Vec::new();
+    let mut faces: Vec<(f64, (Vec<[f64; 2]>, String))> = Vec::new();
     let [yaw, pitch, zoom] = model.camera;
     let scale = width.min(height) * zoom / 160.;
+    let half_w = width * 0.5 - model.view_center[0] * scale;
+    let half_h = height * 0.5 - model.view_center[1] * scale;
     let objects = model
         .groups
         .nurbs
@@ -216,60 +242,88 @@ fn mesh_layer(model: &Model, width: f64, height: f64) -> Result<Option<Image>, S
                 _ => None,
             }
         });
+    if !yaw.is_finite() || !pitch.is_finite() {
+        return Err("Invalid projection.".into());
+    }
+    let projection = polygon_core::orbit_projection::OrbitProjection::new(yaw, pitch);
+    let mut projected_verts: Vec<[f64; 3]> = Vec::new();
+    let mut screen_verts: Vec<[f64; 2]> = Vec::new();
     for (mesh, selected, material) in visible_meshes(model) {
-        let show_face = face_mesh.is_some_and(|m| std::ptr::eq(m, mesh));
-        let projected = polygon_core::mesh_editor::project_faces(mesh, yaw, pitch, 0.)
-            .map_err(|e| e.message)?;
+        mesh.validate().map_err(|e| e.message)?;
+        let show_face = face_mesh.is_some_and(|m| std::ptr::eq(m, mesh)) && !selected_triangles.is_empty();
         let custom = material
             .filter(|_| !selected)
             .and_then(|m| crate::material::rgb(&m.color));
         let alpha = (material.and_then(|m| m.opacity).unwrap_or(1.) * 255.).round() as u8;
-        for (points, triangle, depth) in projected {
-            let a: [f64; 3] = std::array::from_fn(|i| points[1][i] - points[0][i]);
-            let b: [f64; 3] = std::array::from_fn(|i| points[2][i] - points[0][i]);
-            let normal = [
-                a[1] * b[2] - a[2] * b[1],
-                a[2] * b[0] - a[0] * b[2],
-                a[0] * b[1] - a[1] * b[0],
-            ];
-            let length = normal[0].hypot(normal[1]).hypot(normal[2]);
-            if length == 0. {
+        let palette = default_shade_palette(selected);
+        let raw_pos = mesh.positions.as_chunks::<3>().0;
+        projected_verts.clear();
+        projected_verts.reserve(raw_pos.len());
+        screen_verts.clear();
+        screen_verts.reserve(raw_pos.len());
+        for &pos in raw_pos {
+            let p = projection.point(pos);
+            projected_verts.push(p);
+            screen_verts.push([half_w + p[0] * scale, half_h + p[1] * scale]);
+        }
+        let tris = mesh.indices.as_chunks::<3>().0;
+        faces.reserve(tris.len());
+        for (triangle, &[i0, i1, i2]) in tris.iter().enumerate() {
+            let p0 = projected_verts[i0];
+            let p1 = projected_verts[i1];
+            let p2 = projected_verts[i2];
+            let ax = p1[0] - p0[0];
+            let ay = p1[1] - p0[1];
+            let az = p1[2] - p0[2];
+            let bx = p2[0] - p0[0];
+            let by = p2[1] - p0[1];
+            let bz = p2[2] - p0[2];
+            let nx = ay * bz - az * by;
+            let ny = az * bx - ax * bz;
+            let nz = ax * by - ay * bx;
+            let len_sq = nx * nx + ny * ny + nz * nz;
+            if len_sq == 0. {
                 continue;
             }
-            let lightness =
-                polygon_core::orbit_projection::face_shade(normal.map(|v| v / length)) / 100.;
-            let hue: f64 = if selected { 266. } else { 220. };
-            let chroma = 0.45 * lightness.min(1. - lightness);
-            let rgb = [0., 8., 4.].map(|n| {
-                let k = (n + hue / 30.) % 12.;
-                let channel = lightness - chroma * (k - 3.).min(9. - k).clamp(-1., 1.);
-                (255. * channel).round() as u8
-            });
-            let color = if show_face && selected_triangles.contains(&(triangle as u64)) {
-                0xffaa42
+            let inv_len = 1. / len_sq.sqrt();
+            let shade = polygon_core::orbit_projection::face_shade([
+                nx * inv_len,
+                ny * inv_len,
+                nz * inv_len,
+            ]);
+            let fill = if show_face && selected_triangles.contains(&(triangle as u64)) {
+                if alpha == 255 {
+                    "#ffaa42".to_owned()
+                } else {
+                    format!("#ffaa42{alpha:02x}")
+                }
             } else if let Some(color) = custom {
-                crate::material::material_shade(color, lightness * 100.)
+                let shaded = crate::material::material_shade(color, shade);
+                if alpha == 255 {
+                    format!("#{shaded:06x}")
+                } else {
+                    format!("#{shaded:06x}{alpha:02x}")
+                }
+            } else if alpha == 255 {
+                let idx = ((shade / 100.) * 1024.).round() as usize;
+                palette[idx.min(1024)].clone()
             } else {
-                u32::from_be_bytes([0, rgb[0], rgb[1], rgb[2]])
-            };
-            let fill = if alpha == 255 {
-                format!("#{color:06x}")
-            } else {
+                let lightness = shade / 100.;
+                let hue: f64 = if selected { 266. } else { 220. };
+                let chroma = 0.45 * lightness.min(1. - lightness);
+                let rgb = [0., 8., 4.].map(|n| {
+                    let k = (n + hue / 30.) % 12.;
+                    let channel = lightness - chroma * (k - 3.).min(9. - k).clamp(-1., 1.);
+                    (255. * channel).round() as u8
+                });
+                let color = u32::from_be_bytes([0, rgb[0], rgb[1], rgb[2]]);
                 format!("#{color:06x}{alpha:02x}")
             };
-            let polygon = points
-                .iter()
-                .map(|p| {
-                    [
-                        width / 2. + (p[0] - model.view_center[0]) * scale,
-                        height / 2. + (p[1] - model.view_center[1]) * scale,
-                    ]
-                })
-                .collect();
+            let polygon = vec![screen_verts[i0], screen_verts[i1], screen_verts[i2]];
+            let depth = (p0[2] + p1[2] + p2[2]) * (1. / 3.);
             faces.push((depth, (polygon, fill)));
         }
     }
-    let projection = polygon_core::orbit_projection::OrbitProjection::new(yaw, pitch);
     let candidate = model
         .curve_match
         .preview(&model.groups)
@@ -322,8 +376,18 @@ fn mesh_layer(model: &Model, width: f64, height: f64) -> Result<Option<Image>, S
     if faces.is_empty() {
         return Ok(None);
     }
-    faces.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut shapes: Vec<_> = faces.into_iter().map(|(_, polygon)| polygon).collect();
+    let mut order: Vec<(f64, usize)> = faces
+        .iter()
+        .enumerate()
+        .map(|(idx, (depth, _))| (*depth, idx))
+        .collect();
+    order.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut face_slots: Vec<Option<(Vec<[f64; 2]>, String)>> =
+        faces.into_iter().map(|(_, poly)| Some(poly)).collect();
+    let mut shapes: Vec<_> = order
+        .into_iter()
+        .filter_map(|(_, idx)| face_slots[idx].take())
+        .collect();
     if model.state["pickMode"] == "edge"
         && (model.dialog.is_empty() || matches!(model.dialog.as_str(), "chamfer" | "edge-fillet"))
         && model.state["editorOpen"] != true
@@ -537,10 +601,14 @@ pub struct WorkspaceScene {
 }
 
 fn scene_panel(model: &Model, width: f64, height: f64) -> Result<Document, String> {
-    let files=json!({"TransformInspector.ui":include_str!("../project/TransformInspector.ui"),"ScenePanel.ui":include_str!("../project/ScenePanel.ui"),
-        "GroupParent.ui":include_str!("../project/GroupParent.ui"),"SceneObjects.ui":include_str!("../project/SceneObjects.ui"),
-        "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT,
-        "CommandText.component.ui":include_str!("../project/CommandText.component.ui")}).to_string();
+    static FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let files = FILES.get_or_init(|| {
+        json!({"TransformInspector.ui":include_str!("../project/TransformInspector.ui"),"ScenePanel.ui":include_str!("../project/ScenePanel.ui"),
+            "GroupParent.ui":include_str!("../project/GroupParent.ui"),"SceneObjects.ui":include_str!("../project/SceneObjects.ui"),
+            "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT,
+            "CommandText.component.ui":include_str!("../project/CommandText.component.ui")})
+        .to_string()
+    });
     let total = model.sketches().len() + model.scene_meshes.len() + model.groups.nurbs.len();
     let grouped = !model.groups.names.is_empty();
     let mut rows = crate::group_edit::tree(&model.groups.parents, 0);
@@ -606,14 +674,14 @@ fn scene_panel(model: &Model, width: f64, height: f64) -> Result<Document, Strin
     let state = json!({"width":width,"listHeight":(list_height as f64).min(height*0.55),"empty":!grouped && total==0,
         "emptyLabel":"Сцена пуста. Добавьте примитив или нарисуйте эскиз.","heading":format!("Сцена   {total}"),
         "hasSketches":has_sketches,"hasBodies":has_bodies});
-    let mut doc = crate::project::document_json(&files, "ScenePanel.ui", &state.to_string())?;
+    let mut doc = crate::project::document(files, "ScenePanel.ui", &state)?;
     for (key, items) in mounts {
         if !items.is_empty() {
             let state = json!({"width":width,"rowHeight":32,"items":items});
             crate::project::mount(
                 &mut doc,
                 &key,
-                crate::project::document_json(&files, "SceneObjects.ui", &state.to_string())?,
+                crate::project::document(files, "SceneObjects.ui", &state)?,
             )?;
         }
     }
@@ -626,7 +694,7 @@ fn scene_panel(model: &Model, width: f64, height: f64) -> Result<Document, Strin
         crate::project::mount(
             &mut doc,
             "hierarchy",
-            crate::project::document_json(&files, "GroupParent.ui", &state.to_string())?,
+            crate::project::document(files, "GroupParent.ui", &state)?,
         )?;
         let mut fields = crate::model::transform_fields().to_vec();
         for field in &mut fields {
@@ -639,7 +707,7 @@ fn scene_panel(model: &Model, width: f64, height: f64) -> Result<Document, Strin
         crate::project::mount(
             &mut doc,
             "group-motion",
-            crate::project::document_json(&files, "TransformInspector.ui", &state.to_string())?,
+            crate::project::document(files, "TransformInspector.ui", &state)?,
         )?;
     }
     Ok(doc)
@@ -677,9 +745,13 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
         }
         floor
     });
-    let files = json!({"SolidWorkspace.ui":include_str!("../project/SolidWorkspace.ui"),
-        "SurfaceBox.component.ui":include_str!("../project/SurfaceBox.component.ui"),
-        "SolidCanvasLayer.component.ui":include_str!("../project/SolidCanvasLayer.component.ui")});
+    static SOLID_WORKSPACE_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let files = SOLID_WORKSPACE_FILES.get_or_init(|| {
+        json!({"SolidWorkspace.ui":include_str!("../project/SolidWorkspace.ui"),
+            "SurfaceBox.component.ui":include_str!("../project/SurfaceBox.component.ui"),
+            "SolidCanvasLayer.component.ui":include_str!("../project/SolidCanvasLayer.component.ui")})
+        .to_string()
+    });
     let bar = sketch_bar_height(height);
     let stacked = numeric_card && sketch < 400.;
     let card_width = if stacked {
@@ -769,8 +841,7 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
                 .clone(),
         );
     }
-    let mut doc =
-        crate::project::document_json(&files.to_string(), "SolidWorkspace.ui", &state.to_string())?;
+    let mut doc = crate::project::document(files, "SolidWorkspace.ui", &state)?;
     if show_pick_modes {
         let pick_color = |mode: &str| {
             if model.state["pickMode"] == mode {
@@ -789,25 +860,18 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
             "PickIcon.component.ui":include_str!("../project/PickIcon.component.ui"),"ToolButton.component.ui":include_str!("../project/ToolButton.component.ui"),
             "icons/pick-body.svg":format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 7l8-4 8 4v10l-8 4-8-4z" fill="{body_c}" fill-opacity="0.28"/><path d="M4 7l8-4 8 4-8 4zM4 7v10l8 4 8-4V7M12 11v10" fill="none" stroke="{body_c}" stroke-width="1.8" stroke-linejoin="round"/></svg>"#),
             "icons/pick-face.svg":format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 7l8-4 8 4-8 4z" fill="{face_c}" fill-opacity="0.42"/><path d="M4 7l8-4 8 4-8 4zM4 7v10l8 4 8-4V7M12 11v10" fill="none" stroke="{face_c}" stroke-width="1.8" stroke-linejoin="round"/></svg>"#)
-        });
+        })
+        .to_string();
         let state = json!({"pickMode":model.state["pickMode"],"bodyLabel":"Тела","faceLabel":"Грани","edgeLabel":"Рёбра"});
         crate::project::mount(
             &mut doc,
             "edge-pick",
-            crate::project::document_json(
-                &files.to_string(),
-                "EdgePickMode.ui",
-                &state.to_string(),
-            )?,
+            crate::project::document(&files, "EdgePickMode.ui", &state)?,
         )?;
         crate::project::mount(
             &mut doc,
             "mesh-pick",
-            crate::project::document_json(
-                &files.to_string(),
-                "MeshPickModes.ui",
-                &state.to_string(),
-            )?,
+            crate::project::document(&files, "MeshPickModes.ui", &state)?,
         )?;
     }
     if show_framing {
@@ -828,7 +892,7 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
         crate::project::mount(
             &mut doc,
             "view-framing",
-            crate::project::document_json(&files.to_string(), "ViewFraming.ui", &state.to_string())?,
+            crate::project::document(&files.to_string(), "ViewFraming.ui", &state)?,
         )?;
     }
     if show_gizmo_modes {
@@ -867,7 +931,7 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
         crate::project::mount(
             &mut doc,
             "gizmo-modes",
-            crate::project::document_json(&files.to_string(), "GizmoModes.ui", &state.to_string())?,
+            crate::project::document(&files.to_string(), "GizmoModes.ui", &state)?,
         )?;
     }
     if show_view_tail {
@@ -896,16 +960,20 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
         crate::project::mount(
             &mut doc,
             "view-tail",
-            crate::project::document_json(&files.to_string(), "ViewTailTools.ui", &state.to_string())?,
+            crate::project::document(&files.to_string(), "ViewTailTools.ui", &state)?,
         )?;
     }
     if show_sketch_hud || show_viewport_hud {
-        let hud_files = json!({
-            "CanvasHud.ui":include_str!("../project/CanvasHud.ui"),
-            "SurfaceBox.component.ui":include_str!("../project/SurfaceBox.component.ui"),
-            "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
-            "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),
-            "Button.component.ui":forma::BUTTON_COMPONENT,
+        static HUD_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let hud_files = HUD_FILES.get_or_init(|| {
+            json!({
+                "CanvasHud.ui":include_str!("../project/CanvasHud.ui"),
+                "SurfaceBox.component.ui":include_str!("../project/SurfaceBox.component.ui"),
+                "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
+                "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),
+                "Button.component.ui":forma::BUTTON_COMPONENT,
+            })
+            .to_string()
         });
         let snap_on = model.state["snapEnabled"] != false;
         let snap_text = if snap_on { "✓ Привязки" } else { "Привязки" };
@@ -923,7 +991,7 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
             crate::project::mount(
                 &mut doc,
                 "sketch-hud",
-                crate::project::document_json(&hud_files.to_string(), "CanvasHud.ui", &state.to_string())?,
+                crate::project::document(hud_files, "CanvasHud.ui", &state)?,
             )?;
         }
         if show_viewport_hud {
@@ -940,11 +1008,15 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
             crate::project::mount(
                 &mut doc,
                 "viewport-hud",
-                crate::project::document_json(&hud_files.to_string(), "CanvasHud.ui", &state.to_string())?,
+                crate::project::document(hud_files, "CanvasHud.ui", &state)?,
             )?;
         }
     }
-    let hint_files = json!({"EmptyPane.ui":include_str!("../project/EmptyPane.ui"),"CommandText.component.ui":include_str!("../project/CommandText.component.ui")});
+    static HINT_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let hint_files = HINT_FILES.get_or_init(|| {
+        json!({"EmptyPane.ui":include_str!("../project/EmptyPane.ui"),"CommandText.component.ui":include_str!("../project/CommandText.component.ui")})
+            .to_string()
+    });
     for (visible, key, pane, w) in [
         (empty_sketch, "sketch-hint", "2d", canvas_width),
         (empty_scene, "scene-hint", "3d", viewport),
@@ -955,11 +1027,7 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
             crate::project::mount(
                 &mut doc,
                 key,
-                crate::project::document_json(
-                    &hint_files.to_string(),
-                    "EmptyPane.ui",
-                    &state.to_string(),
-                )?,
+                crate::project::document(hint_files, "EmptyPane.ui", &state)?,
             )?;
         }
     }
@@ -974,7 +1042,11 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
         let dock = (dock - rail_width - 1.).max(1.);
         let props = stacked_dock || model.state["dockTab"] == "props";
         let scene = stacked_dock || model.state["dockTab"] == "scene";
-        let files = json!({"SolidDockBody.ui":include_str!("../project/SolidDockBody.ui"),"CommandText.component.ui":include_str!("../project/CommandText.component.ui")});
+        static DOCK_BODY_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let files = DOCK_BODY_FILES.get_or_init(|| {
+            json!({"SolidDockBody.ui":include_str!("../project/SolidDockBody.ui"),"CommandText.component.ui":include_str!("../project/CommandText.component.ui")})
+                .to_string()
+        });
         let heading = model
             .selected_sketch()
             .map(|i| format!("Эскиз {}", i + 1))
@@ -982,11 +1054,7 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
             .unwrap_or_else(|| "Свойства".into());
         let state =
             json!({"width":dock,"showScene":scene,"showProperties":props,"heading":heading});
-        let mut panel = crate::project::document_json(
-            &files.to_string(),
-            "SolidDockBody.ui",
-            &state.to_string(),
-        )?;
+        let mut panel = crate::project::document(files, "SolidDockBody.ui", &state)?;
         if scene {
             crate::project::mount(
                 &mut panel,
@@ -995,8 +1063,12 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
             )?;
         }
         if props && (model.selected.is_some() || model.selected_sketch().is_some()) {
-            let files = json!({"TransformInspector.ui":include_str!("../project/TransformInspector.ui"),"SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),
-                "Button.component.ui":forma::BUTTON_COMPONENT,"CommandText.component.ui":include_str!("../project/CommandText.component.ui")});
+            static TRANSFORM_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            let files = TRANSFORM_FILES.get_or_init(|| {
+                json!({"TransformInspector.ui":include_str!("../project/TransformInspector.ui"),"SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),
+                    "Button.component.ui":forma::BUTTON_COMPONENT,"CommandText.component.ui":include_str!("../project/CommandText.component.ui")})
+                .to_string()
+            });
             let mut fields = crate::model::transform_fields().to_vec();
             fields.retain(|f| f["bodyOnly"] != true || model.selected.is_some());
             let revision = model.state["transformRevision"].as_u64().unwrap_or(0);
@@ -1015,30 +1087,26 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
             crate::project::mount(
                 &mut panel,
                 "transform",
-                crate::project::document_json(
-                    &files.to_string(),
-                    "TransformInspector.ui",
-                    &state.to_string(),
-                )?,
+                crate::project::document(files, "TransformInspector.ui", &state)?,
             )?;
         }
         if let Some(i) = model.selected.filter(|_| props) {
             let material = &model.groups.materials[i];
             let fields = crate::material::inspector_fields(i, material.as_ref());
-            let files = json!({"MaterialInspector.ui":include_str!("../project/MaterialInspector.ui"),
-                "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
-                "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT});
+            static MATERIAL_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            let files = MATERIAL_FILES.get_or_init(|| {
+                json!({"MaterialInspector.ui":include_str!("../project/MaterialInspector.ui"),
+                    "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
+                    "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT})
+                .to_string()
+            });
             let error = model.state["materialError"].as_str().unwrap_or("");
             let state = json!({"width":dock,"fields":fields,"labelWidth":dock*0.54,"inputWidth":dock*0.46,"hasMaterial":material.is_some(),
                 "resetLabel":"Сбросить материал","showNote":true,"note":"В этом виде показаны базовый цвет и непрозрачность.","hasError":!error.is_empty(),"error":error});
             crate::project::mount(
                 &mut panel,
                 "material",
-                crate::project::document_json(
-                    &files.to_string(),
-                    "MaterialInspector.ui",
-                    &state.to_string(),
-                )?,
+                crate::project::document(files, "MaterialInspector.ui", &state)?,
             )?;
         }
         if let Some(slot) = model
@@ -1046,16 +1114,16 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
             .filter(|_| props)
             .and_then(|i| model.sketches()[i].slot)
         {
-            let files = json!({"SlotDimensions.ui":include_str!("../project/SlotDimensions.ui"),
-                "CommandText.component.ui":include_str!("../project/CommandText.component.ui")});
+            static SLOT_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            let files = SLOT_FILES.get_or_init(|| {
+                json!({"SlotDimensions.ui":include_str!("../project/SlotDimensions.ui"),
+                    "CommandText.component.ui":include_str!("../project/CommandText.component.ui")})
+                .to_string()
+            });
             let distance = slot.center_distance().ok_or("Invalid slot dimensions")?;
             let state = json!({"width":dock,"lengthLabel":"Длина паза, мм","widthLabel":"Ширина паза, мм",
                 "lengthText":(distance+slot.width).to_string(),"widthText":slot.width.to_string(),"error":model.state["slotEditError"],"showError":model.state["slotEditError"].as_str().is_some_and(|s|!s.is_empty())});
-            let dimensions = crate::project::document_json(
-                &files.to_string(),
-                "SlotDimensions.ui",
-                &state.to_string(),
-            )?;
+            let dimensions = crate::project::document(files, "SlotDimensions.ui", &state)?;
             crate::project::mount(&mut panel, "dimensions", dimensions)?;
         }
         crate::project::mount(&mut doc, "dock-body", panel)?;
@@ -1069,15 +1137,26 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
         )?;
     }
     if numeric_card {
-        let files = json!({"SketchAuthoring.ui":include_str!("../project/SketchAuthoring.ui"),
-            "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
-            "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT});
-        let mut fields: Vec<Value> =
-            serde_json::from_str(include_str!("../project/rectangle-fields.json")).unwrap();
-        for field in &mut fields {
-            field["label"] = field["ru"].clone();
-            field["inputKey"] = json!(format!("rectangle-{}", field["id"].as_str().unwrap()));
-        }
+        static AUTHORING_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        static RECT_FIELDS: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+        let files = AUTHORING_FILES.get_or_init(|| {
+            json!({"SketchAuthoring.ui":include_str!("../project/SketchAuthoring.ui"),
+                "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
+                "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT})
+            .to_string()
+        });
+        let fields = RECT_FIELDS
+            .get_or_init(|| {
+                let mut base: Vec<Value> =
+                    serde_json::from_str(include_str!("../project/rectangle-fields.json")).unwrap();
+                for field in &mut base {
+                    field["label"] = field["ru"].clone();
+                    field["inputKey"] =
+                        json!(format!("rectangle-{}", field["id"].as_str().unwrap()));
+                }
+                base
+            })
+            .clone();
         let error = model.state["rectangleError"].as_str().unwrap_or("");
         let mut state = json!({"slot":false,"width":card_width,"labelWidth":card_width*0.48,"inputWidth":card_width*0.48,
             "fields":fields,"title":"Прямоугольник — точка и размеры","applyLabel":"Создать прямоугольник",
@@ -1096,11 +1175,7 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
         crate::project::mount(
             &mut doc,
             "numeric-sketch",
-            crate::project::document_json(
-                &files.to_string(),
-                "SketchAuthoring.ui",
-                &state.to_string(),
-            )?,
+            crate::project::document(files, "SketchAuthoring.ui", &state)?,
         )?;
     }
     if sketch > 0. {
@@ -1138,7 +1213,7 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
             crate::project::mount(
                 &mut doc,
                 "sketch-extras",
-                crate::project::document_json(&files.to_string(), "SketchExtraTools.ui", &state.to_string())?,
+                crate::project::document(&files.to_string(), "SketchExtraTools.ui", &state)?,
             )?;
         }
         doc.images.insert(
@@ -1183,18 +1258,22 @@ fn source_workspace(model: &Model, width: u32, height: u32) -> Result<(Document,
     let panel_width = 440_f64.min(width * 0.7);
     let viewport_width = width - panel_width;
     let image = mesh_layer(model, viewport_width, height)?;
-    let files=json!({"SourceWorkspace.ui":include_str!("../project/SourceWorkspace.ui"),"SourcePanel.ui":include_str!("../project/SourcePanel.ui"),
-        "EditorToolbar.ui":include_str!("../project/EditorToolbar.ui"),"SolidCanvasLayer.component.ui":include_str!("../project/SolidCanvasLayer.component.ui"),
-        "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),"SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT}).to_string();
+    static FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let files = FILES.get_or_init(|| {
+        json!({"SourceWorkspace.ui":include_str!("../project/SourceWorkspace.ui"),"SourcePanel.ui":include_str!("../project/SourcePanel.ui"),
+            "EditorToolbar.ui":include_str!("../project/EditorToolbar.ui"),"SolidCanvasLayer.component.ui":include_str!("../project/SolidCanvasLayer.component.ui"),
+            "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),"SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT})
+        .to_string()
+    });
     let state = json!({"width":width,"height":height,"columns":[panel_width,"*"],"viewportWidth":viewport_width,"hasMesh":image.is_some()});
-    let mut root = crate::project::document_json(&files, "SourceWorkspace.ui", &state.to_string())?;
+    let mut root = crate::project::document(files, "SourceWorkspace.ui", &state)?;
     let state = json!({"width":panel_width,"height":height,"textHeight":(height-72.).max(1.),"source":model.source,"sourceLabel":model.state["sourceLabel"],"statusSummary":model.state["statusSummary"]});
-    let mut panel = crate::project::document_json(&files, "SourcePanel.ui", &state.to_string())?;
+    let mut panel = crate::project::document(files, "SourcePanel.ui", &state)?;
     let state = json!({"width":panel_width,"renderLabel":model.state["renderLabel"],"rendering":false,"solidBuilding":false,"hideExtras":true,"autoRender":model.state["autoRender"],"autoLabel":if model.state["autoRender"]==true{"☑ Авто"}else{"☐ Авто"}});
     crate::project::mount(
         &mut panel,
         "toolbar",
-        crate::project::document_json(&files, "EditorToolbar.ui", &state.to_string())?,
+        crate::project::document(files, "EditorToolbar.ui", &state)?,
     )?;
     crate::project::mount(&mut root, "source-panel", panel)?;
     let triangles = image.as_ref().map_or(0, |i| i.shapes.len());
@@ -1211,31 +1290,31 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
     } else {
         workspace_document(model, Workspace::for_size(model, width, height - bar)?)?
     };
-    let undo_color = if model.state["canUndo"] == true {
-        "#c8c4bd"
-    } else {
-        "#5c5852"
-    };
-    let redo_color = if model.state["canRedo"] == true {
-        "#c8c4bd"
-    } else {
-        "#5c5852"
-    };
-    let files = json!({"EdgeSelection.ui":include_str!("../project/EdgeSelection.ui"),"EdgeChoices.ui":include_str!("../project/EdgeChoices.ui"),"GroupChoices.ui":include_str!("../project/GroupChoices.ui"),"GroupTools.ui":include_str!("../project/GroupTools.ui"),"SolidWorkspaceBar.ui":include_str!("../project/SolidWorkspaceBar.ui"),"PrimitiveBar.ui":include_str!("../project/PrimitiveBar.ui"),"HistoryTools.ui":include_str!("../project/HistoryTools.ui"),"WorkbenchShell.ui":include_str!("../project/WorkbenchShell.ui"),
-        "ShellActions.ui":include_str!("../project/ShellActions.ui"),"FileActions.ui":include_str!("../project/FileActions.ui"),
-        "SketchIcon.component.ui":include_str!("../project/SketchIcon.component.ui"),"ToolButton.component.ui":include_str!("../project/ToolButton.component.ui"),
-        "SurfaceBox.component.ui":include_str!("../project/SurfaceBox.component.ui"),
-        "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
-        "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT,
-        "icons/undo.svg":format!(r#"<svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" fill="none" stroke="{undo_color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
-        "icons/redo.svg":format!(r#"<svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13" fill="none" stroke="{redo_color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
-        "icons/chevron.svg":r##"<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="#8c877f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>"##,
-        "icons/search.svg":r##"<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="#8c877f" stroke-width="2"/><path d="m20 20-3.5-3.5" fill="none" stroke="#8c877f" stroke-width="2" stroke-linecap="round"/></svg>"##,
-        "icons/prim-cube.svg":r##"<svg viewBox="0 0 24 24"><path d="M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10" fill="none" stroke="#c8c4bd" stroke-width="1.7" stroke-linejoin="round"/></svg>"##,
-        "icons/prim-cylinder.svg":r##"<svg viewBox="0 0 24 24"><path d="M5 7c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 7v10c0 1.7 3.1 3 7 3s7-1.3 7-3V7" fill="none" stroke="#c8c4bd" stroke-width="1.7"/></svg>"##,
-        "icons/prim-sphere.svg":r##"<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#c8c4bd" stroke-width="1.7"/><path d="M3.6 9h16.8M3.6 15h16.8" fill="none" stroke="#c8c4bd" stroke-width="1.4"/></svg>"##,
-        "icons/prim-curve.svg":r##"<svg viewBox="0 0 24 24"><path d="M4 18C7 6 17 18 20 6" fill="none" stroke="#77eac5" stroke-width="1.8" stroke-linecap="round"/></svg>"##,
-        "icons/prim-surface.svg":r##"<svg viewBox="0 0 24 24"><path d="M3 16c4-4 8 2 12-2l6-6c-4 4-8-2-12 2z" fill="none" stroke="#77eac5" stroke-width="1.7" stroke-linejoin="round"/></svg>"##}).to_string();
+    let can_undo = model.state["canUndo"] == true;
+    let can_redo = model.state["canRedo"] == true;
+    static SHELL_FILES: std::sync::OnceLock<[String; 4]> = std::sync::OnceLock::new();
+    let files = &SHELL_FILES.get_or_init(|| {
+        std::array::from_fn(|mask| {
+            let undo_color = if (mask & 1) != 0 { "#c8c4bd" } else { "#5c5852" };
+            let redo_color = if (mask & 2) != 0 { "#c8c4bd" } else { "#5c5852" };
+            json!({"EdgeSelection.ui":include_str!("../project/EdgeSelection.ui"),"EdgeChoices.ui":include_str!("../project/EdgeChoices.ui"),"GroupChoices.ui":include_str!("../project/GroupChoices.ui"),"GroupTools.ui":include_str!("../project/GroupTools.ui"),"SolidWorkspaceBar.ui":include_str!("../project/SolidWorkspaceBar.ui"),"PrimitiveBar.ui":include_str!("../project/PrimitiveBar.ui"),"HistoryTools.ui":include_str!("../project/HistoryTools.ui"),"WorkbenchShell.ui":include_str!("../project/WorkbenchShell.ui"),
+                "ShellActions.ui":include_str!("../project/ShellActions.ui"),"FileActions.ui":include_str!("../project/FileActions.ui"),
+                "SketchIcon.component.ui":include_str!("../project/SketchIcon.component.ui"),"ToolButton.component.ui":include_str!("../project/ToolButton.component.ui"),
+                "SurfaceBox.component.ui":include_str!("../project/SurfaceBox.component.ui"),
+                "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
+                "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT,
+                "icons/undo.svg":format!(r#"<svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" fill="none" stroke="{undo_color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
+                "icons/redo.svg":format!(r#"<svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13" fill="none" stroke="{redo_color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
+                "icons/chevron.svg":r##"<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="#8c877f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>"##,
+                "icons/search.svg":r##"<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="#8c877f" stroke-width="2"/><path d="m20 20-3.5-3.5" fill="none" stroke="#8c877f" stroke-width="2" stroke-linecap="round"/></svg>"##,
+                "icons/prim-cube.svg":r##"<svg viewBox="0 0 24 24"><path d="M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10" fill="none" stroke="#c8c4bd" stroke-width="1.7" stroke-linejoin="round"/></svg>"##,
+                "icons/prim-cylinder.svg":r##"<svg viewBox="0 0 24 24"><path d="M5 7c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 7v10c0 1.7 3.1 3 7 3s7-1.3 7-3V7" fill="none" stroke="#c8c4bd" stroke-width="1.7"/></svg>"##,
+                "icons/prim-sphere.svg":r##"<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#c8c4bd" stroke-width="1.7"/><path d="M3.6 9h16.8M3.6 15h16.8" fill="none" stroke="#c8c4bd" stroke-width="1.4"/></svg>"##,
+                "icons/prim-curve.svg":r##"<svg viewBox="0 0 24 24"><path d="M4 18C7 6 17 18 20 6" fill="none" stroke="#77eac5" stroke-width="1.8" stroke-linecap="round"/></svg>"##,
+                "icons/prim-surface.svg":r##"<svg viewBox="0 0 24 24"><path d="M3 16c4-4 8 2 12-2l6-6c-4 4-8-2-12 2z" fill="none" stroke="#77eac5" stroke-width="1.7" stroke-linejoin="round"/></svg>"##})
+            .to_string()
+        })
+    })[usize::from(can_undo) | (usize::from(can_redo) << 1)];
     let w_px = f64::from(width);
     let show_edges = show_edge_selection(model);
     let header = 40.min(bar);
@@ -1324,7 +1403,7 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
         );
     }
     let mut shell =
-        crate::project::document_json(&files, "WorkbenchShell.ui", &shell_state.to_string())?;
+        crate::project::document(files, "WorkbenchShell.ui", &shell_state)?;
     if show_edges {
         let count = model.state["selectedEdges"].as_array().map_or(0, Vec::len);
         let label = |key: &str| {
@@ -1338,7 +1417,7 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
         crate::project::mount(
             &mut shell,
             "edge-selection",
-            crate::project::document_json(&files, "EdgeSelection.ui", &state.to_string())?,
+            crate::project::document(files, "EdgeSelection.ui", &state)?,
         )?;
     }
     if show_workspace_bar {
@@ -1372,7 +1451,7 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
             "isolateLabel":if model.state["isolated"] == true { "Выйти из изоляции" } else { "Изолировать тела" },
         });
         let mut ws_bar =
-            crate::project::document_json(&files, "SolidWorkspaceBar.ui", &ws_state.to_string())?;
+            crate::project::document(files, "SolidWorkspaceBar.ui", &ws_state)?;
         if show_groups {
             let current = model.groups.name(model.active_group);
             let current_label = if current.is_empty() {
@@ -1386,7 +1465,7 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
             crate::project::mount(
                 &mut ws_bar,
                 "group-tools",
-                crate::project::document_json(&files, "GroupTools.ui", &state.to_string())?,
+                crate::project::document(files, "GroupTools.ui", &state)?,
             )?;
         }
         crate::project::mount(&mut shell, "workspace-bar", ws_bar)?;
@@ -1400,21 +1479,21 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
         crate::project::mount(
             &mut shell,
             "create-bar",
-            crate::project::document_json(&files, "PrimitiveBar.ui", &state.to_string())?,
+            crate::project::document(files, "PrimitiveBar.ui", &state)?,
         )?;
     }
     let history = json!({"width":history_width,"buttonWidth":history_width/2.,"height":control_height,"undoTitle":"Отменить · Ctrl/⌘ Z","redoTitle":"Повторить · Ctrl/⌘ Shift Z","canUndo":model.state["canUndo"],"canRedo":model.state["canRedo"]});
     crate::project::mount(
         &mut shell,
         "history",
-        crate::project::document_json(&files, "HistoryTools.ui", &history.to_string())?,
+        crate::project::document(files, "HistoryTools.ui", &history)?,
     )?;
     let state = json!({"compactActions":compact_actions,"height":control_height,"width":actions_total,"sourceWidth":source_width,"sourceLabel":model.state["sourceLabel"],"editorOpen":model.state["editorOpen"],"commandWidth":command_width,"commandTextWidth":if !compact_actions {(command_width - 62.).max(24.)} else {(command_width - 28.).max(16.)},"exportWidth":export_width,
         "commandsLabel":model.state["commandsLabel"],"exportLabel":model.state["exportLabel"],"commandHelp":"Палитра команд","exportTitle":"Экспорт модели"});
     crate::project::mount(
         &mut shell,
         "shell-actions",
-        crate::project::document_json(&files, "ShellActions.ui", &state.to_string())?,
+        crate::project::document(files, "ShellActions.ui", &state)?,
     )?;
     crate::project::mount(&mut shell, "workspace", workspace)?;
     if matches!(model.dialog.as_str(), "chooseGroup" | "chooseGroupParent") {
@@ -1436,7 +1515,7 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
         let menu_top = if show_workspace_bar { header + 36 } else { bar };
         let h = (32. * items.len() as f64).min((height - menu_top).into());
         let state = json!({"width":w,"height":h,"items":items});
-        let choices = crate::project::document_json(&files, "GroupChoices.ui", &state.to_string())?;
+        let choices = crate::project::document(files, "GroupChoices.ui", &state)?;
         let picker_left = 10. + ws_prefix_w + if show_label { 76. } else { 0. };
         shell = crate::project::dropdown(
             shell,
@@ -1460,7 +1539,7 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
         let w = f64::from(width).min(160.);
         let h = (32. * (items.len() + 1) as f64).min((height - bar).into());
         let state = json!({"width":w,"height":h,"items":items});
-        let choices = crate::project::document_json(&files, "EdgeChoices.ui", &state.to_string())?;
+        let choices = crate::project::document(files, "EdgeChoices.ui", &state)?;
         let picker_width = f64::from(width).min(440.);
         let controls_left = (f64::from(width) - picker_width) / 2.;
         let additional_offset = (picker_width - 66.).max(0.) * 0.30
@@ -1477,7 +1556,7 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
     if model.dialog == "openFileMenu" {
         let width_panel = 200_f64.min(f64::from(width));
         let state = json!({"width":width_panel,"openLabel":"Открыть","saveLabel":"Сохранить","openTitle":"Открыть файл","saveTitle":"Сохранить файл"});
-        let panel = crate::project::document_json(&files, "FileActions.ui", &state.to_string())?;
+        let panel = crate::project::document(files, "FileActions.ui", &state)?;
         shell = crate::project::dropdown(
             shell,
             panel,
@@ -1508,17 +1587,20 @@ fn finish_scene(
         "pushPull" | "shell" | "split" | "chamfer" | "edge-fillet"
     ) {
         let panel_width = f64::from(width).min(300.);
-        let files = json!({
-            "PlanarEdit.ui":include_str!("../project/PlanarEdit.ui"),
-            "FilletSettings.ui":include_str!("../project/FilletSettings.ui"),
-            "PlanarDistance.ui":include_str!("../project/PlanarDistance.ui"),
-            "CommandActions.ui":include_str!("../project/CommandActions.ui"),
-            "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
-            "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),
-            "SolidHint.component.ui":include_str!("../project/SolidHint.component.ui"),
-            "Button.component.ui":forma::BUTTON_COMPONENT
-        })
-        .to_string();
+        static PLANAR_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let files = PLANAR_FILES.get_or_init(|| {
+            json!({
+                "PlanarEdit.ui":include_str!("../project/PlanarEdit.ui"),
+                "FilletSettings.ui":include_str!("../project/FilletSettings.ui"),
+                "PlanarDistance.ui":include_str!("../project/PlanarDistance.ui"),
+                "CommandActions.ui":include_str!("../project/CommandActions.ui"),
+                "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
+                "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),
+                "SolidHint.component.ui":include_str!("../project/SolidHint.component.ui"),
+                "Button.component.ui":forma::BUTTON_COMPONENT
+            })
+            .to_string()
+        });
         let shell = model.dialog == "shell";
         let openings = model.state["shellOpenings"]
             .as_array()
@@ -1565,12 +1647,12 @@ fn finish_scene(
                 state["hint"] = json!("Выберите дугу существующего обода.");
             }
         }
-        let mut panel = crate::project::document_json(&files, "PlanarEdit.ui", &state.to_string())?;
+        let mut panel = crate::project::document(files, "PlanarEdit.ui", &state)?;
         if exact_fillet {
             crate::project::mount(
                 &mut panel,
                 "filletSettings",
-                crate::project::document_json(&files, "FilletSettings.ui", &state.to_string())?,
+                crate::project::document(files, "FilletSettings.ui", &state)?,
             )?;
         }
         for (key, file) in [
@@ -1583,7 +1665,7 @@ fn finish_scene(
             crate::project::mount(
                 &mut panel,
                 key,
-                crate::project::document_json(&files, file, &state.to_string())?,
+                crate::project::document(files, file, &state)?,
             )?;
         }
         doc = crate::project::floating(
@@ -1598,9 +1680,13 @@ fn finish_scene(
         )?;
     } else if model.dialog == "subtract" {
         let [left,w,h] = Workspace::for_size(model,width,height-shell_height(model,height))?.subtract_panel();
-        let files = json!({"SubtractPanel.ui":include_str!("../project/SubtractPanel.ui"),
-            "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
-            "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT}).to_string();
+        static SUBTRACT_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let files = SUBTRACT_FILES.get_or_init(|| {
+            json!({"SubtractPanel.ui":include_str!("../project/SubtractPanel.ui"),
+                "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
+                "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT})
+            .to_string()
+        });
         let groups: [Vec<usize>;2] = serde_json::from_value(model.state["subtractGroups"].clone()).map_err(|e| e.to_string())?;
         let labels = &workbench::project()["subtract"]["ru"];
         let fields = ["a","b"].into_iter().enumerate().map(|(i,side)| {
@@ -1611,7 +1697,7 @@ fn finish_scene(
             json!({"side":side,"id":id,"key":id,"caption":caption,"names":names,"text":format!("{caption} · {names}"),"active":active,"invalid":false})
         }).collect::<Vec<_>>();
         let state = json!({"width":w,"title":labels["title"],"fields":fields,"hint":labels["hint"]});
-        let mut panel = crate::project::document_json(&files,"SubtractPanel.ui",&state.to_string())?;
+        let mut panel = crate::project::document(files,"SubtractPanel.ui",&state)?;
         let ready = groups.iter().all(|g| !g.is_empty());
         crate::project::mount(&mut panel,"buttons",crate::command_panel::actions(ready,"Заполните оба поля")?)?;
         doc = crate::project::floating(doc,panel,[width,height],[w,h],[left,f64::from(shell_height(model,height))])?;

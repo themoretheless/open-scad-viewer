@@ -66,6 +66,13 @@ export class MainSolidWorkerError extends Error {
 const WIRE_ERROR_KEYS = new Set(['name', 'message', 'code', 'field', 'target'])
 const cancelled = () => new MainSolidWorkerError('CAD_CANCELLED', 'Operation cancelled', 'AbortError')
 
+export interface MainSolidClientOptions {
+  /** Optional pool recycler invoked when an unpinned idle worker is returned after settling. */
+  release?: (worker: MainSolidPort) => void
+}
+
+let nextGlobalRequestId = 1
+
 /** One warm CAD realm; noncooperative calls are cancelled by terminating it. */
 export class MainSolidWorkerClient {
   private worker: MainSolidPort | null = null
@@ -75,7 +82,13 @@ export class MainSolidWorkerClient {
   private resident: { document: WeakRef<object>; key: string } | null = null
   private readonly residentPrefix = crypto.randomUUID()
   private residentSerial = 0
-  constructor(private readonly factory: () => MainSolidPort) {}
+  private readonly release: ((worker: MainSolidPort) => void) | undefined
+  constructor(
+    private readonly factory: () => MainSolidPort,
+    options: MainSolidClientOptions = {},
+  ) {
+    this.release = options.release
+  }
 
   run<K extends MainSolidJob['kind']>(
     job: Extract<MainSolidJob, { kind: K }>,
@@ -146,7 +159,7 @@ export class MainSolidWorkerClient {
         wire = { ...edit, document: text ?? base, retainAs, delta: true }
       }
     }
-    const id = this.nextId++
+    const id = this.release ? nextGlobalRequestId++ : this.nextId++
     return new Promise((resolve, reject) => {
       let settled = false
       let timer: ReturnType<typeof setTimeout> | undefined = undefined
@@ -173,8 +186,14 @@ export class MainSolidWorkerClient {
         }
         // A new base is resident only once the worker answered for it; after a failed first
         // request (or a worker that lost the document) the next request sends the base again.
-        else if (retainAs !== undefined) this.resident = error ? null : { document: new WeakRef(base!), key: retainAs }
-        else if (error instanceof MainSolidWorkerError && error.code === 'CAD_RESIDENT_MISSING') this.resident = null
+        else {
+          if (retainAs !== undefined) this.resident = error ? null : { document: new WeakRef(base!), key: retainAs }
+          else if (error instanceof MainSolidWorkerError && error.code === 'CAD_RESIDENT_MISSING') this.resident = null
+          if (this.release && this.resident === null && this.worker === worker) {
+            this.worker = null
+            this.release(worker)
+          }
+        }
         if (error) reject(error)
         else resolve(result!)
         // Observers cannot change command settlement, cancellation or geometry.

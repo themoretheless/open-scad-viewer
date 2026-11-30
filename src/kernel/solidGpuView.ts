@@ -31,13 +31,13 @@ export class SolidGpuLayer {
   private transparentDirection: number[] | null = null
   private opaqueCount = 0
   private transparentTriangles: Array<{ first: number; body: string }> = []
+  private transparentBodyIds = new Set<string>()
   private dragOffsets = new Map<string, readonly [number, number, number]>()
   private uniformBuffer: GPUBuffer | null = null
   private bindGroup: GPUBindGroup | null = null
   private vertexBuffer: GPUBuffer | null = null
   private vertexCount = 0
   private packed: Float32Array | null = null
-  /** Wall time of the last completed GPU submission, for the viewport's frame readout. */
   private lastDrawMs = 0
   private lastDrawCalls = 0
   private lastTriangleCount = 0
@@ -152,6 +152,7 @@ export class SolidGpuLayer {
     const data = new Float32Array(total * 13)
     this.opaqueCount = 0
     this.transparentTriangles = []
+    this.transparentBodyIds.clear()
     this.dragOffsets.clear()
     this.onTransparencyLimit?.(false)
     const ordered: SolidGpuBody[] = []
@@ -172,10 +173,12 @@ export class SolidGpuLayer {
       const alpha = body.opacity ?? 1
       if (!Number.isFinite(alpha) || alpha < 0 || alpha > 1) throw Error('Invalid material opacity')
       if (alpha === 1) this.opaqueCount += count
-      else if (alpha > 0)
+      else if (alpha > 0) {
+        this.transparentBodyIds.add(body.id)
         for (let i = 0; i < count; i += 3) {
           this.transparentTriangles.push({ first: offset / 13 + i, body: body.id })
         }
+      }
       const c0 = body.color ? body.color[0] : 1
       const c1 = body.color ? body.color[1] : 1
       const c2 = body.color ? body.color[2] : 1
@@ -223,13 +226,7 @@ export class SolidGpuLayer {
     this.requestFrame()
   }
 
-  /**
-   * Translates already-uploaded bodies without rebuilding the scene.
-   *
-   * A drag would otherwise re-derive smoothed normals for every body and recreate the
-   * whole vertex buffer each frame. Translation leaves normals untouched, so only the
-   * dragged body's positions are rewritten, in place. Call with a zero delta to restore.
-   */
+  /** Translates already-uploaded bodies in place without rebuilding the scene. */
   setDragOffset(ids: readonly string[], delta: readonly [number, number, number]): void {
     const device = this.device,
       buffer = this.vertexBuffer,
@@ -239,9 +236,11 @@ export class SolidGpuLayer {
       dy = delta[1],
       dz = delta[2]
     const deltaCopy: readonly [number, number, number] = [dx, dy, dz]
+    let touchedTransparent = false
     for (const id of ids) {
       const range = this.ranges.get(id)
       if (!range) continue
+      if (this.transparentBodyIds.has(id)) touchedTransparent = true
       this.dragOffsets.set(id, deltaCopy)
       const needed = range.count * 13
       if (!this.dragScratch || this.dragScratch.length < needed) {
@@ -258,11 +257,13 @@ export class SolidGpuLayer {
       }
       device.queue.writeBuffer(buffer, range.start * 13 * 4, slice)
     }
-    try {
-      this.rebuildTransparency()
-    } catch (error) {
-      this.fail(error)
-      return
+    if (touchedTransparent) {
+      try {
+        this.rebuildTransparency()
+      } catch (error) {
+        this.fail(error)
+        return
+      }
     }
     this.requestFrame()
   }

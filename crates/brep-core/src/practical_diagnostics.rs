@@ -5,8 +5,15 @@
 //! validity proof, and a repair plan never authorizes an unsafe model edit.
 
 use crate::{ray_parity, Model, Result};
-use nurbs_core::{curve::Curve, surface::Surface, Error};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use nurbs_core::{curve::Curve, Error};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+
+mod spatial;
+use spatial::{
+    aabb_min_distance_sq, collect_upper_cell_neighbors, control_points_aabb_3d,
+    edge_sample_residual_bounded, index_vertices_by_cell, single_coedge_residual,
+    spatial_grid_cell, surface_domain, surface_sample_residual_bounded, DisjointSet,
+};
 
 const INVALID: &str = "BREP_PRACTICAL_DIAGNOSTIC_INVALID";
 const UNSAFE_WELD: &str = "BREP_PRACTICAL_WELD_UNSAFE";
@@ -421,9 +428,13 @@ pub struct EdgeUseClass {
 pub fn edge_manifold_census(model: &Model) -> Result<Vec<EdgeUseClass>> {
     check_indices(model)?;
     let records = all_uses(model)?;
+    let mut by_edge: Vec<Vec<&EdgeUseRecord>> = vec![Vec::new(); model.edges.len()];
+    for record in &records {
+        by_edge[record.edge].push(record);
+    }
     Ok((0..model.edges.len())
         .map(|edge| {
-            let uses: Vec<_> = records.iter().filter(|r| r.edge == edge).collect();
+            let uses = &by_edge[edge];
             let faces = uses
                 .iter()
                 .map(|r| r.address.face)
@@ -487,14 +498,15 @@ pub fn shell_euler_genus_report(model: &Model, shell: usize) -> Result<ShellEule
     let adjacency = adjacency_for_faces(model, &face_ids)?;
     let components = component_count(&face_ids, &adjacency);
     let uses = all_uses(model)?;
+    let mut shell_edge_uses = vec![0usize; model.edges.len()];
+    for r in &uses {
+        if r.address.shell == shell {
+            shell_edge_uses[r.edge] += 1;
+        }
+    }
     let boundary_edges = edges
         .iter()
-        .filter(|&&edge| {
-            uses.iter()
-                .filter(|r| r.edge == edge && r.address.shell == shell)
-                .count()
-                != 2
-        })
+        .filter(|&&edge| shell_edge_uses[edge] != 2)
         .count();
     let chi = vertices.len() as i64 - edges.len() as i64 + face_ids.len() as i64 - holes as i64;
     let genus = (shell_def.closed
@@ -691,16 +703,51 @@ pub fn free_edge_gap_candidates(
     check_indices(model)?;
     nonnegative(maximum_gap_mm, "Maximum gap")?;
     checked(max_candidates <= 4096, "Gap candidate budget exceeds 4096")?;
-    let census = edge_manifold_census(model)?;
-    let free: Vec<usize> = census
+    let free: Vec<usize> = edge_manifold_census(model)?
         .into_iter()
         .filter(|e| e.class == EdgeManifoldClass::Free)
         .map(|e| e.edge)
         .collect();
+    for v in &model.vertices {
+        checked(v.point.iter().all(|c| c.is_finite()), "Point distance is not finite")?;
+    }
+    if maximum_gap_mm == 0. || free.len() < 2 {
+        return Ok(Vec::new());
+    }
+    let inv_cell = 1. / maximum_gap_mm;
+    let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+    let mut use_grid = free.len() >= 64 && inv_cell.is_finite() && inv_cell > 0.;
+    if use_grid {
+        for (idx, &edge_id) in free.iter().enumerate() {
+            let ea = model.edges[edge_id].vertices;
+            let (Some(c0), Some(c1)) = (
+                spatial_grid_cell(&model.vertices[ea[0]].point, inv_cell),
+                spatial_grid_cell(&model.vertices[ea[1]].point, inv_cell),
+            ) else {
+                use_grid = false;
+                break;
+            };
+            grid.entry(c0).or_default().push(idx);
+            if c1 != c0 {
+                grid.entry(c1).or_default().push(idx);
+            }
+        }
+    }
     let mut result = Vec::new();
+    let mut candidate_js = Vec::new();
     for (i, &a) in free.iter().enumerate() {
-        for &b in &free[i + 1..] {
-            let ea = model.edges[a].vertices;
+        let ea = model.edges[a].vertices;
+        let candidates: Vec<usize> = if use_grid {
+            if let Some(base) = spatial_grid_cell(&model.vertices[ea[0]].point, inv_cell) {
+                collect_upper_cell_neighbors(&grid, base, i, &mut candidate_js);
+            } else {
+                candidate_js.clear();
+            }
+            candidate_js.iter().map(|&j| free[j]).collect()
+        } else {
+            free[i + 1..].to_vec()
+        };
+        for b in candidates {
             let eb = model.edges[b].vertices;
             let direct = [
                 point_distance(&model.vertices[ea[0]].point, &model.vertices[eb[0]].point)?,
@@ -716,19 +763,9 @@ pub fn free_edge_gap_candidates(
                 ([[ea[0], eb[1]], [ea[1], eb[0]]], reverse)
             };
             let maximum = gaps.into_iter().fold(0., f64::max);
-            if maximum > 0.
-                && maximum <= maximum_gap_mm
-                && map.iter().all(|pair| pair[0] != pair[1])
-            {
-                result.push(FreeEdgeGap {
-                    edges: [a, b],
-                    endpoint_map: map,
-                    maximum_gap_mm: maximum,
-                });
-                checked(
-                    result.len() <= max_candidates,
-                    "Gap candidate budget exhausted",
-                )?;
+            if maximum > 0. && maximum <= maximum_gap_mm && map.iter().all(|pair| pair[0] != pair[1]) {
+                result.push(FreeEdgeGap { edges: [a, b], endpoint_map: map, maximum_gap_mm: maximum });
+                checked(result.len() <= max_candidates, "Gap candidate budget exhausted")?;
             }
         }
     }
@@ -756,20 +793,38 @@ pub fn coincident_edge_candidates(
         (2..=1024).contains(&samples),
         "Coincident-edge samples must be in 2..=1024",
     )?;
+    let non_degenerate_count = model.edges.iter().filter(|e| !e.degenerate).count();
+    let mut edge_bounds: Vec<Option<[[f64; 3]; 2]>> = vec![None; model.edges.len()];
+    if non_degenerate_count >= 2 {
+        for (idx, edge) in model.edges.iter().enumerate() {
+            if !edge.degenerate {
+                edge.curve.validate()?;
+                edge_bounds[idx] =
+                    Some(control_points_aabb_3d(edge.curve.control_points.iter())?);
+            }
+        }
+    }
+    let tol_sq = tolerance_mm * tolerance_mm;
     let mut result = Vec::new();
     for a in 0..model.edges.len() {
+        let Some(box_a) = edge_bounds[a].as_ref() else {
+            continue;
+        };
         for b in a + 1..model.edges.len() {
-            if model.edges[a].degenerate || model.edges[b].degenerate {
+            let Some(box_b) = edge_bounds[b].as_ref() else {
+                continue;
+            };
+            if aabb_min_distance_sq(box_a, box_b) > tol_sq {
                 continue;
             }
             for reversed in [false, true] {
-                let residual = edge_sample_residual(
+                if let Some(residual) = edge_sample_residual_bounded(
                     &model.edges[a].curve,
                     &model.edges[b].curve,
                     reversed,
                     samples,
-                )?;
-                if residual <= tolerance_mm {
+                    tolerance_mm,
+                )? {
                     result.push(CoincidentEdgePair {
                         edges: [a, b],
                         reversed,
@@ -782,22 +837,6 @@ pub fn coincident_edge_candidates(
         }
     }
     Ok(result)
-}
-
-fn edge_sample_residual(a: &Curve, b: &Curve, reversed: bool, samples: usize) -> Result<f64> {
-    a.validate()?;
-    b.validate()?;
-    let da = a.domain();
-    let db = b.domain();
-    let mut maximum = 0_f64;
-    for i in 0..samples {
-        let ta = i as f64 / (samples - 1) as f64;
-        let tb = if reversed { 1. - ta } else { ta };
-        let pa = a.evaluate(da[0] + ta * (da[1] - da[0]))?.point;
-        let pb = b.evaluate(db[0] + tb * (db[1] - db[0]))?.point;
-        maximum = maximum.max(point_distance(&pa, &pb)?);
-    }
-    Ok(maximum)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -823,9 +862,15 @@ pub fn same_face_seam_diagnostics(
         "Seam samples must be in 2..=257",
     )?;
     let uses = all_uses(model)?;
+    let mut by_edge: Vec<Vec<&EdgeUseRecord>> = vec![Vec::new(); model.edges.len()];
+    for record in &uses {
+        by_edge[record.edge].push(record);
+    }
     let mut result = Vec::new();
-    for edge_id in 0..model.edges.len() {
-        let edge_uses: Vec<_> = uses.iter().filter(|r| r.edge == edge_id).collect();
+    for (edge_id, edge_uses) in by_edge.iter().enumerate() {
+        if edge_uses.len() < 2 {
+            continue;
+        }
         for i in 0..edge_uses.len() {
             for j in i + 1..edge_uses.len() {
                 let a = edge_uses[i];
@@ -833,12 +878,9 @@ pub fn same_face_seam_diagnostics(
                 if a.address.face != b.address.face {
                     continue;
                 }
-                let residuals = coedge_geometry_residuals(model, tolerance_mm, samples)?;
-                let maximum = residuals
-                    .iter()
-                    .filter(|r| r.address == a.address || r.address == b.address)
-                    .map(|r| r.maximum_residual_mm)
-                    .fold(0., f64::max);
+                let ra = single_coedge_residual(model, a, tolerance_mm, samples)?;
+                let rb = single_coedge_residual(model, b, tolerance_mm, samples)?;
+                let maximum = ra.maximum_residual_mm.max(rb.maximum_residual_mm);
                 result.push(SeamDiagnostic {
                     edge: edge_id,
                     face: a.address.face,
@@ -873,47 +915,6 @@ pub struct VertexWeldPlan {
     pub execution: &'static str,
 }
 
-#[derive(Default)]
-struct DisjointSet {
-    parent: Vec<usize>,
-    rank: Vec<usize>,
-}
-impl DisjointSet {
-    fn new(n: usize) -> Self {
-        Self {
-            parent: (0..n).collect(),
-            rank: vec![0; n],
-        }
-    }
-    fn find(&mut self, value: usize) -> usize {
-        let mut root = value;
-        while self.parent[root] != root {
-            root = self.parent[root];
-        }
-        let mut current = value;
-        while self.parent[current] != current {
-            let next = self.parent[current];
-            self.parent[current] = root;
-            current = next;
-        }
-        root
-    }
-    fn union(&mut self, a: usize, b: usize) {
-        let mut a = self.find(a);
-        let mut b = self.find(b);
-        if a == b {
-            return;
-        }
-        if self.rank[a] < self.rank[b] || (self.rank[a] == self.rank[b] && a > b) {
-            std::mem::swap(&mut a, &mut b);
-        }
-        self.parent[b] = a;
-        if self.rank[a] == self.rank[b] {
-            self.rank[a] += 1;
-        }
-    }
-}
-
 /// 13. Produce a deterministic, transitively closed, diameter- and size-bounded
 /// vertex weld plan. No geometry or identity is changed by planning.
 pub fn bounded_vertex_weld_plan(model: &Model, limits: VertexWeldLimits) -> Result<VertexWeldPlan> {
@@ -929,17 +930,57 @@ pub fn bounded_vertex_weld_plan(model: &Model, limits: VertexWeldLimits) -> Resu
     )?;
     let mut dsu = DisjointSet::new(model.vertices.len());
     let mut candidate_pairs = 0;
-    for a in 0..model.vertices.len() {
-        for b in a + 1..model.vertices.len() {
-            if point_distance(&model.vertices[a].point, &model.vertices[b].point)?
-                <= limits.maximum_distance_mm
-            {
-                candidate_pairs += 1;
-                checked(
-                    candidate_pairs <= limits.maximum_pairs,
-                    "Weld pair budget exhausted",
-                )?;
-                dsu.union(a, b);
+    for v in &model.vertices {
+        checked(v.point.iter().all(|c| c.is_finite()), "Point distance is not finite")?;
+    }
+    let mut record_pair = |a: usize, b: usize| -> Result<()> {
+        candidate_pairs += 1;
+        checked(candidate_pairs <= limits.maximum_pairs, "Weld pair budget exhausted")?;
+        dsu.union(a, b);
+        Ok(())
+    };
+    let n_verts = model.vertices.len();
+    if n_verts >= 64 && limits.maximum_distance_mm == 0. {
+        let canon = |x: f64| if x == 0. { 0u64 } else { x.to_bits() };
+        let mut exact_buckets: HashMap<[u64; 3], Vec<usize>> = HashMap::new();
+        for (idx, v) in model.vertices.iter().enumerate() {
+            exact_buckets.entry(v.point.map(canon)).or_default().push(idx);
+        }
+        for bucket in exact_buckets.values().filter(|b| b.len() >= 2) {
+            for (i, &a) in bucket.iter().enumerate() {
+                for &b in &bucket[i + 1..] {
+                    record_pair(a, b)?;
+                }
+            }
+        }
+    } else if n_verts >= 64
+        && limits.maximum_distance_mm > 0.
+        && let Some(grid) = index_vertices_by_cell(
+            model.vertices.iter().map(|v| v.point),
+            1. / limits.maximum_distance_mm,
+        )
+    {
+        let inv_cell = 1. / limits.maximum_distance_mm;
+        let mut neighbors = Vec::new();
+        for a in 0..n_verts {
+            let cell = spatial_grid_cell(&model.vertices[a].point, inv_cell).unwrap_or([0; 3]);
+            collect_upper_cell_neighbors(&grid, cell, a, &mut neighbors);
+            for &b in &neighbors {
+                if point_distance(&model.vertices[a].point, &model.vertices[b].point)?
+                    <= limits.maximum_distance_mm
+                {
+                    record_pair(a, b)?;
+                }
+            }
+        }
+    } else {
+        for a in 0..n_verts {
+            for b in a + 1..n_verts {
+                if point_distance(&model.vertices[a].point, &model.vertices[b].point)?
+                    <= limits.maximum_distance_mm
+                {
+                    record_pair(a, b)?;
+                }
             }
         }
     }
@@ -1014,7 +1055,14 @@ pub fn bounded_edge_merge_plan(
     let map = |v: usize| vertex_map.get(&v).copied().unwrap_or(v);
     let mut proposals = Vec::new();
     let mut rejected = Vec::new();
-    for pair in coincident_edge_candidates(model, tolerance_mm, samples)? {
+    let candidates = coincident_edge_candidates(model, tolerance_mm, samples)?;
+    let mut edge_use_counts = vec![0usize; model.edges.len()];
+    if !candidates.is_empty() {
+        for r in all_uses(model)? {
+            edge_use_counts[r.edge] += 1;
+        }
+    }
+    for pair in candidates {
         let a = model.edges[pair.edges[0]].vertices;
         let b = model.edges[pair.edges[1]].vertices;
         let expected = if pair.reversed {
@@ -1022,10 +1070,7 @@ pub fn bounded_edge_merge_plan(
         } else {
             [map(a[0]), map(a[1])] == [map(b[0]), map(b[1])]
         };
-        let count = all_uses(model)?
-            .iter()
-            .filter(|r| pair.edges.contains(&r.edge))
-            .count();
+        let count = edge_use_counts[pair.edges[0]] + edge_use_counts[pair.edges[1]];
         if !expected {
             rejected.push((pair.edges, "endpoint_identity_mismatch"));
         } else if count > 2 {
@@ -1347,15 +1392,32 @@ pub fn coincident_face_support_candidates(
         (2..=64).contains(&samples_per_axis),
         "Face support samples must be in 2..=64",
     )?;
+    if model.faces.len() < 2 {
+        return Ok(Vec::new());
+    }
+    let mut domains = Vec::with_capacity(model.faces.len());
+    let mut bounds = Vec::with_capacity(model.faces.len());
+    for face in &model.faces {
+        domains.push(surface_domain(&face.surface)?);
+        bounds.push(control_points_aabb_3d(
+            face.surface.control_points.iter().flatten(),
+        )?);
+    }
+    let tol_sq = tolerance_mm * tolerance_mm;
     let mut result = Vec::new();
     for a in 0..model.faces.len() {
         for b in a + 1..model.faces.len() {
-            let residual = surface_sample_residual(
+            if aabb_min_distance_sq(&bounds[a], &bounds[b]) > tol_sq {
+                continue;
+            }
+            if let Some(residual) = surface_sample_residual_bounded(
                 &model.faces[a].surface,
+                domains[a],
                 &model.faces[b].surface,
+                domains[b],
                 samples_per_axis,
-            )?;
-            if residual <= tolerance_mm {
+                tolerance_mm,
+            )? {
                 result.push(CoincidentFaceSupport {
                     faces: [a, b],
                     maximum_sample_residual_mm: residual,
@@ -1366,41 +1428,6 @@ pub fn coincident_face_support_candidates(
         }
     }
     Ok(result)
-}
-
-fn surface_domain(surface: &Surface) -> Result<[[f64; 2]; 2]> {
-    surface.validate()?;
-    Ok([
-        [
-            surface.knots_u[surface.degree_u],
-            surface.knots_u[surface.control_points.len()],
-        ],
-        [
-            surface.knots_v[surface.degree_v],
-            surface.knots_v[surface.control_points[0].len()],
-        ],
-    ])
-}
-
-fn surface_sample_residual(a: &Surface, b: &Surface, samples: usize) -> Result<f64> {
-    let da = surface_domain(a)?;
-    let db = surface_domain(b)?;
-    let mut maximum = 0_f64;
-    for i in 0..samples {
-        for j in 0..samples {
-            let s = i as f64 / (samples - 1) as f64;
-            let t = j as f64 / (samples - 1) as f64;
-            let ua = da[0][0] + s * (da[0][1] - da[0][0]);
-            let va = da[1][0] + t * (da[1][1] - da[1][0]);
-            let ub = db[0][0] + s * (db[0][1] - db[0][0]);
-            let vb = db[1][0] + t * (db[1][1] - db[1][0]);
-            maximum = maximum.max(point_distance(
-                &a.evaluate(ua, va)?.point,
-                &b.evaluate(ub, vb)?.point,
-            )?);
-        }
-    }
-    Ok(maximum)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1488,57 +1515,10 @@ pub fn coedge_geometry_residuals(
         (2..=1024).contains(&samples),
         "Coedge residual samples must be in 2..=1024",
     )?;
-    let mut result = Vec::new();
-    for record in all_uses(model)? {
-        let coedge = &model.loops[record.address.loop_id].coedges[record.address.coedge];
-        let edge = &model.edges[record.edge];
-        let face = &model.faces[record.address.face];
-        edge.curve.validate()?;
-        coedge.pcurve.validate()?;
-        face.surface.validate()?;
-        let ed = edge.curve.domain();
-        let pd = coedge.pcurve.domain();
-        let trim = coedge.trim();
-        let curve_clock = trim.map_or(ed, |t| t.curve_parameter);
-        let pcurve_clock = trim.map_or(pd, |t| t.pcurve_parameter);
-        let mut maximum = 0_f64;
-        let mut worst = 0;
-        for i in 0..samples {
-            let s = i as f64 / (samples - 1) as f64;
-            let edge_s = if coedge.reversed { 1. - s } else { s };
-            let ep = edge_s;
-            let world_t = curve_clock[0] + ep * (curve_clock[1] - curve_clock[0]);
-            let uv_t = pcurve_clock[0] + s * (pcurve_clock[1] - pcurve_clock[0]);
-            let world = edge.curve.evaluate(world_t)?.point;
-            let mut uv = coedge.pcurve.evaluate(uv_t)?.point;
-            checked(uv.len() == 2, "Pcurve must be two-dimensional")?;
-            if let Some(trim) = trim {
-                let lift = if s < 0.5 {
-                    trim.periodic_lift[0]
-                } else {
-                    trim.periodic_lift[1]
-                };
-                let domain = surface_domain(&face.surface)?;
-                if face.surface.periodic_u {
-                    uv[0] += lift[0] as f64 * (domain[0][1] - domain[0][0]);
-                }
-                if face.surface.periodic_v {
-                    uv[1] += lift[1] as f64 * (domain[1][1] - domain[1][0]);
-                }
-            }
-            let lifted = face.surface.evaluate(uv[0], uv[1])?.point;
-            let residual = point_distance(&world, &lifted)?;
-            if residual > maximum {
-                maximum = residual;
-                worst = i;
-            }
-        }
-        result.push(CoedgeResidual {
-            address: record.address,
-            maximum_residual_mm: maximum,
-            worst_sample: worst,
-            within_tolerance: maximum <= tolerance_mm,
-        });
+    let uses = all_uses(model)?;
+    let mut result = Vec::with_capacity(uses.len());
+    for record in &uses {
+        result.push(single_coedge_residual(model, record, tolerance_mm, samples)?);
     }
     Ok(result)
 }
