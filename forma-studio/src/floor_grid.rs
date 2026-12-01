@@ -100,3 +100,68 @@ pub fn layer(
     CACHE.with(|c| *c.borrow_mut() = Some((key, image.clone())));
     image
 }
+
+#[cfg(not(solid_palette_kernel))]
+pub fn shapes_f32(
+    width: f64,
+    height: f64,
+    camera: [f64; 3],
+    center: [f64; 2],
+    enabled: bool,
+) -> Vec<(Vec<[f32; 2]>, [u8; 4])> {
+    let (w32, h32) = (width as f32, height as f32);
+    let mut shapes = Vec::with_capacity(64);
+    shapes.push((
+        vec![[0., 0.], [w32, 0.], [w32, h32], [0., h32]],
+        [0x1e, 0x1d, 0x1b, 255],
+    ));
+    let [yaw, pitch, zoom] = camera;
+    if !enabled || pitch.sin().abs() <= 0.001 {
+        return shapes;
+    }
+    let scale = width.min(height) * zoom / 160.;
+    let [fine, opacity] = spacing(width.min(height) / scale, 10.);
+    let (sy, cy) = yaw.sin_cos();
+    let sp = pitch.sin();
+    for (step_world, alpha) in [(fine, opacity), (fine * 10., 1.)] {
+        let color = [0x46, 0x42, 0x3d, (255. * 0.45 * alpha).round() as u8];
+        for [dx, dy] in [[cy, sy * sp], [-sy, cy * sp]] {
+            let length = dx.hypot(dy);
+            let (nx, ny) = (-dy / length, dx / length);
+            let distance = step_world * scale * sp.abs() / length;
+            if distance < 1. {
+                continue;
+            }
+            let extent = (nx.abs() * width + ny.abs() * height) * 0.5;
+            let phase = (-(center[0] * nx + center[1] * ny) * scale).rem_euclid(distance);
+            let limit = (extent / distance).ceil() as i32;
+            for i in -limit..=limit {
+                let offset = distance * f64::from(i) + phase;
+                if offset.abs() > extent {
+                    continue;
+                }
+                let (x, y) = (width * 0.5 + nx * offset, height * 0.5 + ny * offset);
+                let (tx, ty) = (dx / length, dy / length);
+                let mut lo = f64::NEG_INFINITY;
+                let mut hi = f64::INFINITY;
+                for (p, v, edge) in [(x, tx, width), (y, ty, height)] {
+                    if v.abs() > 1e-12 {
+                        let (a, b) = (-p / v, (edge - p) / v);
+                        lo = lo.max(a.min(b));
+                        hi = hi.min(a.max(b));
+                    }
+                }
+                if lo < hi {
+                    crate::sketch_canvas::stroke_f32(
+                        &mut shapes,
+                        [x + tx * lo, y + ty * lo],
+                        [x + tx * hi, y + ty * hi],
+                        0.5,
+                        color,
+                    );
+                }
+            }
+        }
+    }
+    shapes
+}

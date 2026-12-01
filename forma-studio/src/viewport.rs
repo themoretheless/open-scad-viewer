@@ -11,25 +11,45 @@ fn sketch_bar_height(height: u32) -> f64 {
 }
 
 fn sketch_toolbar(model: &Model, width: f64, height: f64) -> Result<Document, String> {
+    use std::{cell::RefCell, collections::HashMap};
+    thread_local! {
+        static FILES_BY_TOOL: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+    }
     let project = workbench::project();
-    let mut files = json!({"SketchTools.ui":include_str!("../project/SketchTools.ui"),
-        "SketchIcon.component.ui":include_str!("../project/SketchIcon.component.ui"),"ToolButton.component.ui":include_str!("../project/ToolButton.component.ui")});
+    let active_tool = model.state["sketchTool"].as_str().unwrap_or_default();
+    let files_str = FILES_BY_TOOL.with(|cache| -> Result<String, String> {
+        if let Some(hit) = cache.borrow().get(active_tool) {
+            return Ok(hit.clone());
+        }
+        let mut files = json!({"SketchTools.ui":include_str!("../project/SketchTools.ui"),
+            "SketchIcon.component.ui":include_str!("../project/SketchIcon.component.ui"),"ToolButton.component.ui":include_str!("../project/ToolButton.component.ui")});
+        for (id, _) in project["sketchTools"]
+            .as_object()
+            .ok_or("Missing sketch tools")?
+        {
+            let path = project["icons"][id].as_str().ok_or("Missing sketch icon")?;
+            let color = if active_tool == id.as_str() { "#d69a58" } else { "#b7b5b1" };
+            let source = format!("icons/{id}.svg");
+            files[&source] = json!(format!(
+                r#"<svg viewBox="0 0 24 24"><path d="{path}" fill="none" stroke="{color}" stroke-width="1.8"/></svg>"#
+            ));
+        }
+        let built = files.to_string();
+        cache.borrow_mut().insert(active_tool.to_owned(), built.clone());
+        Ok(built)
+    })?;
     let mut tools = Vec::new();
     for (id, labels) in project["sketchTools"]
         .as_object()
         .ok_or("Missing sketch tools")?
     {
         let path = project["icons"][id].as_str().ok_or("Missing sketch icon")?;
-        let active = model.state["sketchTool"] == id.as_str();
-        let color = if active { "#d69a58" } else { "#b7b5b1" };
+        let active = active_tool == id.as_str();
         let source = format!("icons/{id}.svg");
-        files[&source] = json!(format!(
-            r#"<svg viewBox="0 0 24 24"><path d="{path}" fill="none" stroke="{color}" stroke-width="1.8"/></svg>"#
-        ));
         tools.push(json!({"id":id,"source":source,"path":path,"label":labels["ru"],"active":active,"disabled":false,"tab":if active{0}else{-1}}));
     }
     let state = json!({"barWidth":width,"barHeight":height,"buttonWidth":(width/tools.len() as f64).min(36.),"tools":tools});
-    crate::project::document(&files.to_string(), "SketchTools.ui", &state)
+    crate::project::document(&files_str, "SketchTools.ui", &state)
 }
 
 pub fn planar_panel_height(model: &Model) -> u32 {
@@ -185,20 +205,36 @@ fn plane_center(axis: usize, distance: f64, mesh: &polygon_core::Mesh) -> Option
     Some(center)
 }
 
-fn default_shade_palette(selected: bool) -> &'static [String; 1025] {
-    static BASE: std::sync::OnceLock<[String; 1025]> = std::sync::OnceLock::new();
-    static SELECTED: std::sync::OnceLock<[String; 1025]> = std::sync::OnceLock::new();
+fn default_shade_palette_rgba(selected: bool) -> &'static [[u8; 3]; 1025] {
+    static BASE: std::sync::OnceLock<[[u8; 3]; 1025]> = std::sync::OnceLock::new();
+    static SELECTED: std::sync::OnceLock<[[u8; 3]; 1025]> = std::sync::OnceLock::new();
     let hue: f64 = if selected { 266. } else { 220. };
     let build = || {
         std::array::from_fn(|step| {
             let lightness = step as f64 / 1024.;
             let chroma = 0.45 * lightness.min(1. - lightness);
-            let rgb = [0., 8., 4.].map(|n| {
+            [0., 8., 4.].map(|n| {
                 let k = (n + hue / 30.) % 12.;
                 let channel = lightness - chroma * (k - 3.).min(9. - k).clamp(-1., 1.);
                 (255. * channel).round() as u8
-            });
-            let color = u32::from_be_bytes([0, rgb[0], rgb[1], rgb[2]]);
+            })
+        })
+    };
+    if selected {
+        SELECTED.get_or_init(build)
+    } else {
+        BASE.get_or_init(build)
+    }
+}
+
+fn default_shade_palette(selected: bool) -> &'static [String; 1025] {
+    static BASE: std::sync::OnceLock<[String; 1025]> = std::sync::OnceLock::new();
+    static SELECTED: std::sync::OnceLock<[String; 1025]> = std::sync::OnceLock::new();
+    let rgba = default_shade_palette_rgba(selected);
+    let build = || {
+        std::array::from_fn(|step| {
+            let [r, g, b] = rgba[step];
+            let color = u32::from_be_bytes([0, r, g, b]);
             format!("#{color:06x}")
         })
     };
@@ -450,10 +486,332 @@ fn mesh_layer(model: &Model, width: f64, height: f64) -> Result<Option<Image>, S
     }))
 }
 
+#[cfg(feature = "native")]
+#[derive(Clone, Copy)]
+enum ProjectedPrim {
+    Tri([[f64; 2]; 3], [u8; 4]),
+    Seg([[f64; 2]; 2], [u8; 4]),
+}
+
+#[cfg(feature = "native")]
+fn projected_scene_signature(
+    model: &Model,
+    yaw: f64,
+    pitch: f64,
+    selected_triangles: &std::collections::HashSet<u64>,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    yaw.to_bits().hash(&mut h);
+    pitch.to_bits().hash(&mut h);
+    model.dialog.hash(&mut h);
+    model.selected.hash(&mut h);
+    model.selected_nurbs.hash(&mut h);
+    (model.state["editorOpen"] == true).hash(&mut h);
+    (model.state["isolated"] == true).hash(&mut h);
+    selected_triangles.len().hash(&mut h);
+    let mut xor_tris = 0_u64;
+    for &t in selected_triangles {
+        xor_tris ^= t.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+    xor_tris.hash(&mut h);
+    for (mesh, selected, material) in visible_meshes(model) {
+        (mesh.positions.as_ptr() as usize).hash(&mut h);
+        mesh.positions.len().hash(&mut h);
+        (mesh.indices.as_ptr() as usize).hash(&mut h);
+        mesh.indices.len().hash(&mut h);
+        if let Some(&first) = mesh.positions.first() {
+            first.to_bits().hash(&mut h);
+        }
+        if let Some(&last) = mesh.positions.last() {
+            last.to_bits().hash(&mut h);
+        }
+        selected.hash(&mut h);
+        if let Some(m) = material {
+            m.color.hash(&mut h);
+            m.opacity.map(f64::to_bits).hash(&mut h);
+        } else {
+            0_u8.hash(&mut h);
+        }
+    }
+    let candidate = model
+        .curve_match
+        .preview(&model.groups)
+        .filter(|_| model.dialog == "curveMatch");
+    for (i, (_, original)) in model
+        .groups
+        .nurbs
+        .iter()
+        .enumerate()
+        .filter(|_| model.state["editorOpen"] != true && model.state["isolated"] != true)
+    {
+        let item = candidate
+            .filter(|(target, _)| *target == i)
+            .map_or(original.as_ref(), |(_, curve)| curve);
+        if let crate::nurbs::Display::Curve(points) = &item.display {
+            i.hash(&mut h);
+            (points.as_ptr() as usize).hash(&mut h);
+            points.len().hash(&mut h);
+            candidate.is_some_and(|(target, _)| target == i).hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+#[cfg(feature = "native")]
+pub fn body_shapes_f32(
+    model: &Model,
+    width: f64,
+    height: f64,
+) -> Result<Vec<(Vec<[f32; 2]>, [u8; 4])>, String> {
+    use std::cell::RefCell;
+    thread_local! {
+        static PROJ_CACHE: RefCell<Option<(u64, Vec<ProjectedPrim>)>> = const { RefCell::new(None) };
+    }
+    let mut out = crate::floor_grid::shapes_f32(
+        width,
+        height,
+        model.camera,
+        model.view_center,
+        model.state["gridVisible"] == true,
+    );
+    let [yaw, pitch, zoom] = model.camera;
+    if !yaw.is_finite() || !pitch.is_finite() {
+        return Err("Invalid projection.".into());
+    }
+    let highlights = if model.dialog == "shell" {
+        &model.state["shellTriangles"]
+    } else {
+        &model.state["selectedFace"]["triangles"]
+    };
+    let selected_triangles: std::collections::HashSet<u64> = highlights
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_u64())
+        .collect();
+    let sig = projected_scene_signature(model, yaw, pitch, &selected_triangles);
+    let projection = polygon_core::orbit_projection::OrbitProjection::new(yaw, pitch);
+    let scale = width.min(height) * zoom / 160.;
+    let half_w = width * 0.5 - model.view_center[0] * scale;
+    let half_h = height * 0.5 - model.view_center[1] * scale;
+
+    PROJ_CACHE.with(|cache| -> Result<(), String> {
+        let hit = cache
+            .borrow()
+            .as_ref()
+            .is_some_and(|(cached_sig, _)| *cached_sig == sig);
+        if !hit {
+            let face_mesh = model
+                .selected
+                .and_then(|i| model.scene_meshes.get(i))
+                .or_else(|| {
+                    let (_, object) = model.groups.nurbs.get(model.selected_nurbs?)?;
+                    match &object.display {
+                        crate::nurbs::Display::Surface(m) | crate::nurbs::Display::Body(m) => {
+                            Some(m)
+                        }
+                        _ => None,
+                    }
+                });
+            let mut items: Vec<(f64, ProjectedPrim)> = Vec::new();
+            let mut projected_verts: Vec<[f64; 3]> = Vec::new();
+            for (mesh, selected, material) in visible_meshes(model) {
+                mesh.validate().map_err(|e| e.message)?;
+                let show_face = face_mesh.is_some_and(|m| std::ptr::eq(m, mesh))
+                    && !selected_triangles.is_empty();
+                let custom = material
+                    .filter(|_| !selected)
+                    .and_then(|m| crate::material::rgb(&m.color));
+                let alpha = (material.and_then(|m| m.opacity).unwrap_or(1.) * 255.).round() as u8;
+                let palette = default_shade_palette_rgba(selected);
+                let raw_pos = mesh.positions.as_chunks::<3>().0;
+                projected_verts.clear();
+                projected_verts.reserve(raw_pos.len());
+                for &pos in raw_pos {
+                    projected_verts.push(projection.point(pos));
+                }
+                let tris = mesh.indices.as_chunks::<3>().0;
+                items.reserve(tris.len());
+                for (triangle, &[i0, i1, i2]) in tris.iter().enumerate() {
+                    let p0 = projected_verts[i0];
+                    let p1 = projected_verts[i1];
+                    let p2 = projected_verts[i2];
+                    let (ax, ay, az) = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
+                    let (bx, by, bz) = (p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]);
+                    let (nx, ny, nz) = (ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
+                    let len_sq = nx * nx + ny * ny + nz * nz;
+                    if len_sq == 0. {
+                        continue;
+                    }
+                    let inv_len = 1. / len_sq.sqrt();
+                    let shade = polygon_core::orbit_projection::face_shade([
+                        nx * inv_len,
+                        ny * inv_len,
+                        nz * inv_len,
+                    ]);
+                    let rgba = if show_face && selected_triangles.contains(&(triangle as u64)) {
+                        [0xff, 0xaa, 0x42, alpha]
+                    } else if let Some(color) = custom {
+                        let shaded = crate::material::material_shade(color, shade);
+                        let [_, r, g, b] = shaded.to_be_bytes();
+                        [r, g, b, alpha]
+                    } else {
+                        let idx = ((shade / 100.) * 1024.).round() as usize;
+                        let [r, g, b] = palette[idx.min(1024)];
+                        [r, g, b, alpha]
+                    };
+                    let depth = (p0[2] + p1[2] + p2[2]) * (1. / 3.);
+                    items.push((
+                        depth,
+                        ProjectedPrim::Tri(
+                            [[p0[0], p0[1]], [p1[0], p1[1]], [p2[0], p2[1]]],
+                            rgba,
+                        ),
+                    ));
+                }
+            }
+            let candidate = model
+                .curve_match
+                .preview(&model.groups)
+                .filter(|_| model.dialog == "curveMatch");
+            for (i, (_, original)) in model
+                .groups
+                .nurbs
+                .iter()
+                .enumerate()
+                .filter(|_| model.state["editorOpen"] != true && model.state["isolated"] != true)
+            {
+                let item = candidate
+                    .filter(|(target, _)| *target == i)
+                    .map_or(original.as_ref(), |(_, curve)| curve);
+                let crate::nurbs::Display::Curve(points) = &item.display else {
+                    continue;
+                };
+                let rgba = if candidate.is_some_and(|(target, _)| target == i) {
+                    [0x77, 0xea, 0xc5, 255]
+                } else if model.selected_nurbs == Some(i) {
+                    [0xff, 0xc9, 0x77, 255]
+                } else {
+                    [0x77, 0xea, 0xc5, 255]
+                };
+                for pair in points.windows(2) {
+                    let [x0, y0, z0] = projection.point(pair[0]);
+                    let [x1, y1, z1] = projection.point(pair[1]);
+                    items.push((
+                        (z0 + z1) * 0.5,
+                        ProjectedPrim::Seg([[x0, y0], [x1, y1]], rgba),
+                    ));
+                }
+            }
+            items.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let sorted = items.into_iter().map(|(_, prim)| prim).collect();
+            *cache.borrow_mut() = Some((sig, sorted));
+        }
+        let borrow = cache.borrow();
+        let prims = &borrow.as_ref().unwrap().1;
+        out.reserve(prims.len());
+        for prim in prims {
+            match *prim {
+                ProjectedPrim::Tri([[x0, y0], [x1, y1], [x2, y2]], rgba) => {
+                    out.push((
+                        vec![
+                            [(half_w + x0 * scale) as f32, (half_h + y0 * scale) as f32],
+                            [(half_w + x1 * scale) as f32, (half_h + y1 * scale) as f32],
+                            [(half_w + x2 * scale) as f32, (half_h + y2 * scale) as f32],
+                        ],
+                        rgba,
+                    ));
+                }
+                ProjectedPrim::Seg([[x0, y0], [x1, y1]], rgba) => {
+                    let (x, y) = (half_w + x0 * scale, half_h + y0 * scale);
+                    let (u, v) = (half_w + x1 * scale, half_h + y1 * scale);
+                    let length = (u - x).hypot(v - y);
+                    if length <= f64::EPSILON {
+                        continue;
+                    }
+                    let (dx, dy) = ((y - v) / length, (u - x) / length);
+                    out.push((
+                        vec![
+                            [(x + dx) as f32, (y + dy) as f32],
+                            [(u + dx) as f32, (v + dy) as f32],
+                            [(u - dx) as f32, (v - dy) as f32],
+                            [(x - dx) as f32, (y - dy) as f32],
+                        ],
+                        rgba,
+                    ));
+                }
+            }
+        }
+        Ok(())
+    })?;
+
+    if model.state["pickMode"] == "edge"
+        && (model.dialog.is_empty() || matches!(model.dialog.as_str(), "chamfer" | "edge-fillet"))
+        && model.state["editorOpen"] != true
+    {
+        for edge in model.selected_edges()? {
+            let picked = model.state["selectedEdges"]
+                .as_array()
+                .is_some_and(|ids| ids.contains(&json!(edge.index)));
+            let width_px = if picked { 2. } else { 1. };
+            let rgba = if picked {
+                [0xff, 0xc9, 0x77, 255]
+            } else {
+                [0x89, 0xba, 0xff, 255]
+            };
+            let screen = |p| {
+                let [x, y, _] = projection.point(p);
+                [half_w + x * scale, half_h + y * scale]
+            };
+            for pair in edge.points.windows(2) {
+                crate::sketch_canvas::stroke_f32(
+                    &mut out,
+                    screen(pair[0]),
+                    screen(pair[1]),
+                    width_px * 2.,
+                    rgba,
+                );
+            }
+        }
+    }
+    if let Some((axis, distance, mesh)) = cutting_plane(model) {
+        let screen = |point| {
+            let [x, y, _] = projection.point(point);
+            [half_w + x * scale, half_h + y * scale]
+        };
+        let r = crate::split_plane::radius(mesh.positions.as_chunks::<3>().0);
+        if let Some(center) = plane_center(axis, distance, mesh) {
+            let mut raw = Vec::new();
+            crate::split_plane::draw_outline(
+                &mut raw,
+                crate::split_plane::corners(axis, distance, r).map(screen),
+                screen(center),
+                width,
+                height,
+            );
+            for (pts, hex) in raw {
+                let rgba = if hex.len() == 9 {
+                    [0xff, 0xc9, 0x77, 0x1f]
+                } else {
+                    [0xff, 0xc9, 0x77, 255]
+                };
+                out.push((
+                    pts.into_iter().map(|[x, y]| [x as f32, y as f32]).collect(),
+                    rgba,
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub struct Workspace {
     width: u32,
     height: u32,
     sketch: f64,
+    sketch_zoom: f64,
+    sketch_center: [f64; 2],
     dock: f64,
     viewport: f64,
     splitter: f64,
@@ -490,6 +848,8 @@ impl Workspace {
             width,
             height,
             sketch,
+            sketch_zoom: model.sketch_zoom,
+            sketch_center: model.sketch_center,
             dock,
             viewport,
             splitter,
@@ -581,7 +941,7 @@ impl Workspace {
     #[cfg(feature = "native")]
     pub fn pick_radius(&self) -> f64 {
         let [w, h] = self.sketch_size();
-        6. / crate::sketch_canvas::scale(w, h)
+        6. / (crate::sketch_canvas::scale(w, h) * self.sketch_zoom)
     }
 
     pub fn sketch_point(&self, [x, y]: [f64; 2]) -> Result<[f64; 2], String> {
@@ -590,8 +950,103 @@ impl Workspace {
         if !(0.0..w).contains(&x) || !(0.0..h).contains(&y) {
             return Err("Pointer outside the sketch canvas".into());
         }
-        let scale = crate::sketch_canvas::scale(w, h);
-        Ok([(x - w / 2.) / scale, (h / 2. - y) / scale])
+        let scale = crate::sketch_canvas::scale(w, h) * self.sketch_zoom;
+        Ok([
+            self.sketch_center[0] + (x - w / 2.) / scale,
+            self.sketch_center[1] + (h / 2. - y) / scale,
+        ])
+    }
+
+    #[cfg(feature = "native")]
+    pub fn zoom_body_at(&self, model: &mut Model, [x, y]: [f64; 2], factor: f64) -> bool {
+        if !self.in_body_view([x, y]) || !factor.is_finite() || factor <= 0. {
+            return false;
+        }
+        let base = self.viewport.min(f64::from(self.height)) / 160.;
+        if base <= 0. {
+            return false;
+        }
+        let old_zoom = model.camera[2];
+        let new_zoom = (old_zoom * factor).clamp(0.02, 200.);
+        let old_scale = base * old_zoom;
+        let new_scale = base * new_zoom;
+        let ox = x - self.sketch - self.splitter - self.viewport * 0.5;
+        let oy = y - f64::from(self.height) * 0.5;
+        model.camera[2] = new_zoom;
+        model.view_center[0] += ox * (1. / old_scale - 1. / new_scale);
+        model.view_center[1] += oy * (1. / old_scale - 1. / new_scale);
+        true
+    }
+
+    #[cfg(feature = "native")]
+    pub fn zoom_sketch_at(&self, model: &mut Model, [x, y]: [f64; 2], factor: f64) -> bool {
+        let sy = y - sketch_bar_height(self.height);
+        let [w, h] = self.sketch_size();
+        if self.sketch <= 0.
+            || !(0.0..w).contains(&x)
+            || !(0.0..h).contains(&sy)
+            || !factor.is_finite()
+            || factor <= 0.
+        {
+            return false;
+        }
+        let base = crate::sketch_canvas::scale(w, h);
+        if base <= 0. {
+            return false;
+        }
+        let old_zoom = model.sketch_zoom;
+        let new_zoom = (old_zoom * factor).clamp(0.02, 200.);
+        let old_scale = base * old_zoom;
+        let new_scale = base * new_zoom;
+        let ox = x - w * 0.5;
+        let oy = h * 0.5 - sy;
+        model.sketch_zoom = new_zoom;
+        model.sketch_center[0] += ox * (1. / old_scale - 1. / new_scale);
+        model.sketch_center[1] += oy * (1. / old_scale - 1. / new_scale);
+        true
+    }
+
+    #[cfg(feature = "native")]
+    pub fn in_sketch_view(&self, [x, y]: [f64; 2]) -> bool {
+        let sy = y - sketch_bar_height(self.height);
+        let [w, h] = self.sketch_size();
+        self.sketch > 0. && (0.0..w).contains(&x) && (0.0..h).contains(&sy)
+    }
+
+    #[cfg(feature = "native")]
+    pub fn body_layer_size(&self) -> Option<[f64; 2]> {
+        (self.viewport > 0. && self.height > 0).then_some([self.viewport, f64::from(self.height)])
+    }
+
+    #[cfg(feature = "native")]
+    pub fn sketch_layer_size(&self) -> Option<[f64; 2]> {
+        if self.sketch <= 0. {
+            return None;
+        }
+        let [w, h] = self.sketch_size();
+        (w > 0. && h > 0.).then_some([w, h])
+    }
+
+    #[cfg(feature = "native")]
+    pub fn sketch_numeric_card(&self) -> bool {
+        self.numeric_card
+    }
+
+    #[cfg(feature = "native")]
+    pub fn pan_body_from(&self, model: &mut Model, origin_center: [f64; 2], dx: f64, dy: f64) {
+        let scale = self.viewport.min(f64::from(self.height)) * model.camera[2] / 160.;
+        if scale > 0. && dx.is_finite() && dy.is_finite() {
+            model.view_center = [origin_center[0] - dx / scale, origin_center[1] - dy / scale];
+        }
+    }
+
+    #[cfg(feature = "native")]
+    pub fn pan_sketch_from(&self, model: &mut Model, origin_center: [f64; 2], dx: f64, dy: f64) {
+        let [w, h] = self.sketch_size();
+        let scale = crate::sketch_canvas::scale(w, h) * model.sketch_zoom;
+        if scale > 0. && dx.is_finite() && dy.is_finite() {
+            model.sketch_center = [origin_center[0] - dx / scale, origin_center[1] + dy / scale];
+        }
     }
 }
 
@@ -725,6 +1180,7 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
         command,
         numeric_card,
         stacked_dock,
+        ..
     } = workspace;
     let image = if viewport > 0. {
         mesh_layer(model, viewport, height as f64)?

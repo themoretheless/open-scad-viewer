@@ -2,8 +2,8 @@
 use crate::{bridge, viewport, Model, Studio};
 use forma::{
     native_window::{
-        self, CanvasPointerPhase, NativeApp, NativeKeyEvent, NativeModifiers, NativeWaker,
-        NativeWindowConfig,
+        self, CanvasPointerPhase, NativeApp, NativeKeyEvent, NativeModifiers, NativePointerEvent,
+        NativePointerKind, NativeWaker, NativeWindowConfig,
     },
     Runtime,
 };
@@ -24,11 +24,22 @@ enum Gesture {
         origin: [f64; 2],
         camera: [f64; 3],
     },
+    PanBody {
+        origin: [f64; 2],
+        center: [f64; 2],
+    },
+    PanSketch {
+        origin: [f64; 2],
+        center: [f64; 2],
+    },
     Sketch([f64; 2]),
 }
 
 struct SolidWindow {
+    modifiers: NativeModifiers,
     extend_edge_selection: bool,
+    last_pointer: [f32; 2],
+    sketch_hint_shown: bool,
     gesture: Option<Gesture>,
     studio: Studio,
     runtime: Runtime,
@@ -65,7 +76,10 @@ impl SolidWindow {
         let (sender, pending) = mpsc::channel();
         Ok(Self {
             gesture: None,
+            modifiers: NativeModifiers::default(),
             extend_edge_selection: false,
+            last_pointer: [0.; 2],
+            sketch_hint_shown: true,
             search_input: None,
             click_values: Self::click_values(&scene.ir),
             studio,
@@ -369,6 +383,65 @@ impl SolidWindow {
         self.refresh()
     }
 
+    fn want_sketch_hint(&self) -> bool {
+        let [width, height] = self.size;
+        let bar = viewport::shell_height(&self.studio.model, height);
+        if height <= bar || self.studio.model.state["editorOpen"] == true {
+            return false;
+        }
+        let Ok(layout) = viewport::Workspace::for_size(&self.studio.model, width, height - bar)
+        else {
+            return false;
+        };
+        layout.sketch_layer_size().is_some()
+            && self.studio.model.sketches().is_empty()
+            && self.studio.model.draft.is_empty()
+            && !layout.sketch_numeric_card()
+    }
+
+    fn refresh_body_canvas(&mut self) -> Result<(), String> {
+        let [width, height] = self.size;
+        let bar = viewport::shell_height(&self.studio.model, height);
+        if height > bar && self.studio.model.state["editorOpen"] != true {
+            let layout = viewport::Workspace::for_size(&self.studio.model, width, height - bar)?;
+            if let Some([vw, vh]) = layout.body_layer_size() {
+                let shapes = viewport::body_shapes_f32(&self.studio.model, vw, vh)?;
+                if self.runtime.replace_control_shapes(
+                    "solid-body-layer",
+                    vw as f32,
+                    vh as f32,
+                    shapes,
+                ) {
+                    return Ok(());
+                }
+            }
+        }
+        self.refresh()
+    }
+
+    fn refresh_sketch_canvas(&mut self) -> Result<(), String> {
+        if self.want_sketch_hint() != self.sketch_hint_shown {
+            return self.refresh();
+        }
+        let [width, height] = self.size;
+        let bar = viewport::shell_height(&self.studio.model, height);
+        if height > bar && self.studio.model.state["editorOpen"] != true {
+            let layout = viewport::Workspace::for_size(&self.studio.model, width, height - bar)?;
+            if let Some([sw, sh]) = layout.sketch_layer_size() {
+                let shapes = crate::sketch_canvas::shapes_f32(&self.studio.model, sw, sh);
+                if self.runtime.replace_control_shapes(
+                    "solid-sketch-layer",
+                    sw as f32,
+                    sh as f32,
+                    shapes,
+                ) {
+                    return Ok(());
+                }
+            }
+        }
+        self.refresh()
+    }
+
     fn refresh(&mut self) -> Result<(), String> {
         if self.studio.model.dialog != "split"
             && matches!(self.gesture, Some(Gesture::SplitPlane { .. }))
@@ -380,6 +453,7 @@ impl SolidWindow {
             self.search_input.is_none() && self.studio.model.dialog == "openCommandPalette";
         self.runtime.reconcile_scene_ir(&scene.ir)?;
         self.click_values = Self::click_values(&scene.ir);
+        self.sketch_hint_shown = self.want_sketch_hint();
         self.search_input = (0..self.runtime.control_count())
             .find(|&i| self.runtime.control_key(i) == "palette-query");
         if opening {
@@ -793,7 +867,18 @@ impl NativeApp for SolidWindow {
                 if self.studio.model.dialog == "openFileMenu" {
                     self.studio.model.dialog.clear();
                 }
-                let result = if matches!(
+                let key = self.runtime.key();
+                let result = if action == "actions.zoomView" && key.ends_with("-2d") {
+                    let tab = self
+                        .click_values
+                        .get(&key)
+                        .ok_or("Missing Solid toolbar value")?;
+                    self.studio.model.zoom_sketch_step(tab);
+                    Ok(Value::Null)
+                } else if action == "actions.fitView" && key.ends_with("sketch-fit") {
+                    self.studio.model.fit_sketch();
+                    Ok(Value::Null)
+                } else if matches!(
                     action.as_str(),
                     "actions.setPickMode"
                         | "actions.selectDockTab"
@@ -806,7 +891,7 @@ impl NativeApp for SolidWindow {
                 ) {
                     let tab = self
                         .click_values
-                        .get(&self.runtime.key())
+                        .get(&key)
                         .ok_or("Missing Solid toolbar value")?;
                     self.studio.invoke(&action[8..], &[json!(tab)])
                 } else if action == "actions.setAutoRender" {
@@ -993,7 +1078,103 @@ impl NativeApp for SolidWindow {
     }
 
     fn on_modifiers_changed(&mut self, held: NativeModifiers) {
+        self.modifiers = held;
         self.extend_edge_selection = held.shift || held.control || held.command;
+    }
+
+    fn on_pointer_event(&mut self, event: &NativePointerEvent) -> Result<(), String> {
+        self.last_pointer = [event.x, event.y];
+        if self.studio.model.state["editorOpen"] == true
+            || self.search_input.is_some()
+            || matches!(
+                self.studio.model.dialog.as_str(),
+                "openExportDialog"
+                    | "openFileMenu"
+                    | "chooseGroup"
+                    | "chooseGroupParent"
+                    | "chooseEdge"
+                    | "chooseAdditionalEdge"
+            )
+        {
+            return Ok(());
+        }
+        let [width, height] = self.size;
+        let bar = viewport::shell_height(&self.studio.model, height);
+        match event.kind {
+            NativePointerKind::Middle { pressed } => {
+                if !pressed {
+                    if matches!(
+                        self.gesture,
+                        Some(Gesture::PanBody { .. } | Gesture::PanSketch { .. })
+                    ) {
+                        self.gesture = None;
+                    }
+                    return Ok(());
+                }
+                if event.y < bar as f32 || height <= bar {
+                    return Ok(());
+                }
+                let point = [f64::from(event.x), f64::from(event.y) - f64::from(bar)];
+                let layout =
+                    viewport::Workspace::for_size(&self.studio.model, width, height - bar)?;
+                if layout.in_body_view(point) {
+                    self.gesture = Some(Gesture::PanBody {
+                        origin: point,
+                        center: self.studio.model.view_center,
+                    });
+                } else if layout.in_sketch_view(point) {
+                    self.gesture = Some(Gesture::PanSketch {
+                        origin: point,
+                        center: self.studio.model.sketch_center,
+                    });
+                }
+            }
+            NativePointerKind::Secondary { pressed } => {
+                if !pressed {
+                    if let Some(Gesture::Orbit { camera, .. }) = self.gesture {
+                        let next = self.studio.model.camera;
+                        self.studio.model.camera = camera;
+                        if next != camera {
+                            self.studio.model.move_camera(next);
+                        }
+                        self.gesture = None;
+                        self.refresh()?;
+                    } else if matches!(
+                        self.gesture,
+                        Some(Gesture::PanBody { .. } | Gesture::PanSketch { .. })
+                    ) {
+                        self.gesture = None;
+                    }
+                    return Ok(());
+                }
+                if event.y < bar as f32 || height <= bar {
+                    return Ok(());
+                }
+                let point = [f64::from(event.x), f64::from(event.y) - f64::from(bar)];
+                let layout =
+                    viewport::Workspace::for_size(&self.studio.model, width, height - bar)?;
+                if layout.in_body_view(point) {
+                    if event.modifiers.shift {
+                        self.gesture = Some(Gesture::PanBody {
+                            origin: point,
+                            center: self.studio.model.view_center,
+                        });
+                    } else {
+                        self.gesture = Some(Gesture::Orbit {
+                            origin: point,
+                            camera: self.studio.model.camera,
+                        });
+                    }
+                } else if layout.in_sketch_view(point) {
+                    self.gesture = Some(Gesture::PanSketch {
+                        origin: point,
+                        center: self.studio.model.sketch_center,
+                    });
+                }
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     fn on_key_event(&mut self, event: &NativeKeyEvent<'_>) -> Result<bool, String> {
@@ -1070,6 +1251,67 @@ impl NativeApp for SolidWindow {
         }
         if self.studio.model.dialog.is_empty()
             && !self.runtime.text_editing()
+            && self.search_input.is_none()
+            && event.pressed
+            && !event.composing
+            && !event.modifiers.alt
+        {
+            let modified = event.modifiers.command || event.modifiers.control;
+            match event.logical_key {
+                Key::Character(c) if (c == "=" || c == "+") => {
+                    let [width, height] = self.size;
+                    let bar = viewport::shell_height(&self.studio.model, height);
+                    let in_2d = height > bar
+                        && self.last_pointer[1] >= bar as f32
+                        && viewport::Workspace::for_size(&self.studio.model, width, height - bar)
+                            .is_ok_and(|l| {
+                                l.in_sketch_view([
+                                    f64::from(self.last_pointer[0]),
+                                    f64::from(self.last_pointer[1]) - f64::from(bar),
+                                ])
+                            });
+                    if in_2d {
+                        self.studio.model.zoom_sketch_step("in");
+                        self.refresh_sketch_canvas()?;
+                    } else {
+                        self.studio.invoke("zoomView", &[json!("in")])?;
+                        self.refresh_body_canvas()?;
+                    }
+                    return Ok(true);
+                }
+                Key::Character(c) if c == "-" && (!modified || !event.modifiers.shift) => {
+                    let [width, height] = self.size;
+                    let bar = viewport::shell_height(&self.studio.model, height);
+                    let in_2d = height > bar
+                        && self.last_pointer[1] >= bar as f32
+                        && viewport::Workspace::for_size(&self.studio.model, width, height - bar)
+                            .is_ok_and(|l| {
+                                l.in_sketch_view([
+                                    f64::from(self.last_pointer[0]),
+                                    f64::from(self.last_pointer[1]) - f64::from(bar),
+                                ])
+                            });
+                    if in_2d {
+                        self.studio.model.zoom_sketch_step("out");
+                        self.refresh_sketch_canvas()?;
+                    } else {
+                        self.studio.invoke("zoomView", &[json!("out")])?;
+                        self.refresh_body_canvas()?;
+                    }
+                    return Ok(true);
+                }
+                Key::Character(c) if c == "0" && modified && !event.modifiers.shift => {
+                    self.studio.model.sketch_zoom = 1.;
+                    self.studio.model.sketch_center = [0.; 2];
+                    self.studio.invoke("resetView", &[])?;
+                    self.refresh()?;
+                    return Ok(true);
+                }
+                _ => {}
+            }
+        }
+        if self.studio.model.dialog.is_empty()
+            && !self.runtime.text_editing()
             && event.pressed
             && !event.composing
             && !event.modifiers.alt
@@ -1079,13 +1321,29 @@ impl NativeApp for SolidWindow {
             && matches!(event.logical_key,Key::Character(c) if c.eq_ignore_ascii_case("f"))
         {
             if !event.repeat {
-                let action = if self.studio.model.has_view_selection() {
-                    "fitSelection"
+                let [width, height] = self.size;
+                let bar = viewport::shell_height(&self.studio.model, height);
+                let in_2d = height > bar
+                    && self.last_pointer[1] >= bar as f32
+                    && viewport::Workspace::for_size(&self.studio.model, width, height - bar)
+                        .is_ok_and(|l| {
+                            l.in_sketch_view([
+                                f64::from(self.last_pointer[0]),
+                                f64::from(self.last_pointer[1]) - f64::from(bar),
+                            ])
+                        });
+                if in_2d && !self.studio.model.sketches().is_empty() {
+                    self.studio.model.fit_sketch();
+                    self.refresh_sketch_canvas()?;
                 } else {
-                    "fitView"
-                };
-                self.studio.invoke(action, &[])?;
-                self.refresh()?;
+                    let action = if self.studio.model.has_view_selection() {
+                        "fitSelection"
+                    } else {
+                        "fitView"
+                    };
+                    self.studio.invoke(action, &[])?;
+                    self.refresh()?;
+                }
             }
             return Ok(true);
         }
@@ -1348,6 +1606,7 @@ impl NativeApp for SolidWindow {
         x: f32,
         y: f32,
     ) -> Result<bool, String> {
+        self.last_pointer = [x, y];
         if self.studio.model.state["editorOpen"] == true
             || self.search_input.is_some()
             || matches!(
@@ -1468,7 +1727,19 @@ impl NativeApp for SolidWindow {
             if let Some(Gesture::Orbit { camera, .. }) = self.gesture {
                 self.studio.model.camera = camera;
                 self.gesture = None;
-                self.refresh()?;
+                self.refresh_body_canvas()?;
+                return Ok(true);
+            }
+            if let Some(Gesture::PanBody { center, .. }) = self.gesture {
+                self.studio.model.view_center = center;
+                self.gesture = None;
+                self.refresh_body_canvas()?;
+                return Ok(true);
+            }
+            if let Some(Gesture::PanSketch { center, .. }) = self.gesture {
+                self.studio.model.sketch_center = center;
+                self.gesture = None;
+                self.refresh_sketch_canvas()?;
                 return Ok(true);
             }
             let captured = self.gesture.take().is_some();
@@ -1527,6 +1798,17 @@ impl NativeApp for SolidWindow {
                     (left..left + w).contains(&x) && (top..top + h).contains(&y)
                 }) {
                     return Ok(false);
+                }
+                if self.modifiers.shift
+                    && self.studio.model.dialog.is_empty()
+                    && !self.studio.model.profile_command()
+                    && layout.in_sketch_view(point)
+                {
+                    self.gesture = Some(Gesture::PanSketch {
+                        origin: point,
+                        center: self.studio.model.sketch_center,
+                    });
+                    return Ok(true);
                 }
                 if matches!(
                     self.studio.model.state["sketchTool"].as_str(),
@@ -1606,10 +1888,19 @@ impl NativeApp for SolidWindow {
                             self.refresh()?;
                         }
                     }
-                    self.gesture = Some(Gesture::Orbit {
-                        origin: point,
-                        camera: self.studio.model.camera,
-                    });
+                    if self.modifiers.shift
+                        || self.studio.model.state["navigationMode"] == "grip"
+                    {
+                        self.gesture = Some(Gesture::PanBody {
+                            origin: point,
+                            center: self.studio.model.view_center,
+                        });
+                    } else {
+                        self.gesture = Some(Gesture::Orbit {
+                            origin: point,
+                            camera: self.studio.model.camera,
+                        });
+                    }
                     return Ok(true);
                 }
                 self.gesture = if layout.on_splitter(point[0], point[1]) {
@@ -1635,15 +1926,49 @@ impl NativeApp for SolidWindow {
                         );
                         let next = [yaw, pitch, camera[2]];
                         if phase == CanvasPointerPhase::Release {
+                            let had_prev = self.studio.model.state["canPreviousView"] == true;
                             self.studio.model.camera = *camera;
                             if next != *camera {
                                 self.studio.model.move_camera(next);
                             }
                             self.gesture = None;
+                            if (self.studio.model.state["canPreviousView"] == true) != had_prev {
+                                self.refresh()?;
+                            } else {
+                                self.refresh_body_canvas()?;
+                            }
                         } else {
                             self.studio.model.camera = next;
+                            self.refresh_body_canvas()?;
                         }
-                        self.refresh()?;
+                        return Ok(true);
+                    }
+                    Some(Gesture::PanBody { origin, center }) => {
+                        let (ox, oy) = (*origin, *center);
+                        layout.pan_body_from(
+                            &mut self.studio.model,
+                            oy,
+                            point[0] - ox[0],
+                            point[1] - ox[1],
+                        );
+                        if phase == CanvasPointerPhase::Release {
+                            self.gesture = None;
+                        }
+                        self.refresh_body_canvas()?;
+                        return Ok(true);
+                    }
+                    Some(Gesture::PanSketch { origin, center }) => {
+                        let (ox, oy) = (*origin, *center);
+                        layout.pan_sketch_from(
+                            &mut self.studio.model,
+                            oy,
+                            point[0] - ox[0],
+                            point[1] - ox[1],
+                        );
+                        if phase == CanvasPointerPhase::Release {
+                            self.gesture = None;
+                        }
+                        self.refresh_sketch_canvas()?;
                         return Ok(true);
                     }
                     Some(Gesture::Divider) => {
@@ -1672,6 +1997,8 @@ impl NativeApp for SolidWindow {
                             }
                             self.studio.model.draft = outline;
                         }
+                        self.refresh_sketch_canvas()?;
+                        return Ok(true);
                     }
                     Some(Gesture::Sketch(start)) => {
                         use crate::sketch_outline::{self, Outline};
@@ -1691,6 +2018,8 @@ impl NativeApp for SolidWindow {
                             }
                             self.studio.model.draft = outline;
                         }
+                        self.refresh_sketch_canvas()?;
+                        return Ok(true);
                     }
                     None | Some(Gesture::SplitPlane { .. }) => return Ok(false),
                 }
@@ -1705,14 +2034,77 @@ impl NativeApp for SolidWindow {
         Ok(true)
     }
 
+    fn on_canvas_wheel(
+        &mut self,
+        x: f32,
+        y: f32,
+        _dx: f32,
+        dy: f32,
+        _modifiers: NativeModifiers,
+    ) -> Result<bool, String> {
+        self.last_pointer = [x, y];
+        if !dy.is_finite()
+            || dy == 0.
+            || self.studio.model.state["editorOpen"] == true
+            || self.search_input.is_some()
+            || matches!(
+                self.studio.model.dialog.as_str(),
+                "openExportDialog"
+                    | "openFileMenu"
+                    | "chooseGroup"
+                    | "chooseGroupParent"
+                    | "chooseEdge"
+                    | "chooseAdditionalEdge"
+            )
+        {
+            return Ok(false);
+        }
+        let [width, height] = self.size;
+        let bar = viewport::shell_height(&self.studio.model, height);
+        if y < bar as f32 || height <= bar {
+            return Ok(false);
+        }
+        let point = [f64::from(x), f64::from(y) - f64::from(bar)];
+        let layout = viewport::Workspace::for_size(&self.studio.model, width, height - bar)?;
+        if self.studio.model.dialog == "subtract" {
+            let [left, w, h] = layout.subtract_panel();
+            if (left..left + w).contains(&point[0]) && (0.0..h).contains(&point[1]) {
+                return Ok(false);
+            }
+        }
+        if matches!(
+            self.studio.model.dialog.as_str(),
+            "shell" | "chamfer" | "edge-fillet" | "pushPull" | "split"
+        ) && x >= width.saturating_sub(300) as f32
+            && y < (bar + viewport::planar_panel_height(&self.studio.model)) as f32
+        {
+            return Ok(false);
+        }
+        let factor = (-f64::from(dy) * 0.0025).clamp(-1., 1.).exp();
+        if layout.zoom_body_at(&mut self.studio.model, point, factor) {
+            self.refresh_body_canvas()?;
+            return Ok(true);
+        }
+        if layout.zoom_sketch_at(&mut self.studio.model, point, factor) {
+            self.refresh_sketch_canvas()?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     fn on_resized(&mut self, width: f32, height: f32, _scale: f32) -> Result<(), String> {
         if width < 1. || height < 1. {
             return Ok(());
         }
         let next = [width.round() as u32, height.round() as u32];
         if next != self.size {
-            if let Some(Gesture::Orbit { camera, .. }) = self.gesture {
-                self.studio.model.camera = camera;
+            match self.gesture {
+                Some(Gesture::Orbit { camera, .. }) => self.studio.model.camera = camera,
+                Some(Gesture::PanBody { center, .. }) => self.studio.model.view_center = center,
+                Some(Gesture::PanSketch { center, .. }) => {
+                    self.studio.model.sketch_center = center
+                }
+                _ => {}
             }
             self.gesture = None;
             self.size = next;
@@ -3454,5 +3846,186 @@ mod tests {
         window
             .inspect(&mut |rt| assert_eq!((rt.width(), rt.height()), (980., 600.)))
             .unwrap();
+    }
+
+    #[test]
+    fn wheel_zooms_3d_body_and_2d_sketch_around_cursor() {
+        let mut w = SolidWindow::new(None, [1440, 900]).unwrap();
+        let mods = NativeModifiers::default();
+        let bar = viewport::shell_height(&w.studio.model, 900);
+        let layout_before =
+            viewport::Workspace::for_size(&w.studio.model, 1440, 900 - bar).unwrap();
+        let body_pt = [900., 360.];
+        let world_3d_before = layout_before.body_point(&w.studio.model, body_pt).unwrap();
+
+        // Wheel up (dy < 0) over 3D viewport zooms in while keeping world_3d_before under cursor.
+        assert!(w
+            .on_canvas_wheel(body_pt[0] as f32, (body_pt[1] + bar as f64) as f32, 0., -64., mods)
+            .unwrap());
+        assert!(w.studio.model.camera[2] > 1.1);
+        let layout_after =
+            viewport::Workspace::for_size(&w.studio.model, 1440, 900 - bar).unwrap();
+        let world_3d_after = layout_after.body_point(&w.studio.model, body_pt).unwrap();
+        assert!((world_3d_after[0] - world_3d_before[0]).abs() < 1e-9);
+        assert!((world_3d_after[1] - world_3d_before[1]).abs() < 1e-9);
+
+        // Wheel up (dy < 0) over 2D sketch canvas zooms in around cursor.
+        let sketch_pt = [180., 260.];
+        let world_2d_before = layout_after.sketch_point(sketch_pt).unwrap();
+        assert!(w
+            .on_canvas_wheel(
+                sketch_pt[0] as f32,
+                (sketch_pt[1] + bar as f64) as f32,
+                0.,
+                -64.,
+                mods,
+            )
+            .unwrap());
+        assert!(w.studio.model.sketch_zoom > 1.1);
+        let layout_2d_after =
+            viewport::Workspace::for_size(&w.studio.model, 1440, 900 - bar).unwrap();
+        let world_2d_after = layout_2d_after.sketch_point(sketch_pt).unwrap();
+        assert!((world_2d_after[0] - world_2d_before[0]).abs() < 1e-9);
+        assert!((world_2d_after[1] - world_2d_before[1]).abs() < 1e-9);
+
+        // Wheel over top bar is not consumed by canvas.
+        assert!(!w.on_canvas_wheel(200., 12., 0., -32., mods).unwrap());
+    }
+
+    #[test]
+    fn middle_pan_grip_pan_right_orbit_and_incremental_frame_perf() {
+        let mut w = SolidWindow::new(None, [1440, 900]).unwrap();
+        let mods = NativeModifiers::default();
+        for prim in ["sphere", "cylinder", "cube"] {
+            w.studio.invoke("insertPrimitive", &[json!(prim)]).unwrap();
+        }
+        w.refresh().unwrap();
+
+        // Middle-mouse drag pans 3D view_center.
+        w.on_pointer_event(&NativePointerEvent::new(
+            NativePointerKind::Middle { pressed: true },
+            900.,
+            450.,
+            mods,
+        ))
+        .unwrap();
+        assert!(w
+            .on_canvas_pointer(CanvasPointerPhase::Move, 960., 490.)
+            .unwrap());
+        w.on_pointer_event(&NativePointerEvent::new(
+            NativePointerKind::Middle { pressed: false },
+            960.,
+            490.,
+            mods,
+        ))
+        .unwrap();
+        assert!(w.studio.model.view_center[0] < -1.);
+        assert!(w.studio.model.view_center[1] < -1.);
+
+        // Grip navigation mode pans 3D on left-drag.
+        let prev_center = w.studio.model.view_center;
+        let prev_cam = w.studio.model.camera;
+        w.studio
+            .invoke("setNavigationMode", &[json!("grip")])
+            .unwrap();
+        w.refresh().unwrap();
+        assert!(w
+            .on_canvas_pointer(CanvasPointerPhase::Press, 900., 450.)
+            .unwrap());
+        assert!(w
+            .on_canvas_pointer(CanvasPointerPhase::Move, 850., 420.)
+            .unwrap());
+        assert!(w
+            .on_canvas_pointer(CanvasPointerPhase::Release, 850., 420.)
+            .unwrap());
+        assert_eq!(w.studio.model.camera, prev_cam);
+        assert!(w.studio.model.view_center[0] > prev_center[0]);
+
+        // Right-mouse drag orbits 3D even while in grip mode.
+        w.on_pointer_event(&NativePointerEvent::new(
+            NativePointerKind::Secondary { pressed: true },
+            900.,
+            450.,
+            mods,
+        ))
+        .unwrap();
+        assert!(w
+            .on_canvas_pointer(CanvasPointerPhase::Move, 970., 480.)
+            .unwrap());
+        w.on_pointer_event(&NativePointerEvent::new(
+            NativePointerKind::Secondary { pressed: false },
+            970.,
+            480.,
+            mods,
+        ))
+        .unwrap();
+        assert_ne!(w.studio.model.camera, prev_cam);
+
+        // Shift + Left-drag pans 2D sketch canvas.
+        let shift_mods = NativeModifiers {
+            shift: true,
+            ..mods
+        };
+        w.on_modifiers_changed(shift_mods);
+        assert!(w
+            .on_canvas_pointer(CanvasPointerPhase::Press, 200., 400.)
+            .unwrap());
+        assert!(w
+            .on_canvas_pointer(CanvasPointerPhase::Move, 260., 440.)
+            .unwrap());
+        assert!(w
+            .on_canvas_pointer(CanvasPointerPhase::Release, 260., 440.)
+            .unwrap());
+        assert!(w.studio.model.sketch_center[0] < -1.);
+        assert!(w.studio.model.sketch_center[1] > 1.);
+        w.on_modifiers_changed(mods);
+
+        // Benchmark: full refresh() + GPU vector_snapshot vs incremental wheel zoom & orbit.
+        let _ = w.runtime.vector_snapshot(2., true);
+        let t_full = std::time::Instant::now();
+        for i in 0..40 {
+            w.studio.model.camera[2] = 1. + f64::from(i) * 0.02;
+            w.refresh().unwrap();
+            let _ = w.runtime.vector_snapshot(2., true);
+        }
+        let full_ms = t_full.elapsed().as_secs_f64() * 1000. / 40.;
+
+        let t_zoom = std::time::Instant::now();
+        for _ in 0..40 {
+            w.on_canvas_wheel(920., 460., 0., -8., mods).unwrap();
+            let _ = w.runtime.vector_snapshot(2., true);
+        }
+        let zoom_ms = t_zoom.elapsed().as_secs_f64() * 1000. / 40.;
+
+        w.studio
+            .invoke("setNavigationMode", &[json!("orbit")])
+            .unwrap();
+        w.refresh().unwrap();
+        w.on_canvas_pointer(CanvasPointerPhase::Press, 900., 450.)
+            .unwrap();
+        let t_orbit = std::time::Instant::now();
+        for i in 1..=40 {
+            w.on_canvas_pointer(CanvasPointerPhase::Move, 900. + i as f32 * 2., 450. + i as f32)
+                .unwrap();
+            let _ = w.runtime.vector_snapshot(2., true);
+        }
+        let orbit_ms = t_orbit.elapsed().as_secs_f64() * 1000. / 40.;
+        w.on_canvas_pointer(CanvasPointerPhase::Release, 980., 490.)
+            .unwrap();
+
+        let t_sketch = std::time::Instant::now();
+        for _ in 0..40 {
+            w.on_canvas_wheel(200., 360., 0., -8., mods).unwrap();
+            let _ = w.runtime.vector_snapshot(2., true);
+        }
+        let sketch_ms = t_sketch.elapsed().as_secs_f64() * 1000. / 40.;
+
+        eprintln!(
+            "PERF [sphere+cylinder+cube @ 1440x900@2x]: full_refresh={full_ms:.3} ms/frame | 3d_wheel_zoom={zoom_ms:.3} ms/frame ({:.1}x) | 3d_orbit={orbit_ms:.3} ms/frame ({:.1}x) | 2d_wheel_zoom={sketch_ms:.3} ms/frame ({:.1}x)",
+            full_ms / zoom_ms.max(1e-6),
+            full_ms / orbit_ms.max(1e-6),
+            full_ms / sketch_ms.max(1e-6),
+        );
+        assert!(zoom_ms < full_ms);
     }
 }

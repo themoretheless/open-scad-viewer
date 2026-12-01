@@ -49,6 +49,8 @@ pub struct Model {
     pub scene_part_roots: Vec<usize>,
     pub camera: [f64; 3],
     pub view_center: [f64; 2],
+    pub sketch_zoom: f64,
+    pub sketch_center: [f64; 2],
     previous: Option<([f64; 3], [f64; 2])>,
     pub selected: Option<usize>,
     edge_cache: std::cell::OnceCell<Result<Vec<crate::body_edges::Edge>, String>>,
@@ -83,6 +85,8 @@ impl Model {
             body_sources: Vec::new(),
             camera: crate::viewport::isometric_camera(),
             view_center: [0.; 2],
+            sketch_zoom: 1.,
+            sketch_center: [0.; 2],
             previous: None,
             selected: None,
             edge_cache: Default::default(),
@@ -867,6 +871,37 @@ impl Model {
         let (center, size) = crate::view_fit::scene(self, angles, selected_only);
         self.move_camera([angles[0], angles[1], 160. / size]);
         self.view_center = center;
+    }
+
+    pub fn zoom_sketch_step(&mut self, dir: &str) {
+        let factor = if dir == "in" { 1.2 } else { 1. / 1.2 };
+        self.sketch_zoom = (self.sketch_zoom * factor).clamp(0.02, 200.);
+    }
+
+    pub fn fit_sketch(&mut self) {
+        let mut min = [f64::INFINITY; 2];
+        let mut max = [f64::NEG_INFINITY; 2];
+        let mut any = false;
+        for p in self
+            .sketches
+            .iter()
+            .flat_map(|s| s.points.iter().copied())
+            .chain(self.draft.iter().copied())
+        {
+            if p[0].is_finite() && p[1].is_finite() {
+                min = [min[0].min(p[0]), min[1].min(p[1])];
+                max = [max[0].max(p[0]), max[1].max(p[1])];
+                any = true;
+            }
+        }
+        if !any {
+            self.sketch_zoom = 1.;
+            self.sketch_center = [0.; 2];
+            return;
+        }
+        self.sketch_center = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
+        let span = (max[0] - min[0]).max(max[1] - min[1]).max(10.) * 1.25;
+        self.sketch_zoom = (160. / span).clamp(0.02, 200.);
     }
 
     pub fn dispatch(&mut self, name: &str, args: &[Value]) -> Result<Value, String> {
@@ -1727,7 +1762,7 @@ impl Model {
             }
             "zoomView" if ["in", "out"].contains(&arg) => {
                 let factor = if arg == "in" { 1.2 } else { 1. / 1.2 };
-                self.camera[2] = (self.camera[2] * factor).clamp(0.1, 20.);
+                self.camera[2] = (self.camera[2] * factor).clamp(0.02, 200.);
             }
             "trimSketch" => {
                 let input = args.first().ok_or("Expected sketch and point")?;
