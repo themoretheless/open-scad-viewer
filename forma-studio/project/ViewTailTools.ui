@@ -4,7 +4,7 @@ component ViewTailTools {
         ToolButton { key: "view-grid"; controlId: "picking.grid"; class: "tool-icon"; title: "Сетка 3D"; ariaLabel: "Сетка 3D"; ariaPressed: state.gridVisible; active: state.gridVisible; source: "icons/grid.svg"; path: state.gridPath; size: 16; width: 30; height: 34; clicked -> actions.toggleGrid(); }
         Frame { width: 88; height: 34; rows: [4, 26, 4]; columns: [2, 84, 2];
             Stack { row: 2; column: 2; width: 84; height: 26;
-                SolidButton { key: "view-export-fmt"; background: #1e1d1b; borderColor: #383530; fontSize: 11; text: "STL (binary)"; title: "Формат экспорта тела"; width: 84; height: 26; clicked -> actions.openExportDialog(); }
+                SolidButton { key: "view-export-fmt"; background: #1e1d1b; borderColor: #383530; fontSize: 11; text: state.exportFormatLabel; title: "Формат экспорта тела"; width: 84; height: 26; clicked -> actions.openExportDialog(); }
                 Frame { width: 84; height: 26; columns: ["*", 16];
                     SketchIcon { column: 2; source: "icons/chevron.svg"; size: 10; boxWidth: 16; boxHeight: 26; }
                 }

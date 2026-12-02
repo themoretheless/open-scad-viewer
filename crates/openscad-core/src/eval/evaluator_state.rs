@@ -32,6 +32,7 @@ impl<'a> Evaluator<'a> {
             reduced: Cell::new(false),
             should_abort: options.should_abort,
             random_host: options.random,
+            external_gear: options.external_gear,
             random_state: Cell::new(0x853c49e6748fea9b),
         }
     }
@@ -204,7 +205,12 @@ impl<'a> Evaluator<'a> {
         Ok(value)
     }
 
-    pub(super) fn register_string(&self, value: String, p: usize, label: &str) -> EvalResult<String> {
+    pub(super) fn register_string(
+        &self,
+        value: String,
+        p: usize,
+        label: &str,
+    ) -> EvalResult<String> {
         let used = self.value_budget.get() + value.encode_utf16().count().max(1) as u64;
         self.value_budget.set(used);
         if used > MAX_EVALUATED_VALUE_UNITS {
@@ -294,7 +300,11 @@ impl<'a> Evaluator<'a> {
         })
     }
 
-    pub(super) fn stable_overlay_context(&self, ctx: &Ctx<'a>, env: HashMap<String, Value<'a>>) -> Ctx<'a> {
+    pub(super) fn stable_overlay_context(
+        &self,
+        ctx: &Ctx<'a>,
+        env: HashMap<String, Value<'a>>,
+    ) -> Ctx<'a> {
         if !self.is_stable() {
             return ctx.with_env(env);
         }
@@ -349,10 +359,6 @@ impl<'a> Evaluator<'a> {
     // Expressions
     // ------------------------------------------------------------------
 
-
-
-
-
     // ------------------------------------------------------------------
     // Function calls
     // ------------------------------------------------------------------
@@ -389,8 +395,6 @@ impl<'a> Evaluator<'a> {
         }
         resolved
     }
-
-
 
     // ------------------------------------------------------------------
     // Statements
@@ -499,10 +503,15 @@ impl<'a> Evaluator<'a> {
                 Statement::Directive(_) => continue,
                 Statement::Call(call) => {
                     let shapes = self.eval_prepared_call(call, ctx)?;
-                    let count = shapes.iter().filter(|s| s.dimension == 3 && s.geometry.is_some()).count();
+                    let count = shapes
+                        .iter()
+                        .filter(|s| s.dimension == 3 && s.geometry.is_some())
+                        .count();
                     if self.record_geometry && count > 0 {
                         part_counts.push(count);
-                        part_spans.push(call.viewport_modifiers.first().map_or(call.p, |m| m.start)..call.end);
+                        part_spans.push(
+                            call.viewport_modifiers.first().map_or(call.p, |m| m.start)..call.end,
+                        );
                     }
                     output.extend(shapes);
                 }
@@ -559,5 +568,4 @@ impl<'a> Evaluator<'a> {
             None => Ok(fallback),
         }
     }
-
 }

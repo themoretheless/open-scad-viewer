@@ -1,6 +1,10 @@
 use super::*;
 impl<'a> Evaluator<'a> {
-    pub(super) fn eval_transform_node(&self, node: &'a CallNode, ctx: Ctx<'a>) -> EvalResult<Vec<ShapeDescriptor>> {
+    pub(super) fn eval_transform_node(
+        &self,
+        node: &'a CallNode,
+        ctx: Ctx<'a>,
+    ) -> EvalResult<Vec<ShapeDescriptor>> {
         match node.name.as_str() {
             "translate" => {
                 if self.is_stable() {
@@ -179,7 +183,8 @@ impl<'a> Evaluator<'a> {
             }
             "resize" => {
                 self.require_stable(node)?;
-                let values = self.bind_stable_module(node, &ctx, &["newsize", "auto", "convexity"], &[])?;
+                let values =
+                    self.bind_stable_module(node, &ctx, &["newsize", "auto", "convexity"], &[])?;
                 let shapes = self.eval_nodes(&node.children, &ctx, true)?;
                 if shapes.is_empty() {
                     return Ok(shapes);
@@ -191,27 +196,54 @@ impl<'a> Evaluator<'a> {
                 if self.record_geometry {
                     let raw_targets = match values.get("newsize") {
                         None => Some(Vec::new()),
-                        Some(Value::Vector(values)) => Some(values.iter().map(Value::as_number).collect::<Vec<_>>()),
+                        Some(Value::Vector(values)) => {
+                            Some(values.iter().map(Value::as_number).collect::<Vec<_>>())
+                        }
                         _ => None,
                     };
                     let invalid_newsize = raw_targets.is_none();
-                    let target = |axis:usize| raw_targets.as_ref().and_then(|values| values.get(axis).copied().flatten()).filter(|value| value.is_finite() && *value>0.);
-                    let automatic = |axis:usize| match values.get("auto") {
+                    let target = |axis: usize| {
+                        raw_targets
+                            .as_ref()
+                            .and_then(|values| values.get(axis).copied().flatten())
+                            .filter(|value| value.is_finite() && *value > 0.)
+                    };
+                    let automatic = |axis: usize| match values.get("auto") {
                         Some(Value::Bool(true)) => true,
-                        Some(Value::Vector(values)) => matches!(values.get(axis),Some(Value::Bool(true))),
+                        Some(Value::Vector(values)) => {
+                            matches!(values.get(axis), Some(Value::Bool(true)))
+                        }
                         _ => false,
                     };
-                    let union=self.boolean_shapes(shapes,"union",node.p,"resize")?;
-                    if dimension==2 {
-                        let input=union[0].profile.ok_or_else(|| self.error(node.p,"Unsupported native resize profile"))?;
-                        return self.emit_profile("resize",geometry_ops::profile_program::Node::Resize {
-                            input,invalid_newsize,targets:std::array::from_fn(target),automatic:std::array::from_fn(automatic),
-                        },node.p);
+                    let union = self.boolean_shapes(shapes, "union", node.p, "resize")?;
+                    if dimension == 2 {
+                        let input = union[0].profile.ok_or_else(|| {
+                            self.error(node.p, "Unsupported native resize profile")
+                        })?;
+                        return self.emit_profile(
+                            "resize",
+                            geometry_ops::profile_program::Node::Resize {
+                                input,
+                                invalid_newsize,
+                                targets: std::array::from_fn(target),
+                                automatic: std::array::from_fn(automatic),
+                            },
+                            node.p,
+                        );
                     }
-                    let input=union[0].geometry.ok_or_else(|| self.error(node.p,"Unsupported native resize solid"))?;
-                    return self.emit_geometry("resize",geometry_ops::solid_program::Node::Resize {
-                        input,invalid_newsize,targets:std::array::from_fn(target),automatic:std::array::from_fn(automatic),
-                    },node.p);
+                    let input = union[0]
+                        .geometry
+                        .ok_or_else(|| self.error(node.p, "Unsupported native resize solid"))?;
+                    return self.emit_geometry(
+                        "resize",
+                        geometry_ops::solid_program::Node::Resize {
+                            input,
+                            invalid_newsize,
+                            targets: std::array::from_fn(target),
+                            automatic: std::array::from_fn(automatic),
+                        },
+                        node.p,
+                    );
                 }
                 Ok(shapes)
             }
@@ -296,29 +328,50 @@ impl<'a> Evaluator<'a> {
                 self.affine_geometry(shapes, matrix, node.p)
             }
             "color" => {
+                if self.is_stable() {
+                    let values = self.bind_stable_module(node, &ctx, &["c", "alpha"], &[])?;
+                    let alpha_opt = values.get("alpha").and_then(Value::as_number);
+                    let resolved = values
+                        .get("c")
+                        .and_then(|c| resolve_color_rgba(c, alpha_opt));
+                    let mut children = self.eval_nodes(&node.children, &ctx, true)?;
+                    if let Some(rgba) = resolved {
+                        for shape in &mut children {
+                            if shape.color.is_none() {
+                                shape.color = Some(rgba);
+                            }
+                        }
+                    }
+                    return Ok(children);
+                }
                 let color_value = self.arg(
                     node,
                     "c",
                     0,
-                    if self.is_stable() {
-                        Value::Undef
-                    } else {
-                        Value::vector(vec![
-                            Value::Number(0.5),
-                            Value::Number(0.5),
-                            Value::Number(0.5),
-                        ])
-                    },
+                    Value::vector(vec![
+                        Value::Number(0.5),
+                        Value::Number(0.5),
+                        Value::Number(0.5),
+                    ]),
                     &ctx,
                 )?;
                 let alpha = self.arg(node, "alpha", 1, Value::Undef, &ctx)?;
-                if !self.is_stable() {
-                    self.parse_legacy_color(&color_value, node.p)?;
-                    if !alpha.is_undef() {
-                        self.finite_number(&alpha, node.p, "color alpha")?;
+                self.parse_legacy_color(&color_value, node.p)?;
+                let alpha_opt = if !alpha.is_undef() {
+                    Some(self.finite_number(&alpha, node.p, "color alpha")?)
+                } else {
+                    None
+                };
+                let resolved = resolve_color_rgba(&color_value, alpha_opt);
+                let mut children = self.eval_nodes(&node.children, &ctx, true)?;
+                if let Some(rgba) = resolved {
+                    for shape in &mut children {
+                        if shape.color.is_none() {
+                            shape.color = Some(rgba);
+                        }
                     }
                 }
-                self.eval_nodes(&node.children, &ctx, true)
+                Ok(children)
             }
             "union" => {
                 let shapes = self.eval_nodes(&node.children, &ctx, true)?;

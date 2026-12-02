@@ -6,6 +6,7 @@ use super::*;
 pub struct ShapeDescriptor {
     pub geometry: Option<usize>,
     pub profile: Option<usize>,
+    pub color: Option<[f32; 4]>,
     pub name: String,
     pub dimension: u8,
 }
@@ -283,7 +284,11 @@ pub struct SemanticsContext<'h, 'a> {
 }
 
 impl<'h, 'a> SemanticsContext<'h, 'a> {
-    pub(super) fn register(&mut self, values: Vec<Value<'a>>, label: &str) -> EvalResult<Vec<Value<'a>>> {
+    pub(super) fn register(
+        &mut self,
+        values: Vec<Value<'a>>,
+        label: &str,
+    ) -> EvalResult<Vec<Value<'a>>> {
         (self.register_array)(values, label)
     }
     pub(super) fn undefined_operation(
@@ -316,7 +321,8 @@ pub fn materialize_range<'a>(
     }
     let forward = step > 0.0;
     let epsilon = 1.0_f64.max(start.abs()).max(end.abs()) * 1e-12;
-    let est = (((end - start) / step).floor() as isize + 1).clamp(0, ctx.max_range_items as isize) as usize;
+    let est = (((end - start) / step).floor() as isize + 1).clamp(0, ctx.max_range_items as isize)
+        as usize;
     let mut output: Vec<Value<'a>> = Vec::with_capacity(est);
     let mut value = start;
     while if forward {

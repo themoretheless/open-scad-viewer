@@ -40,6 +40,10 @@ struct SolidWindow {
     extend_edge_selection: bool,
     last_pointer: [f32; 2],
     sketch_hint_shown: bool,
+    gpu_underlay: std::cell::Cell<bool>,
+    gpu_fallback_dirty: std::cell::Cell<bool>,
+    had_body_overlays: bool,
+    gpu_3d: RefCell<crate::gpu_viewport::SolidGpu3d>,
     gesture: Option<Gesture>,
     studio: Studio,
     runtime: Runtime,
@@ -72,7 +76,8 @@ impl SolidWindow {
         let studio = Studio {
             model: Model::new(),
         };
-        let scene = viewport::window_scene(&studio.model, size)?;
+        let use_gpu = listener.is_some();
+        let scene = viewport::window_scene_with_gpu(&studio.model, size, use_gpu)?;
         let (sender, pending) = mpsc::channel();
         Ok(Self {
             gesture: None,
@@ -80,6 +85,10 @@ impl SolidWindow {
             extend_edge_selection: false,
             last_pointer: [0.; 2],
             sketch_hint_shown: true,
+            gpu_underlay: std::cell::Cell::new(use_gpu),
+            gpu_fallback_dirty: std::cell::Cell::new(false),
+            had_body_overlays: false,
+            gpu_3d: RefCell::new(crate::gpu_viewport::SolidGpu3d::default()),
             search_input: None,
             click_values: Self::click_values(&scene.ir),
             studio,
@@ -402,17 +411,38 @@ impl SolidWindow {
     fn refresh_body_canvas(&mut self) -> Result<(), String> {
         let [width, height] = self.size;
         let bar = viewport::shell_height(&self.studio.model, height);
+        if height > bar && self.studio.model.state["editorOpen"] == true && self.gpu_underlay.get()
+        {
+            return Ok(());
+        }
         if height > bar && self.studio.model.state["editorOpen"] != true {
             let layout = viewport::Workspace::for_size(&self.studio.model, width, height - bar)?;
             if let Some([vw, vh]) = layout.body_layer_size() {
-                let shapes = viewport::body_shapes_f32(&self.studio.model, vw, vh)?;
-                if self.runtime.replace_control_shapes(
-                    "solid-body-layer",
-                    vw as f32,
-                    vh as f32,
-                    shapes,
-                ) {
-                    return Ok(());
+                if self.gpu_underlay.get() {
+                    let shapes = viewport::body_overlay_shapes_f32(&self.studio.model, vw, vh)?;
+                    let has_overlays = !shapes.is_empty();
+                    if !has_overlays && !self.had_body_overlays {
+                        return Ok(());
+                    }
+                    self.had_body_overlays = has_overlays;
+                    if self.runtime.replace_control_shapes(
+                        "solid-body-layer",
+                        vw as f32,
+                        vh as f32,
+                        shapes,
+                    ) {
+                        return Ok(());
+                    }
+                } else {
+                    let shapes = viewport::body_shapes_f32(&self.studio.model, vw, vh)?;
+                    if self.runtime.replace_control_shapes(
+                        "solid-body-layer",
+                        vw as f32,
+                        vh as f32,
+                        shapes,
+                    ) {
+                        return Ok(());
+                    }
                 }
             }
         }
@@ -448,7 +478,19 @@ impl SolidWindow {
         {
             self.gesture = None;
         }
-        let scene = viewport::window_scene(&self.studio.model, self.size)?;
+        let use_gpu = self.gpu_underlay.get();
+        let scene = viewport::window_scene_with_gpu(&self.studio.model, self.size, use_gpu)?;
+        if use_gpu {
+            self.had_body_overlays = self.studio.model.state["pickMode"] == "edge"
+                || self.studio.model.dialog == "split"
+                || self
+                    .studio
+                    .model
+                    .groups
+                    .nurbs
+                    .iter()
+                    .any(|(_, o)| matches!(o.display, crate::nurbs::Display::Curve(_)));
+        }
         let opening =
             self.search_input.is_none() && self.studio.model.dialog == "openCommandPalette";
         self.runtime.reconcile_scene_ir(&scene.ir)?;
@@ -468,6 +510,9 @@ impl SolidWindow {
 
 impl NativeApp for SolidWindow {
     fn update(&mut self, input: &mut dyn FnMut(&mut Runtime)) -> Result<(), String> {
+        if self.gpu_fallback_dirty.replace(false) {
+            self.refresh()?;
+        }
         while let Ok((request, reply)) = self.pending.try_recv() {
             let result = self.studio.request(&request);
             // File builds can change the document's error state even if the action fails.
@@ -640,19 +685,35 @@ impl NativeApp for SolidWindow {
                     "actions.setSubtractField" => {
                         self.studio.invoke("setSubtractField", &[json!(value)])?;
                     }
-                    "actions.selectDockTab" => { self.studio.invoke("selectDockTab", &[json!(value)])?; }
-                    "actions.toggleDock" => { self.studio.invoke("toggleDock", &[])?; }
+                    "actions.selectDockTab" => {
+                        self.studio.invoke("selectDockTab", &[json!(value)])?;
+                    }
+                    "actions.toggleDock" => {
+                        self.studio.invoke("toggleDock", &[])?;
+                    }
                     "actions.selectSceneObject" => {
-                        let index = value.as_deref().and_then(|id| id.split_once('-')).and_then(|(kind,n)| {
-                            let n = n.parse::<usize>().ok()?;
-                            match kind { "body" => Some(n), "nurbs" => Some(self.studio.model.scene_meshes.len()+n), _ => None }
-                        });
-                        if let Some(index) = index.filter(|&id| self.studio.model.subtract_group_id(id).is_some()) {
-                            self.studio.model.pick_subtract(index,self.extend_edge_selection)?;
+                        let index = value.as_deref().and_then(|id| id.split_once('-')).and_then(
+                            |(kind, n)| {
+                                let n = n.parse::<usize>().ok()?;
+                                match kind {
+                                    "body" => Some(n),
+                                    "nurbs" => Some(self.studio.model.scene_meshes.len() + n),
+                                    _ => None,
+                                }
+                            },
+                        );
+                        if let Some(index) =
+                            index.filter(|&id| self.studio.model.subtract_group_id(id).is_some())
+                        {
+                            self.studio
+                                .model
+                                .pick_subtract(index, self.extend_edge_selection)?;
                         }
                     }
                     "actions.applyCommand" => self.finish_subtract()?,
-                    "actions.cancelCommand" => { self.studio.invoke("dismiss", &[])?; }
+                    "actions.cancelCommand" => {
+                        self.studio.invoke("dismiss", &[])?;
+                    }
                     _ => return Ok(()),
                 }
                 return self.refresh();
@@ -944,11 +1005,10 @@ impl NativeApp for SolidWindow {
             && self.studio.model.dialog != "openExportDialog"
         {
             let raw = self.runtime.key();
-            let tool = self
-                .click_values
-                .get(&raw)
-                .cloned()
-                .unwrap_or_else(|| raw.rsplit_once('/').map_or(raw.clone(), |(_, k)| k.to_owned()));
+            let tool = self.click_values.get(&raw).cloned().unwrap_or_else(|| {
+                raw.rsplit_once('/')
+                    .map_or(raw.clone(), |(_, k)| k.to_owned())
+            });
             self.studio.invoke("beginSketch", &[json!(tool)])?;
             self.refresh()?;
             return Ok(());
@@ -1046,6 +1106,11 @@ impl NativeApp for SolidWindow {
                         self.studio.model.state["statusSummary"] = json!(reason);
                     }
                 }
+                "actions.pickOpenFile" if self.runtime.key() == "export-convert" => {
+                    if let Err(reason) = self.studio.invoke("convertMesh", &[]) {
+                        self.studio.model.state["statusSummary"] = json!(reason);
+                    }
+                }
                 _ => return Ok(()),
             }
             self.refresh()?;
@@ -1074,6 +1139,39 @@ impl NativeApp for SolidWindow {
 
     fn inspect(&self, observer: &mut dyn FnMut(&Runtime)) -> Result<(), String> {
         observer(&self.runtime);
+        Ok(())
+    }
+
+    fn draw_gpu_underlay(
+        &self,
+        device: &forma::gpu_runtime::Device,
+        queue: &forma::gpu_runtime::Queue,
+        target: &forma::gpu_runtime::TextureView,
+        format: forma::gpu_runtime::TextureFormat,
+        width: u32,
+        height: u32,
+        scale: f32,
+    ) -> Result<bool, String> {
+        if !self.gpu_underlay.get() {
+            return Ok(false);
+        }
+        self.gpu_3d.borrow_mut().draw(
+            &self.studio.model,
+            self.size,
+            device,
+            queue,
+            target,
+            format,
+            width,
+            height,
+            scale,
+        )
+    }
+
+    fn on_gpu_fallback(&self, _error: &str) -> Result<(), String> {
+        if self.gpu_underlay.replace(false) {
+            self.gpu_fallback_dirty.set(true);
+        }
         Ok(())
     }
 
@@ -1179,9 +1277,16 @@ impl NativeApp for SolidWindow {
 
     fn on_key_event(&mut self, event: &NativeKeyEvent<'_>) -> Result<bool, String> {
         use winit::keyboard::{Key, NamedKey};
-        if self.studio.model.dialog == "subtract" && event.pressed && !event.composing &&
-            *event.logical_key == Key::Named(NamedKey::Enter) && self.runtime.focused_index() < 0 {
-            if !event.repeat { self.finish_subtract()?; self.refresh()?; }
+        if self.studio.model.dialog == "subtract"
+            && event.pressed
+            && !event.composing
+            && *event.logical_key == Key::Named(NamedKey::Enter)
+            && self.runtime.focused_index() < 0
+        {
+            if !event.repeat {
+                self.finish_subtract()?;
+                self.refresh()?;
+            }
             return Ok(true);
         }
         if event.pressed && !event.composing && self.edge_choice_key(event.logical_key)? {
@@ -1607,8 +1712,7 @@ impl NativeApp for SolidWindow {
         y: f32,
     ) -> Result<bool, String> {
         self.last_pointer = [x, y];
-        if self.studio.model.state["editorOpen"] == true
-            || self.search_input.is_some()
+        if self.search_input.is_some()
             || matches!(
                 self.studio.model.dialog.as_str(),
                 "openExportDialog"
@@ -1623,12 +1727,83 @@ impl NativeApp for SolidWindow {
         let [width, height] = self.size;
         let bar = viewport::shell_height(&self.studio.model, height);
         let point = [f64::from(x), f64::from(y) - f64::from(bar)];
+        if self.studio.model.state["editorOpen"] == true {
+            let panel = 440_f64.min(f64::from(width) * 0.7);
+            let vw = (f64::from(width) - panel).max(0.);
+            let vh = f64::from(height.saturating_sub(bar));
+            if phase == CanvasPointerPhase::Cancel {
+                if let Some(Gesture::Orbit { camera, .. }) = self.gesture {
+                    self.studio.model.camera = camera;
+                } else if let Some(Gesture::PanBody { center, .. }) = self.gesture {
+                    self.studio.model.view_center = center;
+                }
+                let captured = self.gesture.take().is_some();
+                if captured {
+                    self.refresh_body_canvas()?;
+                }
+                return Ok(captured);
+            }
+            if phase == CanvasPointerPhase::Press {
+                if point[0] < panel || point[1] < 0. || vw <= 0. || vh <= 0. {
+                    return Ok(false);
+                }
+                self.gesture = Some(if self.modifiers.shift {
+                    Gesture::PanBody {
+                        origin: point,
+                        center: self.studio.model.view_center,
+                    }
+                } else {
+                    Gesture::Orbit {
+                        origin: point,
+                        camera: self.studio.model.camera,
+                    }
+                });
+                return Ok(true);
+            }
+            return match self.gesture.as_ref() {
+                Some(Gesture::Orbit { origin, camera }) => {
+                    let [yaw, pitch] = polygon_core::orbit_projection::drag_angles(
+                        camera[0],
+                        camera[1],
+                        point[0] - origin[0],
+                        point[1] - origin[1],
+                    );
+                    self.studio.model.camera = [yaw, pitch, camera[2]];
+                    if phase == CanvasPointerPhase::Release {
+                        self.gesture = None;
+                    }
+                    self.refresh_body_canvas()?;
+                    Ok(true)
+                }
+                Some(Gesture::PanBody { origin, center }) => {
+                    let scale = vw.min(vh) * self.studio.model.camera[2] / 160.;
+                    if scale > 0. {
+                        self.studio.model.view_center = [
+                            center[0] - (point[0] - origin[0]) / scale,
+                            center[1] - (point[1] - origin[1]) / scale,
+                        ];
+                    }
+                    if phase == CanvasPointerPhase::Release {
+                        self.gesture = None;
+                    }
+                    self.refresh_body_canvas()?;
+                    Ok(true)
+                }
+                _ => Ok(false),
+            };
+        }
         if self.studio.model.dialog == "subtract" {
-            let layout = viewport::Workspace::for_size(&self.studio.model,width,height-bar)?;
-            let [left,w,h] = layout.subtract_panel();
-            if phase != CanvasPointerPhase::Press || ((left..left+w).contains(&point[0]) && (0. ..h).contains(&point[1])) { return Ok(false); }
-            if let Some(projected) = layout.body_point(&self.studio.model,point) {
-                self.studio.model.pick_body_with_modifiers(projected,self.extend_edge_selection)?;
+            let layout = viewport::Workspace::for_size(&self.studio.model, width, height - bar)?;
+            let [left, w, h] = layout.subtract_panel();
+            if phase != CanvasPointerPhase::Press
+                || ((left..left + w).contains(&point[0]) && (0. ..h).contains(&point[1]))
+            {
+                return Ok(false);
+            }
+            if let Some(projected) = layout.body_point(&self.studio.model, point) {
+                self.studio
+                    .model
+                    .pick_body_with_modifiers(projected, self.extend_edge_selection)?;
                 self.refresh()?;
                 return Ok(true);
             }
@@ -1762,35 +1937,36 @@ impl NativeApp for SolidWindow {
                     if !matches!(action.as_str(), "actions.zoomView" | "actions.toggleSnap")
                         && !matches!(
                             key,
-                        "view-fit"
-                            | "view-iso"
-                            | "view-sketch-pane"
-                            | "view-smooth"
-                            | "view-grid"
-                            | "view-export-fmt"
-                            | "view-download"
-                            | "nav-orbit"
-                            | "nav-grip"
-                            | "gizmo-move"
-                            | "gizmo-rotate"
-                            | "gizmo-scale"
-                            | "pick-body"
-                            | "pick-face"
-                            | "pick-vertex"
-                            | "pick-edge"
-                            | "pick-box"
-                            | "sketch-box"
-                            | "sketch-xy"
-                            | "sketch-fit"
-                            | "sketch-dims"
-                            | "sketch-close"
-                            | "hud-snap-2d"
-                            | "hud-snap-3d"
-                            | "zoom-in-2d"
-                            | "zoom-out-2d"
-                            | "zoom-in-3d"
-                            | "zoom-out-3d"
-                    ) {
+                            "view-fit"
+                                | "view-iso"
+                                | "view-sketch-pane"
+                                | "view-smooth"
+                                | "view-grid"
+                                | "view-export-fmt"
+                                | "view-download"
+                                | "nav-orbit"
+                                | "nav-grip"
+                                | "gizmo-move"
+                                | "gizmo-rotate"
+                                | "gizmo-scale"
+                                | "pick-body"
+                                | "pick-face"
+                                | "pick-vertex"
+                                | "pick-edge"
+                                | "pick-box"
+                                | "sketch-box"
+                                | "sketch-xy"
+                                | "sketch-fit"
+                                | "sketch-dims"
+                                | "sketch-close"
+                                | "hud-snap-2d"
+                                | "hud-snap-3d"
+                                | "zoom-in-2d"
+                                | "zoom-out-2d"
+                                | "zoom-in-3d"
+                                | "zoom-out-3d"
+                        )
+                    {
                         return false;
                     }
                     let r = self.runtime.control_bounds(i);
@@ -1888,9 +2064,7 @@ impl NativeApp for SolidWindow {
                             self.refresh()?;
                         }
                     }
-                    if self.modifiers.shift
-                        || self.studio.model.state["navigationMode"] == "grip"
-                    {
+                    if self.modifiers.shift || self.studio.model.state["navigationMode"] == "grip" {
                         self.gesture = Some(Gesture::PanBody {
                             origin: point,
                             center: self.studio.model.view_center,
@@ -2045,7 +2219,6 @@ impl NativeApp for SolidWindow {
         self.last_pointer = [x, y];
         if !dy.is_finite()
             || dy == 0.
-            || self.studio.model.state["editorOpen"] == true
             || self.search_input.is_some()
             || matches!(
                 self.studio.model.dialog.as_str(),
@@ -2065,6 +2238,26 @@ impl NativeApp for SolidWindow {
             return Ok(false);
         }
         let point = [f64::from(x), f64::from(y) - f64::from(bar)];
+        let factor = (-f64::from(dy) * 0.0025).clamp(-1., 1.).exp();
+        if self.studio.model.state["editorOpen"] == true {
+            let panel = 440_f64.min(f64::from(width) * 0.7);
+            let vw = (f64::from(width) - panel).max(0.);
+            let vh = f64::from(height - bar);
+            if point[0] < panel || vw <= 0. || vh <= 0. {
+                return Ok(false);
+            }
+            let base = vw.min(vh) / 160.;
+            let old_zoom = self.studio.model.camera[2];
+            let new_zoom = (old_zoom * factor).clamp(0.02, 200.);
+            let (old_s, new_s) = (base * old_zoom, base * new_zoom);
+            let ox = point[0] - panel - vw * 0.5;
+            let oy = point[1] - vh * 0.5;
+            self.studio.model.camera[2] = new_zoom;
+            self.studio.model.view_center[0] += ox * (1. / old_s - 1. / new_s);
+            self.studio.model.view_center[1] += oy * (1. / old_s - 1. / new_s);
+            self.refresh_body_canvas()?;
+            return Ok(true);
+        }
         let layout = viewport::Workspace::for_size(&self.studio.model, width, height - bar)?;
         if self.studio.model.dialog == "subtract" {
             let [left, w, h] = layout.subtract_panel();
@@ -2080,7 +2273,6 @@ impl NativeApp for SolidWindow {
         {
             return Ok(false);
         }
-        let factor = (-f64::from(dy) * 0.0025).clamp(-1., 1.).exp();
         if layout.zoom_body_at(&mut self.studio.model, point, factor) {
             self.refresh_body_canvas()?;
             return Ok(true);
@@ -2101,13 +2293,20 @@ impl NativeApp for SolidWindow {
             match self.gesture {
                 Some(Gesture::Orbit { camera, .. }) => self.studio.model.camera = camera,
                 Some(Gesture::PanBody { center, .. }) => self.studio.model.view_center = center,
-                Some(Gesture::PanSketch { center, .. }) => {
-                    self.studio.model.sketch_center = center
-                }
+                Some(Gesture::PanSketch { center, .. }) => self.studio.model.sketch_center = center,
                 _ => {}
             }
             self.gesture = None;
             self.size = next;
+            self.refresh()?;
+        }
+        Ok(())
+    }
+
+    fn on_fullscreen_changed(&mut self, fullscreen: bool) -> Result<(), String> {
+        let was_fullscreen = self.studio.model.state["fullscreen"] == true;
+        if fullscreen != was_fullscreen {
+            self.studio.model.state["fullscreen"] = json!(fullscreen);
             self.refresh()?;
         }
         Ok(())
@@ -2145,6 +2344,7 @@ pub fn run() -> Result<(), String> {
     let mut config = NativeWindowConfig::application("OpenSCAD · Solid");
     config.width = 1440.;
     config.height = 900.;
+    config.unified_titlebar_height = Some(40.);
     let listener = bridge::listen().map_err(|e| e.to_string())?;
     native_window::run(SolidWindow::new(Some(listener), [1440, 900])?, config)
 }
@@ -3755,22 +3955,47 @@ mod tests {
     #[test]
     fn subtract_panel_routes_scene_rows_and_commits_selected_operands() {
         let mut w = SolidWindow::new(None, [1440, 900]).unwrap();
-        w.studio.invoke("setSource", &[json!("cube(10); translate([5,0,0]) cube(10);")]).unwrap();
+        w.studio
+            .invoke(
+                "setSource",
+                &[json!("cube(10); translate([5,0,0]) cube(10);")],
+            )
+            .unwrap();
         w.studio.invoke("renderFull", &[]).unwrap();
         w.studio.invoke("selectDockTab", &[json!("scene")]).unwrap();
-        w.studio.invoke("executeCommand", &[json!("brep-difference")]).unwrap();
+        w.studio
+            .invoke("executeCommand", &[json!("brep-difference")])
+            .unwrap();
         w.refresh().unwrap();
-        for (action,value) in [("setSubtractField","a"),("selectSceneObject","body-0"),("setSubtractField","b"),("selectSceneObject","body-1"),("applyCommand","")] {
-            let index = (0..w.runtime.control_count()).find(|&i| {
-                w.runtime.control_action(i) == format!("actions.{action}") &&
-                (value.is_empty() || w.click_values.get(&w.runtime.control_key(i)).is_some_and(|v| v==value))
-            }).unwrap_or_else(|| panic!("Missing {action} {value}"));
-            let r=w.runtime.control_bounds(index);
-            for phase in [1,2] { w.update(&mut |ui| ui.pointer(r[0]+r[2]/2.,r[1]+r[3]/2.,phase)).unwrap(); }
+        for (action, value) in [
+            ("setSubtractField", "a"),
+            ("selectSceneObject", "body-0"),
+            ("setSubtractField", "b"),
+            ("selectSceneObject", "body-1"),
+            ("applyCommand", ""),
+        ] {
+            let index = (0..w.runtime.control_count())
+                .find(|&i| {
+                    w.runtime.control_action(i) == format!("actions.{action}")
+                        && (value.is_empty()
+                            || w.click_values
+                                .get(&w.runtime.control_key(i))
+                                .is_some_and(|v| v == value))
+                })
+                .unwrap_or_else(|| panic!("Missing {action} {value}"));
+            let r = w.runtime.control_bounds(index);
+            for phase in [1, 2] {
+                w.update(&mut |ui| ui.pointer(r[0] + r[2] / 2., r[1] + r[3] / 2., phase))
+                    .unwrap();
+            }
         }
-        assert!(w.studio.model.dialog.is_empty(),"{:?}",w.studio.model.state["subtractGroups"]);
-        assert_eq!(w.studio.model.scene_meshes.len(),1);
-        assert!((w.studio.model.scene_meshes[0].volume()-500.).abs()<1e-6);
+        assert!(
+            w.studio.model.dialog.is_empty(),
+            "{:?}",
+            w.studio.model.state["subtractGroups"]
+        );
+        assert_eq!(w.studio.model.scene_meshes.len(), 1);
+        assert!((w.studio.model.scene_meshes[0].volume() - 500.).abs() < 1e-6);
     }
 
     #[test]
@@ -3860,11 +4085,16 @@ mod tests {
 
         // Wheel up (dy < 0) over 3D viewport zooms in while keeping world_3d_before under cursor.
         assert!(w
-            .on_canvas_wheel(body_pt[0] as f32, (body_pt[1] + bar as f64) as f32, 0., -64., mods)
+            .on_canvas_wheel(
+                body_pt[0] as f32,
+                (body_pt[1] + bar as f64) as f32,
+                0.,
+                -64.,
+                mods
+            )
             .unwrap());
         assert!(w.studio.model.camera[2] > 1.1);
-        let layout_after =
-            viewport::Workspace::for_size(&w.studio.model, 1440, 900 - bar).unwrap();
+        let layout_after = viewport::Workspace::for_size(&w.studio.model, 1440, 900 - bar).unwrap();
         let world_3d_after = layout_after.body_point(&w.studio.model, body_pt).unwrap();
         assert!((world_3d_after[0] - world_3d_before[0]).abs() < 1e-9);
         assert!((world_3d_after[1] - world_3d_before[1]).abs() < 1e-9);
@@ -4005,8 +4235,12 @@ mod tests {
             .unwrap();
         let t_orbit = std::time::Instant::now();
         for i in 1..=40 {
-            w.on_canvas_pointer(CanvasPointerPhase::Move, 900. + i as f32 * 2., 450. + i as f32)
-                .unwrap();
+            w.on_canvas_pointer(
+                CanvasPointerPhase::Move,
+                900. + i as f32 * 2.,
+                450. + i as f32,
+            )
+            .unwrap();
             let _ = w.runtime.vector_snapshot(2., true);
         }
         let orbit_ms = t_orbit.elapsed().as_secs_f64() * 1000. / 40.;

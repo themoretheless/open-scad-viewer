@@ -56,11 +56,21 @@ impl<'a> Evaluator<'a> {
         }
         let mut scene_part_spans = Vec::new();
         let mut scene_call_counts = Vec::new();
-        let mut shapes = match self.eval_top_level(ast, &ctx, &mut scene_part_spans, &mut scene_call_counts) {
-            Ok(shapes) => shapes,
-            Err(EvalFailure::ViewportRoot(shapes)) => { scene_part_spans.clear(); scene_call_counts.clear(); shapes },
-            Err(failure) => return Err(failure),
-        };
+        let mut shapes =
+            match self.eval_top_level(ast, &ctx, &mut scene_part_spans, &mut scene_call_counts) {
+                Ok(shapes) => shapes,
+                Err(EvalFailure::ViewportRoot(shapes)) => {
+                    scene_part_spans.clear();
+                    scene_call_counts.clear();
+                    shapes
+                }
+                Err(failure) => return Err(failure),
+            };
+        let scene_part_colors = shapes
+            .iter()
+            .filter(|shape| shape.dimension == 3 && shape.geometry.is_some())
+            .map(|shape| shape.color)
+            .collect();
         let scene_part_roots = shapes
             .iter()
             .filter(|shape| shape.dimension == 3)
@@ -95,6 +105,7 @@ impl<'a> Evaluator<'a> {
             scene_call_counts,
             scene_part_spans,
             scene_part_roots,
+            scene_part_colors,
             geometry,
             shapes,
             warnings: self.warnings.borrow().clone(),

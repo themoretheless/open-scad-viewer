@@ -15,9 +15,7 @@ fn json_to_value(value: &serde_json::Value) -> Value {
             Value::Number(if num.is_finite() { num } else { 0.0 })
         }
         serde_json::Value::String(s) => Value::Text(s.clone()),
-        serde_json::Value::Array(items) => {
-            Value::List(items.iter().map(json_to_value).collect())
-        }
+        serde_json::Value::Array(items) => Value::List(items.iter().map(json_to_value).collect()),
         serde_json::Value::Object(map) => {
             let mut props = Properties::new();
             for (k, v) in map {

@@ -87,11 +87,7 @@ pub fn extrusion(model: &crate::Model, width: f64) -> Result<Document, String> {
     let state = json!({"revolving":revolving,"chooseBodies":mode!="new","bodyListHeight":(bodies.len()*26).min(120),"bodies":bodies,"hasContours":!revolving && options.len()>1,"cardWidth":width,"title":if revolving{"Вращение профиля"}else{"Выдавливание"},"heightLabel":"Высота, мм",
         "offsetLabel":"Смещение от плоскости, мм","heightText":model.state["extrudeHeight"].to_string(),
         "offsetText":model.state["extrudeOffset"].to_string()});
-    let mut doc = crate::project::document(
-        &EXTRUSION_FILES,
-        "ProfileOperation.ui",
-        &state,
-    )?;
+    let mut doc = crate::project::document(&EXTRUSION_FILES, "ProfileOperation.ui", &state)?;
     let modes:Vec<_>=EXTRUSION_MODES.as_array().ok_or("Invalid extrusion modes")?.iter().map(|option|{
         let active=option["id"]==mode;
         let label=option["ru"].as_str().unwrap_or_default();
@@ -101,11 +97,7 @@ pub fn extrusion(model: &crate::Model, width: f64) -> Result<Document, String> {
     crate::project::mount(
         &mut doc,
         "modes",
-        crate::project::document(
-            &EXTRUSION_FILES,
-            "ExtrusionModes.ui",
-            &mode_state,
-        )?,
+        crate::project::document(&EXTRUSION_FILES, "ExtrusionModes.ui", &mode_state)?,
     )?;
     if revolving {
         let x = model.state["revolveAxis"] == "x";
@@ -114,11 +106,7 @@ pub fn extrusion(model: &crate::Model, width: f64) -> Result<Document, String> {
         crate::project::mount(
             &mut doc,
             "revolution",
-            crate::project::document(
-                &EXTRUSION_FILES,
-                "RevolveSettings.ui",
-                &state,
-            )?,
+            crate::project::document(&EXTRUSION_FILES, "RevolveSettings.ui", &state)?,
         )?;
     } else if options.len() > 1 {
         let choices = json!({"cardWidth":width,"rowHeight":26,"listHeight":(options.len()*26).min(110),"options":options,"title":"Контуры профиля",
@@ -126,11 +114,7 @@ pub fn extrusion(model: &crate::Model, width: f64) -> Result<Document, String> {
         crate::project::mount(
             &mut doc,
             "contours",
-            crate::project::document(
-                &EXTRUSION_FILES,
-                "ProfileContours.ui",
-                &choices,
-            )?,
+            crate::project::document(&EXTRUSION_FILES, "ProfileContours.ui", &choices)?,
         )?;
     }
     let reason = model.extrusion_blocked_reason();

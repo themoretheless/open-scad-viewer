@@ -1,9 +1,9 @@
-#[path = "subtract.rs"]
-mod subtract;
 #[path = "face_edit.rs"]
 pub(crate) mod face_edit;
 #[path = "group_transform.rs"]
 mod group_transform;
+#[path = "subtract.rs"]
+mod subtract;
 use crate::{
     history::{Change, Entry, History, SourceRevision},
     sketch_document::Sketch,
@@ -27,6 +27,17 @@ pub fn transform_fields() -> &'static [Value] {
     &FIELDS
 }
 
+pub const AUTO_PALETTE: [[f32; 4]; 8] = [
+    [0.26, 0.52, 0.96, 1.0],
+    [0.96, 0.52, 0.26, 1.0],
+    [0.26, 0.86, 0.56, 1.0],
+    [0.86, 0.26, 0.66, 1.0],
+    [0.96, 0.86, 0.26, 1.0],
+    [0.46, 0.76, 0.86, 1.0],
+    [0.76, 0.56, 0.96, 1.0],
+    [0.56, 0.86, 0.36, 1.0],
+];
+
 pub struct Model {
     pub groups: Arc<crate::scene_groups::SceneGroups>,
     pub curve_match: crate::curve_match::Draft,
@@ -44,6 +55,9 @@ pub struct Model {
     history: History,
     pub meshes: Vec<Mesh>,
     pub scene_meshes: Vec<Mesh>,
+    pub part_meshes: Vec<Mesh>,
+    pub part_colors: Vec<[f32; 4]>,
+    pub part_body_index: Vec<usize>,
     pub build_program: Option<geometry_ops::solid_program::Program>,
     pub body_sources: Vec<std::ops::Range<usize>>,
     pub scene_part_roots: Vec<usize>,
@@ -80,6 +94,9 @@ impl Model {
             selected_sketch: None,
             meshes: vec![],
             scene_meshes: vec![],
+            part_meshes: vec![],
+            part_colors: vec![],
+            part_body_index: vec![],
             build_program: None,
             scene_part_roots: Vec::new(),
             body_sources: Vec::new(),
@@ -480,11 +497,62 @@ impl Model {
         self.build_count(None)
     }
     fn build_count(&mut self, expected: Option<usize>) -> Result<(), String> {
+        let gear_cache: std::cell::RefCell<
+            std::collections::HashMap<
+                ([u64; 9], usize, usize, bool, bool),
+                geometry_ops::Triangles,
+            >,
+        > = std::cell::RefCell::new(std::collections::HashMap::new());
+        let gear_cb =
+            |call: &openscad_core::eval::GearCall| -> Result<geometry_ops::Triangles, String> {
+                let key = (
+                    [
+                        call.module.to_bits(),
+                        call.height.to_bits(),
+                        call.pressure_angle.to_bits(),
+                        call.helix_angle.to_bits(),
+                        call.bore.to_bits(),
+                        call.rim_width.to_bits(),
+                        call.clearance.to_bits(),
+                        call.backlash.to_bits(),
+                        0,
+                    ],
+                    call.teeth,
+                    call.detail,
+                    call.herringbone,
+                    call.internal,
+                );
+                if let Some(hit) = gear_cache.borrow().get(&key) {
+                    return Ok(hit.clone());
+                }
+                let brep = crate::sweep_body::geometry(json!({
+                    "op": "brep_nurbs_gear",
+                    "module": call.module,
+                    "teeth": call.teeth,
+                    "pressureAngle": call.pressure_angle,
+                    "height": call.height,
+                    "helixAngle": call.helix_angle,
+                    "herringbone": call.herringbone,
+                    "bore": call.bore,
+                    "internal": call.internal,
+                    "rimWidth": call.rim_width,
+                    "clearance": call.clearance,
+                    "backlash": call.backlash,
+                }))?;
+                let mesh = crate::nurbs::body_mesh(&brep, call.detail)?;
+                let tris = geometry_ops::Triangles {
+                    positions: mesh.positions,
+                    indices: mesh.indices,
+                };
+                gear_cache.borrow_mut().insert(key, tris.clone());
+                Ok(tris)
+            };
         let report = evaluate_source(
             &self.source,
             LanguageProfile::Stable2021,
             EvaluatorOptions {
                 record_geometry: true,
+                external_gear: Some(&gear_cb),
                 ..Default::default()
             },
         )
@@ -492,8 +560,16 @@ impl Model {
         let program = report
             .geometry
             .ok_or("Отсутствует геометрическая программа")?;
-        let meshes =
-            polygon_core::solid::program::execute(&program, 200_000).map_err(|e| e.message)?;
+        let meshes = match polygon_core::solid::program::execute(&program, 1_000_000) {
+            Ok(m) => m,
+            Err(err) if err.message.contains("Boolean") && report.scene_part_roots.len() > 1 => {
+                let mut separate = program.clone();
+                separate.roots.clone_from(&report.scene_part_roots);
+                polygon_core::solid::program::execute(&separate, 1_000_000)
+                    .map_err(|e| e.message)?
+            }
+            Err(err) => return Err(err.message),
+        };
         let (scene_meshes, spans) = crate::scene_bodies::evaluate(
             &program,
             &report.scene_part_roots,
@@ -504,7 +580,78 @@ impl Model {
         if expected.is_some_and(|count| count != scene_meshes.len()) {
             return Err("Сборка изменила число тел вне редактируемого вызова".into());
         }
-        self.state["meshesValue"] = json!(meshes.len());
+        let (part_meshes, part_colors, part_body_index) = if report.scene_part_roots.is_empty() {
+            (
+                scene_meshes.clone(),
+                (0..scene_meshes.len())
+                    .map(|i| AUTO_PALETTE[i % AUTO_PALETTE.len()])
+                    .collect(),
+                (0..scene_meshes.len()).collect(),
+            )
+        } else if report.scene_part_roots.len() == scene_meshes.len()
+            && report.scene_call_counts.iter().all(|&n| n == 1)
+        {
+            let colors = (0..scene_meshes.len())
+                .map(|i| {
+                    report
+                        .scene_part_colors
+                        .get(i)
+                        .copied()
+                        .flatten()
+                        .unwrap_or(AUTO_PALETTE[i % AUTO_PALETTE.len()])
+                })
+                .collect();
+            (
+                scene_meshes.clone(),
+                colors,
+                (0..scene_meshes.len()).collect(),
+            )
+        } else {
+            let mut root_to_call = Vec::with_capacity(report.scene_part_roots.len());
+            for (call_idx, &count) in report.scene_call_counts.iter().enumerate() {
+                root_to_call.extend(std::iter::repeat_n(call_idx, count));
+            }
+            let mut call_to_body = vec![0usize; report.scene_part_spans.len().max(1)];
+            for (body_idx, body_span) in spans.iter().enumerate() {
+                if let Some(call_idx) = report.scene_part_spans.iter().position(|s| s == body_span)
+                {
+                    call_to_body[call_idx] = body_idx;
+                }
+            }
+            let mut parts_prog = program.clone();
+            parts_prog.roots.clone_from(&report.scene_part_roots);
+            match polygon_core::solid::program::execute_report(&parts_prog, 1_000_000) {
+                Ok(pr) if !pr.meshes.is_empty() => {
+                    let mut colors = Vec::with_capacity(pr.meshes.len());
+                    let mut owners = Vec::with_capacity(pr.meshes.len());
+                    for &out_idx in &pr.output_indices {
+                        let c = report
+                            .scene_part_colors
+                            .get(out_idx)
+                            .copied()
+                            .flatten()
+                            .unwrap_or(AUTO_PALETTE[out_idx % AUTO_PALETTE.len()]);
+                        colors.push(c);
+                        let call_idx = root_to_call.get(out_idx).copied().unwrap_or(0);
+                        let body_idx = call_to_body
+                            .get(call_idx)
+                            .copied()
+                            .unwrap_or(0)
+                            .min(scene_meshes.len().saturating_sub(1));
+                        owners.push(body_idx);
+                    }
+                    (pr.meshes, colors, owners)
+                }
+                _ => (
+                    scene_meshes.clone(),
+                    (0..scene_meshes.len())
+                        .map(|i| AUTO_PALETTE[i % AUTO_PALETTE.len()])
+                        .collect(),
+                    (0..scene_meshes.len()).collect(),
+                ),
+            }
+        };
+        self.state["meshesValue"] = json!(part_meshes.len().max(meshes.len()));
         self.state["trianglesValue"] =
             json!(meshes.iter().map(|m| m.indices.len() / 3).sum::<usize>());
         self.state["volumeValue"] = json!(format!(
@@ -533,10 +680,52 @@ impl Model {
         self.build_program = Some(program);
         self.body_sources = spans;
         self.scene_meshes = scene_meshes;
+        self.part_meshes = part_meshes;
+        self.part_colors = part_colors;
+        self.part_body_index = part_body_index;
         self.scene_part_roots = report.scene_part_roots;
         self.meshes = meshes;
         self.dirty = false;
         self.select(None);
+        Ok(())
+    }
+
+    pub fn load_imported_mesh(&mut self, name: String, mesh: Mesh) -> Result<(), String> {
+        mesh.validate().map_err(|e| e.message)?;
+        let tris = geometry_ops::Triangles {
+            positions: mesh.positions.clone(),
+            indices: mesh.indices.clone(),
+        };
+        let program = geometry_ops::solid_program::Program {
+            nodes: vec![geometry_ops::solid_program::Node::Mesh {
+                mesh: tris,
+                empty_on_failure: false,
+            }],
+            roots: vec![0],
+        };
+        self.name = name;
+        self.source.clear();
+        self.built_source = Arc::from("");
+        self.body_sources.clear();
+        self.scene_part_roots = vec![0];
+        self.build_program = Some(program);
+        self.state["meshesValue"] = json!(1);
+        self.state["trianglesValue"] = json!(mesh.indices.len() / 3);
+        self.state["volumeValue"] = json!(format!("{:.2} мм³", mesh.volume()));
+        self.state["areaValue"] = json!(format!("{:.2} мм²", mesh.surface_area()));
+        self.state["hasMeshes"] = json!(true);
+        self.state["statusSummary"] = json!("Импортировано");
+        let groups = Arc::make_mut(&mut self.groups);
+        groups.bodies = vec![0];
+        groups.materials = vec![None];
+        self.part_meshes = vec![mesh.clone()];
+        self.part_colors = vec![AUTO_PALETTE[0]];
+        self.part_body_index = vec![0];
+        self.scene_meshes = vec![mesh.clone()];
+        self.meshes = vec![mesh];
+        self.dirty = false;
+        self.select(None);
+        let _ = self.dispatch("fitView", &[]);
         Ok(())
     }
 
@@ -785,7 +974,11 @@ impl Model {
     pub fn pick_body_at(&mut self, point: [f64; 2]) -> Result<(), String> {
         self.pick_body_with_modifiers(point, false)
     }
-    pub fn pick_body_with_modifiers(&mut self, point: [f64; 2], extend: bool) -> Result<(), String> {
+    pub fn pick_body_with_modifiers(
+        &mut self,
+        point: [f64; 2],
+        extend: bool,
+    ) -> Result<(), String> {
         let [yaw, pitch, _] = self.camera;
         let hit = |mesh: &Mesh| {
             let vertices = mesh.positions.as_chunks::<3>().0;
@@ -824,8 +1017,14 @@ impl Model {
             bodies.chain(nurbs).min_by(|a, b| a.0.total_cmp(&b.0))
         {
             if self.dialog == "subtract" {
-                let id = if nurbs { self.scene_meshes.len()+index } else { index };
-                if self.subtract_group_id(id).is_some() { self.pick_subtract(id, extend)?; }
+                let id = if nurbs {
+                    self.scene_meshes.len() + index
+                } else {
+                    index
+                };
+                if self.subtract_group_id(id).is_some() {
+                    self.pick_subtract(id, extend)?;
+                }
                 return Ok(());
             }
             if self.dialog == "shell" {
@@ -2238,7 +2437,10 @@ impl Model {
                 self.state["subtractField"] = json!(arg);
             }
             "pickSubtractBody" | "toggleSubtractBody" if self.dialog == "subtract" => {
-                let i = args.first().and_then(Value::as_u64).ok_or("Выберите тело")? as usize;
+                let i = args
+                    .first()
+                    .and_then(Value::as_u64)
+                    .ok_or("Выберите тело")? as usize;
                 self.pick_subtract(i, name == "toggleSubtractBody")?;
             }
             "applySubtract" if self.dialog == "subtract" => self.apply_subtract()?,

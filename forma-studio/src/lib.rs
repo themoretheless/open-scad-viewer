@@ -1,4 +1,7 @@
-#![cfg_attr(all(target_arch = "wasm32", not(feature = "web-window")), allow(dead_code))]
+#![cfg_attr(
+    all(target_arch = "wasm32", not(feature = "web-window")),
+    allow(dead_code)
+)]
 mod body_edges;
 #[cfg(not(feature = "web-window"))]
 mod face_edit;
@@ -18,8 +21,6 @@ mod dock;
 #[cfg(feature = "web-window")]
 mod edge_selection;
 #[cfg(feature = "web-window")]
-mod subtract_selection;
-#[cfg(feature = "web-window")]
 mod export;
 #[cfg(feature = "web-window")]
 mod export_dialog;
@@ -30,9 +31,13 @@ mod floor_grid;
 #[cfg(feature = "web-window")]
 mod split_plane;
 #[cfg(feature = "web-window")]
+mod subtract_selection;
+#[cfg(feature = "web-window")]
 mod view_fit;
 #[cfg(feature = "native")]
 use polygon_core::orbit_projection;
+#[cfg(feature = "native")]
+mod gpu_viewport;
 #[cfg(feature = "web-window")]
 mod group_edit;
 #[cfg(feature = "web-window")]
@@ -108,17 +113,92 @@ impl Studio {
         match name {
             "pickOpenFile" => {
                 if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("CAD / 3D Models", &["scad", "stl", "obj", "ply", "off"])
                     .add_filter("OpenSCAD", &["scad"])
+                    .add_filter("Mesh (STL, OBJ, PLY, OFF)", &["stl", "obj", "ply", "off"])
                     .pick_file()
                 {
-                    let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-                    self.model.dispatch("setSource", &[json!(text)])?;
-                    self.model.name = path
+                    let ext = path
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or_default()
+                        .to_ascii_lowercase();
+                    let file_name = path
                         .file_name()
                         .unwrap_or_default()
                         .to_string_lossy()
                         .into_owned();
-                    self.model.dispatch("renderFull", &[])?;
+                    if matches!(ext.as_str(), "stl" | "obj" | "ply" | "off") {
+                        let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+                        let raw = match ext.as_str() {
+                            "stl" => mesh_io::import::stl(&bytes),
+                            "obj" => mesh_io::import::obj(&bytes),
+                            "ply" => mesh_io::import::ply(&bytes),
+                            _ => mesh_io::import::off(&bytes),
+                        }
+                        .map_err(|e| e.message)?;
+                        let imported = mesh_io::import::finalize(raw, mesh_io::Weld::DisplayExact)
+                            .map_err(|e| e.message)?;
+                        let mesh = polygon_core::Mesh {
+                            positions: imported.mesh.positions,
+                            indices: imported.mesh.indices,
+                            uv: None,
+                        };
+                        self.model.dialog.clear();
+                        self.model.load_imported_mesh(file_name, mesh)?;
+                    } else {
+                        let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+                        self.model.dialog.clear();
+                        self.model.dispatch("setSource", &[json!(text)])?;
+                        self.model.name = file_name;
+                        self.model.dispatch("renderFull", &[])?;
+                        let _ = self.model.dispatch("fitView", &[]);
+                    }
+                }
+            }
+            "convertMesh" => {
+                if let Some(src_path) = rfd::FileDialog::new()
+                    .add_filter("Mesh (STL, OBJ, PLY, OFF)", &["stl", "obj", "ply", "off"])
+                    .pick_file()
+                {
+                    let ext = src_path
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or_default()
+                        .to_ascii_lowercase();
+                    let bytes = fs::read(&src_path).map_err(|e| e.to_string())?;
+                    let raw = match ext.as_str() {
+                        "stl" => mesh_io::import::stl(&bytes),
+                        "obj" => mesh_io::import::obj(&bytes),
+                        "ply" => mesh_io::import::ply(&bytes),
+                        "off" => mesh_io::import::off(&bytes),
+                        _ => return Err("Поддерживаются STL, OBJ, PLY и OFF".into()),
+                    }
+                    .map_err(|e| e.message)?;
+                    let imported = mesh_io::import::finalize(raw, mesh_io::Weld::DisplayExact)
+                        .map_err(|e| e.message)?;
+                    let fmt = self.model.state["exportFormat"].as_str().unwrap_or("stl");
+                    let out_ext = if fmt == "stl_binary" { "stl" } else { fmt };
+                    let stem = src_path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("converted");
+                    let view =
+                        mesh_io::MeshView::new(&imported.mesh.positions, &imported.mesh.indices);
+                    let encoded = if fmt == "3mf" {
+                        mesh_io::export_print_mesh(&view, fmt)
+                    } else {
+                        mesh_io::export(&view, fmt)
+                    }
+                    .map_err(|e| e.message)?;
+                    if let Some(dst_path) = rfd::FileDialog::new()
+                        .set_file_name(format!("{stem}.{out_ext}"))
+                        .add_filter(out_ext, &[out_ext])
+                        .save_file()
+                    {
+                        fs::write(dst_path, encoded).map_err(|e| e.to_string())?;
+                        self.model.dialog.clear();
+                    }
                 }
             }
             "pickSaveFile" => {
@@ -199,12 +279,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
 #[cfg(target_arch = "wasm32")]
 mod web {
+    #[cfg(feature = "web-window")]
+    use super::Model;
     #[cfg(not(feature = "web-window"))]
     use crate::face_edit;
     #[cfg(feature = "web-window")]
     use crate::model::face_edit;
-    #[cfg(feature = "web-window")]
-    use super::Model;
     use serde_json::Value;
     use wasm_bindgen::prelude::*;
 
@@ -214,12 +294,9 @@ mod web {
         edge: usize,
         radius: f64,
     ) -> Result<String, JsError> {
-        let result = face_edit::partial_annular_preview(
-            serde_json::from_str(input)?,
-            &[edge],
-            radius,
-        )
-        .map_err(|e| JsError::new(&e))?;
+        let result =
+            face_edit::partial_annular_preview(serde_json::from_str(input)?, &[edge], radius)
+                .map_err(|e| JsError::new(&e))?;
         Ok(serde_json::to_string(&result)?)
     }
 
@@ -338,8 +415,7 @@ mod web {
                 .as_str()
                 .ok_or_else(|| JsError::new("Choose a split axis."))?;
             let [positive, mut negative] =
-                face_edit::split_body(body.take(), axis, amount)
-                    .map_err(|e| JsError::new(&e))?;
+                face_edit::split_body(body.take(), axis, amount).map_err(|e| JsError::new(&e))?;
             *body = positive;
             negative["id"] = Value::from("preview-split");
             bodies.push(negative);
@@ -356,23 +432,21 @@ mod web {
             ),
             _ => return Err(JsError::new("Unsupported planar edit.").into()),
         };
-        *body = face_edit::edit_body(action, body.take(), &faces, amount).map_err(
-            |e| {
-                let retained = matches!(e, face_edit::PlanarError::RetainedShell);
-                let error = js_sys::Error::new(&String::from(e));
-                if retained {
-                    error.set_name("DirectSolidCapabilityError");
-                    if let Err(e) = js_sys::Reflect::set(
-                        &error,
-                        &"code".into(),
-                        &"BREP_ANALYTIC_SHELL_REFUSED".into(),
-                    ) {
-                        return e;
-                    }
+        *body = face_edit::edit_body(action, body.take(), &faces, amount).map_err(|e| {
+            let retained = matches!(e, face_edit::PlanarError::RetainedShell);
+            let error = js_sys::Error::new(&String::from(e));
+            if retained {
+                error.set_name("DirectSolidCapabilityError");
+                if let Err(e) = js_sys::Reflect::set(
+                    &error,
+                    &"code".into(),
+                    &"BREP_ANALYTIC_SHELL_REFUSED".into(),
+                ) {
+                    return e;
                 }
-                JsValue::from(error)
-            },
-        )?;
+            }
+            JsValue::from(error)
+        })?;
         Ok(serde_json::to_string(&document).map_err(JsError::from)?)
     }
 

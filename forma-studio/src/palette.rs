@@ -162,19 +162,75 @@ pub fn overlay(
     let top = (height as f64 * 0.14).min(120.);
     let max_list = (height as f64 - top - 86.).clamp(1., 430.) as usize;
     let query = model.state["paletteQuery"].as_str().unwrap_or_default();
-    let list_height = (results(query, model).len().max(1) * 48).min(max_list);
-    let state = json!({"panelWidth":panel_width,"panelHeight":list_height+86,
-        "headerHeight":54,"footerHeight":32,
-        "iconWidth":28,"escapeWidth":34,"inputWidth":(panel_width-62.).max(1.),"query":query,"resultsHeight":list_height});
-    let files = json!({"PaletteSurface.ui":include_str!("../project/PaletteSurface.ui"),
-        "CommandText.component.ui":include_str!("../project/CommandText.component.ui")})
-    .to_string();
-    let mut panel = crate::project::document_json(&files, "PaletteSurface.ui", &state.to_string())?;
-    crate::project::mount(
-        &mut panel,
-        "results",
-        list_document(model, panel_width as usize, max_list)?,
-    )?;
+    let commands = results(query, model);
+    let list_height = (commands.len().max(1) * 48).min(max_list);
+    let items: Vec<_> = commands
+        .iter()
+        .enumerate()
+        .map(|(index, cmd)| {
+            let id = cmd["id"].as_str().unwrap_or_default();
+            let label = cmd["label"].as_str().unwrap_or_default();
+            let en = COMMANDS[id]["en"].as_str().unwrap_or_default();
+            let disabled = cmd["enabled"] != true;
+            let active = model.state["paletteIndex"] == index;
+            let label_c = if disabled {
+                "#78736c"
+            } else if active {
+                "#f7efe6"
+            } else {
+                "#e8e6e3"
+            };
+            let sub_c = if disabled {
+                "#5c5852"
+            } else if active {
+                "#d9b084"
+            } else {
+                "#8c877f"
+            };
+            json!({
+                "id": id,
+                "index": index,
+                "active": active,
+                "disabled": disabled,
+                "labelRuns": [{"text": label, "color": label_c}],
+                "subRuns": [{"text": en, "color": sub_c}],
+            })
+        })
+        .collect();
+    static OVERLAY_FILES: LazyLock<String> = LazyLock::new(|| {
+        json!({
+            "NativePaletteModal.ui": include_str!("../project/NativePaletteModal.ui"),
+            "LeftText.component.ui": include_str!("../project/LeftText.component.ui"),
+            "SurfaceBox.component.ui": include_str!("../project/SurfaceBox.component.ui"),
+            "SketchIcon.component.ui": include_str!("../project/SketchIcon.component.ui"),
+            "CommandText.component.ui": include_str!("../project/CommandText.component.ui"),
+            "icons/search.svg": r##"<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="#8c877f" stroke-width="2"/><path d="m20 20-3.5-3.5" fill="none" stroke="#8c877f" stroke-width="2" stroke-linecap="round"/></svg>"##,
+        })
+        .to_string()
+    });
+    let state = json!({
+        "panelWidth": panel_width,
+        "panelHeight": list_height + 86,
+        "inputWidth": (panel_width - 102.).max(40.),
+        "query": query,
+        "resultsHeight": list_height,
+        "listHeight": commands.len().max(1) * 48,
+        "items": items,
+        "empty": commands.is_empty(),
+        "itemTextWidth": (panel_width - 130.).max(60.),
+        "badgeWidth": 82.,
+        "footerTextWidth": (panel_width - 32.).max(60.),
+        "emptyRuns": [{"text": "Команды не найдены", "color": "#8c877f"}],
+        "footerRuns": [
+            {"text": "↑ ↓", "color": "#c8c4bd"},
+            {"text": " выбор    ", "color": "#7c776f"},
+            {"text": "Enter", "color": "#c8c4bd"},
+            {"text": " выполнить    ", "color": "#7c776f"},
+            {"text": "Esc", "color": "#c8c4bd"},
+            {"text": " закрыть", "color": "#7c776f"},
+        ],
+    });
+    let panel = crate::project::document(&OVERLAY_FILES, "NativePaletteModal.ui", &state)?;
     crate::project::overlay(
         workspace,
         panel,

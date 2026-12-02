@@ -1,6 +1,6 @@
 component WorkbenchShell {
     Stack { background: #262523; width: state.width; height: state.height;
-        SurfaceBox { width: state.width; height: state.height; fill: #1e1d1b; borderWidth: 0; }
+        SurfaceBox { width: state.width; height: state.height; fill: state.windowFill; borderWidth: 0; }
         Frame { width: state.width; height: state.height; rows: state.rows;
             Stack { row: 1; width: state.width; height: state.headerHeight;
                 SurfaceBox { width: state.width; height: state.headerHeight; fill: #262523; borderWidth: 0; }
@@ -16,7 +16,7 @@ component WorkbenchShell {
                         }
                         Frame { column: 4; key: "history"; }
                         if state.showModeSwitch {
-                            Frame { column: 6; columns: ["*", 118, "*"];
+                            Frame { column: 6; columns: state.modeColumns;
                                 Stack { column: 2; width: 118; height: state.controlHeight;
                                     SurfaceBox { width: 118; height: state.controlHeight; fill: #1b1a18; radius: 7; }
                                     Frame { width: 118; height: state.controlHeight; columns: [2, 56, 2, 56, 2]; rows: [2, "*", 2];

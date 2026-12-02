@@ -45,7 +45,14 @@ fn rebuild(model: &Model, quality: &str, split: bool) -> Result<Vec<Mesh>, Strin
             }
         }
     }
-    polygon_core::solid::program::execute(&program, 200_000).map_err(|e| e.message)
+    match polygon_core::solid::program::execute(&program, 1_000_000) {
+        Ok(m) => Ok(m),
+        Err(err) if err.message.contains("Boolean") && model.scene_part_roots.len() > 1 => {
+            program.roots.clone_from(&model.scene_part_roots);
+            polygon_core::solid::program::execute(&program, 1_000_000).map_err(|e| e.message)
+        }
+        Err(err) => Err(err.message),
+    }
 }
 
 fn encode(meshes: &[Mesh], format: &str) -> Result<Vec<u8>, String> {

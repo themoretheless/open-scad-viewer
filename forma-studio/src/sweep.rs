@@ -216,10 +216,6 @@ impl Settings {
             json!({"id":id,"label":format!("{} {} {}",if active{"☑"}else{"☐"},o.name(),i+1),"active":active})
         }).collect();
         let state = json!({"results":results,"chooseTargets":self.combines(),"targets":targets,"body":self.result!="surface","tolerance":self.path_tolerance,"resultWidth":width/results.len() as f64,"resultLabel":"Результат протяжки","title":"Ориентация профиля","width":width,"labelWidth":width*0.64,"inputWidth":width*0.36,"fields":fields,"modes":modes,"framed":self.framed,"report":report});
-        crate::project::document_json(
-            files,
-            "SweepOrientation.ui",
-            &state.to_string(),
-        )
+        crate::project::document_json(files, "SweepOrientation.ui", &state.to_string())
     }
 }

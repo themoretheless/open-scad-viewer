@@ -1,6 +1,53 @@
 component SourceWorkspace {
     Frame { width: state.width; height: state.height; columns: state.columns;
-        Frame { column: 1; key: "source-panel"; clip: true; }
+        Stack { column: 1; width: state.panelWidth; height: state.height; clip: true;
+            SurfaceBox { width: state.panelWidth; height: state.height; fill: #1b1a18; borderWidth: 0; }
+            Frame { width: state.panelWidth; height: state.height; rows: [40, state.textHeight, 30, state.bottomReserve];
+                Stack { row: 1; width: state.panelWidth; height: 40;
+                    SurfaceBox { width: state.panelWidth; height: 40; fill: #262523; borderWidth: 0; }
+                    Frame { width: state.panelWidth; height: 40; columns: [10, 92, 6, 76, "*", state.statsWidth, 12]; rows: [6, 28, 6];
+                        SolidButton {
+                            row: 2; column: 2; key: "editor-build";
+                            background: #e29a5a; hoverBackground: #f0b98a; borderColor: #e29a5a; color: #1e1d1b;
+                            fontSize: 12; text: state.renderLabel; width: 92; height: 28;
+                            clicked -> actions.renderFull();
+                        }
+                        SolidButton {
+                            row: 2; column: 4; key: "editor-auto";
+                            active: state.autoRender;
+                            background: state.autoRender ? #33271c : #2c2a27;
+                            borderColor: state.autoRender ? #e29a5a : #3f3c37;
+                            color: state.autoRender ? #f0b98a : #c8c4bd;
+                            fontSize: 11.5; text: state.autoLabel; width: 76; height: 28;
+                            clicked -> actions.setAutoRender(!state.autoRender);
+                        }
+                        LeftText { row: 2; column: 6; width: state.statsWidth; height: 28; runs: state.statsRuns; fontSize: 11; }
+                    }
+                    Frame { width: state.panelWidth; height: 40; rows: ["*", 1];
+                        SurfaceBox { row: 2; width: state.panelWidth; height: 1; fill: #383530; borderWidth: 0; }
+                    }
+                }
+                Frame { row: 2; width: state.panelWidth; height: state.textHeight; columns: [12, state.editorInnerWidth, 6]; rows: [8, state.editorInnerHeight, 4];
+                    TextInput {
+                        row: 2; column: 2; key: "source-code";
+                        label: state.sourceLabel; width: state.editorInnerWidth; height: state.editorInnerHeight;
+                        multiline: true; wrap: false; fontSize: 13; value: state.source;
+                    }
+                }
+                Stack { row: 3; width: state.panelWidth; height: 30;
+                    SurfaceBox { width: state.panelWidth; height: 30; fill: #232220; borderWidth: 0; }
+                    Frame { width: state.panelWidth; height: 30; rows: [1, "*"];
+                        SurfaceBox { row: 1; width: state.panelWidth; height: 1; fill: #383530; borderWidth: 0; }
+                    }
+                    Frame { width: state.panelWidth; height: 30; columns: [12, state.statusTextWidth, 12]; rows: [6, 18, 6];
+                        LeftText { row: 2; column: 2; width: state.statusTextWidth; height: 18; runs: state.statusRuns; fontSize: 11.5; }
+                    }
+                }
+            }
+            Frame { width: state.panelWidth; height: state.height; columns: ["*", 1];
+                SurfaceBox { column: 2; width: 1; height: state.height; fill: #383530; borderWidth: 0; }
+            }
+        }
         Frame { column: 2; clip: true;
             if state.hasMesh { SolidCanvasLayer { source: "scene/solid.svg"; width: state.viewportWidth; height: state.height; } }
         }

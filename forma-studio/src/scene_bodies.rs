@@ -39,14 +39,53 @@ pub fn evaluate(
         scene.roots.push(root);
         start += count;
     }
-    let report =
-        polygon_core::solid::program::execute_report(&scene, 200_000).map_err(|e| e.message)?;
-    Ok((
-        report.meshes,
-        report
-            .output_indices
-            .iter()
-            .map(|&i| spans[i].clone())
-            .collect(),
-    ))
+    match polygon_core::solid::program::execute_report(&scene, 1_000_000) {
+        Ok(report) => Ok((
+            report.meshes,
+            report
+                .output_indices
+                .iter()
+                .map(|&i| spans[i].clone())
+                .collect(),
+        )),
+        Err(err) if err.message.contains("Boolean") && counts.iter().any(|&c| c > 1) => {
+            // Large multi-part loop assemblies (e.g. 18 herringbone planet gears) exceed
+            // exact CSG union budget: evaluate individual roots and concatenate per call span.
+            let mut raw = program.clone();
+            raw.roots = roots.to_vec();
+            let pr = polygon_core::solid::program::execute_report(&raw, 1_000_000)
+                .map_err(|e| e.message)?;
+            let mut by_root: Vec<Option<Mesh>> = vec![None; roots.len()];
+            for (mesh, &out_idx) in pr.meshes.into_iter().zip(&pr.output_indices) {
+                if out_idx < by_root.len() {
+                    by_root[out_idx] = Some(mesh);
+                }
+            }
+            let mut out_meshes = Vec::new();
+            let mut out_spans = Vec::new();
+            let mut cursor = 0;
+            for (span_idx, &count) in counts.iter().enumerate() {
+                let mut combined_pos = Vec::new();
+                let mut combined_idx = Vec::new();
+                for slot in &by_root[cursor..cursor + count] {
+                    if let Some(m) = slot {
+                        let base = combined_pos.len() / 3;
+                        combined_pos.extend_from_slice(&m.positions);
+                        combined_idx.extend(m.indices.iter().map(|&i| i + base));
+                    }
+                }
+                cursor += count;
+                if !combined_idx.is_empty() {
+                    out_meshes.push(Mesh {
+                        positions: combined_pos,
+                        indices: combined_idx,
+                        uv: None,
+                    });
+                    out_spans.push(spans[span_idx].clone());
+                }
+            }
+            Ok((out_meshes, out_spans))
+        }
+        Err(err) => Err(err.message),
+    }
 }

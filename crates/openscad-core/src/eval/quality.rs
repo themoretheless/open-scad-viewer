@@ -6,6 +6,23 @@ pub enum Quality {
     Full,
 }
 
+/// Parameters of a `brep_gear(...)` builtin call resolved by the OpenSCAD evaluator.
+#[derive(Debug, Clone)]
+pub struct GearCall {
+    pub module: f64,
+    pub teeth: usize,
+    pub height: f64,
+    pub pressure_angle: f64,
+    pub helix_angle: f64,
+    pub herringbone: bool,
+    pub bore: f64,
+    pub internal: bool,
+    pub rim_width: f64,
+    pub clearance: f64,
+    pub backlash: f64,
+    pub detail: usize,
+}
+
 /// Host knobs for one evaluation. `should_abort` is the synchronous
 /// cancellation flag (TS `shouldAbort` polled at statement/loop checkpoints).
 pub struct EvaluatorOptions<'h> {
@@ -14,6 +31,8 @@ pub struct EvaluatorOptions<'h> {
     /// Unseeded `rands` stream. TS uses `Math.random`; the deterministic
     /// default here is a splitmix64 stream (seeded `rands` is exact either way).
     pub random: Option<&'h RefCell<dyn FnMut() -> f64>>,
+    /// Optional host callback for `brep_gear(...)` tessellation.
+    pub external_gear: Option<&'h dyn Fn(&GearCall) -> Result<geometry_ops::Triangles, String>>,
     /// Host animation position exposed as `$t` (0..1).
     pub animation_time: f64,
     pub quality: Quality,
@@ -25,6 +44,7 @@ impl Default for EvaluatorOptions<'_> {
             record_geometry: false,
             should_abort: None,
             random: None,
+            external_gear: None,
             animation_time: 0.0,
             quality: Quality::Full,
         }
@@ -39,6 +59,8 @@ pub struct Evaluation {
     pub scene_part_spans: Vec<std::ops::Range<usize>>,
     /// Recorded 3D outputs before the stable profile applies its implicit scene union.
     pub scene_part_roots: Vec<usize>,
+    /// Authored `color(...)` RGBA per `scene_part_roots` entry (`None` when using auto-palette).
+    pub scene_part_colors: Vec<Option<[f32; 4]>>,
     pub geometry: Option<geometry_ops::solid_program::Program>,
     pub shapes: Vec<ShapeDescriptor>,
     pub warnings: Vec<String>,
@@ -109,6 +131,8 @@ pub struct Evaluator<'a> {
     pub(super) reduced: Cell<bool>,
     pub(super) should_abort: Option<&'a dyn Fn() -> bool>,
     pub(super) random_host: Option<&'a RefCell<dyn FnMut() -> f64>>,
+    pub(super) external_gear:
+        Option<&'a dyn Fn(&GearCall) -> Result<geometry_ops::Triangles, String>>,
     pub(super) animation_time: f64,
     pub(super) random_state: Cell<u64>,
 }

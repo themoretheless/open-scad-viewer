@@ -1,0 +1,140 @@
+component NativeExportModal {
+    Column { unstyled: true; width: state.panelWidth; height: state.panelHeight;
+        Stack { width: state.panelWidth; height: 60;
+            SurfaceBox { width: state.panelWidth; height: 60; fill: #262523; borderWidth: 0; }
+            Frame { width: state.panelWidth; height: 60; columns: [18, state.headerTextWidth, "*"]; rows: [12, 20, 2, 16, 10];
+                LeftText { row: 2; column: 2; width: state.headerTextWidth; height: 20; runs: state.titleRuns; fontSize: 14.5; }
+                LeftText { row: 4; column: 2; width: state.headerTextWidth; height: 16; runs: state.summaryRuns; fontSize: 11.5; }
+            }
+            Frame { width: state.panelWidth; height: 60; columns: ["*", 28, 14]; rows: [12, 28, "*"];
+                SolidButton { row: 2; column: 2; key: "export-close"; background: #00000000; hoverBackground: #36332f; borderColor: #00000000; hoverBorderColor: #4a4640; color: #9b968e; fontSize: 16; radius: 6; text: "×"; title: "Закрыть"; width: 28; height: 28; clicked -> actions.dismiss(); }
+            }
+            Frame { width: state.panelWidth; height: 60; rows: ["*", 1];
+                SurfaceBox { row: 2; width: state.panelWidth; height: 1; fill: #383530; borderWidth: 0; }
+            }
+        }
+        Frame { width: state.panelWidth; height: state.formatsHeight; columns: [18, state.contentWidth, 18]; rows: [14, 16, 8, state.cardsGridHeight, 6];
+            LeftText { row: 2; column: 2; width: state.contentWidth; height: 16; runs: state.formatHeaderRuns; fontSize: 10.5; }
+            Frame { row: 4; column: 2; width: state.contentWidth; height: state.cardsGridHeight; columns: state.cardColumns; rows: state.cardRows;
+                for option in state.formatCards key option.id {
+                    Column {
+                        column: option.col; row: option.row; key: option.id; capture: true;
+                        width: state.cardWidth; height: 48;
+                        clicked -> actions.setExportFormat(option.id);
+                        Stack { width: state.cardWidth; height: 48;
+                            SurfaceBox {
+                                width: state.cardWidth; height: 48; radius: 8;
+                                fill: option.selected ? #33271c : #1b1a18;
+                                borderColor: option.selected ? #e29a5a : #383530;
+                            }
+                            Frame { width: state.cardWidth; height: 48; columns: [10, state.cardInnerWidth, 10]; rows: [8, 16, 2, 14, 8];
+                                LeftText { row: 2; column: 2; width: state.cardInnerWidth; height: 16; runs: option.labelRuns; fontSize: 12.5; }
+                                LeftText { row: 4; column: 2; width: state.cardInnerWidth; height: 14; runs: option.hintRuns; fontSize: 11; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Frame { width: state.panelWidth; height: 100; columns: [18, state.contentWidth, 18]; rows: [8, 16, 6, 66, 4];
+            Frame { row: 2; column: 2; width: state.contentWidth; height: 16; columns: [state.qualityLeftWidth, "*", state.qualityRightWidth];
+                LeftText { column: 1; width: state.qualityLeftWidth; height: 16; runs: state.qualityHeaderRuns; fontSize: 10.5; }
+                LeftText { column: 3; width: state.qualityRightWidth; height: 16; runs: state.qualityValueRuns; fontSize: 11.5; }
+            }
+            Stack { row: 4; column: 2; width: state.contentWidth; height: 66;
+                SurfaceBox { width: state.contentWidth; height: 66; fill: #1b1a18; borderColor: #383530; radius: 8; }
+                Frame { width: state.contentWidth; height: 66; columns: [12, state.sliderInnerWidth, 12]; rows: [8, 20, 6, 24, 8];
+                    Stack { row: 2; column: 2; width: state.sliderInnerWidth; height: 20;
+                        Frame { width: state.sliderInnerWidth; height: 20; columns: [7, state.trackWidth, 7]; rows: [8, 4, 8];
+                            SurfaceBox { row: 2; column: 2; width: state.trackWidth; height: 4; radius: 2; fill: #35322e; borderWidth: 0; }
+                        }
+                        if state.hasFillTrack {
+                            Frame { width: state.sliderInnerWidth; height: 20; columns: [7, state.fillTrackWidth, "*"]; rows: [8, 4, 8];
+                                SurfaceBox { row: 2; column: 2; width: state.fillTrackWidth; height: 4; radius: 2; fill: #e29a5a; borderWidth: 0; }
+                            }
+                        }
+                        Frame { width: state.sliderInnerWidth; height: 20; columns: [state.thumbLeft, 14, "*"]; rows: [3, 14, 3];
+                            SurfaceBox { row: 2; column: 2; width: 14; height: 14; radius: 7; fill: #f5cfa6; borderColor: #e29a5a; borderWidth: 2; }
+                        }
+                        Slider { key: "export-quality-slider"; width: state.sliderInnerWidth; height: 20; step: 1; min: 0; max: 2; value: state.index; changed -> actions.qualityIndex(); }
+                    }
+                    Frame { row: 4; column: 2; width: state.sliderInnerWidth; height: 24; columns: [state.tickWidth, 4, state.tickWidth, 4, state.tickWidth];
+                        for option in state.options key option.id {
+                            SolidButton {
+                                column: option.col; key: option.id; width: state.tickWidth; height: 24; radius: 5;
+                                fontSize: 11.5; text: option.label; active: option.selected;
+                                background: option.selected ? #2c2823 : #00000000;
+                                hoverBackground: #2c2823;
+                                borderColor: option.selected ? #5c4936 : #00000000;
+                                hoverBorderColor: #5c4936;
+                                color: option.selected ? #f0b98a : #9b968e;
+                                clicked -> actions.setExportQuality(option.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if state.hasGroups {
+            Frame { width: state.panelWidth; height: state.groupsHeight; columns: [18, state.contentWidth, 18]; rows: [4, state.groupsBoxHeight, 4];
+                Stack { row: 2; column: 2; width: state.contentWidth; height: state.groupsBoxHeight;
+                    SurfaceBox { width: state.contentWidth; height: state.groupsBoxHeight; fill: #1b1a18; borderColor: #383530; radius: 8; }
+                    Column { unstyled: true; width: state.contentWidth; height: state.groupsBoxHeight;
+                        Stack { width: state.contentWidth; height: 46;
+                            SolidButton { key: "export-split"; text: ""; width: state.contentWidth; height: 46; radius: 8; background: #00000000; hoverBackground: #252320; borderColor: #00000000; hoverBorderColor: #00000000; clicked -> actions.setExportSplit(); }
+                            Frame { width: state.contentWidth; height: 46; columns: [12, 16, 10, state.groupTextWidth, 12]; rows: [8, 16, 2, 14, 6];
+                                Stack { row: 2; column: 2; width: 16; height: 16;
+                                    SurfaceBox { width: 16; height: 16; radius: 4; fill: state.split ? #e29a5a : #262523; borderColor: state.split ? #e29a5a : #564f46; }
+                                    if state.split { CommandText { text: "✓"; fontSize: 11; color: #1e1d1b; width: 16; height: 16; } }
+                                }
+                                LeftText { row: 2; column: 4; width: state.groupTextWidth; height: 16; runs: state.splitTitleRuns; fontSize: 12; }
+                                LeftText { row: 4; column: 4; width: state.groupTextWidth; height: 14; runs: state.splitHintRuns; fontSize: 11; }
+                            }
+                        }
+                        if state.split {
+                            SurfaceBox { width: state.contentWidth; height: 1; fill: #302e2a; borderWidth: 0; }
+                            Stack { width: state.contentWidth; height: 46;
+                                SolidButton { key: "export-zip"; text: ""; width: state.contentWidth; height: 46; radius: 8; background: #00000000; hoverBackground: #252320; borderColor: #00000000; hoverBorderColor: #00000000; clicked -> actions.setExportZip(); }
+                                Frame { width: state.contentWidth; height: 46; columns: [12, 16, 10, state.groupTextWidth, 12]; rows: [8, 16, 2, 14, 6];
+                                    Stack { row: 2; column: 2; width: 16; height: 16;
+                                        SurfaceBox { width: 16; height: 16; radius: 4; fill: state.zip ? #e29a5a : #262523; borderColor: state.zip ? #e29a5a : #564f46; }
+                                        if state.zip { CommandText { text: "✓"; fontSize: 11; color: #1e1d1b; width: 16; height: 16; } }
+                                    }
+                                    LeftText { row: 2; column: 4; width: state.groupTextWidth; height: 16; runs: state.zipTitleRuns; fontSize: 12; }
+                                    LeftText { row: 4; column: 4; width: state.groupTextWidth; height: 14; runs: state.zipHintRuns; fontSize: 11; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Frame { width: state.panelWidth; height: state.noteSectionHeight; columns: [18, state.contentWidth, 18]; rows: [6, state.noteBoxHeight, 12];
+            Stack { row: 2; column: 2; width: state.contentWidth; height: state.noteBoxHeight;
+                SurfaceBox { width: state.contentWidth; height: state.noteBoxHeight; radius: 6; fill: state.saveDisabled ? #292017 : #1b1a18; borderColor: state.saveDisabled ? #6b4a24 : #383530; }
+                Frame { width: state.contentWidth; height: state.noteBoxHeight; columns: [12, state.noteTextWidth, 12]; rows: [8, state.noteInnerHeight, 8];
+                    LeftText { row: 2; column: 2; width: state.noteTextWidth; height: state.noteInnerHeight; runs: state.noteRuns; fontSize: 11.5; wrap: true; }
+                }
+            }
+        }
+        Stack { width: state.panelWidth; height: 54;
+            SurfaceBox { width: state.panelWidth; height: 54; fill: #1b1a18; borderWidth: 0; }
+            Frame { width: state.panelWidth; height: 54; rows: [1, "*"];
+                SurfaceBox { row: 1; width: state.panelWidth; height: 1; fill: #383530; borderWidth: 0; }
+            }
+            Frame { width: state.panelWidth; height: 54; columns: [18, 134, "*", 80, 6, state.saveWidth, 18]; rows: [12, 30, 12];
+                SolidButton { row: 2; column: 2; key: "export-convert"; background: #262523; hoverBackground: #36332f; borderColor: #3f3c37; fontSize: 12; text: "Конвертировать…"; title: "Конвертировать файл STL / OBJ / PLY / OFF в выбранный формат"; width: 134; height: 30; clicked -> actions.pickOpenFile(); }
+                SolidButton { row: 2; column: 4; key: "export-cancel"; background: #262523; hoverBackground: #36332f; borderColor: #3f3c37; fontSize: 12; text: "Отмена"; width: 80; height: 30; clicked -> actions.dismiss(); }
+                SolidButton {
+                    row: 2; column: 6; key: "export-save"; fontSize: 12;
+                    text: state.saveLabel; disabled: state.saveDisabled;
+                    background: #e29a5a; hoverBackground: #f0b98a; borderColor: #e29a5a;
+                    disabledBackground: #2c2a27;
+                    color: state.saveDisabled ? #6d6962 : #1e1d1b;
+                    width: state.saveWidth; height: 30;
+                    clicked -> actions.saveMesh();
+                }
+            }
+        }
+    }
+}

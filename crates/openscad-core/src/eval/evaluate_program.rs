@@ -12,7 +12,91 @@ pub(super) fn descriptor(name: &str, dimension: u8) -> ShapeDescriptor {
         dimension,
         geometry: None,
         profile: None,
+        color: None,
     }
+}
+
+pub(super) fn resolve_color_rgba(value: &Value, alpha_override: Option<f64>) -> Option<[f32; 4]> {
+    let mut rgba = match value {
+        Value::Vector(items) if items.len() >= 3 => {
+            let r = items[0].as_number()?.clamp(0.0, 1.0) as f32;
+            let g = items[1].as_number()?.clamp(0.0, 1.0) as f32;
+            let b = items[2].as_number()?.clamp(0.0, 1.0) as f32;
+            let a = items
+                .get(3)
+                .and_then(Value::as_number)
+                .unwrap_or(1.0)
+                .clamp(0.0, 1.0) as f32;
+            [r, g, b, a]
+        }
+        Value::Str(s) => {
+            if let Some(hex) = s.strip_prefix('#') {
+                match hex.len() {
+                    6 => {
+                        let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+                        let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+                        let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+                        [
+                            f32::from(r) / 255.0,
+                            f32::from(g) / 255.0,
+                            f32::from(b) / 255.0,
+                            1.0,
+                        ]
+                    }
+                    8 => {
+                        let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+                        let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+                        let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+                        let a = u8::from_str_radix(&hex[6..8], 16).ok()?;
+                        [
+                            f32::from(r) / 255.0,
+                            f32::from(g) / 255.0,
+                            f32::from(b) / 255.0,
+                            f32::from(a) / 255.0,
+                        ]
+                    }
+                    _ => return None,
+                }
+            } else {
+                match s.to_ascii_lowercase().as_str() {
+                    "red" => [1.0, 0.0, 0.0, 1.0],
+                    "green" => [0.0, 0.5, 0.0, 1.0],
+                    "blue" => [0.0, 0.0, 1.0, 1.0],
+                    "yellow" => [1.0, 1.0, 0.0, 1.0],
+                    "cyan" | "aqua" => [0.0, 1.0, 1.0, 1.0],
+                    "magenta" | "fuchsia" => [1.0, 0.0, 1.0, 1.0],
+                    "white" => [1.0, 1.0, 1.0, 1.0],
+                    "black" => [0.0, 0.0, 0.0, 1.0],
+                    "orange" => [1.0, 0.65, 0.0, 1.0],
+                    "gray" | "grey" => [0.5, 0.5, 0.5, 1.0],
+                    "silver" => [0.75, 0.75, 0.75, 1.0],
+                    "dimgray" | "dimgrey" => [0.41, 0.41, 0.41, 1.0],
+                    "lightgray" | "lightgrey" => [0.83, 0.83, 0.83, 1.0],
+                    "pink" => [1.0, 0.75, 0.8, 1.0],
+                    "purple" => [0.5, 0.0, 0.5, 1.0],
+                    "brown" => [0.65, 0.16, 0.16, 1.0],
+                    "lime" => [0.0, 1.0, 0.0, 1.0],
+                    "navy" => [0.0, 0.0, 0.5, 1.0],
+                    "teal" => [0.0, 0.5, 0.5, 1.0],
+                    "gold" => [1.0, 0.84, 0.0, 1.0],
+                    "coral" => [1.0, 0.5, 0.31, 1.0],
+                    "steelblue" => [0.27, 0.51, 0.71, 1.0],
+                    "turquoise" => [0.25, 0.88, 0.82, 1.0],
+                    "violet" => [0.93, 0.51, 0.93, 1.0],
+                    "olive" => [0.5, 0.5, 0.0, 1.0],
+                    "maroon" => [0.5, 0.0, 0.0, 1.0],
+                    "indigo" => [0.29, 0.0, 0.51, 1.0],
+                    "tan" => [0.82, 0.71, 0.55, 1.0],
+                    _ => return None,
+                }
+            }
+        }
+        _ => return None,
+    };
+    if let Some(a) = alpha_override.filter(|v| v.is_finite()) {
+        rgba[3] = a.clamp(0.0, 1.0) as f32;
+    }
+    Some(rgba)
 }
 
 pub(super) fn viewport_root_activates(node: &CallNode, shapes: &[ShapeDescriptor]) -> bool {
@@ -96,7 +180,10 @@ pub(super) fn value_to_string(value: &Value) -> String {
     }
 }
 
-pub(super) fn collect_modules<'a>(nodes: &'a [Statement], modules: &mut HashMap<String, &'a ModuleNode>) {
+pub(super) fn collect_modules<'a>(
+    nodes: &'a [Statement],
+    modules: &mut HashMap<String, &'a ModuleNode>,
+) {
     for node in nodes {
         match node {
             Statement::Module(module) => {

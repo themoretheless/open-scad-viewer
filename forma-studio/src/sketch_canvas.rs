@@ -211,7 +211,13 @@ pub fn shapes_f32(model: &Model, width: f64, height: f64) -> Vec<(Vec<[f32; 2]>,
             let mut x = cx.rem_euclid(step);
             while x <= width {
                 if (x - cx).abs() > 0.5 {
-                    stroke_f32(&mut grid, [x, 0.], [x, height], 0.5, [0x2b, 0x29, 0x26, 255]);
+                    stroke_f32(
+                        &mut grid,
+                        [x, 0.],
+                        [x, height],
+                        0.5,
+                        [0x2b, 0x29, 0x26, 255],
+                    );
                 }
                 x += step;
             }
@@ -224,10 +230,22 @@ pub fn shapes_f32(model: &Model, width: f64, height: f64) -> Vec<(Vec<[f32; 2]>,
             }
         }
         if (0.0..=width).contains(&cx) {
-            stroke_f32(&mut grid, [cx, 0.], [cx, height], 1., [0x59, 0x55, 0x4e, 255]);
+            stroke_f32(
+                &mut grid,
+                [cx, 0.],
+                [cx, height],
+                1.,
+                [0x59, 0x55, 0x4e, 255],
+            );
         }
         if (0.0..=height).contains(&cy) {
-            stroke_f32(&mut grid, [0., cy], [width, cy], 1., [0x59, 0x55, 0x4e, 255]);
+            stroke_f32(
+                &mut grid,
+                [0., cy],
+                [width, cy],
+                1.,
+                [0x59, 0x55, 0x4e, 255],
+            );
         }
         *cache.borrow_mut() = Some((grid_key, grid.clone()));
         grid
@@ -259,7 +277,13 @@ pub fn shapes_f32(model: &Model, width: f64, height: f64) -> Vec<(Vec<[f32; 2]>,
             (y, width, height)
         };
         if (0. ..=limit).contains(&position) {
-            let point = |t| if vertical { [position, t] } else { [t, position] };
+            let point = |t| {
+                if vertical {
+                    [position, t]
+                } else {
+                    [t, position]
+                }
+            };
             for start in (0..span.ceil() as usize).step_by(12) {
                 stroke_f32(
                     &mut shapes,

@@ -1,7 +1,11 @@
 use super::*;
 
 impl<'a> Evaluator<'a> {
-    pub(super) fn eval_node(&self, node: &'a CallNode, parent: &Ctx<'a>) -> EvalResult<Vec<ShapeDescriptor>> {
+    pub(super) fn eval_node(
+        &self,
+        node: &'a CallNode,
+        parent: &Ctx<'a>,
+    ) -> EvalResult<Vec<ShapeDescriptor>> {
         if self.record_geometry
             && ((self.is_stable()
                 && !matches!(
@@ -12,6 +16,7 @@ impl<'a> Evaluator<'a> {
                         | "translate"
                         | "scale"
                         | "mirror"
+                        | "color"
                         | "cylinder"
                         | "sphere"
                         | "square"
@@ -37,6 +42,7 @@ impl<'a> Evaluator<'a> {
                         | "group"
                         | "render"
                 )
+                && !(node.name == "brep_gear" && self.external_gear.is_some())
                 && !self.modules.contains_key(&node.name))
                 || (!self.is_stable()
                     && !matches!(
@@ -49,6 +55,7 @@ impl<'a> Evaluator<'a> {
                             | "sphere"
                             | "cylinder"
                             | "translate"
+                            | "color"
                             | "union"
                             | "intersection"
                             | "difference"
@@ -95,9 +102,19 @@ impl<'a> Evaluator<'a> {
         };
 
         match node.name.as_str() {
-            "assign" | "assert" | "cube" | "sphere" | "cylinder" | "polyhedron" | "import" | "import_stl" | "import_off" | "import_dxf" | "surface" | "text" | "square" | "circle" | "polygon" => self.eval_primitive_node(node, ctx),
-            "translate" | "rotate" | "scale" | "resize" | "mirror" | "multmatrix" | "color" | "union" | "difference" | "intersection" | "minkowski" | "hull" => self.eval_transform_node(node, ctx),
-            "linear_extrude" | "rotate_extrude" | "dxf_linear_extrude" | "dxf_rotate_extrude" | "projection" | "offset" | "group" | "render" | "if" | "let" | "for" | "intersection_for" | "echo" | "children" => self.eval_extrusion_or_control_node(node, ctx),
+            "assign" | "assert" | "cube" | "sphere" | "cylinder" | "polyhedron" | "import"
+            | "import_stl" | "import_off" | "import_dxf" | "surface" | "text" | "square"
+            | "circle" | "polygon" => self.eval_primitive_node(node, ctx),
+            "brep_gear" if self.external_gear.is_some() => self.eval_primitive_node(node, ctx),
+            "translate" | "rotate" | "scale" | "resize" | "mirror" | "multmatrix" | "color"
+            | "union" | "difference" | "intersection" | "minkowski" | "hull" => {
+                self.eval_transform_node(node, ctx)
+            }
+            "linear_extrude" | "rotate_extrude" | "dxf_linear_extrude" | "dxf_rotate_extrude"
+            | "projection" | "offset" | "group" | "render" | "if" | "let" | "for"
+            | "intersection_for" | "echo" | "children" => {
+                self.eval_extrusion_or_control_node(node, ctx)
+            }
             "child" => self.eval_legacy_child_node(node, ctx),
             _ => {
                 if self.is_stable() {
@@ -118,5 +135,4 @@ impl<'a> Evaluator<'a> {
             }
         }
     }
-
 }

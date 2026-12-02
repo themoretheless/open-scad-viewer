@@ -1,7 +1,7 @@
 //! Apply the web Solid planar editor to the selected Forma document body.
-use serde_json::{json, Value};
 #[cfg(feature = "web-window")]
 use super::*;
+use serde_json::{json, Value};
 
 pub(crate) enum PlanarError {
     RetainedShell,

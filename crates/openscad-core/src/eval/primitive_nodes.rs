@@ -1,6 +1,10 @@
 use super::*;
 impl<'a> Evaluator<'a> {
-    pub(super) fn eval_primitive_node(&self, node: &'a CallNode, ctx: Ctx<'a>) -> EvalResult<Vec<ShapeDescriptor>> {
+    pub(super) fn eval_primitive_node(
+        &self,
+        node: &'a CallNode,
+        ctx: Ctx<'a>,
+    ) -> EvalResult<Vec<ShapeDescriptor>> {
         match node.name.as_str() {
             "assign" => {
                 self.require_stable(node)?;
@@ -19,6 +23,97 @@ impl<'a> Evaluator<'a> {
                 self.boolean_shapes(shapes, "union", node.p, "assign")
             }
             "assert" => self.eval_assert_statement(node, &ctx),
+            "brep_gear" => {
+                let values = self.bind_stable_module(
+                    node,
+                    &ctx,
+                    &[
+                        "module",
+                        "teeth",
+                        "height",
+                        "pressure_angle",
+                        "helix",
+                        "herringbone",
+                        "bore",
+                        "internal",
+                        "rim_width",
+                        "clearance",
+                        "backlash",
+                    ],
+                    &["$fn", "$fa", "$fs"],
+                )?;
+                let num = |name: &str, fallback: f64| -> EvalResult<f64> {
+                    match values.get(name) {
+                        None | Some(Value::Undef) => Ok(fallback),
+                        Some(v) => self.finite_number(v, node.p, &format!("brep_gear {name}")),
+                    }
+                };
+                let module = num("module", 1.0)?;
+                let teeth_f = num("teeth", 20.0)?.round();
+                let height = num("height", 5.0)?;
+                if module <= 0.0 || teeth_f < 3.0 || height <= 0.0 {
+                    return Err(self.error(
+                        node.p,
+                        "brep_gear needs a positive module and height and at least 3 teeth",
+                    ));
+                }
+                let teeth = teeth_f as usize;
+                let pressure_angle = num("pressure_angle", 20.0)?;
+                let helix_angle = num("helix", 0.0)?;
+                let herringbone = matches!(values.get("herringbone"), Some(Value::Bool(true)));
+                let bore = num("bore", 0.0)?;
+                let internal = matches!(values.get("internal"), Some(Value::Bool(true)));
+                let rim_width = num("rim_width", 2.0)?;
+                let clearance = num("clearance", 0.25)?;
+                let backlash = num("backlash", 0.0)?;
+                let radius = (module * teeth as f64) * 0.5;
+                let segs = self.stable_fragment_count(&values, &ctx, radius.max(1.0))?;
+                let divisor = if self.quality == Quality::Preview {
+                    5
+                } else {
+                    4
+                };
+                let max_detail = if self.quality == Quality::Preview {
+                    12
+                } else {
+                    15
+                };
+                let circle_faces = if bore > 0.0 || internal { 4 } else { 0 };
+                let faces = (teeth * 6 + circle_faces) * if herringbone { 2 } else { 1 } + 2;
+                let requested = (segs / divisor).clamp(1, max_detail);
+                let budget_cap =
+                    ((180_000usize / (faces.max(1) * 2)) as f64).sqrt().floor() as usize;
+                let detail = requested.min(budget_cap.max(2));
+                if !self.record_geometry {
+                    return Ok(vec![descriptor("brep_gear", 3)]);
+                }
+                let Some(cb) = self.external_gear else {
+                    return Err(self.error(node.p, "Unsupported geometry operation brep_gear()"));
+                };
+                let call = GearCall {
+                    module,
+                    teeth,
+                    height,
+                    pressure_angle,
+                    helix_angle,
+                    herringbone,
+                    bore,
+                    internal,
+                    rim_width,
+                    clearance,
+                    backlash,
+                    detail,
+                };
+                let mesh = cb(&call).map_err(|msg| self.error(node.p, msg))?;
+                self.emit_geometry(
+                    "brep_gear",
+                    geometry_ops::solid_program::Node::Mesh {
+                        mesh,
+                        empty_on_failure: false,
+                    },
+                    node.p,
+                )
+            }
             "cube" => {
                 if self.is_stable() {
                     let values = self.bind_stable_module(node, &ctx, &["size", "center"], &[])?;
@@ -262,7 +357,9 @@ impl<'a> Evaluator<'a> {
                         &["points", "faces", "convexity"],
                         &["triangles"],
                     )?;
-                    if self.record_geometry { return self.record_stable_polyhedron(&values,node); }
+                    if self.record_geometry {
+                        return self.record_stable_polyhedron(&values, node);
+                    }
                     self.warn_ignored_primitive_children(node);
                     return Ok(vec![descriptor("polyhedron", 3)]);
                 }

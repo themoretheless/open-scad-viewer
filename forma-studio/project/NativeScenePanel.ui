@@ -1,0 +1,39 @@
+component NativeScenePanel {
+    Column { unstyled: true; width: state.width;
+        Stack { width: state.width; height: 36;
+            SurfaceBox { width: state.width; height: 36; fill: #262523; borderWidth: 0; }
+            Frame { width: state.width; height: 36; columns: [12, state.innerWidth, 12]; rows: [8, 20, 8];
+                LeftText { row: 2; column: 2; width: state.innerWidth; height: 20; runs: state.headingRuns; fontSize: 12.5; }
+            }
+            Frame { width: state.width; height: 36; rows: ["*", 1];
+                SurfaceBox { row: 2; width: state.width; height: 1; fill: #34312d; borderWidth: 0; }
+            }
+        }
+        Frame { key: "hierarchy"; unstyled: true; }
+        Frame { key: "group-motion"; unstyled: true; }
+        Scroll { width: state.width; height: state.listHeight;
+            Column { unstyled: true; width: state.width;
+                if state.empty {
+                    Frame { width: state.width; height: 52; columns: [12, state.innerWidth, 12]; rows: [10, 32, 10];
+                        LeftText { row: 2; column: 2; width: state.innerWidth; height: 32; runs: state.emptyRuns; fontSize: 11.5; wrap: true; }
+                    }
+                }
+                Frame { key: "tree"; unstyled: true; }
+                Frame { key: "nurbs"; unstyled: true; }
+                if state.hasSketches {
+                    Frame { width: state.width; height: 24; columns: [12, state.innerWidth, 12]; rows: [6, 14, 4];
+                        LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: state.sketchesRuns; fontSize: 10.5; }
+                    }
+                    Frame { key: "sketches"; unstyled: true; }
+                }
+                if state.hasBodies {
+                    Frame { width: state.width; height: 24; columns: [12, state.innerWidth, 12]; rows: [6, 14, 4];
+                        LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: state.bodiesRuns; fontSize: 10.5; }
+                    }
+                    Frame { key: "bodies"; unstyled: true; }
+                }
+            }
+        }
+        SurfaceBox { width: state.width; height: 1; fill: #34312d; borderWidth: 0; }
+    }
+}

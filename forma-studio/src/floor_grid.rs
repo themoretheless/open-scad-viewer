@@ -36,7 +36,10 @@ pub fn layer(
     );
     if let Some(hit) = CACHE.with(|c| {
         let borrow = c.borrow();
-        borrow.as_ref().filter(|(k, _)| *k == key).map(|(_, img)| img.clone())
+        borrow
+            .as_ref()
+            .filter(|(k, _)| *k == key)
+            .map(|(_, img)| img.clone())
     }) {
         return hit;
     }
@@ -95,6 +98,25 @@ pub fn layer(
                     );
                 }
             }
+        }
+    }
+    let cp = pitch.cos();
+    let ox = width * 0.5 - center[0] * scale;
+    let oy = height * 0.5 - center[1] * scale;
+    let reach = fine * 100.;
+    for ([dx, dy], axis_color) in [
+        ([cy, sy * sp], "#f22e29c8"),
+        ([-sy, cy * sp], "#33d940c8"),
+        ([0., -cp], "#428cf5b8"),
+    ] {
+        if dx.hypot(dy) > 1e-6 {
+            crate::sketch_canvas::stroke(
+                &mut image,
+                [ox - dx * reach * scale, oy - dy * reach * scale],
+                [ox + dx * reach * scale, oy + dy * reach * scale],
+                1.2,
+                axis_color,
+            );
         }
     }
     CACHE.with(|c| *c.borrow_mut() = Some((key, image.clone())));

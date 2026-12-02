@@ -26,215 +26,217 @@ pub use wasm_host::geometry;
 
 #[cfg(feature = "web-window")]
 mod native_sweep {
-use crate::sweep_frames::{add, close_frames, cross, dot, frames, norm, sub, unit, Point};
-use nurbs_geometry::curve::Curve;
-use serde_json::{json, Value};
+    use crate::sweep_frames::{add, close_frames, cross, dot, frames, norm, sub, unit, Point};
+    use nurbs_geometry::curve::Curve;
+    use serde_json::{json, Value};
 
-pub fn geometry(request: Value) -> Result<Value, String> {
-    let input = value_codec::from_str(&request.to_string()).map_err(|e| e.to_string())?;
-    let result = geometry_bridge::dispatch(input).map_err(|e| e.message)?;
-    serde_json::from_str(&result.to_string()).map_err(|e| e.to_string())
-}
+    pub fn geometry(request: Value) -> Result<Value, String> {
+        let input = value_codec::from_str(&request.to_string()).map_err(|e| e.to_string())?;
+        let result = geometry_bridge::dispatch(input).map_err(|e| e.message)?;
+        serde_json::from_str(&result.to_string()).map_err(|e| e.to_string())
+    }
 
-fn lift(p: &[f64]) -> Point {
-    std::array::from_fn(|i| p.get(i).copied().unwrap_or_default())
-}
-fn point(curve: &Curve, u: f64) -> Result<Point, String> {
-    Ok(lift(
-        &curve.evaluate_validated(u).map_err(|e| e.message)?.point,
-    ))
-}
-fn normal_axis(t: Point) -> Point {
-    let mut axis = [0.; 3];
-    let i = (0..3)
-        .min_by(|&i, &j| t[i].abs().total_cmp(&t[j].abs()))
-        .unwrap();
-    axis[i] = 1.;
-    unit(cross(t, axis))
-}
-fn sample(path: &Curve, tolerance: f64) -> Result<Vec<Point>, String> {
-    if !(1e-6..=10.).contains(&tolerance) {
-        return Err("Допуск пути должен быть от 0,000001 до 10 мм".into());
+    fn lift(p: &[f64]) -> Point {
+        std::array::from_fn(|i| p.get(i).copied().unwrap_or_default())
     }
-    let [a, b] = path.domain();
-    let mut stations = Vec::new();
-    for i in 0..=16 {
-        let u = a + (b - a) * i as f64 / 16.;
-        stations.push((u, point(path, u)?));
+    fn point(curve: &Curve, u: f64) -> Result<Point, String> {
+        Ok(lift(
+            &curve.evaluate_validated(u).map_err(|e| e.message)?.point,
+        ))
     }
-    loop {
-        let mut refined = vec![stations[0]];
-        for pair in stations.windows(2) {
-            let [(u, p), (v, q)] = [pair[0], pair[1]];
-            let mid = (u + v) * 0.5;
-            let exact = point(path, mid)?;
-            if norm(sub(exact, add(p, sub(q, p), 0.5))) > tolerance {
-                refined.push((mid, exact));
+    fn normal_axis(t: Point) -> Point {
+        let mut axis = [0.; 3];
+        let i = (0..3)
+            .min_by(|&i, &j| t[i].abs().total_cmp(&t[j].abs()))
+            .unwrap();
+        axis[i] = 1.;
+        unit(cross(t, axis))
+    }
+    fn sample(path: &Curve, tolerance: f64) -> Result<Vec<Point>, String> {
+        if !(1e-6..=10.).contains(&tolerance) {
+            return Err("Допуск пути должен быть от 0,000001 до 10 мм".into());
+        }
+        let [a, b] = path.domain();
+        let mut stations = Vec::new();
+        for i in 0..=16 {
+            let u = a + (b - a) * i as f64 / 16.;
+            stations.push((u, point(path, u)?));
+        }
+        loop {
+            let mut refined = vec![stations[0]];
+            for pair in stations.windows(2) {
+                let [(u, p), (v, q)] = [pair[0], pair[1]];
+                let mid = (u + v) * 0.5;
+                let exact = point(path, mid)?;
+                if norm(sub(exact, add(p, sub(q, p), 0.5))) > tolerance {
+                    refined.push((mid, exact));
+                }
+                refined.push((v, q));
             }
-            refined.push((v, q));
-        }
-        if refined.len() > 2001 {
-            return Err("Для пути нужно больше 2000 сечений. Увеличьте допуск.".into());
-        }
-        if refined.len() == stations.len() {
-            break;
-        }
-        stations = refined;
-    }
-    let mut points: Vec<_> = stations.into_iter().map(|(_, p)| p).collect();
-    points.dedup_by(|a, b| norm(sub(*a, *b)) <= 1e-9);
-    Ok(points)
-}
-fn segment_distance(a: Point, b: Point, c: Point, d: Point) -> f64 {
-    let (u, v, r) = (sub(b, a), sub(d, c), sub(a, c));
-    let (aa, ee, uv, ur, vr) = (dot(u, u), dot(v, v), dot(u, v), dot(u, r), dot(v, r));
-    let den = aa * ee - uv * uv;
-    let mut s = if den > 1e-18 {
-        ((uv * vr - ur * ee) / den).clamp(0., 1.)
-    } else {
-        0.
-    };
-    let t = (uv * s + vr) / ee;
-    if t < 0. {
-        s = (-ur / aa).clamp(0., 1.);
-    } else if t > 1. {
-        s = ((uv - ur) / aa).clamp(0., 1.);
-    }
-    norm(sub(add(a, u, s), add(c, v, t.clamp(0., 1.))))
-}
-
-fn check_clearance(points: &[Point], closed: bool, radius: f64) -> Result<(), String> {
-    let mut triples = points
-        .windows(3)
-        .map(|p| [p[0], p[1], p[2]])
-        .collect::<Vec<_>>();
-    if closed {
-        triples.push([points[points.len() - 2], points[0], points[1]]);
-    }
-    for [a, b, c] in triples {
-        let (ab, bc, ac) = (sub(b, a), sub(c, b), sub(c, a));
-        let area = norm(cross(ab, bc));
-        if area > 1e-18 && norm(ab) * norm(bc) * norm(ac) / (2. * area) <= radius * (1. + 1e-6) {
-            return Err("Радиус изгиба пути слишком мал для профиля".into());
-        }
-    }
-    let mut arc = vec![0.];
-    for p in points.windows(2) {
-        arc.push(arc.last().unwrap() + norm(sub(p[1], p[0])));
-    }
-    for i in 0..points.len() - 1 {
-        for j in i + 2..points.len() - 1 {
-            let mut gap = arc[j] - arc[i + 1];
-            if closed {
-                gap = gap.min(arc.last().unwrap() - arc[j + 1] + arc[i]);
+            if refined.len() > 2001 {
+                return Err("Для пути нужно больше 2000 сечений. Увеличьте допуск.".into());
             }
-            if gap > std::f64::consts::PI * radius
-                && segment_distance(points[i], points[i + 1], points[j], points[j + 1])
-                    < 2. * radius
-            {
-                return Err("Протянутый профиль пересекает себя".into());
+            if refined.len() == stations.len() {
+                break;
             }
+            stations = refined;
         }
-    }
-    Ok(())
-}
-
-pub fn build(profile: &Curve, path: &Curve, tolerance: f64) -> Result<Value, String> {
-    profile.validate().map_err(|e| e.message)?;
-    path.validate().map_err(|e| e.message)?;
-    let controls = &profile.control_points;
-    if !profile.periodic && norm(sub(lift(&controls[0]), lift(controls.last().unwrap()))) > 1e-7 {
-        return Err("Для твердотельной протяжки нужен замкнутый профиль".into());
-    }
-    let curve_json = |c: &Curve| -> Result<Value, String> {
-        serde_json::from_str(&value_codec::to_string(c).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())
-    };
-    if path.degree == 1 && !path.periodic {
-        let mut points: Vec<_> = path.control_points.iter().map(|p| lift(p)).collect();
+        let mut points: Vec<_> = stations.into_iter().map(|(_, p)| p).collect();
         points.dedup_by(|a, b| norm(sub(*a, *b)) <= 1e-9);
+        Ok(points)
+    }
+    fn segment_distance(a: Point, b: Point, c: Point, d: Point) -> f64 {
+        let (u, v, r) = (sub(b, a), sub(d, c), sub(a, c));
+        let (aa, ee, uv, ur, vr) = (dot(u, u), dot(v, v), dot(u, v), dot(u, r), dot(v, r));
+        let den = aa * ee - uv * uv;
+        let mut s = if den > 1e-18 {
+            ((uv * vr - ur * ee) / den).clamp(0., 1.)
+        } else {
+            0.
+        };
+        let t = (uv * s + vr) / ee;
+        if t < 0. {
+            s = (-ur / aa).clamp(0., 1.);
+        } else if t > 1. {
+            s = ((uv - ur) / aa).clamp(0., 1.);
+        }
+        norm(sub(add(a, u, s), add(c, v, t.clamp(0., 1.))))
+    }
+
+    fn check_clearance(points: &[Point], closed: bool, radius: f64) -> Result<(), String> {
+        let mut triples = points
+            .windows(3)
+            .map(|p| [p[0], p[1], p[2]])
+            .collect::<Vec<_>>();
+        if closed {
+            triples.push([points[points.len() - 2], points[0], points[1]]);
+        }
+        for [a, b, c] in triples {
+            let (ab, bc, ac) = (sub(b, a), sub(c, b), sub(c, a));
+            let area = norm(cross(ab, bc));
+            if area > 1e-18 && norm(ab) * norm(bc) * norm(ac) / (2. * area) <= radius * (1. + 1e-6)
+            {
+                return Err("Радиус изгиба пути слишком мал для профиля".into());
+            }
+        }
+        let mut arc = vec![0.];
+        for p in points.windows(2) {
+            arc.push(arc.last().unwrap() + norm(sub(p[1], p[0])));
+        }
+        for i in 0..points.len() - 1 {
+            for j in i + 2..points.len() - 1 {
+                let mut gap = arc[j] - arc[i + 1];
+                if closed {
+                    gap = gap.min(arc.last().unwrap() - arc[j + 1] + arc[i]);
+                }
+                if gap > std::f64::consts::PI * radius
+                    && segment_distance(points[i], points[i + 1], points[j], points[j + 1])
+                        < 2. * radius
+                {
+                    return Err("Протянутый профиль пересекает себя".into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn build(profile: &Curve, path: &Curve, tolerance: f64) -> Result<Value, String> {
+        profile.validate().map_err(|e| e.message)?;
+        path.validate().map_err(|e| e.message)?;
+        let controls = &profile.control_points;
+        if !profile.periodic && norm(sub(lift(&controls[0]), lift(controls.last().unwrap()))) > 1e-7
+        {
+            return Err("Для твердотельной протяжки нужен замкнутый профиль".into());
+        }
+        let curve_json = |c: &Curve| -> Result<Value, String> {
+            serde_json::from_str(&value_codec::to_string(c).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())
+        };
+        if path.degree == 1 && !path.periodic {
+            let mut points: Vec<_> = path.control_points.iter().map(|p| lift(p)).collect();
+            points.dedup_by(|a, b| norm(sub(*a, *b)) <= 1e-9);
+            if points.len() < 2 {
+                return Err("Путь должен содержать две различные точки".into());
+            }
+            let normal = normal_axis(sub(points[1], points[0]));
+            let result = geometry(
+                json!({"op":"brep_miter_body","loops":[[curve_json(profile)?]],"points":points,"normal":normal,"miterLimit":4,"closed":false}),
+            )?;
+            return Ok(result["model"].clone());
+        }
+        let mut points = sample(path, tolerance)?;
         if points.len() < 2 {
-            return Err("Путь должен содержать две различные точки".into());
+            return Err("Путь слишком короткий".into());
         }
-        let normal = normal_axis(sub(points[1], points[0]));
-        let result = geometry(
-            json!({"op":"brep_miter_body","loops":[[curve_json(profile)?]],"points":points,"normal":normal,"miterLimit":4,"closed":false}),
+        let origin = points[0];
+        let closed = path.periodic || norm(sub(origin, *points.last().unwrap())) <= tolerance;
+        if closed {
+            if norm(sub(origin, *points.last().unwrap())) <= tolerance {
+                points.pop();
+            }
+            if points.len() < 3 {
+                return Err("Недостаточно точек замкнутого пути".into());
+            }
+            points.push(origin);
+        }
+        let radius = profile
+            .sample_uniform(64, false)
+            .map_err(|e| e.message)?
+            .iter()
+            .map(|p| norm(sub(lift(p), origin)))
+            .fold(0., f64::max);
+        check_clearance(&points, closed, radius)?;
+        let [a, b] = path.domain();
+        let tangent = |u: f64, sign: f64| -> Result<Point, String> {
+            let h = (b - a) * 1e-5 * sign;
+            let (q, m, n) = (
+                point(path, u)?,
+                point(path, u + h)?,
+                point(path, u + 2. * h)?,
+            );
+            Ok(unit(add(sub(m, q), sub(n, q), -0.25)).map(|x| x * sign))
+        };
+        let start = tangent(a, 1.)?;
+        if controls
+            .iter()
+            .any(|p| dot(sub(lift(p), origin), start).abs() > 1e-6 * radius.max(1.))
+        {
+            return Err("Профиль должен лежать в плоскости, нормальной к началу пути".into());
+        }
+        let mut basis = frames(
+            &points,
+            normal_axis(start),
+            closed,
+            (!closed).then_some(start),
+            (!closed).then_some(tangent(b, -1.)?),
         )?;
-        return Ok(result["model"].clone());
-    }
-    let mut points = sample(path, tolerance)?;
-    if points.len() < 2 {
-        return Err("Путь слишком короткий".into());
-    }
-    let origin = points[0];
-    let closed = path.periodic || norm(sub(origin, *points.last().unwrap())) <= tolerance;
-    if closed {
-        if norm(sub(origin, *points.last().unwrap())) <= tolerance {
-            points.pop();
+        if closed {
+            close_frames(&mut basis);
         }
-        if points.len() < 3 {
-            return Err("Недостаточно точек замкнутого пути".into());
+        let first = basis[0];
+        let mut sections = Vec::new();
+        for (i, f) in basis.iter().enumerate() {
+            let mut c = profile.clone();
+            if i != 0 && !(closed && i + 1 == basis.len()) {
+                c.control_points = controls
+                    .iter()
+                    .map(|p| {
+                        let d = sub(lift(p), origin);
+                        add(
+                            add(add(f.origin, f.r, dot(d, first.r)), f.s, dot(d, first.s)),
+                            f.t,
+                            dot(d, first.t),
+                        )
+                        .to_vec()
+                    })
+                    .collect();
+            }
+            sections.push(vec![vec![curve_json(&c)?]]);
         }
-        points.push(origin);
+        geometry(
+            json!({"op":if closed{"brep_nurbs_periodic_section_loft"}else{"brep_nurbs_rational_section_loft"},"sections":sections}),
+        )
     }
-    let radius = profile
-        .sample_uniform(64, false)
-        .map_err(|e| e.message)?
-        .iter()
-        .map(|p| norm(sub(lift(p), origin)))
-        .fold(0., f64::max);
-    check_clearance(&points, closed, radius)?;
-    let [a, b] = path.domain();
-    let tangent = |u: f64, sign: f64| -> Result<Point, String> {
-        let h = (b - a) * 1e-5 * sign;
-        let (q, m, n) = (
-            point(path, u)?,
-            point(path, u + h)?,
-            point(path, u + 2. * h)?,
-        );
-        Ok(unit(add(sub(m, q), sub(n, q), -0.25)).map(|x| x * sign))
-    };
-    let start = tangent(a, 1.)?;
-    if controls
-        .iter()
-        .any(|p| dot(sub(lift(p), origin), start).abs() > 1e-6 * radius.max(1.))
-    {
-        return Err("Профиль должен лежать в плоскости, нормальной к началу пути".into());
-    }
-    let mut basis = frames(
-        &points,
-        normal_axis(start),
-        closed,
-        (!closed).then_some(start),
-        (!closed).then_some(tangent(b, -1.)?),
-    )?;
-    if closed {
-        close_frames(&mut basis);
-    }
-    let first = basis[0];
-    let mut sections = Vec::new();
-    for (i, f) in basis.iter().enumerate() {
-        let mut c = profile.clone();
-        if i != 0 && !(closed && i + 1 == basis.len()) {
-            c.control_points = controls
-                .iter()
-                .map(|p| {
-                    let d = sub(lift(p), origin);
-                    add(
-                        add(add(f.origin, f.r, dot(d, first.r)), f.s, dot(d, first.s)),
-                        f.t,
-                        dot(d, first.t),
-                    )
-                    .to_vec()
-                })
-                .collect();
-        }
-        sections.push(vec![vec![curve_json(&c)?]]);
-    }
-    geometry(
-        json!({"op":if closed{"brep_nurbs_periodic_section_loft"}else{"brep_nurbs_rational_section_loft"},"sections":sections}),
-    )
-}
 }
 
 #[cfg(feature = "web-window")]

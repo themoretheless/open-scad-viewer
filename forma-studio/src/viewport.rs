@@ -68,6 +68,170 @@ pub fn isometric_camera() -> [f64; 3] {
     [std::f64::consts::FRAC_PI_4, (1. / 2f64.sqrt()).atan(), 1.]
 }
 
+pub(crate) struct ColoredMesh<'a> {
+    pub mesh: &'a polygon_core::Mesh,
+    pub selected: bool,
+    pub material: Option<&'a crate::material::Material>,
+    pub part_rgba: [f32; 4],
+}
+
+pub(crate) fn visible_meshes_colored(model: &Model) -> Vec<ColoredMesh<'_>> {
+    let editor = model.state["editorOpen"] == true;
+    let isolated = model.state["isolated"] == true;
+    let planar_preview = model.face_preview.as_ref().filter(|_| {
+        !editor
+            && matches!(
+                model.dialog.as_str(),
+                "pushPull" | "shell" | "split" | "chamfer" | "edge-fillet"
+            )
+    });
+    let mut out = Vec::new();
+    if !model.part_meshes.is_empty() {
+        let mut previewed_body = None;
+        for (p, part_mesh) in model.part_meshes.iter().enumerate() {
+            let body_idx = model
+                .part_body_index
+                .get(p)
+                .copied()
+                .unwrap_or(0)
+                .min(model.scene_meshes.len().saturating_sub(1));
+            if isolated && model.selected != Some(body_idx) {
+                continue;
+            }
+            let selected = !editor && model.body_highlighted(body_idx);
+            let material = if editor {
+                None
+            } else {
+                model
+                    .groups
+                    .materials
+                    .get(body_idx)
+                    .and_then(Option::as_ref)
+            };
+            let part_rgba = model
+                .part_colors
+                .get(p)
+                .copied()
+                .unwrap_or(crate::model::AUTO_PALETTE[p % crate::model::AUTO_PALETTE.len()]);
+            if selected {
+                if let Some(prev) = planar_preview {
+                    if previewed_body != Some(body_idx) {
+                        previewed_body = Some(body_idx);
+                        out.push(ColoredMesh {
+                            mesh: prev,
+                            selected: true,
+                            material,
+                            part_rgba,
+                        });
+                    }
+                    continue;
+                }
+            }
+            out.push(ColoredMesh {
+                mesh: part_mesh,
+                selected,
+                material,
+                part_rgba,
+            });
+        }
+    } else {
+        let meshes = if editor {
+            &model.meshes
+        } else {
+            &model.scene_meshes
+        };
+        for (i, mesh) in meshes.iter().enumerate() {
+            if isolated && model.selected != Some(i) {
+                continue;
+            }
+            let selected = !editor && model.body_highlighted(i);
+            let material = if editor {
+                None
+            } else {
+                model.groups.materials.get(i).and_then(Option::as_ref)
+            };
+            let mesh = planar_preview.filter(|_| selected).unwrap_or(mesh);
+            out.push(ColoredMesh {
+                mesh,
+                selected,
+                material,
+                part_rgba: crate::model::AUTO_PALETTE[i % crate::model::AUTO_PALETTE.len()],
+            });
+        }
+    }
+    let base_idx = model.part_meshes.len();
+    let preview = model
+        .loft
+        .preview(&model.groups)
+        .filter(|_| matches!(model.dialog.as_str(), "loft" | "sweep"));
+    let combined = model
+        .loft
+        .sweep
+        .as_ref()
+        .filter(|s| preview.is_some() && s.combines());
+    let matched = model
+        .curve_match
+        .preview(&model.groups)
+        .filter(|_| matches!(model.dialog.as_str(), "surfaceMatch" | "surfacePreparation"));
+    if !editor && !isolated {
+        for (i, (_, item)) in model.groups.nurbs.iter().enumerate() {
+            let matched_cur = matched.filter(|(index, _)| *index == i).or_else(|| {
+                model
+                    .curve_match
+                    .reference_preview(&model.groups)
+                    .filter(|(index, _)| *index == i && model.dialog == "surfacePreparation")
+            });
+            let replacement = combined.and_then(|s| {
+                s.replacements
+                    .iter()
+                    .find(|(id, _)| item.definition["id"] == id.as_str())
+            });
+            let object = match replacement {
+                Some((_, Some(candidate))) => candidate.as_ref(),
+                Some((_, None)) => continue,
+                None => matched_cur.map_or(item.as_ref(), |(_, o)| o),
+            };
+            if let crate::nurbs::Display::Surface(mesh) | crate::nurbs::Display::Body(mesh) =
+                &object.display
+            {
+                out.push(ColoredMesh {
+                    mesh: planar_preview
+                        .filter(|_| model.selected_nurbs == Some(i))
+                        .unwrap_or(mesh),
+                    selected: replacement.is_some()
+                        || matched_cur.is_some()
+                        || model.nurbs_highlighted(i),
+                    material: None,
+                    part_rgba: crate::model::AUTO_PALETTE
+                        [(base_idx + i) % crate::model::AUTO_PALETTE.len()],
+                });
+            }
+        }
+    }
+    if let Some(o) = preview.filter(|_| combined.is_none()) {
+        if let crate::nurbs::Display::Surface(mesh) | crate::nurbs::Display::Body(mesh) = &o.display
+        {
+            out.push(ColoredMesh {
+                mesh,
+                selected: true,
+                material: None,
+                part_rgba: crate::model::AUTO_PALETTE[0],
+            });
+        }
+    }
+    if !editor && (model.dialog == "split" || model.rim_mode() == "open-rim-g2-preview") {
+        if let Some(m) = &model.split_preview {
+            out.push(ColoredMesh {
+                mesh: m,
+                selected: false,
+                material: None,
+                part_rgba: crate::model::AUTO_PALETTE[1],
+            });
+        }
+    }
+    out
+}
+
 pub(crate) fn visible_meshes(
     model: &Model,
 ) -> impl Iterator<
@@ -286,7 +450,8 @@ fn mesh_layer(model: &Model, width: f64, height: f64) -> Result<Option<Image>, S
     let mut screen_verts: Vec<[f64; 2]> = Vec::new();
     for (mesh, selected, material) in visible_meshes(model) {
         mesh.validate().map_err(|e| e.message)?;
-        let show_face = face_mesh.is_some_and(|m| std::ptr::eq(m, mesh)) && !selected_triangles.is_empty();
+        let show_face =
+            face_mesh.is_some_and(|m| std::ptr::eq(m, mesh)) && !selected_triangles.is_empty();
         let custom = material
             .filter(|_| !selected)
             .and_then(|m| crate::material::rgb(&m.color));
@@ -322,11 +487,9 @@ fn mesh_layer(model: &Model, width: f64, height: f64) -> Result<Option<Image>, S
                 continue;
             }
             let inv_len = 1. / len_sq.sqrt();
-            let shade = polygon_core::orbit_projection::face_shade([
-                nx * inv_len,
-                ny * inv_len,
-                nz * inv_len,
-            ]);
+            let sign = if nz < 0. { -inv_len } else { inv_len };
+            let shade =
+                polygon_core::orbit_projection::face_shade([nx * sign, ny * sign, nz * sign]);
             let fill = if show_face && selected_triangles.contains(&(triangle as u64)) {
                 if alpha == 255 {
                     "#ffaa42".to_owned()
@@ -552,7 +715,9 @@ fn projected_scene_signature(
             i.hash(&mut h);
             (points.as_ptr() as usize).hash(&mut h);
             points.len().hash(&mut h);
-            candidate.is_some_and(|(target, _)| target == i).hash(&mut h);
+            candidate
+                .is_some_and(|(target, _)| target == i)
+                .hash(&mut h);
         }
     }
     h.finish()
@@ -645,10 +810,11 @@ pub fn body_shapes_f32(
                         continue;
                     }
                     let inv_len = 1. / len_sq.sqrt();
+                    let sign = if nz < 0. { -inv_len } else { inv_len };
                     let shade = polygon_core::orbit_projection::face_shade([
-                        nx * inv_len,
-                        ny * inv_len,
-                        nz * inv_len,
+                        nx * sign,
+                        ny * sign,
+                        nz * sign,
                     ]);
                     let rgba = if show_face && selected_triangles.contains(&(triangle as u64)) {
                         [0xff, 0xaa, 0x42, alpha]
@@ -664,10 +830,7 @@ pub fn body_shapes_f32(
                     let depth = (p0[2] + p1[2] + p2[2]) * (1. / 3.);
                     items.push((
                         depth,
-                        ProjectedPrim::Tri(
-                            [[p0[0], p0[1]], [p1[0], p1[1]], [p2[0], p2[1]]],
-                            rgba,
-                        ),
+                        ProjectedPrim::Tri([[p0[0], p0[1]], [p1[0], p1[1]], [p2[0], p2[1]]], rgba),
                     ));
                 }
             }
@@ -675,12 +838,10 @@ pub fn body_shapes_f32(
                 .curve_match
                 .preview(&model.groups)
                 .filter(|_| model.dialog == "curveMatch");
-            for (i, (_, original)) in model
-                .groups
-                .nurbs
-                .iter()
-                .enumerate()
-                .filter(|_| model.state["editorOpen"] != true && model.state["isolated"] != true)
+            for (i, (_, original)) in
+                model.groups.nurbs.iter().enumerate().filter(|_| {
+                    model.state["editorOpen"] != true && model.state["isolated"] != true
+                })
             {
                 let item = candidate
                     .filter(|(target, _)| *target == i)
@@ -834,7 +995,8 @@ impl Workspace {
     }
 
     pub fn for_size(model: &Model, width: u32, height: u32) -> Result<Self, String> {
-        let sketch_open = model.state["sketchPaneOpen"] == true;
+        let sketch_open =
+            model.state["workspaceMode"] != "mesh" && model.state["sketchPaneOpen"] == true;
         let layout = workbench::from_json(
             &json!({"width":width,"height":height,"split":model.state["splitPercent"],
         "dockOpen":model.state["dockOpen"]==true,"sketchPane":sketch_open,"commandActive":model.profile_command()}),
@@ -902,7 +1064,11 @@ impl Workspace {
 
     pub fn subtract_panel(&self) -> [f64; 3] {
         let width = self.viewport.min(300.);
-        [self.sketch + self.splitter + self.viewport - width, width, 210.]
+        [
+            self.sketch + self.splitter + self.viewport - width,
+            width,
+            210.,
+        ]
     }
 
     #[cfg(feature = "native")]
@@ -1019,6 +1185,15 @@ impl Workspace {
     }
 
     #[cfg(feature = "native")]
+    pub fn body_viewport_rect(&self) -> Option<[f64; 3]> {
+        (self.viewport > 0. && self.height > 0).then_some([
+            self.sketch + self.splitter,
+            self.viewport,
+            f64::from(self.height),
+        ])
+    }
+
+    #[cfg(feature = "native")]
     pub fn sketch_layer_size(&self) -> Option<[f64; 2]> {
         if self.sketch <= 0. {
             return None;
@@ -1058,12 +1233,22 @@ pub struct WorkspaceScene {
 fn scene_panel(model: &Model, width: f64, height: f64) -> Result<Document, String> {
     static FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let files = FILES.get_or_init(|| {
-        json!({"TransformInspector.ui":include_str!("../project/TransformInspector.ui"),"ScenePanel.ui":include_str!("../project/ScenePanel.ui"),
-            "GroupParent.ui":include_str!("../project/GroupParent.ui"),"SceneObjects.ui":include_str!("../project/SceneObjects.ui"),
-            "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT,
-            "CommandText.component.ui":include_str!("../project/CommandText.component.ui")})
+        json!({
+            "NativeTransformInspector.ui": include_str!("../project/NativeTransformInspector.ui"),
+            "NativeScenePanel.ui": include_str!("../project/NativeScenePanel.ui"),
+            "NativeSceneObjects.ui": include_str!("../project/NativeSceneObjects.ui"),
+            "GroupParent.ui": include_str!("../project/GroupParent.ui"),
+            "LeftText.component.ui": include_str!("../project/LeftText.component.ui"),
+            "SurfaceBox.component.ui": include_str!("../project/SurfaceBox.component.ui"),
+            "SolidButton.component.ui": include_str!("../project/SolidButton.component.ui"),
+            "Button.component.ui": forma::BUTTON_COMPONENT,
+            "CommandText.component.ui": include_str!("../project/CommandText.component.ui"),
+        })
         .to_string()
     });
+    let inner_w = (width - 24.).max(20.);
+    let card_w = (width - 16.).max(20.);
+    let name_w = (card_w - 36.).max(20.);
     let total = model.sketches().len() + model.scene_meshes.len() + model.groups.nurbs.len();
     let grouped = !model.groups.names.is_empty();
     let mut rows = crate::group_edit::tree(&model.groups.parents, 0);
@@ -1077,6 +1262,12 @@ fn scene_panel(model: &Model, width: f64, height: f64) -> Result<Document, Strin
     let mut mounts = Vec::new();
     let header_count = rows.len();
     let mut tree_items = Vec::new();
+    let rgba_hex = |rgba: [f32; 4]| {
+        let r = (rgba[0].clamp(0., 1.) * 255.).round() as u8;
+        let g = (rgba[1].clamp(0., 1.) * 255.).round() as u8;
+        let b = (rgba[2].clamp(0., 1.) * 255.).round() as u8;
+        format!("#{r:02x}{g:02x}{b:02x}")
+    };
     let objects = |body: bool, group: Option<u32>| {
         let (members, kind, object_name, selected) = if body {
             (&model.groups.bodies, "body", "Тело", model.selected)
@@ -1088,34 +1279,96 @@ fn scene_panel(model: &Model, width: f64, height: f64) -> Result<Document, Strin
                 model.selected_sketch(),
             )
         };
-        members.iter().enumerate().filter(|(_,id)|group.is_none_or(|g|g==**id)).map(|(i,_)|{
-            let id=format!("{kind}-{i}");
-            let name=format!("{object_name} {}",i+1);
-            let marked=if body {model.body_highlighted(i)} else {selected==Some(i)};
-            json!({"header":false,"key":format!("scene-{id}"),"id":id,"name":name,"title":name,"nameWidth":(width-32.).max(1.),
-                "selected":marked,"disabled":body && model.dirty,"mark":if marked{"●"}else{""}})
-        }).collect::<Vec<_>>()
+        members
+            .iter()
+            .enumerate()
+            .filter(|(_, id)| group.is_none_or(|g| g == **id))
+            .map(|(i, _)| {
+                let id = format!("{kind}-{i}");
+                let name = format!("{object_name} {}", i + 1);
+                let marked = if body {
+                    model.body_highlighted(i)
+                } else {
+                    selected == Some(i)
+                };
+                let swatch = if body {
+                    model
+                        .groups
+                        .materials
+                        .get(i)
+                        .and_then(Option::as_ref)
+                        .and_then(|m| crate::material::rgb(&m.color))
+                        .map(|c| format!("#{:06x}", c & 0x00ff_ffff))
+                        .unwrap_or_else(|| {
+                            let c = model
+                                .part_body_index
+                                .iter()
+                                .position(|&b| b == i)
+                                .and_then(|p| model.part_colors.get(p).copied())
+                                .unwrap_or(
+                                    crate::model::AUTO_PALETTE
+                                        [i % crate::model::AUTO_PALETTE.len()],
+                                );
+                            rgba_hex(c)
+                        })
+                } else {
+                    "#e29a5a".into()
+                };
+                let text_c = if marked { "#f7efe6" } else { "#e8e6e3" };
+                json!({
+                    "header": false,
+                    "key": format!("scene-{id}"),
+                    "id": id,
+                    "selected": marked,
+                    "disabled": body && model.dirty,
+                    "swatch": swatch,
+                    "nameRuns": [{"text": name, "color": text_c}],
+                })
+            })
+            .collect::<Vec<_>>()
     };
     let nurbs_rows = |group: Option<u32>| {
-        model.groups.nurbs.iter().enumerate().filter(|(_, (id,_))| group.is_none_or(|g| g == *id)).map(|(i, (_, item))| {
-            let id = format!("nurbs-{i}");
-            let selected = model.nurbs_highlighted(i);
-            json!({"header":false,"key":format!("scene-{id}"),"id":id,"name":item.name(),"title":item.name(),"nameWidth":(width-32.).max(1.),"selected":selected,"disabled":false,"mark":if selected{"●"}else{""}})
-        }).collect::<Vec<_>>()
+        model
+            .groups
+            .nurbs
+            .iter()
+            .enumerate()
+            .filter(|(_, (id, _))| group.is_none_or(|g| g == *id))
+            .map(|(i, (_, item))| {
+                let id = format!("nurbs-{i}");
+                let selected = model.nurbs_highlighted(i);
+                let text_c = if selected { "#f7efe6" } else { "#e8e6e3" };
+                json!({
+                    "header": false,
+                    "key": format!("scene-{id}"),
+                    "id": id,
+                    "selected": selected,
+                    "disabled": false,
+                    "swatch": "#77eac5",
+                    "nameRuns": [{"text": item.name(), "color": text_c}],
+                })
+            })
+            .collect::<Vec<_>>()
     };
     for [id, depth] in rows {
         let name = model.groups.name(id);
         let title = if id == 0 { "Без группы" } else { name };
-        tree_items.push(json!({"header":true,"key":format!("tree-group-{id}"),"id":name,"name":format!("{}{title}","　".repeat(depth.min(8) as usize)),
-            "title":format!("Активная группа: {title}"),"selected":model.active_group==id}));
+        let active = model.active_group == id;
+        let label = format!("{}{title}", "  ".repeat(depth.min(8) as usize));
+        tree_items.push(json!({
+            "header": true,
+            "key": format!("tree-group-{id}"),
+            "id": name,
+            "selected": active,
+            "nameRuns": [{"text": label, "color": if active { "#f0b98a" } else { "#b7b5b1" }}],
+        }));
         tree_items.extend(objects(false, Some(id)));
         tree_items.extend(objects(true, Some(id)));
         tree_items.extend(nurbs_rows(Some(id)));
     }
     if grouped {
         mounts.push(("tree".to_owned(), tree_items));
-    }
-    if !grouped {
+    } else {
         mounts.push(("nurbs".to_owned(), nurbs_rows(None)));
         mounts.push(("sketches".to_owned(), objects(false, None)));
         mounts.push(("bodies".to_owned(), objects(true, None)));
@@ -1124,19 +1377,37 @@ fn scene_panel(model: &Model, width: f64, height: f64) -> Result<Document, Strin
     let has_bodies = !grouped && !model.scene_meshes.is_empty();
     let list_height = (total * 32
         + header_count * 28
-        + (usize::from(has_sketches) + usize::from(has_bodies)) * 20)
-        .max(32);
-    let state = json!({"width":width,"listHeight":(list_height as f64).min(height*0.55),"empty":!grouped && total==0,
-        "emptyLabel":"Сцена пуста. Добавьте примитив или нарисуйте эскиз.","heading":format!("Сцена   {total}"),
-        "hasSketches":has_sketches,"hasBodies":has_bodies});
-    let mut doc = crate::project::document(files, "ScenePanel.ui", &state)?;
+        + (usize::from(has_sketches) + usize::from(has_bodies)) * 24)
+        .max(52);
+    let state = json!({
+        "width": width,
+        "innerWidth": inner_w,
+        "listHeight": (list_height as f64).min((height * 0.48).max(80.)),
+        "empty": !grouped && total == 0,
+        "emptyRuns": [{"text": "Сцена пуста. Добавьте примитив или нарисуйте эскиз.", "color": "#8c877f"}],
+        "headingRuns": [
+            {"text": "СЦЕНА", "color": "#ece9e4"},
+            {"text": format!("   {total}"), "color": "#8c877f"},
+        ],
+        "sketchesRuns": [{"text": "ЭСКИЗЫ", "color": "#8c877f"}],
+        "bodiesRuns": [{"text": "ТЕЛА", "color": "#8c877f"}],
+        "hasSketches": has_sketches,
+        "hasBodies": has_bodies,
+    });
+    let mut doc = crate::project::document(files, "NativeScenePanel.ui", &state)?;
     for (key, items) in mounts {
         if !items.is_empty() {
-            let state = json!({"width":width,"rowHeight":32,"items":items});
+            let state = json!({
+                "width": width,
+                "innerWidth": inner_w,
+                "cardWidth": card_w,
+                "nameWidth": name_w,
+                "items": items,
+            });
             crate::project::mount(
                 &mut doc,
                 &key,
-                crate::project::document(files, "SceneObjects.ui", &state)?,
+                crate::project::document(files, "NativeSceneObjects.ui", &state)?,
             )?;
         }
     }
@@ -1153,22 +1424,185 @@ fn scene_panel(model: &Model, width: f64, height: f64) -> Result<Document, Strin
         )?;
         let mut fields = crate::model::transform_fields().to_vec();
         for field in &mut fields {
-            let id = field["id"].as_str().unwrap();
+            let id = field["id"].as_str().unwrap().to_owned();
+            let caption = match id.as_str() {
+                "dx" => "Смещение X, мм",
+                "dy" => "Смещение Y, мм",
+                "dz" => "Смещение Z, мм",
+                "angle" => "Поворот Z, °",
+                "scale" => "Масштаб",
+                _ => id.as_str(),
+            };
+            field["caption"] = json!(caption);
+            field["labelRuns"] = json!([{"text": caption, "color": "#b7b5b1"}]);
             field["inputKey"] = json!(format!("group-motion-{id}-{}", model.active_group));
         }
+        let input_w = (inner_w * 0.42).clamp(64., 112.);
+        let label_w = (inner_w - input_w - 8.).max(30.);
         let error = model.state["groupTransformError"].as_str().unwrap_or("");
-        let state = json!({"groupTransform":true,"width":width,"fields":fields,"disabled":model.dirty,
-            "applyLabel":"Преобразовать группу","error":error,"hasError":!error.is_empty()});
+        let state = json!({
+            "groupTransform": true,
+            "width": width,
+            "innerWidth": inner_w,
+            "labelWidth": label_w,
+            "inputWidth": input_w,
+            "inputInnerWidth": (input_w - 12.).max(20.),
+            "sectionRuns": [{"text": "ПРЕОБРАЗОВАНИЕ ГРУППЫ", "color": "#8c877f"}],
+            "fields": fields,
+            "disabled": model.dirty,
+            "applyLabel": "Преобразовать группу",
+            "errorRuns": [{"text": error, "color": "#ebb067"}],
+            "hasError": !error.is_empty(),
+        });
         crate::project::mount(
             &mut doc,
             "group-motion",
-            crate::project::document(files, "TransformInspector.ui", &state)?,
+            crate::project::document(files, "NativeTransformInspector.ui", &state)?,
         )?;
     }
     Ok(doc)
 }
 
-fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, usize), String> {
+pub fn body_overlay_shapes_f32(
+    model: &Model,
+    width: f64,
+    height: f64,
+) -> Result<Vec<(Vec<[f32; 2]>, [u8; 4])>, String> {
+    let [yaw, pitch, zoom] = model.camera;
+    if !yaw.is_finite() || !pitch.is_finite() {
+        return Err("Invalid projection.".into());
+    }
+    let projection = polygon_core::orbit_projection::OrbitProjection::new(yaw, pitch);
+    let scale = width.min(height) * zoom / 160.;
+    let half_w = width * 0.5 - model.view_center[0] * scale;
+    let half_h = height * 0.5 - model.view_center[1] * scale;
+    let mut out = Vec::new();
+    let candidate = model
+        .curve_match
+        .preview(&model.groups)
+        .filter(|_| model.dialog == "curveMatch");
+    for (i, (_, original)) in model
+        .groups
+        .nurbs
+        .iter()
+        .enumerate()
+        .filter(|_| model.state["editorOpen"] != true && model.state["isolated"] != true)
+    {
+        let item = candidate
+            .filter(|(target, _)| *target == i)
+            .map_or(original.as_ref(), |(_, curve)| curve);
+        let crate::nurbs::Display::Curve(points) = &item.display else {
+            continue;
+        };
+        let rgba = if candidate.is_some_and(|(target, _)| target == i) {
+            [0x77, 0xea, 0xc5, 255]
+        } else if model.selected_nurbs == Some(i) {
+            [0xff, 0xc9, 0x77, 255]
+        } else {
+            [0x77, 0xea, 0xc5, 255]
+        };
+        for pair in points.windows(2) {
+            let [x0, y0, _] = projection.point(pair[0]);
+            let [x1, y1, _] = projection.point(pair[1]);
+            crate::sketch_canvas::stroke_f32(
+                &mut out,
+                [half_w + x0 * scale, half_h + y0 * scale],
+                [half_w + x1 * scale, half_h + y1 * scale],
+                2.,
+                rgba,
+            );
+        }
+    }
+    if model.state["pickMode"] == "edge"
+        && (model.dialog.is_empty() || matches!(model.dialog.as_str(), "chamfer" | "edge-fillet"))
+        && model.state["editorOpen"] != true
+    {
+        for edge in model.selected_edges()? {
+            let picked = model.state["selectedEdges"]
+                .as_array()
+                .is_some_and(|ids| ids.contains(&json!(edge.index)));
+            let width_px = if picked { 2. } else { 1. };
+            let rgba = if picked {
+                [0xff, 0xc9, 0x77, 255]
+            } else {
+                [0x89, 0xba, 0xff, 255]
+            };
+            let screen = |p| {
+                let [x, y, _] = projection.point(p);
+                [half_w + x * scale, half_h + y * scale]
+            };
+            for pair in edge.points.windows(2) {
+                crate::sketch_canvas::stroke_f32(
+                    &mut out,
+                    screen(pair[0]),
+                    screen(pair[1]),
+                    width_px * 2.,
+                    rgba,
+                );
+            }
+        }
+    }
+    if let Some((axis, distance, mesh)) = cutting_plane(model) {
+        let screen = |point| {
+            let [x, y, _] = projection.point(point);
+            [half_w + x * scale, half_h + y * scale]
+        };
+        let r = crate::split_plane::radius(mesh.positions.as_chunks::<3>().0);
+        if let Some(center) = plane_center(axis, distance, mesh) {
+            let mut raw = Vec::new();
+            crate::split_plane::draw_outline(
+                &mut raw,
+                crate::split_plane::corners(axis, distance, r).map(screen),
+                screen(center),
+                width,
+                height,
+            );
+            for (pts, hex) in raw {
+                let rgba = if hex.len() == 9 {
+                    [0xff, 0xc9, 0x77, 0x1f]
+                } else {
+                    [0xff, 0xc9, 0x77, 255]
+                };
+                out.push((
+                    pts.into_iter().map(|[x, y]| [x as f32, y as f32]).collect(),
+                    rgba,
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn body_overlay_image(model: &Model, width: f64, height: f64) -> Result<Image, String> {
+    let raw = body_overlay_shapes_f32(model, width, height)?;
+    let shapes = raw
+        .into_iter()
+        .map(|(pts, [r, g, b, a])| {
+            let hex = if a == 255 {
+                format!("#{r:02x}{g:02x}{b:02x}")
+            } else {
+                format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+            };
+            (
+                pts.into_iter()
+                    .map(|[x, y]| [f64::from(x), f64::from(y)])
+                    .collect(),
+                hex,
+            )
+        })
+        .collect();
+    Ok(Image {
+        width,
+        height,
+        shapes,
+    })
+}
+
+fn workspace_document(
+    model: &Model,
+    workspace: Workspace,
+    gpu_underlay: bool,
+) -> Result<(Document, usize), String> {
     let [canvas_width, sketch_height] = workspace.sketch_size();
     let Workspace {
         width,
@@ -1182,13 +1616,19 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
         stacked_dock,
         ..
     } = workspace;
-    let image = if viewport > 0. {
-        mesh_layer(model, viewport, height as f64)?
+    let (image, triangles) = if viewport <= 0. {
+        (None, 0)
+    } else if gpu_underlay {
+        let tris: usize = visible_meshes(model)
+            .map(|(m, _, _)| m.indices.len() / 3)
+            .sum();
+        (
+            Some(body_overlay_image(model, viewport, f64::from(height))?),
+            tris,
+        )
     } else {
-        None
-    };
-    let triangles = image.as_ref().map_or(0, |i| i.shapes.len());
-    let image = (viewport > 0.).then(|| {
+        let mesh = mesh_layer(model, viewport, height as f64)?;
+        let tris = mesh.as_ref().map_or(0, |i| i.shapes.len());
         let mut floor = crate::floor_grid::layer(
             viewport,
             f64::from(height),
@@ -1196,11 +1636,11 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
             model.view_center,
             model.state["gridVisible"] == true,
         );
-        if let Some(mesh) = image {
+        if let Some(mesh) = mesh {
             floor.shapes.extend(mesh.shapes);
         }
-        floor
-    });
+        (Some(floor), tris)
+    };
     static SOLID_WORKSPACE_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let files = SOLID_WORKSPACE_FILES.get_or_init(|| {
         json!({"SolidWorkspace.ui":include_str!("../project/SolidWorkspace.ui"),
@@ -1238,7 +1678,15 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
     let has_dock_rail = rail_width > 0.;
     let has_dock_body = dock > rail_width
         && model.state["dockOpen"] == true
-        && matches!(model.dialog.as_str(), "" | "subtract");
+        && matches!(
+            model.dialog.as_str(),
+            "" | "subtract"
+                | "openFileMenu"
+                | "openExportDialog"
+                | "openCommandPalette"
+                | "chooseGroup"
+                | "chooseGroupParent"
+        );
     let sketch_pill = bar >= 40. && sketch >= 60.;
     let show_sketch_extras = sketch_pill && sketch >= 390.;
     let sketch_tools_w = if show_sketch_extras {
@@ -1261,7 +1709,11 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
         0.
     };
     let sketch_bar_rows = if sketch_pill {
-        json!([sketch_pad_top, sketch_pill_height, bar - sketch_pad_top - sketch_pill_height])
+        json!([
+            sketch_pad_top,
+            sketch_pill_height,
+            bar - sketch_pad_top - sketch_pill_height
+        ])
     } else {
         json!([0., bar, 0.])
     };
@@ -1282,7 +1734,8 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
     } else {
         (json!([3., 108., 3.]), 114., 2, 3)
     };
-    let show_sketch_hud = sketch > 0. && canvas_width >= 310. && sketch_height >= 220. && !numeric_card;
+    let show_sketch_hud =
+        sketch > 0. && canvas_width >= 310. && sketch_height >= 220. && !numeric_card;
     let show_viewport_hud =
         viewport >= 340. && height >= 260 && model.dialog.is_empty() && !model.profile_command();
     let mut state = json!({"showPickModes":show_pick_modes,"showGizmoModes":show_gizmo_modes,"showViewTail":show_view_tail,"showPickDivider":show_pick_divider,"viewTailColumn":tail_col,"framingPillWidth":framing_pill_width,"framingInnerColumn":framing_col,"framingInnerColumns":framing_inner_columns,"showFraming":show_framing,"framingRows":[6,34,"*"],"framingColumns":[10.,framing_pill_width,"*"],"hasDockRail":has_dock_rail,"hasDockBody":has_dock_body,"railWidth":rail_width.max(1.),"dockBodyWidth":(dock - rail_width).max(1.),"splitterWidth":splitter.max(1.),"dockTracks":[rail_width,"*"],"emptySketch":empty_sketch,"emptyScene":empty_scene,"sketchHintRows":["*",54,"*"],"sceneHintRows":["*",54,"*"],"sketchHintColumns":hint_columns(canvas_width),"sceneHintColumns":hint_columns(viewport)});
@@ -1356,7 +1809,9 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
         let active_c = |on: bool| if on { "#e29a5a" } else { "#b7b5b1" };
         let svg = |path: &str, on: bool| {
             let c = active_c(on);
-            format!(r#"<svg viewBox="0 0 24 24"><path d="{path}" fill="none" stroke="{c}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#)
+            format!(
+                r#"<svg viewBox="0 0 24 24"><path d="{path}" fill="none" stroke="{c}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
+            )
         };
         let vertex_c = active_c(model.state["pickMode"] == "vertex");
         let files = json!({
@@ -1395,7 +1850,11 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
         let active_c = |on: bool| if on { "#e29a5a" } else { "#b7b5b1" };
         let smooth_c = active_c(model.state["smoothDisplay"] == true);
         let grid_c = active_c(model.state["gridVisible"] == true);
-        let dl_c = if !model.scene_meshes.is_empty() { "#b7b5b1" } else { "#5c5852" };
+        let dl_c = if !model.scene_meshes.is_empty() {
+            "#b7b5b1"
+        } else {
+            "#5c5852"
+        };
         let files = json!({
             "ViewTailTools.ui":include_str!("../project/ViewTailTools.ui"),
             "SketchIcon.component.ui":include_str!("../project/SketchIcon.component.ui"),"ToolButton.component.ui":include_str!("../project/ToolButton.component.ui"),
@@ -1406,10 +1865,14 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
             "icons/chevron.svg":r##"<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="#8c877f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>"##,
             "icons/download.svg":format!(r#"<svg viewBox="0 0 24 24"><path d="{}" fill="none" stroke="{dl_c}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#, icons["download"].as_str().unwrap()),
         });
+        let fmt_label = crate::export_dialog::format_label(
+            model.state["exportFormat"].as_str().unwrap_or("stl"),
+        );
         let state = json!({
             "smoothDisplay":model.state["smoothDisplay"] == true,
             "gridVisible":model.state["gridVisible"] == true,
             "hasBody":!model.scene_meshes.is_empty(),
+            "exportFormatLabel":fmt_label,
             "gridPath":icons["grid"],
             "downloadPath":icons["download"],
         });
@@ -1432,7 +1895,11 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
             .to_string()
         });
         let snap_on = model.state["snapEnabled"] != false;
-        let snap_text = if snap_on { "✓ Привязки" } else { "Привязки" };
+        let snap_text = if snap_on {
+            "✓ Привязки"
+        } else {
+            "Привязки"
+        };
         if show_sketch_hud {
             let state = json!({
                 "width":canvas_width,
@@ -1496,33 +1963,77 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
     }
     if has_dock_body {
         let dock = (dock - rail_width - 1.).max(1.);
-        let props = stacked_dock || model.state["dockTab"] == "props";
-        let scene = stacked_dock || model.state["dockTab"] == "scene";
+        let inner_w = (dock - 24.).max(20.);
+        let is_props_tab = model.state["dockTab"] == "props";
+        let props = stacked_dock || is_props_tab;
+        let scene = !is_props_tab && (stacked_dock || model.state["dockTab"] == "scene");
         static DOCK_BODY_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let files = DOCK_BODY_FILES.get_or_init(|| {
-            json!({"SolidDockBody.ui":include_str!("../project/SolidDockBody.ui"),"CommandText.component.ui":include_str!("../project/CommandText.component.ui")})
-                .to_string()
+            json!({
+                "NativeDockBody.ui": include_str!("../project/NativeDockBody.ui"),
+                "LeftText.component.ui": include_str!("../project/LeftText.component.ui"),
+                "SurfaceBox.component.ui": include_str!("../project/SurfaceBox.component.ui"),
+            })
+            .to_string()
         });
         let heading = model
             .selected_sketch()
-            .map(|i| format!("Эскиз {}", i + 1))
-            .or_else(|| model.selected.map(|i| format!("Тело {}", i + 1)))
-            .unwrap_or_else(|| "Свойства".into());
-        let state =
-            json!({"width":dock,"showScene":scene,"showProperties":props,"heading":heading});
-        let mut panel = crate::project::document(files, "SolidDockBody.ui", &state)?;
+            .map(|i| format!("ЭСКИЗ {}", i + 1))
+            .or_else(|| model.selected.map(|i| format!("ТЕЛО {}", i + 1)))
+            .unwrap_or_else(|| "ИНСПЕКТОР".into());
+        let geom_val_w = (inner_w * 0.48).clamp(72., 128.);
+        let geom_lbl_w = (inner_w - geom_val_w - 8.).max(30.);
+        let meshes_str = model.state["meshesValue"].as_u64().unwrap_or(0).to_string();
+        let tris_str = model.state["trianglesValue"]
+            .as_u64()
+            .unwrap_or(0)
+            .to_string();
+        let vol_str = model.state["volumeValue"].as_str().unwrap_or("—");
+        let area_str = model.state["areaValue"].as_str().unwrap_or("—");
+        let show_geom = is_props_tab
+            || (props && model.selected.is_none() && model.selected_sketch().is_none());
+        let state = json!({
+            "width": dock,
+            "height": f64::from(height),
+            "innerWidth": inner_w,
+            "showScene": scene,
+            "showProperties": props,
+            "headingRuns": [{"text": heading, "color": "#ece9e4"}],
+            "showGeometry": show_geom,
+            "geomSectionRuns": [{"text": "ГЕОМЕТРИЯ СЦЕНЫ", "color": "#8c877f"}],
+            "geomLabelWidth": geom_lbl_w,
+            "geomValueWidth": geom_val_w,
+            "geomRows": [
+                {"id": "g-bodies", "labelRuns": [{"text": "Тел", "color": "#9b968e"}], "valueRuns": [{"text": meshes_str, "color": "#ece9e4"}]},
+                {"id": "g-tris", "labelRuns": [{"text": "Треугольников", "color": "#9b968e"}], "valueRuns": [{"text": tris_str, "color": "#ece9e4"}]},
+                {"id": "g-vol", "labelRuns": [{"text": "Объём", "color": "#9b968e"}], "valueRuns": [{"text": vol_str, "color": "#ece9e4"}]},
+                {"id": "g-area", "labelRuns": [{"text": "Площадь", "color": "#9b968e"}], "valueRuns": [{"text": area_str, "color": "#ece9e4"}]},
+            ],
+        });
+        let mut panel = crate::project::document(files, "NativeDockBody.ui", &state)?;
         if scene {
+            let scene_h =
+                if props && (model.selected.is_some() || model.selected_sketch().is_some()) {
+                    (f64::from(height) * 0.42).max(160.)
+                } else {
+                    (f64::from(height) - 180.).max(160.)
+                };
             crate::project::mount(
                 &mut panel,
                 "scene",
-                scene_panel(model, dock, height.into())?,
+                scene_panel(model, dock, scene_h * 2.0)?,
             )?;
         }
         if props && (model.selected.is_some() || model.selected_sketch().is_some()) {
             static TRANSFORM_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
             let files = TRANSFORM_FILES.get_or_init(|| {
-                json!({"TransformInspector.ui":include_str!("../project/TransformInspector.ui"),"SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),
-                    "Button.component.ui":forma::BUTTON_COMPONENT,"CommandText.component.ui":include_str!("../project/CommandText.component.ui")})
+                json!({
+                    "NativeTransformInspector.ui": include_str!("../project/NativeTransformInspector.ui"),
+                    "LeftText.component.ui": include_str!("../project/LeftText.component.ui"),
+                    "SurfaceBox.component.ui": include_str!("../project/SurfaceBox.component.ui"),
+                    "SolidButton.component.ui": include_str!("../project/SolidButton.component.ui"),
+                    "Button.component.ui": forma::BUTTON_COMPONENT,
+                })
                 .to_string()
             });
             let mut fields = crate::model::transform_fields().to_vec();
@@ -1534,35 +2045,82 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
                 format!("sketch-{}", model.selected_sketch().unwrap())
             };
             for field in &mut fields {
-                field["inputKey"] = json!(format!(
-                    "transform-{}-{selection}-{revision}",
-                    field["id"].as_str().unwrap()
-                ));
+                let id = field["id"].as_str().unwrap().to_owned();
+                let caption = match id.as_str() {
+                    "dx" => "Смещение X, мм",
+                    "dy" => "Смещение Y, мм",
+                    "dz" => "Смещение Z, мм",
+                    "angle" => "Поворот Z, °",
+                    "scale" => "Масштаб",
+                    _ => id.as_str(),
+                };
+                field["caption"] = json!(caption);
+                field["labelRuns"] = json!([{"text": caption, "color": "#b7b5b1"}]);
+                field["inputKey"] = json!(format!("transform-{id}-{selection}-{revision}"));
             }
-            let state = json!({"groupTransform":false,"width":dock,"fields":fields,"applyLabel":"Применить","disabled":model.dirty && model.selected.is_some(),"error":model.state["transformError"],"hasError":model.state["transformError"].as_str().is_some_and(|e|!e.is_empty())});
+            let input_w = (inner_w * 0.42).clamp(64., 112.);
+            let label_w = (inner_w - input_w - 8.).max(30.);
+            let err_str = model.state["transformError"].as_str().unwrap_or("");
+            let state = json!({
+                "groupTransform": false,
+                "width": dock,
+                "innerWidth": inner_w,
+                "labelWidth": label_w,
+                "inputWidth": input_w,
+                "inputInnerWidth": (input_w - 12.).max(20.),
+                "sectionRuns": [{"text": "ТРАНСФОРМАЦИЯ", "color": "#8c877f"}],
+                "fields": fields,
+                "applyLabel": "Применить",
+                "disabled": model.dirty && model.selected.is_some(),
+                "errorRuns": [{"text": err_str, "color": "#ebb067"}],
+                "hasError": !err_str.is_empty(),
+            });
             crate::project::mount(
                 &mut panel,
                 "transform",
-                crate::project::document(files, "TransformInspector.ui", &state)?,
+                crate::project::document(files, "NativeTransformInspector.ui", &state)?,
             )?;
         }
         if let Some(i) = model.selected.filter(|_| props) {
             let material = &model.groups.materials[i];
-            let fields = crate::material::inspector_fields(i, material.as_ref());
+            let mut fields = crate::material::inspector_fields(i, material.as_ref());
+            for field in &mut fields {
+                let lbl = field["label"].as_str().unwrap_or("").to_owned();
+                field["labelRuns"] = json!([{"text": lbl, "color": "#b7b5b1"}]);
+            }
             static MATERIAL_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
             let files = MATERIAL_FILES.get_or_init(|| {
-                json!({"MaterialInspector.ui":include_str!("../project/MaterialInspector.ui"),
-                    "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
-                    "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT})
+                json!({
+                    "NativeMaterialInspector.ui": include_str!("../project/NativeMaterialInspector.ui"),
+                    "LeftText.component.ui": include_str!("../project/LeftText.component.ui"),
+                    "SurfaceBox.component.ui": include_str!("../project/SurfaceBox.component.ui"),
+                    "SolidButton.component.ui": include_str!("../project/SolidButton.component.ui"),
+                    "Button.component.ui": forma::BUTTON_COMPONENT,
+                })
                 .to_string()
             });
+            let input_w = (inner_w * 0.42).clamp(64., 112.);
+            let label_w = (inner_w - input_w - 8.).max(30.);
             let error = model.state["materialError"].as_str().unwrap_or("");
-            let state = json!({"width":dock,"fields":fields,"labelWidth":dock*0.54,"inputWidth":dock*0.46,"hasMaterial":material.is_some(),
-                "resetLabel":"Сбросить материал","showNote":true,"note":"В этом виде показаны базовый цвет и непрозрачность.","hasError":!error.is_empty(),"error":error});
+            let state = json!({
+                "width": dock,
+                "innerWidth": inner_w,
+                "labelWidth": label_w,
+                "inputWidth": input_w,
+                "inputInnerWidth": (input_w - 12.).max(20.),
+                "sectionRuns": [{"text": "МАТЕРИАЛ", "color": "#8c877f"}],
+                "fields": fields,
+                "hasMaterial": material.is_some(),
+                "resetLabel": "Сбросить материал",
+                "showNote": true,
+                "noteRuns": [{"text": "Поддерживаются цвет (#RRGGBB), металл, шероховатость и прозрачность.", "color": "#7c776f"}],
+                "hasError": !error.is_empty(),
+                "errorRuns": [{"text": error, "color": "#ebb067"}],
+            });
             crate::project::mount(
                 &mut panel,
                 "material",
-                crate::project::document(files, "MaterialInspector.ui", &state)?,
+                crate::project::document(files, "NativeMaterialInspector.ui", &state)?,
             )?;
         }
         if let Some(slot) = model
@@ -1642,7 +2200,11 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
         )?;
         if show_sketch_extras {
             let project = workbench::project();
-            let box_c = if model.state["boxSelect"] == true { "#e29a5a" } else { "#b7b5b1" };
+            let box_c = if model.state["boxSelect"] == true {
+                "#e29a5a"
+            } else {
+                "#b7b5b1"
+            };
             let box_path = project["icons"]["box"].as_str().unwrap();
             let fit_path = project["framing"]["fit"]["path"].as_str().unwrap();
             let files = json!({
@@ -1685,7 +2247,7 @@ fn workspace_document(model: &Model, workspace: Workspace) -> Result<(Document, 
 
 pub fn render(model: &Model, workspace: Workspace) -> Result<WorkspaceScene, String> {
     let (width, height) = (workspace.width, workspace.height);
-    let (doc, triangles) = workspace_document(model, workspace)?;
+    let (doc, triangles) = workspace_document(model, workspace, false)?;
     finish_scene(model, doc, triangles, width, height)
 }
 
@@ -1697,9 +2259,31 @@ fn show_edge_selection(model: &Model) -> bool {
                 .selected_nurbs
                 .is_some_and(|i| model.groups.nurbs[i].1.definition.get("brep").is_some()))
 }
+#[cfg(feature = "native")]
+pub fn viewport_rect_3d(model: &Model, [width, height]: [u32; 2]) -> Option<[f64; 4]> {
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let bar = shell_height(model, height);
+    if height <= bar {
+        return None;
+    }
+    let ws_h = height - bar;
+    if model.state["editorOpen"] == true {
+        let w = f64::from(width);
+        let panel_w = 440_f64.min(w * 0.7);
+        let vw = w - panel_w;
+        return (vw > 1.0).then_some([panel_w, f64::from(bar), vw, f64::from(ws_h)]);
+    }
+    let ws = Workspace::for_size(model, width, ws_h).ok()?;
+    let [vx, vw, vh] = ws.body_viewport_rect()?;
+    Some([vx, f64::from(bar), vw, vh])
+}
+
 pub fn shell_height(model: &Model, height: u32) -> u32 {
-    let mut h = if model.state["editorOpen"] == true { 40 } else { 76 };
-    if model.state["editorOpen"] != true && model.state["createOpen"] == true {
+    let solid_bars = model.state["editorOpen"] != true && model.state["workspaceMode"] != "mesh";
+    let mut h = if solid_bars { 76 } else { 40 };
+    if solid_bars && model.state["createOpen"] == true {
         h += 38;
     }
     if show_edge_selection(model) {
@@ -1708,43 +2292,112 @@ pub fn shell_height(model: &Model, height: u32) -> u32 {
     h.min(height / 2)
 }
 
-fn source_workspace(model: &Model, width: u32, height: u32) -> Result<(Document, usize), String> {
+fn source_workspace(
+    model: &Model,
+    width: u32,
+    height: u32,
+    gpu_underlay: bool,
+) -> Result<(Document, usize), String> {
     let width = f64::from(width);
     let height = f64::from(height);
     let panel_width = 440_f64.min(width * 0.7);
     let viewport_width = width - panel_width;
-    let image = mesh_layer(model, viewport_width, height)?;
+    let (image, triangles) = if gpu_underlay {
+        let tris: usize = visible_meshes_colored(model)
+            .iter()
+            .map(|c| c.mesh.indices.len() / 3)
+            .sum();
+        (None, tris)
+    } else {
+        let mesh = mesh_layer(model, viewport_width, height)?;
+        let tris = mesh.as_ref().map_or(0, |i| i.shapes.len());
+        let mut floor = crate::floor_grid::layer(
+            viewport_width,
+            height,
+            model.camera,
+            model.view_center,
+            model.state["gridVisible"] == true,
+        );
+        if let Some(mesh) = mesh {
+            floor.shapes.extend(mesh.shapes);
+        }
+        (Some(floor), tris)
+    };
     static FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let files = FILES.get_or_init(|| {
-        json!({"SourceWorkspace.ui":include_str!("../project/SourceWorkspace.ui"),"SourcePanel.ui":include_str!("../project/SourcePanel.ui"),
-            "EditorToolbar.ui":include_str!("../project/EditorToolbar.ui"),"SolidCanvasLayer.component.ui":include_str!("../project/SolidCanvasLayer.component.ui"),
-            "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),"SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT})
+        json!({
+            "SourceWorkspace.ui": include_str!("../project/SourceWorkspace.ui"),
+            "LeftText.component.ui": include_str!("../project/LeftText.component.ui"),
+            "SurfaceBox.component.ui": include_str!("../project/SurfaceBox.component.ui"),
+            "SolidCanvasLayer.component.ui": include_str!("../project/SolidCanvasLayer.component.ui"),
+            "SolidButton.component.ui": include_str!("../project/SolidButton.component.ui"),
+            "Button.component.ui": forma::BUTTON_COMPONENT,
+        })
         .to_string()
     });
-    let state = json!({"width":width,"height":height,"columns":[panel_width,"*"],"viewportWidth":viewport_width,"hasMesh":image.is_some()});
+    let bottom_reserve = if width >= 640. && height >= 220. {
+        24.0
+    } else {
+        0.0
+    };
+    let text_h = (height - 40.0 - 30.0 - bottom_reserve).max(40.0);
+    let auto_on = model.state["autoRender"] == true;
+    let parts = model.state["meshesValue"].as_u64().unwrap_or(0);
+    let tris_val = model.state["trianglesValue"].as_u64().unwrap_or(0);
+    let stats_str = if parts > 0 {
+        format!("{parts} тел · {tris_val} тр.")
+    } else {
+        String::new()
+    };
+    let stats_w = (panel_width - 196.0).clamp(1.0, 210.0);
+    let status_str = model.state["statusSummary"].as_str().unwrap_or("");
+    let status_color = if model.dirty { "#d9b084" } else { "#9b968e" };
+    let state = json!({
+        "width": width,
+        "height": height,
+        "panelWidth": panel_width,
+        "columns": [panel_width, "*"],
+        "viewportWidth": viewport_width,
+        "hasMesh": image.is_some(),
+        "textHeight": text_h,
+        "bottomReserve": bottom_reserve,
+        "editorInnerWidth": (panel_width - 18.0).max(40.0),
+        "editorInnerHeight": (text_h - 12.0).max(20.0),
+        "source": model.source,
+        "sourceLabel": model.state["sourceLabel"],
+        "renderLabel": model.state["renderLabel"],
+        "autoRender": auto_on,
+        "autoLabel": if auto_on { "✓ Авто" } else { "Авто" },
+        "statsWidth": stats_w,
+        "statsRuns": [{"text": stats_str, "color": "#8c877f"}],
+        "statusTextWidth": (panel_width - 24.0).max(40.0),
+        "statusRuns": [{"text": status_str, "color": status_color}],
+    });
     let mut root = crate::project::document(files, "SourceWorkspace.ui", &state)?;
-    let state = json!({"width":panel_width,"height":height,"textHeight":(height-72.).max(1.),"source":model.source,"sourceLabel":model.state["sourceLabel"],"statusSummary":model.state["statusSummary"]});
-    let mut panel = crate::project::document(files, "SourcePanel.ui", &state)?;
-    let state = json!({"width":panel_width,"renderLabel":model.state["renderLabel"],"rendering":false,"solidBuilding":false,"hideExtras":true,"autoRender":model.state["autoRender"],"autoLabel":if model.state["autoRender"]==true{"☑ Авто"}else{"☐ Авто"}});
-    crate::project::mount(
-        &mut panel,
-        "toolbar",
-        crate::project::document(files, "EditorToolbar.ui", &state)?,
-    )?;
-    crate::project::mount(&mut root, "source-panel", panel)?;
-    let triangles = image.as_ref().map_or(0, |i| i.shapes.len());
     if let Some(mesh) = image {
         root.images.insert("scene/solid.svg".into(), mesh);
     }
     Ok((root, triangles))
 }
 
-pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<WorkspaceScene, String> {
+pub fn window_scene(model: &Model, size: [u32; 2]) -> Result<WorkspaceScene, String> {
+    window_scene_with_gpu(model, size, false)
+}
+
+pub fn window_scene_with_gpu(
+    model: &Model,
+    [width, height]: [u32; 2],
+    gpu_underlay: bool,
+) -> Result<WorkspaceScene, String> {
     let bar = shell_height(model, height);
     let (workspace, triangles) = if model.state["editorOpen"] == true {
-        source_workspace(model, width, height - bar)?
+        source_workspace(model, width, height - bar, gpu_underlay)?
     } else {
-        workspace_document(model, Workspace::for_size(model, width, height - bar)?)?
+        workspace_document(
+            model,
+            Workspace::for_size(model, width, height - bar)?,
+            gpu_underlay,
+        )?
     };
     let can_undo = model.state["canUndo"] == true;
     let can_redo = model.state["canRedo"] == true;
@@ -1784,13 +2437,15 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
     } else {
         json!([0., header, 0., 0.])
     };
-    let pad = if w_px >= 520. { 8. } else { 0. };
-    let compact_actions = w_px < 640.;
-    let source_width = if !compact_actions {
-        36.
+    let right_pad = if w_px >= 520. { 8. } else { 0. };
+    let left_pad = if cfg!(target_os = "macos") && model.state["fullscreen"] != true && w_px >= 520.
+    {
+        78.
     } else {
-        w_px.min(44.)
+        right_pad
     };
+    let compact_actions = w_px < 640.;
+    let source_width = if !compact_actions { 36. } else { w_px.min(44.) };
     let command_width = if !compact_actions {
         154.
     } else {
@@ -1803,9 +2458,14 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
     };
     let actions_total =
         source_width + command_width + export_width + if !compact_actions { 12. } else { 0. };
-    let file_width = (w_px - actions_total - 2. * pad).clamp(1., 128.);
-    let gap1 = if file_width > 0. && w_px >= 520. { 6. } else { 0. };
-    let history_width = (w_px - actions_total - file_width - gap1 - 2. * pad).clamp(2., 64.);
+    let pad_sum = left_pad + right_pad;
+    let file_width = (w_px - actions_total - pad_sum).clamp(1., 128.);
+    let gap1 = if file_width > 0. && w_px >= 520. {
+        6.
+    } else {
+        0.
+    };
+    let history_width = (w_px - actions_total - file_width - gap1 - pad_sum).clamp(2., 64.);
     let gap2 = if history_width > 0. && w_px >= 520. {
         10.
     } else {
@@ -1816,7 +2476,18 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
     let gap_badge = if show_badge { 8. } else { 0. };
     let mid_gap = if w_px >= 520. { 8. } else { 0. };
     let show_mode_switch = w_px >= 760.;
-    let show_workspace_bar = model.state["editorOpen"] != true && bar >= header + 36;
+    let left_used = left_pad + file_width + gap1 + history_width + gap2;
+    let right_used = mid_gap + badge_width + gap_badge + actions_total + right_pad;
+    let avail_star = (w_px - left_used - right_used).max(0.);
+    let mode_columns = if show_mode_switch && avail_star >= 118. {
+        let mode_left = ((w_px - 118.) * 0.5 - left_used).clamp(0., avail_star - 118.);
+        json!([mode_left, 118., "*"])
+    } else {
+        json!(["*", 118., "*"])
+    };
+    let show_workspace_bar = model.state["editorOpen"] != true
+        && model.state["workspaceMode"] != "mesh"
+        && bar >= header + 36;
     let show_create_bar =
         show_workspace_bar && model.state["createOpen"] == true && bar >= header + 36 + 38;
     let mut rows = vec![json!(header)];
@@ -1845,21 +2516,24 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
     let show_status_hint = w_px >= 1120.;
     let status_hint_width = if show_status_hint { 430. } else { 0. };
     let status_hint = if show_status_hint {
-        "2D · ЛКМ: рисовать / выбор · СКМ или Shift: перенос · Колесо: масштаб"
+        if model.state["workspaceMode"] == "mesh" || model.state["editorOpen"] == true {
+            "3D · ЛКМ/ПКМ: вращение · СКМ или Shift: перенос · Колесо: масштаб"
+        } else {
+            "2D · ЛКМ: рисовать / выбор · СКМ или Shift: перенос · Колесо: масштаб"
+        }
     } else {
         ""
     };
-    let mut shell_state = json!({"showEdges":show_edges,"showWorkspaceBar":show_workspace_bar,"showCreateBar":show_create_bar,"createRow":create_row,"edgeRow":edge_row,"workspaceRow":workspace_row,"showModeSwitch":show_mode_switch,"workspaceMode":model.state["workspaceMode"],"width":width,"height":height,"headerHeight":header,"controlHeight":control_height,"headerRows":header_rows});
+    let mut shell_state = json!({"windowFill":if gpu_underlay{"#00000000"}else{"#1e1d1b"},"showEdges":show_edges,"showWorkspaceBar":show_workspace_bar,"showCreateBar":show_create_bar,"createRow":create_row,"edgeRow":edge_row,"workspaceRow":workspace_row,"showModeSwitch":show_mode_switch,"workspaceMode":model.state["workspaceMode"],"width":width,"height":height,"headerHeight":header,"controlHeight":control_height,"headerRows":header_rows});
     if let Some(obj) = shell_state.as_object_mut() {
         obj.extend(
-            json!({"showChevron":file_width>=96.,"showBadge":show_badge,"showStatusbar":show_statusbar,"showStatusHint":show_status_hint,"statusSummary":format!("Плоскость: XY   Выбрано: {selected_count}"),"statusHint":status_hint,"statusHintWidth":status_hint_width,"rows":rows,"columns":[pad,file_width,gap1,history_width,gap2,"*",mid_gap,badge_width,gap_badge,actions_total,pad],"fileName":model.name,"fileWidth":file_width})
+            json!({"modeColumns":mode_columns,"showChevron":file_width>=96.,"showBadge":show_badge,"showStatusbar":show_statusbar,"showStatusHint":show_status_hint,"statusSummary":format!("Плоскость: XY   Выбрано: {selected_count}"),"statusHint":status_hint,"statusHintWidth":status_hint_width,"rows":rows,"columns":[left_pad,file_width,gap1,history_width,gap2,"*",mid_gap,badge_width,gap_badge,actions_total,right_pad],"fileName":model.name,"fileWidth":file_width})
                 .as_object()
                 .unwrap()
                 .clone(),
         );
     }
-    let mut shell =
-        crate::project::document(files, "WorkbenchShell.ui", &shell_state)?;
+    let mut shell = crate::project::document(files, "WorkbenchShell.ui", &shell_state)?;
     if show_edges {
         let count = model.state["selectedEdges"].as_array().map_or(0, Vec::len);
         let label = |key: &str| {
@@ -1878,10 +2552,22 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
     }
     if show_workspace_bar {
         let spaced = group_avail >= 350.;
-        let picker_width = if spaced { 122. } else { (group_avail * 0.34).max(1.) };
+        let picker_width = if spaced {
+            122.
+        } else {
+            (group_avail * 0.34).max(1.)
+        };
         let picker_total = picker_width + if show_label { 76. } else { 0. };
-        let move_width = if spaced { 118. } else { (group_avail * 0.33).max(1.) };
-        let add_width = if spaced { 104. } else { (group_avail * 0.33).max(1.) };
+        let move_width = if spaced {
+            118.
+        } else {
+            (group_avail * 0.33).max(1.)
+        };
+        let add_width = if spaced {
+            104.
+        } else {
+            (group_avail * 0.33).max(1.)
+        };
         let group_total_w = if spaced {
             picker_total + move_width + add_width + 12.
         } else {
@@ -1906,8 +2592,7 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
             "isolateDisabled":model.selected.is_none() && model.state["isolated"] != true,
             "isolateLabel":if model.state["isolated"] == true { "Выйти из изоляции" } else { "Изолировать тела" },
         });
-        let mut ws_bar =
-            crate::project::document(files, "SolidWorkspaceBar.ui", &ws_state)?;
+        let mut ws_bar = crate::project::document(files, "SolidWorkspaceBar.ui", &ws_state)?;
         if show_groups {
             let current = model.groups.name(model.active_group);
             let current_label = if current.is_empty() {
@@ -2018,7 +2703,10 @@ pub fn window_scene(model: &Model, [width, height]: [u32; 2]) -> Result<Workspac
             panel,
             [width, height],
             [width_panel, 64.],
-            [pad, header.into()],
+            [
+                left_pad.min((f64::from(width) - width_panel).max(0.)),
+                header.into(),
+            ],
         )?;
     }
     finish_scene(model, shell, triangles, width, height)
@@ -2135,7 +2823,8 @@ fn finish_scene(
             ],
         )?;
     } else if model.dialog == "subtract" {
-        let [left,w,h] = Workspace::for_size(model,width,height-shell_height(model,height))?.subtract_panel();
+        let [left, w, h] = Workspace::for_size(model, width, height - shell_height(model, height))?
+            .subtract_panel();
         static SUBTRACT_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let files = SUBTRACT_FILES.get_or_init(|| {
             json!({"SubtractPanel.ui":include_str!("../project/SubtractPanel.ui"),
@@ -2143,7 +2832,8 @@ fn finish_scene(
                 "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT})
             .to_string()
         });
-        let groups: [Vec<usize>;2] = serde_json::from_value(model.state["subtractGroups"].clone()).map_err(|e| e.to_string())?;
+        let groups: [Vec<usize>; 2] = serde_json::from_value(model.state["subtractGroups"].clone())
+            .map_err(|e| e.to_string())?;
         let labels = &workbench::project()["subtract"]["ru"];
         let fields = ["a","b"].into_iter().enumerate().map(|(i,side)| {
             let active = model.state["subtractField"] == side;
@@ -2152,11 +2842,22 @@ fn finish_scene(
             let id = if i==0 {"booleanA"} else {"booleanB"};
             json!({"side":side,"id":id,"key":id,"caption":caption,"names":names,"text":format!("{caption} · {names}"),"active":active,"invalid":false})
         }).collect::<Vec<_>>();
-        let state = json!({"width":w,"title":labels["title"],"fields":fields,"hint":labels["hint"]});
-        let mut panel = crate::project::document(files,"SubtractPanel.ui",&state)?;
+        let state =
+            json!({"width":w,"title":labels["title"],"fields":fields,"hint":labels["hint"]});
+        let mut panel = crate::project::document(files, "SubtractPanel.ui", &state)?;
         let ready = groups.iter().all(|g| !g.is_empty());
-        crate::project::mount(&mut panel,"buttons",crate::command_panel::actions(ready,"Заполните оба поля")?)?;
-        doc = crate::project::floating(doc,panel,[width,height],[w,h],[left,f64::from(shell_height(model,height))])?;
+        crate::project::mount(
+            &mut panel,
+            "buttons",
+            crate::command_panel::actions(ready, "Заполните оба поля")?,
+        )?;
+        doc = crate::project::floating(
+            doc,
+            panel,
+            [width, height],
+            [w, h],
+            [left, f64::from(shell_height(model, height))],
+        )?;
     } else if model.dialog == "openCommandPalette" {
         doc = crate::palette::overlay(model, doc, width, height)?;
     } else if model.dialog == "openExportDialog" {
@@ -2174,7 +2875,32 @@ pub fn snapshot(model: &Model, input: &Value) -> Result<Value, String> {
 
 pub fn window_snapshot(model: &Model, input: &Value) -> Result<Value, String> {
     let view = Workspace::new(model, input)?;
+    #[cfg(feature = "native")]
+    if let Some((pixels, triangles)) =
+        crate::gpu_viewport::render_window_rgba(model, view.width, view.height)
+    {
+        return encode_png_snapshot(&pixels, view.width, view.height, triangles);
+    }
     snapshot_scene(window_scene(model, [view.width, view.height])?)
+}
+
+fn encode_png_snapshot(
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+    triangles: usize,
+) -> Result<Value, String> {
+    let mut data = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut data, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        writer.write_image_data(pixels).map_err(|e| e.to_string())?;
+    }
+    Ok(
+        json!({"mimeType":"image/png","data":STANDARD.encode(data),"triangles":triangles,"width":width,"height":height}),
+    )
 }
 
 fn snapshot_scene(WorkspaceScene { ir, triangles }: WorkspaceScene) -> Result<Value, String> {
@@ -2182,19 +2908,7 @@ fn snapshot_scene(WorkspaceScene { ir, triangles }: WorkspaceScene) -> Result<Va
     let width = runtime.width() as u32;
     let height = runtime.height() as u32;
     let pixels = runtime.pixels(width, height, 1.);
-    let mut data = Vec::new();
-    {
-        let mut encoder = png::Encoder::new(&mut data, width, height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-        writer
-            .write_image_data(&pixels)
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(
-        json!({"mimeType":"image/png","data":STANDARD.encode(data),"triangles":triangles,"width":width,"height":height}),
-    )
+    encode_png_snapshot(&pixels, width, height, triangles)
 }
 
 #[cfg(test)]

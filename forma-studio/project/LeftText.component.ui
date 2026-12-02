@@ -1,0 +1,11 @@
+component LeftText {
+    runs: [];
+    fontSize: 12;
+    wrap: false;
+    width: 100;
+    height: 18;
+    Rectangle {
+        background: #00000000;
+        Text { runs: props.runs; fontSize: props.fontSize; wrap: props.wrap; }
+    }
+}

@@ -1,38 +1,84 @@
 use super::*;
 
 impl<'a> Evaluator<'a> {
-pub(super) fn record_stable_polyhedron(&self, values:&HashMap<String,Value<'a>>, node:&'a CallNode) -> EvalResult<Vec<ShapeDescriptor>> {
-        let faces_name=if values.get("faces").is_some_and(|v| !v.is_undef()) {"faces"}
-            else if values.get("triangles").is_some_and(|v| !v.is_undef()) {"triangles"} else {"faces"};
-        if faces_name=="triangles" {self.warn("polyhedron triangles is a legacy alias; faces is the stable spelling");}
-        let plan=crate::indexed_primitive::expand_faces(&self.indexed_rows(values,"points"),&self.indexed_rows(values,faces_name),usize::MAX);
+    pub(super) fn record_stable_polyhedron(
+        &self,
+        values: &HashMap<String, Value<'a>>,
+        node: &'a CallNode,
+    ) -> EvalResult<Vec<ShapeDescriptor>> {
+        let faces_name = if values.get("faces").is_some_and(|v| !v.is_undef()) {
+            "faces"
+        } else if values.get("triangles").is_some_and(|v| !v.is_undef()) {
+            "triangles"
+        } else {
+            "faces"
+        };
+        if faces_name == "triangles" {
+            self.warn("polyhedron triangles is a legacy alias; faces is the stable spelling");
+        }
+        let plan = crate::indexed_primitive::expand_faces(
+            &self.indexed_rows(values, "points"),
+            &self.indexed_rows(values, faces_name),
+            usize::MAX,
+        );
         use crate::indexed_primitive::FaceEvent;
         for event in &plan.events {
             match event {
-                FaceEvent::OutOfBounds {..}=>self.warn("polyhedron skipped a face entry whose point index is outside the point vector"),
-                FaceEvent::InvalidPoint {..}=>self.warn("polyhedron stopped after a referenced point failed exact vec2/vec3 conversion"),
-                _=>return Err(self.error(node.p,"Native polyhedron expansion exceeded its input budget")),
+                FaceEvent::OutOfBounds { .. } => self.warn(
+                    "polyhedron skipped a face entry whose point index is outside the point vector",
+                ),
+                FaceEvent::InvalidPoint { .. } => self.warn(
+                    "polyhedron stopped after a referenced point failed exact vec2/vec3 conversion",
+                ),
+                _ => {
+                    return Err(self.error(
+                        node.p,
+                        "Native polyhedron expansion exceeded its input budget",
+                    ));
+                }
             }
         }
         self.warn_ignored_primitive_children(node);
-        if plan.empty {return self.emit_geometry("polyhedron",geometry_ops::solid_program::Node::Empty,node.p);}
-        let packed=geometry_ops::polygon_mesh::reversed_fans(&plan.polygons).map_err(|error|self.error(node.p,error.message))?;
+        if plan.empty {
+            return self.emit_geometry(
+                "polyhedron",
+                geometry_ops::solid_program::Node::Empty,
+                node.p,
+            );
+        }
+        let packed = geometry_ops::polygon_mesh::reversed_fans(&plan.polygons)
+            .map_err(|error| self.error(node.p, error.message))?;
         if !packed.usable {
             self.warn("polyhedron() produced no usable finite faces");
-            return self.emit_geometry("polyhedron",geometry_ops::solid_program::Node::Empty,node.p);
+            return self.emit_geometry(
+                "polyhedron",
+                geometry_ops::solid_program::Node::Empty,
+                node.p,
+            );
         }
-        self.emit_geometry("polyhedron",geometry_ops::solid_program::Node::Mesh {
-            mesh:geometry_ops::Triangles {positions:packed.vertices,indices:packed.indices.into_iter().map(|index|index as usize).collect()},
-            empty_on_failure:true,
-        },node.p)
+        self.emit_geometry(
+            "polyhedron",
+            geometry_ops::solid_program::Node::Mesh {
+                mesh: geometry_ops::Triangles {
+                    positions: packed.vertices,
+                    indices: packed
+                        .indices
+                        .into_iter()
+                        .map(|index| index as usize)
+                        .collect(),
+                },
+                empty_on_failure: true,
+            },
+            node.p,
+        )
     }
     pub(super) fn record_stable_polygon(
         &self,
         values: &HashMap<String, Value<'a>>,
         p: usize,
     ) -> EvalResult<Vec<ShapeDescriptor>> {
-        let points = self.indexed_rows(values,"points");
-        let paths = self.indexed_rows(values,"paths");
+        let points = self.indexed_rows(values, "points");
+        let paths = self.indexed_rows(values, "paths");
         let plan = crate::indexed_primitive::expand_polygon(
             &points,
             &paths,
@@ -424,6 +470,7 @@ pub(super) fn record_stable_polyhedron(&self, values:&HashMap<String,Value<'a>>,
                     p,
                 );
             }
+            let inherited_color = shapes.iter().find_map(|s| s.color);
             let inputs = shapes
                 .iter()
                 .map(|s| {
@@ -431,14 +478,18 @@ pub(super) fn record_stable_polyhedron(&self, values:&HashMap<String,Value<'a>>,
                         .ok_or_else(|| self.error(p, "Unsupported native geometry input"))
                 })
                 .collect::<EvalResult<Vec<_>>>()?;
-            return self.emit_geometry(
+            let mut out = self.emit_geometry(
                 operation,
                 geometry_ops::solid_program::Node::Boolean {
                     operation: operation_kind,
                     inputs,
                 },
                 p,
-            );
+            )?;
+            if let Some(first) = out.first_mut() {
+                first.color = inherited_color;
+            }
+            return Ok(out);
         }
         Ok(vec![descriptor(operation, dimension)])
     }

@@ -1,0 +1,42 @@
+component NativeSceneObjects {
+    Column { unstyled: true; width: state.width;
+        for item in state.items key item.key {
+            if item.header {
+                Row {
+                    key: item.key; capture: true; width: state.width; height: 28;
+                    clicked -> actions.selectGroup(item.id);
+                    Stack { width: state.width; height: 28;
+                        SurfaceBox { width: state.width; height: 28; fill: item.selected ? #33271c : #22211f; borderWidth: 0; }
+                        Frame { width: state.width; height: 28; columns: [12, state.innerWidth, 12]; rows: [6, 16, 6];
+                            LeftText { row: 2; column: 2; width: state.innerWidth; height: 16; runs: item.nameRuns; fontSize: 11.5; }
+                        }
+                    }
+                }
+            }
+            if !item.header {
+                Row {
+                    key: item.key; capture: true; width: state.width; height: 32;
+                    disabled: item.disabled;
+                    clicked -> actions.selectSceneObject(item.id);
+                    pointerenter -> actions.hoverSceneObject(item.id);
+                    pointerleave -> actions.hoverSceneObject("");
+                    Frame { width: state.width; height: 32; columns: [8, state.cardWidth, 8]; rows: [2, 28, 2];
+                        Stack { row: 2; column: 2; width: state.cardWidth; height: 28;
+                            SurfaceBox {
+                                width: state.cardWidth; height: 28; radius: 6;
+                                fill: item.selected ? #33271c : #1e1d1b;
+                                borderColor: item.selected ? #e29a5a : #302e2a;
+                            }
+                            Frame { width: state.cardWidth; height: 28; columns: [10, 8, 8, state.nameWidth, 10]; rows: [6, 16, 6];
+                                Frame { row: 2; column: 2; width: 8; height: 16; rows: [4, 8, 4];
+                                    SurfaceBox { row: 2; width: 8; height: 8; radius: 4; fill: item.swatch; borderWidth: 0; }
+                                }
+                                LeftText { row: 2; column: 4; width: state.nameWidth; height: 16; runs: item.nameRuns; fontSize: 12; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,38 @@
+component NativeDockBody {
+    Scroll { width: state.width; height: state.height;
+        Column { unstyled: true; width: state.width;
+            if state.showScene { Frame { key: "scene"; unstyled: true; } }
+            if state.showProperties {
+                Column { unstyled: true; width: state.width;
+                    Stack { width: state.width; height: 36;
+                        SurfaceBox { width: state.width; height: 36; fill: #262523; borderWidth: 0; }
+                        Frame { width: state.width; height: 36; columns: [12, state.innerWidth, 12]; rows: [8, 20, 8];
+                            LeftText { row: 2; column: 2; width: state.innerWidth; height: 20; runs: state.headingRuns; fontSize: 12.5; }
+                        }
+                        Frame { width: state.width; height: 36; rows: ["*", 1];
+                            SurfaceBox { row: 2; width: state.width; height: 1; fill: #34312d; borderWidth: 0; }
+                        }
+                    }
+                    if state.showGeometry {
+                        Frame { width: state.width; height: 24; columns: [12, state.innerWidth, 12]; rows: [8, 14, 2];
+                            LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: state.geomSectionRuns; fontSize: 10.5; }
+                        }
+                        for row in state.geomRows key row.id {
+                            Frame { width: state.width; height: 24; columns: [12, state.geomLabelWidth, 8, state.geomValueWidth, 12]; rows: [3, 18, 3];
+                                LeftText { row: 2; column: 2; width: state.geomLabelWidth; height: 18; runs: row.labelRuns; fontSize: 11.5; }
+                                LeftText { row: 2; column: 4; width: state.geomValueWidth; height: 18; runs: row.valueRuns; fontSize: 11.5; }
+                            }
+                        }
+                        Frame { width: state.width; height: 9; rows: [4, 1, 4];
+                            SurfaceBox { row: 2; width: state.width; height: 1; fill: #302e2a; borderWidth: 0; }
+                        }
+                    }
+                    Frame { key: "transform"; unstyled: true; }
+                    Frame { key: "dimensions"; unstyled: true; }
+                    Frame { key: "material"; unstyled: true; }
+                    SurfaceBox { width: state.width; height: 12; fill: #00000000; borderWidth: 0; }
+                }
+            }
+        }
+    }
+}

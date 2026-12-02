@@ -1,0 +1,63 @@
+component NativePaletteModal {
+    Column { unstyled: true; width: state.panelWidth; height: state.panelHeight;
+        Stack { width: state.panelWidth; height: 54;
+            SurfaceBox { width: state.panelWidth; height: 54; fill: #262523; borderWidth: 0; }
+            Frame { width: state.panelWidth; height: 54; columns: [14, 24, 6, state.inputWidth, 8, 36, 14]; rows: [9, 36, 9];
+                SketchIcon { row: 2; column: 2; source: "icons/search.svg"; size: 15; boxWidth: 24; boxHeight: 36; }
+                TextInput { row: 2; column: 4; key: "palette-query"; value: state.query; placeholder: "Поиск команд…"; width: state.inputWidth; height: 36; }
+                Frame { row: 2; column: 6; width: 36; height: 36; rows: [7, 22, 7];
+                    Stack { row: 2; width: 36; height: 22;
+                        SurfaceBox { width: 36; height: 22; fill: #1b1a18; borderColor: #383530; radius: 5; }
+                        CommandText { text: "Esc"; fontSize: 10.5; color: #9b968e; width: 36; height: 22; }
+                    }
+                }
+            }
+            Frame { width: state.panelWidth; height: 54; rows: ["*", 1];
+                SurfaceBox { row: 2; width: state.panelWidth; height: 1; fill: #383530; borderWidth: 0; }
+            }
+        }
+        Scroll { id: "command-list"; unstyled: true; width: state.panelWidth; height: state.resultsHeight;
+            Column { unstyled: true; width: state.panelWidth; height: state.listHeight;
+                for item in state.items key item.id {
+                    Row {
+                        key: item.id; capture: true; width: state.panelWidth; height: 48;
+                        hovered -> actions.activatePointer(item.index);
+                        clicked -> actions.executeCommand(item.id);
+                        Stack { width: state.panelWidth; height: 48;
+                            SurfaceBox { width: state.panelWidth; height: 48; fill: item.active ? #33271c : #262523; borderWidth: 0; }
+                            Frame { width: state.panelWidth; height: 48; columns: [16, state.itemTextWidth, "*", state.badgeWidth, 16]; rows: [8, 16, 2, 14, 8];
+                                LeftText { row: 2; column: 2; width: state.itemTextWidth; height: 16; runs: item.labelRuns; fontSize: 12.5; }
+                                LeftText { row: 4; column: 2; width: state.itemTextWidth; height: 14; runs: item.subRuns; fontSize: 11; }
+                                if item.disabled {
+                                    Frame { row: 2; column: 4; width: state.badgeWidth; height: 32; rows: [5, 20, "*"];
+                                        Stack { row: 2; width: state.badgeWidth; height: 20;
+                                            SurfaceBox { width: state.badgeWidth; height: 20; fill: #1e1d1b; borderColor: #34312d; radius: 4; }
+                                            CommandText { text: "Недоступно"; fontSize: 10.5; color: #6d6962; width: state.badgeWidth; height: 20; }
+                                        }
+                                    }
+                                }
+                            }
+                            Frame { width: state.panelWidth; height: 48; rows: ["*", 1];
+                                SurfaceBox { row: 2; width: state.panelWidth; height: 1; fill: #2f2d2a; borderWidth: 0; }
+                            }
+                        }
+                    }
+                }
+                if state.empty {
+                    Frame { width: state.panelWidth; height: 48; columns: [18, state.itemTextWidth, "*"]; rows: [14, 20, 14];
+                        LeftText { row: 2; column: 2; width: state.itemTextWidth; height: 20; runs: state.emptyRuns; fontSize: 12; }
+                    }
+                }
+            }
+        }
+        Stack { width: state.panelWidth; height: 32;
+            SurfaceBox { width: state.panelWidth; height: 32; fill: #1b1a18; borderWidth: 0; }
+            Frame { width: state.panelWidth; height: 32; rows: [1, "*"];
+                SurfaceBox { row: 1; width: state.panelWidth; height: 1; fill: #383530; borderWidth: 0; }
+            }
+            Frame { width: state.panelWidth; height: 32; columns: [16, state.footerTextWidth, "*"]; rows: [8, 16, 8];
+                LeftText { row: 2; column: 2; width: state.footerTextWidth; height: 16; runs: state.footerRuns; fontSize: 11; }
+            }
+        }
+    }
+}
