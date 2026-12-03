@@ -19,6 +19,8 @@ web-window = [
   "dep:forma",
   "dep:geometry-bridge",
   "dep:openscad-core",
+  "dep:rush-frontend",
+  "dep:rush-runtime",
   "dep:mesh-io",
   "dep:png",
   "dep:zip",
@@ -43,6 +45,8 @@ base64 = { version = "0.22", optional = true }
 forma = { path = "../../forma/crates/forma", optional = true }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 openscad-core = { path = "../crates/openscad-core", optional = true }
+rush-frontend = { path = "../crates/rush-frontend", optional = true }
+rush-runtime = { path = "../crates/rush-runtime", optional = true }
 planar-geometry = { path = "../crates/planar-geometry" }
 polygon-core = { path = "../crates/polygon-core" }
 

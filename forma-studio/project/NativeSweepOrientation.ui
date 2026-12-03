@@ -1,0 +1,104 @@
+component NativeSweepOrientation {
+    Column { unstyled: true; width: state.width;
+        Frame { width: state.width; height: 22; columns: [12, state.innerWidth, 12]; rows: [6, 14, 2];
+            LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: state.resultHeaderRuns; fontSize: 10.5; }
+        }
+        Frame { width: state.width; height: 62; columns: [12, state.innerWidth, 12]; rows: [2, 27, 4, 27, 2];
+            Frame { row: 2; column: 2; width: state.innerWidth; height: 27; columns: [state.row1W, 4, state.row1W, 4, state.row1W];
+                for mode in state.resultsTop key mode.id {
+                    SolidButton {
+                        column: mode.col; key: mode.id; role: "radio"; modeId: mode.id; ariaChecked: mode.active;
+                        text: mode.label; active: mode.active; width: state.row1W; height: 27; radius: 5; fontSize: 11;
+                        background: mode.active ? #33271c : #1b1a18;
+                        hoverBackground: mode.active ? #3d2e21 : #2c2a27;
+                        borderColor: mode.active ? #e29a5a : #383530;
+                        color: mode.active ? #f5cfa6 : #c8c4bd;
+                        clicked -> actions.setSweepResult(mode.id);
+                    }
+                }
+            }
+            Frame { row: 4; column: 2; width: state.innerWidth; height: 27; columns: [state.row2W, 4, state.row2W];
+                for mode in state.resultsBottom key mode.id {
+                    SolidButton {
+                        column: mode.col; key: mode.id; role: "radio"; modeId: mode.id; ariaChecked: mode.active;
+                        text: mode.label; active: mode.active; width: state.row2W; height: 27; radius: 5; fontSize: 11;
+                        background: mode.active ? #33271c : #1b1a18;
+                        hoverBackground: mode.active ? #3d2e21 : #2c2a27;
+                        borderColor: mode.active ? #e29a5a : #383530;
+                        color: mode.active ? #f5cfa6 : #c8c4bd;
+                        clicked -> actions.setSweepResult(mode.id);
+                    }
+                }
+            }
+        }
+        if state.body {
+            Frame { width: state.width; height: 32; columns: [12, state.labelWidth, 8, state.inputWidth, 12]; rows: [3, 26, 3];
+                LeftText { row: 2; column: 2; width: state.labelWidth; height: 26; runs: state.tolLabelRuns; fontSize: 11; }
+                Stack { row: 2; column: 4; width: state.inputWidth; height: 26;
+                    SurfaceBox { width: state.inputWidth; height: 26; radius: 5; fill: #1b1a18; borderColor: #383530; }
+                    Frame { width: state.inputWidth; height: 26; columns: [6, state.inputInnerWidth, 6]; rows: [2, 22, 2];
+                        TextInput { row: 2; column: 2; key: "sweep-field-pathTolerance"; value: state.tolerance; width: state.inputInnerWidth; height: 22; fontSize: 11.5; }
+                    }
+                }
+            }
+        }
+        if state.chooseTargets {
+            Frame { width: state.width; height: 20; columns: [12, state.innerWidth, 12]; rows: [4, 14, 2];
+                LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: state.targetsHeaderRuns; fontSize: 10.5; }
+            }
+            for item in state.targets key item.id {
+                Frame { width: state.width; height: 28; columns: [12, state.innerWidth, 12]; rows: [1, 26, 1];
+                    Stack { row: 2; column: 2; width: state.innerWidth; height: 26;
+                        SolidButton {
+                            key: item.id; text: ""; active: item.active; width: state.innerWidth; height: 26; radius: 5;
+                            background: item.active ? #2c241d : #1b1a18;
+                            borderColor: item.active ? #6c5036 : #34312d;
+                            clicked -> actions.toggleSweepTarget(item.id);
+                        }
+                        Frame { width: state.innerWidth; height: 26; columns: [8, 16, 8, state.targetTextWidth, 8]; rows: [5, 16, 5];
+                            Stack { row: 2; column: 2; width: 16; height: 16;
+                                SurfaceBox { width: 16; height: 16; radius: 4; fill: item.active ? #e29a5a : #262523; borderColor: item.active ? #e29a5a : #564f46; }
+                                if item.active { CommandText { text: "✓"; fontSize: 11; color: #1e1d1b; width: 16; height: 16; } }
+                            }
+                            LeftText { row: 2; column: 4; width: state.targetTextWidth; height: 16; runs: item.runs; fontSize: 11.5; }
+                        }
+                    }
+                }
+            }
+        }
+        Frame { width: state.width; height: 22; columns: [12, state.innerWidth, 12]; rows: [6, 14, 2];
+            LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: state.orientHeaderRuns; fontSize: 10.5; }
+        }
+        Frame { width: state.width; height: 32; columns: [12, state.row2W, 4, state.row2W, 12]; rows: [2, 28, 2];
+            for mode in state.modes key mode.id {
+                SolidButton {
+                    row: 2; column: mode.col; key: mode.id; text: mode.label; active: mode.active;
+                    width: state.row2W; height: 28; radius: 5; fontSize: 11;
+                    background: mode.active ? #33271c : #1b1a18;
+                    hoverBackground: mode.active ? #3d2e21 : #2c2a27;
+                    borderColor: mode.active ? #e29a5a : #383530;
+                    color: mode.active ? #f5cfa6 : #c8c4bd;
+                    clicked -> actions.setSweepMode(mode.id);
+                }
+            }
+        }
+        if state.framed {
+            for field in state.fields key field.id {
+                Frame { width: state.width; height: 30; columns: [12, state.labelWidth, 8, state.inputWidth, 12]; rows: [2, 26, 2];
+                    LeftText { row: 2; column: 2; width: state.labelWidth; height: 26; runs: field.labelRuns; fontSize: 11; }
+                    Stack { row: 2; column: 4; width: state.inputWidth; height: 26;
+                        SurfaceBox { width: state.inputWidth; height: 26; radius: 5; fill: #1b1a18; borderColor: #383530; }
+                        Frame { width: state.inputWidth; height: 26; columns: [6, state.inputInnerWidth, 6]; rows: [2, 22, 2];
+                            TextInput { row: 2; column: 2; key: field.key; value: field.text; width: state.inputInnerWidth; height: 22; fontSize: 11.5; }
+                        }
+                    }
+                }
+            }
+            if state.hasReport {
+                Frame { width: state.width; height: 28; columns: [12, state.innerWidth, 12]; rows: [2, 24, 2];
+                    LeftText { row: 2; column: 2; width: state.innerWidth; height: 24; runs: state.reportRuns; fontSize: 10.5; wrap: true; }
+                }
+            }
+        }
+    }
+}

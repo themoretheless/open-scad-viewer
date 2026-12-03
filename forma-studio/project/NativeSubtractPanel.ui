@@ -1,0 +1,42 @@
+component NativeSubtractPanel {
+    Column { unstyled: true; width: state.width; height: state.panelHeight;
+        Stack { width: state.width; height: 36;
+            SurfaceBox { width: state.width; height: 36; fill: #2b2926; borderWidth: 0; }
+            Frame { width: state.width; height: 36; columns: [12, state.innerWidth, 12]; rows: [8, 19, 8, 1];
+                LeftText { row: 2; column: 2; width: state.innerWidth; height: 19; runs: state.titleRuns; fontSize: 13; }
+                SurfaceBox { row: 4; column: 1; width: 12; height: 1; fill: #383530; borderWidth: 0; }
+                SurfaceBox { row: 4; column: 2; width: state.innerWidth; height: 1; fill: #383530; borderWidth: 0; }
+                SurfaceBox { row: 4; column: 3; width: 12; height: 1; fill: #383530; borderWidth: 0; }
+            }
+        }
+        SurfaceBox { width: state.width; height: 8; fill: #00000000; borderWidth: 0; }
+        for field in state.fields key field.id {
+            Frame { width: state.width; height: 50; columns: [12, state.innerWidth, 12]; rows: [2, 46, 2];
+                Stack { row: 2; column: 2; width: state.innerWidth; height: 46;
+                    SolidButton {
+                        key: field.key; text: ""; width: state.innerWidth; height: 46; radius: 7;
+                        ariaPressed: field.active;
+                        background: field.active ? #33271c : #1b1a18;
+                        hoverBackground: field.active ? #3d2e21 : #282623;
+                        borderColor: field.active ? #e29a5a : #383530;
+                        hoverBorderColor: field.active ? #e29a5a : #4a4640;
+                        clicked -> actions.setSubtractField(field.side);
+                    }
+                    Frame { width: state.innerWidth; height: 46; columns: [10, 8, 8, state.fieldTextWidth, 10]; rows: [7, 15, 2, 15, 7];
+                        Frame { row: 2; column: 2; rows: [3, 8, 4];
+                            SurfaceBox { row: 2; width: 8; height: 8; radius: 4; fill: field.active ? #e29a5a : #564f46; borderWidth: 0; }
+                        }
+                        LeftText { row: 2; column: 4; width: state.fieldTextWidth; height: 15; runs: field.captionRuns; fontSize: 11.5; }
+                        LeftText { row: 4; column: 4; width: state.fieldTextWidth; height: 15; runs: field.namesRuns; fontSize: 11.5; }
+                    }
+                }
+            }
+        }
+        Frame { width: state.width; height: 38; columns: [12, state.innerWidth, 12]; rows: [4, 30, 4];
+            LeftText { row: 2; column: 2; width: state.innerWidth; height: 30; runs: state.hintRuns; fontSize: 11; wrap: true; }
+        }
+        SurfaceBox { width: state.width; height: 1; fill: #34312d; borderWidth: 0; }
+        SurfaceBox { width: state.width; height: 3; fill: #00000000; borderWidth: 0; }
+        Frame { key: "buttons"; unstyled: true; }
+    }
+}

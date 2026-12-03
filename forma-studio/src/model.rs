@@ -27,6 +27,101 @@ pub fn transform_fields() -> &'static [Value] {
     &FIELDS
 }
 
+pub const DEFAULT_SPINNER_SOURCE: &str = "// @rush/1
+// Шевронный спиннер (вариант 2 — по отверстию и толщинам бортиков без конфликтов радиусов).
+// Радиусы шестерён вычисляются автоматически из отверстия hole и толщин бортиков inner_rim / outer_rim.
+param hole = 38mm range 10mm..100mm
+param inner_rim = 0.6mm range 0.4mm..20mm
+param outer_rim = 0.6mm range 0.4mm..20mm
+param gap = 0.25mm range 0mm..0.6mm
+param height = 6mm range 2mm..30mm
+param helix = 35deg range 0deg..45deg
+
+sun_teeth = 32
+planet_teeth = 4
+ring_teeth = 40
+planet_count = 18
+
+// Корень зуба солнца = hole / 2 + inner_rim => модуль шестерён автоматически подстраивается под отверстие и внутренний бортик
+sun_root_radius = hole / 2 + inner_rim
+gear_scale = sun_root_radius / 22.4mm
+gear_module = 1.5mm * gear_scale
+// Радиальный зазор (между вершиной одного зуба и впадиной другого) растёт вместе с gap, чтобы верхушки зубьев не приваривались при FDM-печати
+clearance = 0.12mm * gear_scale + gap
+planet_backlash = gap * 0.45
+orbit_radius = gear_module * (sun_teeth + planet_teeth) / 2
+ring_rim = outer_rim
+
+validate gap.atMost(0.65mm * gear_scale).message(\"Уменьшите gap: слишком большой боковой зазор для текущего размера зубьев\")
+validate inner_rim.atLeast(0.4mm * gear_scale).message(\"Увеличьте inner_rim: слишком тонкий внутренний бортик солнца\")
+validate outer_rim.atLeast(0.4mm * gear_scale).message(\"Увеличьте outer_rim: слишком тонкий наружный бортик кольца\")
+
+// Солнце и сателлиты - противоположного наклона, сателлиты и венец - одного.
+sun = gear(teeth: sun_teeth, module: gear_module, thickness: height, helix_angle: -helix, herringbone: true,
+  bore: hole, clearance: clearance, backlash: gap)
+ring = gear(teeth: ring_teeth, module: gear_module, thickness: height, helix_angle: helix, herringbone: true,
+  internal: true, rim_width: ring_rim, clearance: clearance, backlash: gap)
+planet = gear(teeth: planet_teeth, module: gear_module, thickness: height, helix_angle: helix, herringbone: true,
+  clearance: clearance, backlash: planet_backlash)
+
+// Фаза зацепления несмещённого эвольвентного ряда при солнце в нуле.
+planets = [for i in 0..<planet_count
+  let orbit = i * 360deg / planet_count
+  let phase = (1 + sun_teeth / planet_teeth) * orbit + 180deg - 180deg / planet_teeth
+  => planet.rotate(z: phase - orbit).translate(x: orbit_radius).rotate(z: orbit)]
+
+show [sun, ring, planets]
+";
+
+pub fn is_rush_source(source: &str) -> bool {
+    let trimmed = source.trim_start();
+    trimmed.strip_prefix("//").is_some_and(|rest| {
+        let rest = rest.trim_start();
+        rest.strip_prefix("@rush").is_some_and(|tail| {
+            tail.is_empty()
+                || tail.starts_with(char::is_whitespace)
+                || tail
+                    .strip_prefix("/1")
+                    .is_some_and(|t| t.is_empty() || t.starts_with(char::is_whitespace))
+        })
+    })
+}
+
+fn compile_rush_to_scad(source: &str) -> Result<String, String> {
+    let mut graph = rush_frontend::compile_document(source).map_err(|e| e.message)?;
+    let nodes = graph["nodes"].take();
+    let mut document = value_codec::Map::new();
+    document.insert("language".into(), value_codec::json!("rush/ir-1"));
+    document.insert("units".into(), value_codec::json!("mm"));
+    document.insert("nodes".into(), nodes);
+    for key in ["parameters", "root"] {
+        document.insert(key.into(), graph[key].take());
+    }
+    if let Some(segments) = graph.get_mut("segments") {
+        document.insert("segments".into(), segments.take());
+    }
+    for (src_key, dst_key) in [
+        ("constraints", "constraints"),
+        ("checks", "geometry_assertions"),
+    ] {
+        if graph[src_key].as_array().is_some_and(|items| !items.is_empty()) {
+            document.insert(dst_key.into(), graph[src_key].take());
+        }
+    }
+    let compiled = rush_runtime::compile(value_codec::Value::Object(document))
+        .map_err(|e| {
+            if e.path.is_empty() {
+                e.message
+            } else {
+                format!("{}: {}", e.path, e.message)
+            }
+        })?;
+    compiled["source"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| "Rush runtime did not emit SCAD source".to_owned())
+}
+
 pub const AUTO_PALETTE: [[f32; 4]; 8] = [
     [0.26, 0.52, 0.96, 1.0],
     [0.96, 0.52, 0.26, 1.0],
@@ -118,6 +213,21 @@ impl Model {
             model.state["statusSummary"] = json!(e);
         }
         model
+    }
+
+    pub fn load_initial_spinner(&mut self) {
+        self.name = "spinner.r".into();
+        self.source = DEFAULT_SPINNER_SOURCE.into();
+        self.built_source = Arc::from("");
+        self.history = History::default();
+        if let Err(e) = self.build() {
+            self.dirty = true;
+            self.state["statusSummary"] = json!(e);
+        } else {
+            let _ = self.dispatch("fitView", &[]);
+            self.previous = None;
+            self.state["canPreviousView"] = json!(false);
+        }
     }
 
     pub fn brep_bodies(&self) -> impl Iterator<Item = (&Value, &Mesh)> {
@@ -547,8 +657,14 @@ impl Model {
                 gear_cache.borrow_mut().insert(key, tris.clone());
                 Ok(tris)
             };
+        let rush_scad = if is_rush_source(&self.source) {
+            Some(compile_rush_to_scad(&self.source)?)
+        } else {
+            None
+        };
+        let eval_src = rush_scad.as_deref().unwrap_or(&self.source);
         let report = evaluate_source(
-            &self.source,
+            eval_src,
             LanguageProfile::Stable2021,
             EvaluatorOptions {
                 record_geometry: true,
@@ -562,7 +678,7 @@ impl Model {
             .ok_or("Отсутствует геометрическая программа")?;
         let meshes = match polygon_core::solid::program::execute(&program, 1_000_000) {
             Ok(m) => m,
-            Err(err) if err.message.contains("Boolean") && report.scene_part_roots.len() > 1 => {
+            Err(_) if report.scene_part_roots.len() > 1 => {
                 let mut separate = program.clone();
                 separate.roots.clone_from(&report.scene_part_roots);
                 polygon_core::solid::program::execute(&separate, 1_000_000)
@@ -570,13 +686,18 @@ impl Model {
             }
             Err(err) => return Err(err.message),
         };
-        let (scene_meshes, spans) = crate::scene_bodies::evaluate(
+        let (scene_meshes, raw_spans) = crate::scene_bodies::evaluate(
             &program,
             &report.scene_part_roots,
             &report.scene_call_counts,
             &report.scene_part_spans,
             &meshes,
         )?;
+        let spans = if rush_scad.is_some() {
+            vec![0..0; scene_meshes.len()]
+        } else {
+            raw_spans.clone()
+        };
         if expected.is_some_and(|count| count != scene_meshes.len()) {
             return Err("Сборка изменила число тел вне редактируемого вызова".into());
         }
@@ -612,7 +733,7 @@ impl Model {
                 root_to_call.extend(std::iter::repeat_n(call_idx, count));
             }
             let mut call_to_body = vec![0usize; report.scene_part_spans.len().max(1)];
-            for (body_idx, body_span) in spans.iter().enumerate() {
+            for (body_idx, body_span) in raw_spans.iter().enumerate() {
                 if let Some(call_idx) = report.scene_part_spans.iter().position(|s| s == body_span)
                 {
                     call_to_body[call_idx] = body_idx;
@@ -733,7 +854,11 @@ impl Model {
         (self.dialog.is_empty() || self.dialog == "openCommandPalette")
             && self.draft.is_empty()
             && (self.selected_sketch.is_some()
-                || (!self.dirty && self.selected.is_some_and(|i| i < self.body_sources.len())))
+                || (!self.dirty
+                    && !is_rush_source(&self.source)
+                    && self
+                        .selected
+                        .is_some_and(|i| i < self.body_sources.len() && !self.body_sources[i].is_empty())))
     }
 
     fn edit_selection(&mut self, duplicate: bool) -> Result<(), String> {
@@ -2312,6 +2437,11 @@ impl Model {
                 if text != self.source {
                     self.record(self.history_entry(Change::Source(self.source_revision())));
                     self.source = text.to_owned();
+                    if is_rush_source(&self.source) && self.name == "model.scad" {
+                        self.name = "spinner.r".into();
+                    } else if !is_rush_source(&self.source) && self.name == "spinner.r" {
+                        self.name = "model.scad".into();
+                    }
                     self.edit();
                     if self.state["autoRender"] == true {
                         self.build()?;
@@ -3091,5 +3221,14 @@ mod extrusion_tests {
             .dispatch("extrudeUpToBody", &[json!({"index":0,"side":"far"})])
             .unwrap();
         assert_eq!(model.state["extrudeHeight"], -7.);
+    }
+
+    #[test]
+    fn canonical_rush_spinner_source_compiles_and_builds_all_twenty_gears() {
+        let mut model = Model::new();
+        model.load_initial_spinner();
+        assert!(!model.dirty, "status={}", model.state["statusSummary"]);
+        assert_eq!(model.name, "spinner.r");
+        assert_eq!(model.part_meshes.len(), 20);
     }
 }

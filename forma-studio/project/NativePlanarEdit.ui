@@ -1,0 +1,86 @@
+component NativePlanarEdit {
+    Column { unstyled: true; width: state.width; height: state.panelHeight;
+        Stack { width: state.width; height: 36;
+            SurfaceBox { width: state.width; height: 36; fill: #2b2926; borderWidth: 0; }
+            Frame { width: state.width; height: 36; columns: [12, state.innerWidth, 12]; rows: [8, 19, 8, 1];
+                LeftText { row: 2; column: 2; width: state.innerWidth; height: 19; runs: state.titleRuns; fontSize: 13; }
+                SurfaceBox { row: 4; column: 1; width: 12; height: 1; fill: #383530; borderWidth: 0; }
+                SurfaceBox { row: 4; column: 2; width: state.innerWidth; height: 1; fill: #383530; borderWidth: 0; }
+                SurfaceBox { row: 4; column: 3; width: 12; height: 1; fill: #383530; borderWidth: 0; }
+            }
+        }
+        Frame { width: state.width; height: state.hintBoxHeight; columns: [12, state.innerWidth, 12]; rows: [6, state.hintInnerHeight, 4];
+            LeftText { row: 2; column: 2; width: state.innerWidth; height: state.hintInnerHeight; runs: state.hintRuns; fontSize: 11; wrap: true; }
+        }
+        if state.hasError {
+            Frame { width: state.width; height: 34; columns: [12, state.innerWidth, 12]; rows: [2, 30, 2];
+                LeftText { row: 2; column: 2; width: state.innerWidth; height: 30; runs: state.errorRuns; fontSize: 11; wrap: true; }
+            }
+        }
+        if state.exactFillet {
+            Frame { width: state.width; height: 124; columns: [12, state.innerWidth, 12]; rows: [2, 26, 4, 26, 4, 26, 4, 26, 6];
+                Frame { row: 2; column: 2; width: state.innerWidth; height: 26; columns: [state.col3A, 4, state.col3B, 4, state.col3C];
+                    SolidButton { column: 1; key: "fillet-constant"; text: "Постоянный"; title: state.modeTitle0; width: state.col3A; height: 26; fontSize: 11; radius: 5; active: state.mode === "constant"; background: state.mode === "constant" ? #33271c : #1b1a18; borderColor: state.mode === "constant" ? #e29a5a : #383530; color: state.mode === "constant" ? #f5cfa6 : #c8c4bd; clicked -> actions.setFilletMode("constant"); }
+                    SolidButton { column: 3; key: "fillet-variable"; text: "Радиус A..B"; title: state.modeTitle1; width: state.col3B; height: 26; fontSize: 11; radius: 5; active: state.mode === "variable"; background: state.mode === "variable" ? #33271c : #1b1a18; borderColor: state.mode === "variable" ? #e29a5a : #383530; color: state.mode === "variable" ? #f5cfa6 : #c8c4bd; clicked -> actions.setFilletMode("variable"); }
+                    SolidButton { column: 5; key: "fillet-corner"; text: "Угол"; title: state.modeTitle2; width: state.col3C; height: 26; fontSize: 11; radius: 5; active: state.mode === "corner"; background: state.mode === "corner" ? #33271c : #1b1a18; borderColor: state.mode === "corner" ? #e29a5a : #383530; color: state.mode === "corner" ? #f5cfa6 : #c8c4bd; clicked -> actions.setFilletMode("corner"); }
+                }
+                Frame { row: 4; column: 2; width: state.innerWidth; height: 26; columns: [state.col2A, 4, state.col2B];
+                    SolidButton { column: 1; key: "fillet-open-rim"; text: "Переход G2"; title: state.modeTitle3; width: state.col2A; height: 26; fontSize: 11; radius: 5; active: state.mode === "open-rim-g2-body"; background: state.mode === "open-rim-g2-body" ? #33271c : #1b1a18; borderColor: state.mode === "open-rim-g2-body" ? #e29a5a : #383530; color: state.mode === "open-rim-g2-body" ? #f5cfa6 : #c8c4bd; clicked -> actions.setFilletMode("open-rim-g2-body"); }
+                    SolidButton { column: 3; key: "fillet-rounded-rim"; text: "Обод G2"; title: state.modeTitle4; width: state.col2B; height: 26; fontSize: 11; radius: 5; active: state.mode === "rounded-rim-g2-body"; background: state.mode === "rounded-rim-g2-body" ? #33271c : #1b1a18; borderColor: state.mode === "rounded-rim-g2-body" ? #e29a5a : #383530; color: state.mode === "rounded-rim-g2-body" ? #f5cfa6 : #c8c4bd; clicked -> actions.setFilletMode("rounded-rim-g2-body"); }
+                }
+                Frame { row: 6; column: 2; width: state.innerWidth; height: 26; columns: [state.halfWidth, 4, state.halfWidth];
+                    SolidButton { column: 1; key: "preview-open-rim"; text: "Просмотр ребра G2"; title: state.modeTitle6; width: state.halfWidth; height: 26; fontSize: 11; radius: 5; active: state.mode === "open-rim-g2-preview"; background: state.mode === "open-rim-g2-preview" ? #33271c : #1b1a18; borderColor: state.mode === "open-rim-g2-preview" ? #e29a5a : #383530; color: state.mode === "open-rim-g2-preview" ? #f5cfa6 : #c8c4bd; clicked -> actions.setFilletMode("open-rim-g2-preview"); }
+                    SolidButton { column: 3; key: "preview-rounded-rim"; text: "Просмотр обода G2"; title: state.modeTitle5; width: state.halfWidth; height: 26; fontSize: 11; radius: 5; active: state.mode === "rounded-rim-g2-preview"; background: state.mode === "rounded-rim-g2-preview" ? #33271c : #1b1a18; borderColor: state.mode === "rounded-rim-g2-preview" ? #e29a5a : #383530; color: state.mode === "rounded-rim-g2-preview" ? #f5cfa6 : #c8c4bd; clicked -> actions.setFilletMode("rounded-rim-g2-preview"); }
+                }
+                SolidButton { row: 8; column: 2; key: "preview-annular"; text: "Частичная дуга · просмотр"; title: state.modeTitle7; width: state.innerWidth; height: 26; fontSize: 11; radius: 5; active: state.mode === "partial-preview"; background: state.mode === "partial-preview" ? #33271c : #1b1a18; borderColor: state.mode === "partial-preview" ? #e29a5a : #383530; color: state.mode === "partial-preview" ? #f5cfa6 : #c8c4bd; clicked -> actions.setFilletMode("partial-preview"); }
+            }
+            if state.secondRadius {
+                Frame { width: state.width; height: 34; columns: [12, state.labelWidth, 8, state.inputWidth, 12]; rows: [4, 26, 4];
+                    LeftText { row: 2; column: 2; width: state.labelWidth; height: 26; runs: state.endLabelRuns; fontSize: 11.5; }
+                    Stack { row: 2; column: 4; width: state.inputWidth; height: 26;
+                        SurfaceBox { width: state.inputWidth; height: 26; radius: 5; fill: #1b1a18; borderColor: #383530; }
+                        Frame { width: state.inputWidth; height: 26; columns: [6, state.inputInnerWidth, 6]; rows: [2, 22, 2];
+                            TextInput { row: 2; column: 2; key: "fillet-end-radius"; value: state.endRadius; width: state.inputInnerWidth; height: 22; fontSize: 12; }
+                        }
+                    }
+                }
+            }
+        }
+        if !state.hideRadius {
+            Frame { width: state.width; height: 34; columns: [12, state.labelWidth, 8, state.inputWidth, 12]; rows: [4, 26, 4];
+                LeftText { row: 2; column: 2; width: state.labelWidth; height: 26; runs: state.labelRuns; fontSize: 11.5; }
+                Stack { row: 2; column: 4; width: state.inputWidth; height: 26;
+                    SurfaceBox { width: state.inputWidth; height: 26; radius: 5; fill: #1b1a18; borderColor: #383530; }
+                    Frame { width: state.inputWidth; height: 26; columns: [6, state.inputInnerWidth, 6]; rows: [2, 22, 2];
+                        TextInput { row: 2; column: 2; key: "face-distance"; value: state.value; width: state.inputInnerWidth; height: 22; fontSize: 12; }
+                    }
+                }
+            }
+        }
+        if state.split {
+            Frame { width: state.width; height: 34; columns: [12, state.splitLabelWidth, 8, 42, 4, 42, 4, 42, 12]; rows: [4, 26, 4];
+                LeftText { row: 2; column: 2; width: state.splitLabelWidth; height: 26; runs: state.axisRuns; fontSize: 11.5; }
+                SolidButton { row: 2; column: 4; key: "split-axis-x"; text: "X"; height: 26; width: 42; radius: 5; fontSize: 11.5; active: state.axis === "x"; background: state.axis === "x" ? #33271c : #1b1a18; borderColor: state.axis === "x" ? #e29a5a : #383530; color: state.axis === "x" ? #f5cfa6 : #c8c4bd; clicked -> actions.setSplitAxis("x"); }
+                SolidButton { row: 2; column: 6; key: "split-axis-y"; text: "Y"; height: 26; width: 42; radius: 5; fontSize: 11.5; active: state.axis === "y"; background: state.axis === "y" ? #33271c : #1b1a18; borderColor: state.axis === "y" ? #e29a5a : #383530; color: state.axis === "y" ? #f5cfa6 : #c8c4bd; clicked -> actions.setSplitAxis("y"); }
+                SolidButton { row: 2; column: 8; key: "split-axis-z"; text: "Z"; height: 26; width: 42; radius: 5; fontSize: 11.5; active: state.axis === "z"; background: state.axis === "z" ? #33271c : #1b1a18; borderColor: state.axis === "z" ? #e29a5a : #383530; color: state.axis === "z" ? #f5cfa6 : #c8c4bd; clicked -> actions.setSplitAxis("z"); }
+            }
+        }
+        if state.meshFillet {
+            Frame { width: state.width; height: 34; columns: [12, state.segLabelWidth, 8, 28, 36, 28, 12]; rows: [4, 26, 4];
+                LeftText { row: 2; column: 2; width: state.segLabelWidth; height: 26; runs: state.segRuns; fontSize: 11.5; }
+                SolidButton { row: 2; column: 4; key: "segments-less"; text: "−"; width: 28; height: 26; radius: 5; background: #1b1a18; borderColor: #383530; disabled: state.minSegments; clicked -> actions.fewerSegments(); }
+                CommandText { row: 2; column: 5; text: state.segments; width: 36; height: 26; fontSize: 12; color: #ece9e4; }
+                SolidButton { row: 2; column: 6; key: "segments-more"; text: "+"; width: 28; height: 26; radius: 5; background: #1b1a18; borderColor: #383530; disabled: state.maxSegments; clicked -> actions.moreSegments(); }
+            }
+        }
+        if state.shell {
+            Frame { width: state.width; height: 24; columns: [12, state.innerWidth, 12]; rows: [2, 20, 2];
+                LeftText { row: 2; column: 2; width: state.innerWidth; height: 20; runs: state.openingsRuns; fontSize: 11; }
+            }
+        }
+        SurfaceBox { width: state.width; height: 4; fill: #00000000; borderWidth: 0; }
+        SurfaceBox { width: state.width; height: 1; fill: #34312d; borderWidth: 0; }
+        SurfaceBox { width: state.width; height: 3; fill: #00000000; borderWidth: 0; }
+        Frame { key: "buttons"; unstyled: true; }
+    }
+}

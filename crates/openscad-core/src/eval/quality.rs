@@ -118,6 +118,8 @@ impl<'a> Ctx<'a> {
 pub struct Evaluator<'a> {
     pub(super) record_geometry: bool,
     pub(super) geometry: RefCell<Vec<geometry_ops::solid_program::Node>>,
+    pub(super) gear_nodes:
+        RefCell<HashMap<([u64; 8], usize, usize, bool, bool), usize>>,
     pub(super) profiles: RefCell<Vec<geometry_ops::profile_program::Node>>,
     pub(super) units: &'a [u16],
     pub(super) profile: LanguageProfile,

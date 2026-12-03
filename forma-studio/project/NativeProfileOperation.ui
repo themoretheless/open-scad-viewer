@@ -1,0 +1,193 @@
+component NativeProfileOperation {
+    Stack { width: state.cardWidth; height: state.cardHeight;
+        SurfaceBox { width: state.cardWidth; height: state.cardHeight; fill: #232220; borderWidth: 0; }
+        Frame { width: state.cardWidth; height: state.cardHeight; columns: [1, "*"]; rows: [1, "*"];
+            SurfaceBox { row: 1; column: 1; width: 1; height: 1; fill: #383530; borderWidth: 0; }
+            SurfaceBox { row: 2; column: 1; width: 1; height: state.borderHeight; fill: #383530; borderWidth: 0; }
+            if state.stacked {
+                SurfaceBox { row: 1; column: 2; width: state.borderWidth; height: 1; fill: #383530; borderWidth: 0; }
+            }
+        }
+        Column { unstyled: true; width: state.cardWidth; height: state.cardHeight;
+            Stack { width: state.cardWidth; height: 38;
+                SurfaceBox { width: state.cardWidth; height: 38; fill: #262523; borderWidth: 0; }
+                Frame { width: state.cardWidth; height: 38; columns: [1, 11, state.innerWidth, 12]; rows: [9, 20, 8, 1];
+                    SurfaceBox { row: 1; column: 1; width: 1; height: 9; fill: #383530; borderWidth: 0; }
+                    SurfaceBox { row: 2; column: 1; width: 1; height: 20; fill: #383530; borderWidth: 0; }
+                    SurfaceBox { row: 3; column: 1; width: 1; height: 8; fill: #383530; borderWidth: 0; }
+                    LeftText { row: 2; column: 3; width: state.innerWidth; height: 20; runs: state.titleRuns; fontSize: 13; }
+                    SurfaceBox { row: 4; column: 1; width: 1; height: 1; fill: #383530; borderWidth: 0; }
+                    SurfaceBox { row: 4; column: 2; width: 11; height: 1; fill: #34312d; borderWidth: 0; }
+                    SurfaceBox { row: 4; column: 3; width: state.innerWidth; height: 1; fill: #34312d; borderWidth: 0; }
+                    SurfaceBox { row: 4; column: 4; width: 12; height: 1; fill: #34312d; borderWidth: 0; }
+                }
+            }
+            Scroll { width: state.cardWidth; height: state.scrollHeight;
+                Column { unstyled: true; width: state.cardWidth;
+                    Frame { width: state.cardWidth; height: 24; columns: [12, state.innerWidth, 12]; rows: [8, 14, 2];
+                        LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: state.modeHeaderRuns; fontSize: 10.5; }
+                    }
+                    Frame { width: state.cardWidth; height: 64; columns: [12, state.halfWidth, 6, state.halfWidth, 12]; rows: [2, 28, 4, 28, 2];
+                        for mode in state.modes key mode.id {
+                            SolidButton {
+                                row: mode.row; column: mode.col; key: mode.id;
+                                text: mode.label; active: mode.active; fontSize: 11.5;
+                                background: mode.active ? #33271c : #1b1a18;
+                                hoverBackground: mode.active ? #3d2e21 : #2c2a27;
+                                borderColor: mode.active ? #e29a5a : #383530;
+                                hoverBorderColor: mode.active ? #e29a5a : #4a4640;
+                                color: mode.active ? #f5cfa6 : #c8c4bd;
+                                width: state.halfWidth; height: 28; radius: 6;
+                                clicked -> actions.setExtrudeMode(mode.id);
+                            }
+                        }
+                    }
+                    if state.hasContours {
+                        Frame { width: state.cardWidth; height: 24; columns: [12, state.innerWidth, 12]; rows: [8, 14, 2];
+                            LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: state.contourHeaderRuns; fontSize: 10.5; }
+                        }
+                        for option in state.options key option.id {
+                            Frame { width: state.cardWidth; height: 28; columns: [12, state.innerWidth, 12]; rows: [1, 26, 1];
+                                Stack { row: 2; column: 2; width: state.innerWidth; height: 26;
+                                    SolidButton {
+                                        key: option.key; text: ""; width: state.innerWidth; height: 26; radius: 5;
+                                        background: option.checked ? #2c241d : #1b1a18;
+                                        hoverBackground: #322a22;
+                                        borderColor: option.checked ? #6c5036 : #34312d;
+                                        clicked -> actions.setExtrudeProfile(option.id);
+                                    }
+                                    Frame { width: state.innerWidth; height: 26; columns: [8, 16, 8, state.checkTextWidth, 8]; rows: [5, 16, 5];
+                                        Stack { row: 2; column: 2; width: 16; height: 16;
+                                            SurfaceBox { width: 16; height: 16; radius: 4; fill: option.checked ? #e29a5a : #262523; borderColor: option.checked ? #e29a5a : #564f46; }
+                                            if option.checked { CommandText { text: "✓"; fontSize: 11; color: #1e1d1b; width: 16; height: 16; } }
+                                        }
+                                        LeftText { row: 2; column: 4; width: state.checkTextWidth; height: 16; runs: option.runs; fontSize: 11.5; }
+                                    }
+                                }
+                            }
+                        }
+                        Frame { width: state.cardWidth; height: 34; columns: [12, state.innerWidth, 12]; rows: [2, 30, 2];
+                            LeftText { row: 2; column: 2; width: state.innerWidth; height: 30; runs: state.contourHintRuns; fontSize: 10.5; wrap: true; }
+                        }
+                    }
+                    if !state.revolving {
+                        Frame { width: state.cardWidth; height: 22; columns: [12, state.innerWidth, 12]; rows: [6, 14, 2];
+                            LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: state.heightLabelRuns; fontSize: 11; }
+                        }
+                        Frame { width: state.cardWidth; height: 32; columns: [12, state.innerWidth, 12]; rows: [2, 28, 2];
+                            Stack { row: 2; column: 2; width: state.innerWidth; height: 28;
+                                SurfaceBox { width: state.innerWidth; height: 28; radius: 6; fill: #1b1a18; borderColor: #383530; }
+                                Frame { width: state.innerWidth; height: 28; columns: [8, state.inputInnerWidth, 8]; rows: [3, 22, 3];
+                                    TextInput { row: 2; column: 2; key: "extrusion-height"; width: state.inputInnerWidth; height: 22; fontSize: 12; value: state.heightText; }
+                                }
+                            }
+                        }
+                        Frame { width: state.cardWidth; height: 22; columns: [12, state.innerWidth, 12]; rows: [6, 14, 2];
+                            LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: state.offsetLabelRuns; fontSize: 11; }
+                        }
+                        Frame { width: state.cardWidth; height: 32; columns: [12, state.innerWidth, 12]; rows: [2, 28, 2];
+                            Stack { row: 2; column: 2; width: state.innerWidth; height: 28;
+                                SurfaceBox { width: state.innerWidth; height: 28; radius: 6; fill: #1b1a18; borderColor: #383530; }
+                                Frame { width: state.innerWidth; height: 28; columns: [8, state.inputInnerWidth, 8]; rows: [3, 22, 3];
+                                    TextInput { row: 2; column: 2; key: "extrusion-offset"; width: state.inputInnerWidth; height: 22; fontSize: 12; value: state.offsetText; }
+                                }
+                            }
+                        }
+                    }
+                    if state.revolving {
+                        Frame { width: state.cardWidth; height: 22; columns: [12, state.innerWidth, 12]; rows: [6, 14, 2];
+                            LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: state.axisHeaderRuns; fontSize: 11; }
+                        }
+                        Frame { width: state.cardWidth; height: 32; columns: [12, state.halfWidth, 6, state.halfWidth, 12]; rows: [2, 28, 2];
+                            SolidButton {
+                                row: 2; column: 2; key: "axis-y"; text: "Y · вертик."; fontSize: 11.5;
+                                active: !state.axisX;
+                                background: !state.axisX ? #33271c : #1b1a18;
+                                hoverBackground: !state.axisX ? #3d2e21 : #2c2a27;
+                                borderColor: !state.axisX ? #e29a5a : #383530;
+                                color: !state.axisX ? #f5cfa6 : #c8c4bd;
+                                width: state.halfWidth; height: 28; radius: 6;
+                                clicked -> actions.setRevolveAxis("y");
+                            }
+                            SolidButton {
+                                row: 2; column: 4; key: "axis-x"; text: "X · горизонт."; fontSize: 11.5;
+                                active: state.axisX;
+                                background: state.axisX ? #33271c : #1b1a18;
+                                hoverBackground: state.axisX ? #3d2e21 : #2c2a27;
+                                borderColor: state.axisX ? #e29a5a : #383530;
+                                color: state.axisX ? #f5cfa6 : #c8c4bd;
+                                width: state.halfWidth; height: 28; radius: 6;
+                                clicked -> actions.setRevolveAxis("x");
+                            }
+                        }
+                        Frame { width: state.cardWidth; height: 22; columns: [12, state.innerWidth, 12]; rows: [6, 14, 2];
+                            LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: state.revolveOffsetRuns; fontSize: 11; }
+                        }
+                        Frame { width: state.cardWidth; height: 32; columns: [12, state.innerWidth, 12]; rows: [2, 28, 2];
+                            Stack { row: 2; column: 2; width: state.innerWidth; height: 28;
+                                SurfaceBox { width: state.innerWidth; height: 28; radius: 6; fill: #1b1a18; borderColor: #383530; }
+                                Frame { width: state.innerWidth; height: 28; columns: [8, state.inputInnerWidth, 8]; rows: [3, 22, 3];
+                                    TextInput { row: 2; column: 2; key: "revolve-offset"; width: state.inputInnerWidth; height: 22; fontSize: 12; value: state.revolveOffset; }
+                                }
+                            }
+                        }
+                        Frame { width: state.cardWidth; height: 22; columns: [12, state.innerWidth, 12]; rows: [6, 14, 2];
+                            LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: state.revolveAngleRuns; fontSize: 11; }
+                        }
+                        Frame { width: state.cardWidth; height: 32; columns: [12, state.innerWidth, 12]; rows: [2, 28, 2];
+                            Stack { row: 2; column: 2; width: state.innerWidth; height: 28;
+                                SurfaceBox { width: state.innerWidth; height: 28; radius: 6; fill: #1b1a18; borderColor: #383530; }
+                                Frame { width: state.innerWidth; height: 28; columns: [8, state.inputInnerWidth, 8]; rows: [3, 22, 3];
+                                    TextInput { row: 2; column: 2; key: "revolve-angle"; width: state.inputInnerWidth; height: 22; fontSize: 12; value: state.revolveAngle; }
+                                }
+                            }
+                        }
+                        Frame { width: state.cardWidth; height: 22; columns: [12, state.innerWidth, 12]; rows: [6, 14, 2];
+                            LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: state.revolveSegmentsRuns; fontSize: 11; }
+                        }
+                        Frame { width: state.cardWidth; height: 32; columns: [12, state.innerWidth, 12]; rows: [2, 28, 2];
+                            Stack { row: 2; column: 2; width: state.innerWidth; height: 28;
+                                SurfaceBox { width: state.innerWidth; height: 28; radius: 6; fill: #1b1a18; borderColor: #383530; }
+                                Frame { width: state.innerWidth; height: 28; columns: [8, state.inputInnerWidth, 8]; rows: [3, 22, 3];
+                                    TextInput { row: 2; column: 2; key: "revolve-segments"; width: state.inputInnerWidth; height: 22; fontSize: 12; value: state.revolveSegments; }
+                                }
+                            }
+                        }
+                        Frame { width: state.cardWidth; height: 42; columns: [12, state.innerWidth, 12]; rows: [4, 34, 4];
+                            LeftText { row: 2; column: 2; width: state.innerWidth; height: 34; runs: state.revolveHintRuns; fontSize: 10.5; wrap: true; }
+                        }
+                    }
+                    if state.chooseBodies {
+                        Frame { width: state.cardWidth; height: 24; columns: [12, state.innerWidth, 12]; rows: [8, 14, 2];
+                            LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: state.bodiesHeaderRuns; fontSize: 10.5; }
+                        }
+                        for body in state.bodies key body.id {
+                            Frame { width: state.cardWidth; height: 28; columns: [12, state.innerWidth, 12]; rows: [1, 26, 1];
+                                Stack { row: 2; column: 2; width: state.innerWidth; height: 26;
+                                    SolidButton {
+                                        key: body.key; text: ""; width: state.innerWidth; height: 26; radius: 5;
+                                        background: body.checked ? #2c241d : #1b1a18;
+                                        hoverBackground: #322a22;
+                                        borderColor: body.checked ? #6c5036 : #34312d;
+                                        clicked -> actions.toggleTarget(body.id);
+                                    }
+                                    Frame { width: state.innerWidth; height: 26; columns: [8, 16, 8, state.checkTextWidth, 8]; rows: [5, 16, 5];
+                                        Stack { row: 2; column: 2; width: 16; height: 16;
+                                            SurfaceBox { width: 16; height: 16; radius: 4; fill: body.checked ? #e29a5a : #262523; borderColor: body.checked ? #e29a5a : #564f46; }
+                                            if body.checked { CommandText { text: "✓"; fontSize: 11; color: #1e1d1b; width: 16; height: 16; } }
+                                        }
+                                        LeftText { row: 2; column: 4; width: state.checkTextWidth; height: 16; runs: body.runs; fontSize: 11.5; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    SurfaceBox { width: state.cardWidth; height: 6; fill: #00000000; borderWidth: 0; }
+                }
+            }
+            SurfaceBox { width: state.cardWidth; height: 1; fill: #34312d; borderWidth: 0; }
+            SurfaceBox { width: state.cardWidth; height: 4; fill: #00000000; borderWidth: 0; }
+            Frame { key: "actions"; unstyled: true; }
+        }
+    }
+}

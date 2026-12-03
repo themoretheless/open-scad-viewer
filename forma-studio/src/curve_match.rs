@@ -186,64 +186,216 @@ impl Draft {
     }
 }
 
-pub fn panel(model: &Model, base: Document, width: u32, height: u32) -> Result<Document, String> {
+pub fn panel_height(model: &Model, max_height: f64) -> f64 {
+    let draft = &model.curve_match;
+    let kind = if draft.surface { "surface" } else { "curve" };
+    let per_role = model
+        .groups
+        .nurbs
+        .iter()
+        .filter(|(_, o)| o.definition.get(kind).is_some())
+        .count();
+    let roles_h = 2. * (22. + if per_role == 0 { 24. } else { per_role as f64 * 28. });
+    let controls_h = if draft.surface {
+        let boundaries_h = 2. * (22. + 30.);
+        let order_or_prep = 32.;
+        let reverse_h = 30.;
+        let scale_h = if draft.options.prepare { 0. } else { 30. };
+        let tol_h = 30.;
+        boundaries_h + order_or_prep + reverse_h + scale_h + tol_h
+    } else {
+        64. + 30.
+    };
+    let ready = draft.preview(&model.groups).is_some();
+    let has_metric = if draft.options.prepare {
+        draft.report["referenceErrorUpper"].is_f64() && draft.report["editedErrorUpper"].is_f64()
+    } else if draft.surface {
+        draft.report["errorUpper"].is_f64()
+    } else {
+        draft.report["angleDegreesUpper"].is_f64()
+    };
+    let report_h = if has_metric { 30. } else { 0. };
+    let footer_h = 4. + crate::command_panel::native_actions_height(ready, &draft.error) + 4.;
+    let total = 36. + roles_h + controls_h + report_h + 4. + footer_h;
+    total.clamp(160., max_height.max(160.))
+}
+
+pub fn panel(
+    model: &Model,
+    base: Document,
+    window: [u32; 2],
+    rect: [f64; 4],
+) -> Result<Document, String> {
     static FILES: LazyLock<String> = LazyLock::new(|| {
         json!({
-        "CurveMatch.ui":include_str!("../project/CurveMatch.ui"),"CommandText.component.ui":include_str!("../project/CommandText.component.ui"),"SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT
-    }).to_string()
+            "NativeCurveMatch.ui":include_str!("../project/NativeCurveMatch.ui"),
+            "LeftText.component.ui":include_str!("../project/LeftText.component.ui"),
+            "SurfaceBox.component.ui":include_str!("../project/SurfaceBox.component.ui"),
+            "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),
+            "Button.component.ui":forma::BUTTON_COMPONENT
+        })
+        .to_string()
     });
+    let [left, top, w, h] = rect;
     let draft = &model.curve_match;
-    let mut count = 0;
     let kind = if draft.surface { "surface" } else { "curve" };
-    let roles:Vec<_>=["A","B"].iter().enumerate().map(|(i,role)|{
-        let choices:Vec<_>=model.groups.nurbs.iter().enumerate().filter(|(_,(_,o))|o.definition.get(kind).is_some()).map(|(j,(_,o))|{
-            let id=o.definition["id"].as_str().unwrap_or_default();
-            json!({"key":format!("{role}:{id}"),"label":format!("{} {}",o.name(),j+1),"active":id==draft.ids[i]})
-        }).collect();
-        count+=choices.len();
-        json!({"id":role,"label":if i==0{"A · опорная"}else{"B · изменяемая"},"choices":choices})
-    }).collect();
-    let w = f64::from(width).min(320.);
-    let footer = if draft.surface { 325. } else { 230. };
-    let h = (footer + 28. * count as f64 + 48.).min(f64::from(height));
-    let ends:Vec<_>=["A","B"].iter().zip(draft.ends).map(|(role,end)|json!({"id":role,"label":format!("Конец {role} · {}",if end=="start"{"Начало"}else{"Конец"})})).collect();
-    let report = draft.report["angleDegreesUpper"]
-        .as_f64()
-        .map_or_else(|| draft.error.clone(), |v| format!("Угол ≤ {v:.3e}°"));
-    let boundaries:Vec<_>=["A","B"].iter().enumerate().map(|(i,role)|{
-        let choices=crate::surface_match::BOUNDARIES.map(|b|json!({"key":format!("{role}:{b}"),"label":b,"active":draft.options.boundaries[i]==b}));
-        json!({"id":role,"label":format!("Граница {role}"),"choices":choices})
-    }).collect();
-    let orders =
-        ["G1", "G2"].map(|id| json!({"id":id,"active":id==format!("G{}",draft.options.order)}));
-    let report = if draft.options.prepare {
+    let roles: Vec<_> = ["A", "B"]
+        .iter()
+        .enumerate()
+        .map(|(i, role)| {
+            let choices: Vec<_> = model
+                .groups
+                .nurbs
+                .iter()
+                .enumerate()
+                .filter(|(_, (_, o))| o.definition.get(kind).is_some())
+                .map(|(j, (_, o))| {
+                    let id = o.definition["id"].as_str().unwrap_or_default();
+                    let active = id == draft.ids[i];
+                    let label = format!("{} {}", o.name(), j + 1);
+                    json!({
+                        "key": format!("{role}:{id}"),
+                        "active": active,
+                        "runs": [{"text": label, "color": if active { "#f7efe6" } else { "#c8c4bd" }}],
+                    })
+                })
+                .collect();
+            let role_label = if i == 0 {
+                "A · ОПОРНАЯ"
+            } else {
+                "B · ИЗМЕНЯЕМАЯ"
+            };
+            json!({
+                "id": role,
+                "empty": choices.is_empty(),
+                "runs": [{"text": role_label, "color": "#8c877f"}],
+                "choices": choices,
+            })
+        })
+        .collect();
+    let ends: Vec<_> = ["A", "B"]
+        .iter()
+        .zip(draft.ends)
+        .enumerate()
+        .map(|(idx, (role, end))| {
+            json!({
+                "id": role,
+                "row": if idx == 0 { 2 } else { 4 },
+                "label": format!("Конец {role} · {}", if end == "start" { "Начало" } else { "Конец" }),
+            })
+        })
+        .collect();
+    let boundaries: Vec<_> = ["A", "B"]
+        .iter()
+        .enumerate()
+        .map(|(i, role)| {
+            let choices: Vec<_> = crate::surface_match::BOUNDARIES
+                .iter()
+                .enumerate()
+                .map(|(idx, b)| {
+                    json!({
+                        "key": format!("{role}:{b}"),
+                        "label": b,
+                        "active": draft.options.boundaries[i] == *b,
+                        "col": idx * 2 + 2,
+                    })
+                })
+                .collect();
+            let lbl = format!("ГРАНИЦА {role}");
+            json!({
+                "id": role,
+                "runs": [{"text": lbl, "color": "#8c877f"}],
+                "choices": choices,
+            })
+        })
+        .collect();
+    let orders = ["G1", "G2"].into_iter().enumerate().map(|(idx, id)| {
+        json!({
+            "id": id,
+            "active": id == format!("G{}", draft.options.order),
+            "col": idx * 2 + 2,
+        })
+    }).collect::<Vec<_>>();
+    let metric = if draft.options.prepare {
         match (
             draft.report["referenceErrorUpper"].as_f64(),
             draft.report["editedErrorUpper"].as_f64(),
         ) {
             (Some(a), Some(b)) => format!("A ≤ {a:.3e} мм · B ≤ {b:.3e} мм"),
-            _ => draft.error.clone(),
+            _ => String::new(),
         }
     } else if draft.surface {
-        draft.report["errorUpper"].as_f64().map_or_else(
-            || draft.error.clone(),
-            |v| format!("Верхняя граница ошибки: {v:.3e} мм"),
-        )
+        draft.report["errorUpper"]
+            .as_f64()
+            .map(|v| format!("Ошибка ≤ {v:.3e} мм"))
+            .unwrap_or_default()
     } else {
-        report
+        draft.report["angleDegreesUpper"]
+            .as_f64()
+            .map(|v| format!("Угол ≤ {v:.3e}°"))
+            .unwrap_or_default()
     };
-    let state = json!({"prepare":draft.options.prepare,"openPeriodic":draft.options.open_periodic,"isSurface":draft.surface,"boundaries":boundaries,"orders":orders,"quarterWidth":w/4.,"halfWidth":w/2.,"scale":draft.options.scale,"tolerance":draft.options.tolerance,"reverse":draft.options.reverse,"roles":roles,"ends":ends,"width":w,"roleHeight":(h-footer).max(1.),"angleLabel":"Угловой допуск, °","angleText":draft.angle,"report":report});
-    let mut doc = crate::project::document_json(&FILES, "CurveMatch.ui", &state.to_string())?;
+    let ready = draft.preview(&model.groups).is_some();
+    let footer_h = 4. + crate::command_panel::native_actions_height(ready, &draft.error) + 4.;
+    let inner_w = (w - 24.).max(80.);
+    let quarter_w = ((inner_w - 12.) / 4.).max(24.);
+    let half_w = ((inner_w - 4.) / 2.).max(36.);
+    let input_w = (inner_w * 0.42).clamp(72., 116.);
+    let label_w = (inner_w - input_w - 8.).max(36.);
+    let title = if draft.options.prepare {
+        "Подготовка краёв"
+    } else if draft.surface {
+        "Согласование поверхностей"
+    } else {
+        "Согласование кривых"
+    };
+    let empty_msg = if draft.surface {
+        "Нет NURBS-поверхностей в сцене"
+    } else {
+        "Нет NURBS-кривых в сцене"
+    };
+    let state = json!({
+        "width": w,
+        "panelHeight": h,
+        "scrollHeight": (h - 36. - footer_h).max(40.),
+        "innerWidth": inner_w,
+        "choiceTextWidth": (inner_w - 34.).max(30.),
+        "quarterWidth": quarter_w,
+        "halfWidth": half_w,
+        "labelWidth": label_w,
+        "inputWidth": input_w,
+        "inputInnerWidth": (input_w - 12.).max(20.),
+        "titleRuns": [{"text": title, "color": "#ece9e4"}],
+        "emptyChoicesRuns": [{"text": empty_msg, "color": "#7c776f"}],
+        "prepare": draft.options.prepare,
+        "openPeriodic": draft.options.open_periodic,
+        "isSurface": draft.surface,
+        "boundaries": boundaries,
+        "orders": orders,
+        "scale": draft.options.scale,
+        "tolerance": draft.options.tolerance,
+        "reverse": draft.options.reverse,
+        "roles": roles,
+        "ends": ends,
+        "scaleLabelRuns": [{"text": "Масштаб произв.", "color": "#b7b5b1"}],
+        "tolLabelRuns": [{"text": "Допуск, мм", "color": "#b7b5b1"}],
+        "angleLabelRuns": [{"text": "Угловой допуск, °", "color": "#b7b5b1"}],
+        "angleText": draft.angle,
+        "hasReport": !metric.is_empty(),
+        "reportRuns": [{"text": metric, "color": "#77eac5"}],
+    });
+    let mut doc = crate::project::document_json(&FILES, "NativeCurveMatch.ui", &state.to_string())?;
     crate::project::mount(
         &mut doc,
         "actions",
-        crate::command_panel::actions(draft.preview(&model.groups).is_some(), &draft.error)?,
+        crate::command_panel::native_actions(
+            w,
+            12.,
+            ready,
+            &draft.error,
+            "Готово · Enter",
+            "Отмена",
+        )?,
     )?;
-    crate::project::floating(
-        base,
-        doc,
-        [width, height],
-        [w, h],
-        [(f64::from(width) - w).max(0.), 0.],
-    )
+    crate::project::floating(base, doc, window, [w, h], [left, top])
 }

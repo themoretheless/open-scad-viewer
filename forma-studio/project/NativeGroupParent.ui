@@ -1,0 +1,15 @@
+component NativeGroupParent {
+    Column { unstyled: true; width: state.width;
+        Frame { width: state.width; height: 38; columns: [12, state.labelWidth, 8, state.buttonWidth, 12]; rows: [5, 28, 5];
+            LeftText { row: 2; column: 2; width: state.labelWidth; height: 28; runs: state.labelRuns; fontSize: 11.5; }
+            SolidButton {
+                row: 2; column: 4; key: "group-parent"; fontSize: 11.5;
+                text: state.parentLabel; ariaLabel: state.label;
+                background: #1b1a18; hoverBackground: #2c2a27; borderColor: #3c3934;
+                width: state.buttonWidth; height: 28;
+                clicked -> actions.chooseGroupParent();
+            }
+        }
+        SurfaceBox { width: state.width; height: 1; fill: #302e2a; borderWidth: 0; }
+    }
+}

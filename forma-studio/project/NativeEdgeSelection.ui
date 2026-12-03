@@ -1,0 +1,20 @@
+component NativeEdgeSelection {
+    Row { unstyled: true; width: state.width; height: 30;
+        SolidButton { key: "choose-edge"; text: state.primaryLabel; title: "Выбрать ребро"; background: #1b1a18; borderColor: #383530; width: 114; height: 28; fontSize: 12; clicked -> actions.chooseEdge(); }
+        if state.hasSelection {
+            SurfaceBox { width: 8; height: 28; fill: #00000000; borderWidth: 0; }
+            CommandText { text: state.countLabel; width: 64; height: 28; fontSize: 11.5; color: #b7b5b1; }
+        }
+        SurfaceBox { width: 8; height: 28; fill: #00000000; borderWidth: 0; }
+        SolidButton { key: "choose-additional-edge"; text: state.additionalLabel; title: "Дополнительное ребро"; background: #1b1a18; borderColor: #383530; width: 96; height: 28; fontSize: 12; clicked -> actions.chooseAdditionalEdge(); }
+        SurfaceBox { width: 6; height: 28; fill: #00000000; borderWidth: 0; }
+        SolidButton {
+            key: "add-picked-edge"; text: state.addLabel; disabled: state.addDisabled;
+            background: #33271c; hoverBackground: #423325; borderColor: #e29a5a;
+            disabledBackground: #2a2825;
+            color: state.addDisabled ? #6d6962 : #f5cfa6;
+            width: 118; height: 28; fontSize: 12;
+            clicked -> actions.addPickedEdge();
+        }
+    }
+}

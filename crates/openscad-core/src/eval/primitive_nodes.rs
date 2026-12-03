@@ -78,18 +78,40 @@ impl<'a> Evaluator<'a> {
                 } else {
                     15
                 };
-                let circle_faces = if bore > 0.0 || internal { 4 } else { 0 };
+                let arcs = (teeth / 2).clamp(4, 64);
+                let circle_faces = if bore > 0.0 || internal { arcs } else { 0 };
                 let faces = (teeth * 6 + circle_faces) * if herringbone { 2 } else { 1 } + 2;
-                let requested = (segs / divisor).clamp(1, max_detail);
-                let budget_cap =
-                    ((180_000usize / (faces.max(1) * 2)) as f64).sqrt().floor() as usize;
-                let detail = requested.min(budget_cap.max(2));
+                let mut detail = ((segs as f64 / divisor as f64).round() as usize).clamp(1, max_detail);
+                while detail > 1 && 2 * faces * detail * detail > 20_000 {
+                    detail -= 1;
+                }
                 if !self.record_geometry {
                     return Ok(vec![descriptor("brep_gear", 3)]);
                 }
                 let Some(cb) = self.external_gear else {
                     return Err(self.error(node.p, "Unsupported geometry operation brep_gear()"));
                 };
+                let gear_key = (
+                    [
+                        module.to_bits(),
+                        height.to_bits(),
+                        pressure_angle.to_bits(),
+                        helix_angle.to_bits(),
+                        bore.to_bits(),
+                        rim_width.to_bits(),
+                        clearance.to_bits(),
+                        backlash.to_bits(),
+                    ],
+                    teeth,
+                    detail,
+                    herringbone,
+                    internal,
+                );
+                if let Some(&existing_id) = self.gear_nodes.borrow().get(&gear_key) {
+                    let mut shape = descriptor("brep_gear", 3);
+                    shape.geometry = Some(existing_id);
+                    return Ok(vec![shape]);
+                }
                 let call = GearCall {
                     module,
                     teeth,
@@ -105,14 +127,17 @@ impl<'a> Evaluator<'a> {
                     detail,
                 };
                 let mesh = cb(&call).map_err(|msg| self.error(node.p, msg))?;
-                self.emit_geometry(
-                    "brep_gear",
+                let id = self.store_geometry(
                     geometry_ops::solid_program::Node::Mesh {
                         mesh,
                         empty_on_failure: false,
                     },
                     node.p,
-                )
+                )?;
+                self.gear_nodes.borrow_mut().insert(gear_key, id);
+                let mut shape = descriptor("brep_gear", 3);
+                shape.geometry = Some(id);
+                Ok(vec![shape])
             }
             "cube" => {
                 if self.is_stable() {

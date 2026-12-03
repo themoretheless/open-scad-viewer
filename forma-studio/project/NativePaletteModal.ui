@@ -18,9 +18,9 @@ component NativePaletteModal {
         }
         Scroll { id: "command-list"; unstyled: true; width: state.panelWidth; height: state.resultsHeight;
             Column { unstyled: true; width: state.panelWidth; height: state.listHeight;
-                for item in state.items key item.id {
+                for item in state.items key item.key {
                     Row {
-                        key: item.id; capture: true; width: state.panelWidth; height: 48;
+                        key: item.key; capture: true; width: state.panelWidth; height: 48;
                         hovered -> actions.activatePointer(item.index);
                         clicked -> actions.executeCommand(item.id);
                         Stack { width: state.panelWidth; height: 48;

@@ -18,6 +18,7 @@ impl<'a> Evaluator<'a> {
             } else {
                 Vec::new()
             }),
+            gear_nodes: RefCell::new(HashMap::new()),
             profiles: RefCell::new(Vec::new()),
             units,
             profile,

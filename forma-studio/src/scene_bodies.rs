@@ -48,7 +48,7 @@ pub fn evaluate(
                 .map(|&i| spans[i].clone())
                 .collect(),
         )),
-        Err(err) if err.message.contains("Boolean") && counts.iter().any(|&c| c > 1) => {
+        Err(_) if counts.iter().any(|&c| c > 1) => {
             // Large multi-part loop assemblies (e.g. 18 herringbone planet gears) exceed
             // exact CSG union budget: evaluate individual roots and concatenate per call span.
             let mut raw = program.clone();

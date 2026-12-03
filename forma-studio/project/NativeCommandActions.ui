@@ -1,0 +1,28 @@
+component NativeCommandActions {
+    Column { unstyled: true; width: state.width;
+        if state.showReason {
+            Frame { width: state.width; height: state.reasonBoxHeight; columns: [state.pad, state.innerWidth, state.pad]; rows: [2, state.reasonInnerHeight, 6];
+                LeftText { row: 2; column: 2; width: state.innerWidth; height: state.reasonInnerHeight; runs: state.reasonRuns; fontSize: 11; wrap: true; }
+            }
+        }
+        Frame { width: state.width; height: 38; columns: [state.pad, state.applyWidth, 8, state.cancelWidth, state.pad]; rows: [4, 30, 4];
+            SolidButton {
+                row: 2; column: 2; key: "cmd-apply"; fontSize: 12;
+                text: state.applyLabel; disabled: !state.ready; title: state.reason;
+                background: #e29a5a; hoverBackground: #f0b98a; borderColor: #e29a5a;
+                disabledBackground: #2c2a27;
+                color: state.ready ? #1e1d1b : #6d6962;
+                width: state.applyWidth; height: 30;
+                clicked -> actions.applyCommand();
+            }
+            SolidButton {
+                row: 2; column: 4; key: "cmd-cancel"; fontSize: 12;
+                text: state.cancelLabel;
+                background: #2c2a27; hoverBackground: #383530; borderColor: #43403a;
+                color: #e8e6e3;
+                width: state.cancelWidth; height: 30;
+                clicked -> actions.cancelCommand();
+            }
+        }
+    }
+}

@@ -5,6 +5,8 @@ use std::sync::LazyLock;
 static FILES: LazyLock<String> = LazyLock::new(|| {
     json!({
         "CommandActions.ui":include_str!("../project/CommandActions.ui"),
+        "NativeCommandActions.ui":include_str!("../project/NativeCommandActions.ui"),
+        "LeftText.component.ui":include_str!("../project/LeftText.component.ui"),
         "Button.component.ui":forma::BUTTON_COMPONENT,
         "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),
         "SolidHint.component.ui":include_str!("../project/SolidHint.component.ui")
@@ -14,13 +16,12 @@ static FILES: LazyLock<String> = LazyLock::new(|| {
 
 static EXTRUSION_FILES: LazyLock<String> = LazyLock::new(|| {
     json!({
-        "RevolveSettings.ui":include_str!("../project/RevolveSettings.ui"),
-        "ExtrusionModes.ui":include_str!("../project/ExtrusionModes.ui"),
+        "NativeProfileOperation.ui":include_str!("../project/NativeProfileOperation.ui"),
+        "NativeCommandActions.ui":include_str!("../project/NativeCommandActions.ui"),
+        "LeftText.component.ui":include_str!("../project/LeftText.component.ui"),
+        "SurfaceBox.component.ui":include_str!("../project/SurfaceBox.component.ui"),
         "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),
         "Button.component.ui":forma::BUTTON_COMPONENT,
-        "ProfileOperation.ui":include_str!("../project/ProfileOperation.ui"),
-        "ProfileContours.ui":include_str!("../project/ProfileContours.ui"),
-        "SolidHint.component.ui":include_str!("../project/SolidHint.component.ui"),
         "CommandText.component.ui":include_str!("../project/CommandText.component.ui")
     })
     .to_string()
@@ -38,6 +39,64 @@ pub fn actions(ready: bool, reason: &str) -> Result<Document, String> {
         "description":"command-blocked","groupLabel":"Действия команды"
     });
     crate::project::document(&FILES, "CommandActions.ui", &state)
+}
+
+pub fn native_actions_height(ready: bool, reason: &str) -> f64 {
+    let show_reason = !ready && !reason.is_empty();
+    let reason_lines = if !show_reason {
+        0
+    } else if reason.chars().count() > 34 {
+        2
+    } else {
+        1
+    };
+    let reason_box = if reason_lines == 0 {
+        0.
+    } else if reason_lines == 1 {
+        24.
+    } else {
+        38.
+    };
+    reason_box + 38.
+}
+
+pub fn native_actions(
+    width: f64,
+    pad: f64,
+    ready: bool,
+    reason: &str,
+    apply_label: &str,
+    cancel_label: &str,
+) -> Result<Document, String> {
+    let inner_w = (width - pad * 2.).max(80.);
+    let cancel_w = if inner_w >= 210. {
+        98.
+    } else {
+        (inner_w * 0.42).max(36.)
+    };
+    let apply_w = (inner_w - cancel_w - 8.).max(40.);
+    let show_reason = !ready && !reason.is_empty();
+    let reason_inner = if reason.chars().count() > 34 {
+        30.
+    } else {
+        16.
+    };
+    let state = json!({
+        "width": width,
+        "pad": pad,
+        "innerWidth": inner_w,
+        "applyWidth": apply_w,
+        "cancelWidth": cancel_w,
+        "applyLabel": apply_label,
+        "cancelLabel": cancel_label,
+        "ready": ready,
+        "reason": if ready { "" } else { reason },
+        "showReason": show_reason,
+        "reasonInnerHeight": reason_inner,
+        "reasonBoxHeight": reason_inner + 8.,
+        "reasonRuns": [{"text": reason, "color": "#ebb067"}],
+    });
+    crate::project::document(&FILES, "NativeCommandActions.ui", &state)
 }
 
 pub fn runtime(ready: bool, reason: &str) -> Result<Runtime, String> {
@@ -66,11 +125,28 @@ pub fn click(ui: &mut Runtime, x: f32, y: f32) -> Result<String, String> {
         .ok_or_else(|| "No active command control at this position".into())
 }
 
-pub fn extrusion(model: &crate::Model, width: f64) -> Result<Document, String> {
-    let options:Vec<_> = model.sketches().iter().enumerate().filter(|(_,s)|s.closed).map(|(i,_)|{
-        let checked=model.extrude_profiles.contains(&i);
-        json!({"key":format!("profile-{i}"),"id":i.to_string(),"checked":checked,"name":format!("{} Эскиз {}",if checked {"☑"}else{"☐"},i+1)})
-    }).collect();
+pub fn extrusion(
+    model: &crate::Model,
+    width: f64,
+    height: f64,
+    stacked: bool,
+) -> Result<Document, String> {
+    let options: Vec<_> = model
+        .sketches()
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.closed)
+        .map(|(i, _)| {
+            let checked = model.extrude_profiles.contains(&i);
+            let name = format!("Эскиз {}", i + 1);
+            json!({
+                "key": format!("profile-{i}"),
+                "id": i.to_string(),
+                "checked": checked,
+                "runs": [{"text": name, "color": if checked { "#f7efe6" } else { "#c8c4bd" }}],
+            })
+        })
+        .collect();
     let mode = model.state["extrudeMode"].as_str().unwrap_or("new");
     let targets: Vec<usize> =
         serde_json::from_value(model.state["extrudeTargets"].clone()).map_err(|e| e.to_string())?;
@@ -79,45 +155,98 @@ pub fn extrusion(model: &crate::Model, width: f64) -> Result<Document, String> {
         .iter()
         .enumerate()
         .map(|(i, _)| {
-            json!({"id":i.to_string(),"key":format!("body-{i}"),
-        "label":format!("{} Тело {}",if targets.contains(&i) {"☑"}else{"☐"},i+1)})
+            let checked = targets.contains(&i);
+            let name = format!("Тело {}", i + 1);
+            json!({
+                "id": i.to_string(),
+                "key": format!("body-{i}"),
+                "checked": checked,
+                "runs": [{"text": name, "color": if checked { "#f7efe6" } else { "#c8c4bd" }}],
+            })
         })
         .collect();
     let revolving = model.dialog == "revolve";
-    let state = json!({"revolving":revolving,"chooseBodies":mode!="new","bodyListHeight":(bodies.len()*26).min(120),"bodies":bodies,"hasContours":!revolving && options.len()>1,"cardWidth":width,"title":if revolving{"Вращение профиля"}else{"Выдавливание"},"heightLabel":"Высота, мм",
-        "offsetLabel":"Смещение от плоскости, мм","heightText":model.state["extrudeHeight"].to_string(),
-        "offsetText":model.state["extrudeOffset"].to_string()});
-    let mut doc = crate::project::document(&EXTRUSION_FILES, "ProfileOperation.ui", &state)?;
-    let modes:Vec<_>=EXTRUSION_MODES.as_array().ok_or("Invalid extrusion modes")?.iter().map(|option|{
-        let active=option["id"]==mode;
-        let label=option["ru"].as_str().unwrap_or_default();
-        json!({"id":option["id"],"active":active,"tab":if active{0}else{-1},"label":if active{format!("• {label}")}else{label.into()}})
-    }).collect();
-    let mode_state = json!({"modes":modes,"buttonWidth":width/4.,"title":"Режим результата"});
+    let modes: Vec<_> = EXTRUSION_MODES
+        .as_array()
+        .ok_or("Invalid extrusion modes")?
+        .iter()
+        .enumerate()
+        .map(|(idx, option)| {
+            let active = option["id"] == mode;
+            let label = option["ru"].as_str().unwrap_or_default();
+            json!({
+                "id": option["id"],
+                "active": active,
+                "label": label,
+                "row": if idx < 2 { 2 } else { 4 },
+                "col": if idx % 2 == 0 { 2 } else { 4 },
+            })
+        })
+        .collect();
+    let inner_w = (width - 24.).max(80.);
+    let half_w = ((inner_w - 6.) / 2.).max(36.);
+    let input_inner_w = (inner_w - 16.).max(40.);
+    let check_text_w = (inner_w - 40.).max(30.);
+    let reason = model.extrusion_blocked_reason();
+    let ready = reason.is_empty();
+    let bottom_reserve = if !stacked && height >= 260. { 26. } else { 4. };
+    let footer_h = 5. + native_actions_height(ready, reason) + bottom_reserve;
+    let card_h = height.max(160.);
+    let scroll_h = (card_h - 38. - footer_h).max(40.);
+    let axis_x = model.state["revolveAxis"] == "x";
+    let title = if revolving {
+        "Вращение профиля"
+    } else {
+        "Выдавливание"
+    };
+    let state = json!({
+        "stacked": stacked,
+        "cardWidth": width,
+        "cardHeight": card_h,
+        "borderHeight": (card_h - 1.).max(1.),
+        "borderWidth": (width - 1.).max(1.),
+        "scrollHeight": scroll_h,
+        "innerWidth": inner_w,
+        "halfWidth": half_w,
+        "inputInnerWidth": input_inner_w,
+        "checkTextWidth": check_text_w,
+        "revolving": revolving,
+        "chooseBodies": mode != "new",
+        "bodies": bodies,
+        "hasContours": !revolving && options.len() > 1,
+        "options": options,
+        "modes": modes,
+        "titleRuns": [{"text": title, "color": "#ece9e4"}],
+        "modeHeaderRuns": [{"text": "РЕЖИМ РЕЗУЛЬТАТА", "color": "#8c877f"}],
+        "contourHeaderRuns": [{"text": "КОНТУРЫ ПРОФИЛЯ", "color": "#8c877f"}],
+        "contourHintRuns": [{"text": "Внутренние контуры образуют отверстия; островки сохраняются.", "color": "#7c776f"}],
+        "bodiesHeaderRuns": [{"text": "ТЕЛА ОПЕРАЦИИ", "color": "#8c877f"}],
+        "heightLabelRuns": [{"text": "Высота, мм", "color": "#b7b5b1"}],
+        "offsetLabelRuns": [{"text": "Смещение от плоскости, мм", "color": "#b7b5b1"}],
+        "heightText": model.state["extrudeHeight"].as_str().map(str::to_owned).unwrap_or_else(|| model.state["extrudeHeight"].to_string()),
+        "offsetText": model.state["extrudeOffset"].as_str().map(str::to_owned).unwrap_or_else(|| model.state["extrudeOffset"].to_string()),
+        "axisX": axis_x,
+        "axisHeaderRuns": [{"text": "Ось в эскизе", "color": "#b7b5b1"}],
+        "revolveOffsetRuns": [{"text": "Смещение оси, мм", "color": "#b7b5b1"}],
+        "revolveAngleRuns": [{"text": "Угол, °", "color": "#b7b5b1"}],
+        "revolveSegmentsRuns": [{"text": "Сегменты", "color": "#b7b5b1"}],
+        "revolveHintRuns": [{"text": "Контур должен лежать по одну сторону от оси.", "color": "#7c776f"}],
+        "revolveOffset": model.state["revolveOffset"].as_str().map(str::to_owned).unwrap_or_else(|| model.state["revolveOffset"].to_string()),
+        "revolveAngle": model.state["revolveAngle"].as_str().map(str::to_owned).unwrap_or_else(|| model.state["revolveAngle"].to_string()),
+        "revolveSegments": model.state["revolveSegments"].as_str().map(str::to_owned).unwrap_or_else(|| model.state["revolveSegments"].to_string()),
+    });
+    let mut doc = crate::project::document(&EXTRUSION_FILES, "NativeProfileOperation.ui", &state)?;
     crate::project::mount(
         &mut doc,
-        "modes",
-        crate::project::document(&EXTRUSION_FILES, "ExtrusionModes.ui", &mode_state)?,
+        "actions",
+        native_actions(
+            width,
+            12.,
+            ready,
+            reason,
+            "Готово · Enter",
+            "Отмена",
+        )?,
     )?;
-    if revolving {
-        let x = model.state["revolveAxis"] == "x";
-        let state = json!({"width":width,"axisWidth":width/2.,"axisLabel":"Ось в эскизе","xLabel":if x{"• X · горизонталь"}else{"X · горизонталь"},"yLabel":if x{"Y · вертикаль"}else{"• Y · вертикаль"},
-        "angleLabel":"Угол, °","offsetLabel":"Смещение оси, мм","segmentsLabel":"Сегменты","angle":model.state["revolveAngle"].to_string(),"offset":model.state["revolveOffset"].to_string(),"segments":model.state["revolveSegments"].to_string(),"hint":"Контур должен лежать по одну сторону от оси."});
-        crate::project::mount(
-            &mut doc,
-            "revolution",
-            crate::project::document(&EXTRUSION_FILES, "RevolveSettings.ui", &state)?,
-        )?;
-    } else if options.len() > 1 {
-        let choices = json!({"cardWidth":width,"rowHeight":26,"listHeight":(options.len()*26).min(110),"options":options,"title":"Контуры профиля",
-            "hint":"Внутренние контуры образуют отверстия; вложенные островки сохраняются."});
-        crate::project::mount(
-            &mut doc,
-            "contours",
-            crate::project::document(&EXTRUSION_FILES, "ProfileContours.ui", &choices)?,
-        )?;
-    }
-    let reason = model.extrusion_blocked_reason();
-    crate::project::mount(&mut doc, "actions", actions(reason.is_empty(), reason)?)?;
     Ok(doc)
 }

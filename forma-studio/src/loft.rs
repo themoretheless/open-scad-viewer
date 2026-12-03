@@ -126,14 +126,70 @@ impl Draft {
     }
 }
 
-pub fn panel(model: &Model, base: Document, width: u32, height: u32) -> Result<Document, String> {
+pub fn panel_height(model: &Model, max_height: f64) -> f64 {
+    let selected = &model.loft.sections;
+    let curve_count = model
+        .groups
+        .nurbs
+        .iter()
+        .filter(|(_, o)| o.definition.get("curve").is_some())
+        .count();
+    let sweep = model.loft.sweep.as_ref();
+    let settings_height = sweep.map_or(0., |s| {
+        let targets = if s.combines() {
+            20. + model.brep_bodies().count() as f64 * 28.
+        } else {
+            0.
+        };
+        let body_tol = if s.result != "surface" { 32. } else { 0. };
+        let framed = if s.framed {
+            5. * 30. + if s.report["sampledControlDeviation"].is_f64() { 28. } else { 0. }
+        } else {
+            0.
+        };
+        22. + 62. + body_tol + targets + 22. + 32. + framed
+    });
+    let curves_h = 22. + if curve_count == 0 {
+        28.
+    } else {
+        curve_count as f64 * 30.
+    };
+    let dirs_h = selected.len() as f64 * 28. + 34.;
+    let ready = model.loft.preview(&model.groups).is_some();
+    let reason = if model.loft.error.is_empty() {
+        if sweep.is_some() {
+            "Выберите профиль и путь"
+        } else {
+            "Выберите от 2 до 32 сечений по порядку"
+        }
+    } else {
+        &model.loft.error
+    };
+    let footer_h = 4. + crate::command_panel::native_actions_height(ready, reason) + 4.;
+    let total = 36. + settings_height + curves_h + dirs_h + 6. + footer_h;
+    total.clamp(160., max_height.max(160.))
+}
+
+pub fn panel(
+    model: &Model,
+    base: Document,
+    window: [u32; 2],
+    rect: [f64; 4],
+) -> Result<Document, String> {
     static FILES: LazyLock<String> = LazyLock::new(|| {
         json!({
-        "SweepOrientation.ui":include_str!("../project/SweepOrientation.ui"),"LoftPanel.ui":include_str!("../project/LoftPanel.ui"),"SurfaceDirections.ui":include_str!("../project/SurfaceDirections.ui"),
-        "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),"SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT
-    }).to_string()
+            "NativeSweepOrientation.ui":include_str!("../project/NativeSweepOrientation.ui"),
+            "NativeLoftPanel.ui":include_str!("../project/NativeLoftPanel.ui"),
+            "NativeSurfaceDirections.ui":include_str!("../project/NativeSurfaceDirections.ui"),
+            "LeftText.component.ui":include_str!("../project/LeftText.component.ui"),
+            "SurfaceBox.component.ui":include_str!("../project/SurfaceBox.component.ui"),
+            "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
+            "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),
+            "Button.component.ui":forma::BUTTON_COMPONENT
+        })
+        .to_string()
     });
-    let w = f64::from(width).min(320.);
+    let [left, top, w, h] = rect;
     let selected = &model.loft.sections;
     let curves: Vec<_> = model
         .groups
@@ -144,38 +200,75 @@ pub fn panel(model: &Model, base: Document, width: u32, height: u32) -> Result<D
         .map(|(i, (_, o))| {
             let id = &o.definition["id"];
             let order = selected.iter().position(|(key, _)| id == key.as_str());
-            let label = format!(
-                "{} {} {}",
-                order.map_or(String::new(), |n| format!("{} ·", n + 1)),
-                o.name(),
-                i + 1
-            );
-            json!({"id":id,"label":label,"active":order.is_some()})
+            let active = order.is_some();
+            let prefix = order.map_or(String::new(), |n| format!("{} · ", n + 1));
+            let label = format!("{prefix}{} {}", o.name(), i + 1);
+            json!({
+                "id": id,
+                "active": active,
+                "runs": [{"text": label, "color": if active { "#f7efe6" } else { "#c8c4bd" }}],
+            })
         })
         .collect();
     let sweep = model.loft.sweep.as_ref();
-    let sections: Vec<_> = selected.iter().enumerate().map(|(i,(id,reversed))| {
-        let role = match (sweep.is_some(), i) {
-            (true,0) => "профиль".to_owned(),
-            (true,1) => "путь".to_owned(),
-            _ => format!("сечение {}",i+1),
-        };
-        json!({"id":id,"key":format!("reverse-{id}"),"reversed":reversed,"label":format!("Развернуть: {role}")})
-    }).collect();
-    let settings_height = sweep.map_or(0., |s| {
-        let targets = if s.combines() {
-            model.brep_bodies().count() as f64 * 28.
+    let sections: Vec<_> = selected
+        .iter()
+        .enumerate()
+        .map(|(i, (id, reversed))| {
+            let role = match (sweep.is_some(), i) {
+                (true, 0) => "профиль".to_owned(),
+                (true, 1) => "путь".to_owned(),
+                _ => format!("сечение {}", i + 1),
+            };
+            let label = format!("Развернуть: {role}");
+            json!({
+                "id": id,
+                "key": format!("reverse-{id}"),
+                "reversed": reversed,
+                "runs": [{"text": label, "color": if *reversed { "#f7efe6" } else { "#c8c4bd" }}],
+            })
+        })
+        .collect();
+    let ready = model.loft.preview(&model.groups).is_some();
+    let reason = if model.loft.error.is_empty() {
+        if sweep.is_some() {
+            "Выберите профиль и путь"
         } else {
-            0.
-        };
-        targets
-            + (if s.framed { 270. } else { 80. })
-            + if s.result != "surface" { 80. } else { 32. }
-    });
-    let h = (128. + settings_height + 32. * (curves.len() + sections.len()) as f64)
-        .min(f64::from(height));
-    let state=json!({"showTitle":true,"curves":curves,"sections":sections,"width":w,"title":if sweep.is_some(){"Перенос профиля по пути"}else{"Поверхность по сечениям"},"listHeight":(h-96.).max(1.),"canReorder":true,"orderLabel":"Обратить порядок входов"}).to_string();
-    let mut doc = crate::project::document_json(&FILES, "LoftPanel.ui", &state)?;
+            "Выберите от 2 до 32 сечений по порядку"
+        }
+    } else {
+        &model.loft.error
+    };
+    let footer_h = 4. + crate::command_panel::native_actions_height(ready, reason) + 4.;
+    let inner_w = (w - 24.).max(80.);
+    let title = if sweep.is_some() {
+        "Перенос профиля по пути"
+    } else {
+        "Поверхность по сечениям"
+    };
+    let curves_header = if sweep.is_some() {
+        "ПРОФИЛЬ И ПУТЬ"
+    } else {
+        "КРИВЫЕ СЕЧЕНИЙ"
+    };
+    let state = json!({
+        "width": w,
+        "panelHeight": h,
+        "innerWidth": inner_w,
+        "curveTextWidth": (inner_w - 34.).max(30.),
+        "dirTextWidth": (inner_w - 40.).max(30.),
+        "titleRuns": [{"text": title, "color": "#ece9e4"}],
+        "curvesHeaderRuns": [{"text": curves_header, "color": "#8c877f"}],
+        "noCurves": curves.is_empty(),
+        "emptyCurvesRuns": [{"text": "Нет NURBS-кривых в сцене", "color": "#7c776f"}],
+        "curves": curves,
+        "sections": sections,
+        "listHeight": (h - 36. - footer_h).max(40.),
+        "canReorder": true,
+        "orderLabel": "Обратить порядок входов",
+    })
+    .to_string();
+    let mut doc = crate::project::document_json(&FILES, "NativeLoftPanel.ui", &state)?;
     if let Some(settings) = sweep {
         crate::project::mount(
             &mut doc,
@@ -186,27 +279,21 @@ pub fn panel(model: &Model, base: Document, width: u32, height: u32) -> Result<D
     crate::project::mount(
         &mut doc,
         "directions",
-        crate::project::document_json(&FILES, "SurfaceDirections.ui", &state)?,
+        crate::project::document_json(&FILES, "NativeSurfaceDirections.ui", &state)?,
     )?;
     crate::project::mount(
         &mut doc,
         "command",
-        crate::command_panel::actions(
-            model.loft.preview(&model.groups).is_some(),
-            if model.loft.error.is_empty() {
-                "Выберите от 2 до 32 сечений по порядку"
-            } else {
-                &model.loft.error
-            },
+        crate::command_panel::native_actions(
+            w,
+            12.,
+            ready,
+            reason,
+            "Готово · Enter",
+            "Отмена",
         )?,
     )?;
-    crate::project::floating(
-        base,
-        doc,
-        [width, height],
-        [w, h],
-        [(f64::from(width) - w).max(0.), 0.],
-    )
+    crate::project::floating(base, doc, window, [w, h], [left, top])
 }
 
 #[cfg(test)]

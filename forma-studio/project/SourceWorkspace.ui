@@ -27,11 +27,12 @@ component SourceWorkspace {
                         SurfaceBox { row: 2; width: state.panelWidth; height: 1; fill: #383530; borderWidth: 0; }
                     }
                 }
-                Frame { row: 2; width: state.panelWidth; height: state.textHeight; columns: [12, state.editorInnerWidth, 6]; rows: [8, state.editorInnerHeight, 4];
+                Frame { row: 2; width: state.panelWidth; height: state.textHeight; columns: [0, state.editorInnerWidth, 0]; rows: [4, state.editorInnerHeight, 2];
                     TextInput {
                         row: 2; column: 2; key: "source-code";
                         label: state.sourceLabel; width: state.editorInnerWidth; height: state.editorInnerHeight;
-                        multiline: true; wrap: false; fontSize: 13; value: state.source;
+                        multiline: true; wrap: false; fontFamily: "mono"; lineNumbers: true; syntax: "code";
+                        fontSize: 12.5; color: #e8e6e3; value: state.source;
                     }
                 }
                 Stack { row: 3; width: state.panelWidth; height: 30;

@@ -1,0 +1,162 @@
+component NativeCurveMatch {
+    Column { unstyled: true; width: state.width; height: state.panelHeight;
+        Stack { width: state.width; height: 36;
+            SurfaceBox { width: state.width; height: 36; fill: #2b2926; borderWidth: 0; }
+            Frame { width: state.width; height: 36; columns: [12, state.innerWidth, 12]; rows: [8, 19, 8, 1];
+                LeftText { row: 2; column: 2; width: state.innerWidth; height: 19; runs: state.titleRuns; fontSize: 13; }
+                SurfaceBox { row: 4; column: 1; width: 12; height: 1; fill: #383530; borderWidth: 0; }
+                SurfaceBox { row: 4; column: 2; width: state.innerWidth; height: 1; fill: #383530; borderWidth: 0; }
+                SurfaceBox { row: 4; column: 3; width: 12; height: 1; fill: #383530; borderWidth: 0; }
+            }
+        }
+        Scroll { width: state.width; height: state.scrollHeight;
+            Column { unstyled: true; width: state.width;
+                for role in state.roles key role.id {
+                    Frame { width: state.width; height: 22; columns: [12, state.innerWidth, 12]; rows: [6, 14, 2];
+                        LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: role.runs; fontSize: 10.5; }
+                    }
+                    if role.empty {
+                        Frame { width: state.width; height: 24; columns: [12, state.innerWidth, 12]; rows: [2, 20, 2];
+                            LeftText { row: 2; column: 2; width: state.innerWidth; height: 20; runs: state.emptyChoicesRuns; fontSize: 11; }
+                        }
+                    }
+                    for choice in role.choices key choice.key {
+                        Frame { width: state.width; height: 28; columns: [12, state.innerWidth, 12]; rows: [1, 26, 1];
+                            Stack { row: 2; column: 2; width: state.innerWidth; height: 26;
+                                if state.isSurface {
+                                    SolidButton {
+                                        key: choice.key; text: ""; active: choice.active; width: state.innerWidth; height: 26; radius: 5;
+                                        background: choice.active ? #33271c : #1b1a18;
+                                        hoverBackground: choice.active ? #3d2e21 : #2a2825;
+                                        borderColor: choice.active ? #e29a5a : #383530;
+                                        clicked -> actions.setMatchSurface(choice.key);
+                                    }
+                                }
+                                if !state.isSurface {
+                                    SolidButton {
+                                        key: choice.key; text: ""; active: choice.active; width: state.innerWidth; height: 26; radius: 5;
+                                        background: choice.active ? #33271c : #1b1a18;
+                                        hoverBackground: choice.active ? #3d2e21 : #2a2825;
+                                        borderColor: choice.active ? #e29a5a : #383530;
+                                        clicked -> actions.setMatchCurve(choice.key);
+                                    }
+                                }
+                                Frame { width: state.innerWidth; height: 26; columns: [10, 8, 8, state.choiceTextWidth, 8]; rows: [5, 16, 5];
+                                    Frame { row: 2; column: 2; rows: [4, 8, 4];
+                                        SurfaceBox { row: 2; width: 8; height: 8; radius: 4; fill: choice.active ? #e29a5a : #77eac5; borderWidth: 0; }
+                                    }
+                                    LeftText { row: 2; column: 4; width: state.choiceTextWidth; height: 16; runs: choice.runs; fontSize: 11.5; }
+                                }
+                            }
+                        }
+                    }
+                }
+                if state.isSurface {
+                    for side in state.boundaries key side.id {
+                        Frame { width: state.width; height: 22; columns: [12, state.innerWidth, 12]; rows: [6, 14, 2];
+                            LeftText { row: 2; column: 2; width: state.innerWidth; height: 14; runs: side.runs; fontSize: 10.5; }
+                        }
+                        Frame { width: state.width; height: 30; columns: [12, state.quarterWidth, 4, state.quarterWidth, 4, state.quarterWidth, 4, state.quarterWidth, 12]; rows: [2, 26, 2];
+                            for option in side.choices key option.key {
+                                SolidButton {
+                                    row: 2; column: option.col; key: option.key; text: option.label; active: option.active;
+                                    width: state.quarterWidth; height: 26; radius: 5; fontSize: 11;
+                                    background: option.active ? #33271c : #1b1a18;
+                                    borderColor: option.active ? #e29a5a : #383530;
+                                    color: option.active ? #f5cfa6 : #c8c4bd;
+                                    clicked -> actions.setSurfaceBoundary(option.key);
+                                }
+                            }
+                        }
+                    }
+                    if state.prepare {
+                        Frame { width: state.width; height: 32; columns: [12, state.innerWidth, 12]; rows: [3, 26, 3];
+                            SolidButton {
+                                row: 2; column: 2; key: "prepare-periodic"; text: "Снять периодическую связь"; active: state.openPeriodic;
+                                width: state.innerWidth; height: 26; radius: 5; fontSize: 11.5;
+                                background: state.openPeriodic ? #33271c : #1b1a18;
+                                borderColor: state.openPeriodic ? #e29a5a : #383530;
+                                color: state.openPeriodic ? #f5cfa6 : #c8c4bd;
+                                clicked -> actions.togglePreparePeriodic();
+                            }
+                        }
+                    }
+                    if !state.prepare {
+                        Frame { width: state.width; height: 32; columns: [12, state.halfWidth, 4, state.halfWidth, 12]; rows: [3, 26, 3];
+                            for order in state.orders key order.id {
+                                SolidButton {
+                                    row: 2; column: order.col; key: order.id; text: order.id; active: order.active;
+                                    width: state.halfWidth; height: 26; radius: 5; fontSize: 11.5;
+                                    background: order.active ? #33271c : #1b1a18;
+                                    borderColor: order.active ? #e29a5a : #383530;
+                                    color: order.active ? #f5cfa6 : #c8c4bd;
+                                    clicked -> actions.setMatchOrder(order.id);
+                                }
+                            }
+                        }
+                    }
+                    Frame { width: state.width; height: 30; columns: [12, state.innerWidth, 12]; rows: [2, 26, 2];
+                        SolidButton {
+                            row: 2; column: 2; key: "reverse-match"; text: "Обратить направление B"; active: state.reverse;
+                            width: state.innerWidth; height: 26; radius: 5; fontSize: 11.5;
+                            background: state.reverse ? #33271c : #1b1a18;
+                            borderColor: state.reverse ? #e29a5a : #383530;
+                            color: state.reverse ? #f5cfa6 : #c8c4bd;
+                            clicked -> actions.toggleMatchReverse();
+                        }
+                    }
+                    if !state.prepare {
+                        Frame { width: state.width; height: 30; columns: [12, state.labelWidth, 8, state.inputWidth, 12]; rows: [2, 26, 2];
+                            LeftText { row: 2; column: 2; width: state.labelWidth; height: 26; runs: state.scaleLabelRuns; fontSize: 11; }
+                            Stack { row: 2; column: 4; width: state.inputWidth; height: 26;
+                                SurfaceBox { width: state.inputWidth; height: 26; radius: 5; fill: #1b1a18; borderColor: #383530; }
+                                Frame { width: state.inputWidth; height: 26; columns: [6, state.inputInnerWidth, 6]; rows: [2, 22, 2];
+                                    TextInput { row: 2; column: 2; key: "surface-match-scale"; value: state.scale; width: state.inputInnerWidth; height: 22; fontSize: 11.5; }
+                                }
+                            }
+                        }
+                    }
+                    Frame { width: state.width; height: 30; columns: [12, state.labelWidth, 8, state.inputWidth, 12]; rows: [2, 26, 2];
+                        LeftText { row: 2; column: 2; width: state.labelWidth; height: 26; runs: state.tolLabelRuns; fontSize: 11; }
+                        Stack { row: 2; column: 4; width: state.inputWidth; height: 26;
+                            SurfaceBox { width: state.inputWidth; height: 26; radius: 5; fill: #1b1a18; borderColor: #383530; }
+                            Frame { width: state.inputWidth; height: 26; columns: [6, state.inputInnerWidth, 6]; rows: [2, 22, 2];
+                                TextInput { row: 2; column: 2; key: "surface-match-tolerance"; value: state.tolerance; width: state.inputInnerWidth; height: 22; fontSize: 11.5; }
+                            }
+                        }
+                    }
+                }
+                if !state.isSurface {
+                    Frame { width: state.width; height: 64; columns: [12, state.innerWidth, 12]; rows: [4, 26, 4, 26, 4];
+                        for end in state.ends key end.id {
+                            SolidButton {
+                                row: end.row; column: 2; key: end.id; text: end.label;
+                                width: state.innerWidth; height: 26; radius: 5; fontSize: 11.5;
+                                background: #1b1a18; hoverBackground: #2c2a27; borderColor: #383530;
+                                clicked -> actions.toggleMatchEnd(end.id);
+                            }
+                        }
+                    }
+                    Frame { width: state.width; height: 30; columns: [12, state.labelWidth, 8, state.inputWidth, 12]; rows: [2, 26, 2];
+                        LeftText { row: 2; column: 2; width: state.labelWidth; height: 26; runs: state.angleLabelRuns; fontSize: 11; }
+                        Stack { row: 2; column: 4; width: state.inputWidth; height: 26;
+                            SurfaceBox { width: state.inputWidth; height: 26; radius: 5; fill: #1b1a18; borderColor: #383530; }
+                            Frame { width: state.inputWidth; height: 26; columns: [6, state.inputInnerWidth, 6]; rows: [2, 22, 2];
+                                TextInput { row: 2; column: 2; key: "curve-match-angle"; value: state.angleText; width: state.inputInnerWidth; height: 22; fontSize: 11.5; }
+                            }
+                        }
+                    }
+                }
+                if state.hasReport {
+                    Frame { width: state.width; height: 30; columns: [12, state.innerWidth, 12]; rows: [2, 26, 2];
+                        LeftText { row: 2; column: 2; width: state.innerWidth; height: 26; runs: state.reportRuns; fontSize: 11; wrap: true; }
+                    }
+                }
+                SurfaceBox { width: state.width; height: 4; fill: #00000000; borderWidth: 0; }
+            }
+        }
+        SurfaceBox { width: state.width; height: 1; fill: #34312d; borderWidth: 0; }
+        SurfaceBox { width: state.width; height: 3; fill: #00000000; borderWidth: 0; }
+        Frame { key: "actions"; unstyled: true; }
+    }
+}

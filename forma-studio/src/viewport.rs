@@ -53,15 +53,35 @@ fn sketch_toolbar(model: &Model, width: f64, height: f64) -> Result<Document, St
 }
 
 pub fn planar_panel_height(model: &Model) -> u32 {
-    if model.dialog == "edge-fillet" && model.selected_nurbs.is_some() {
-        if matches!(model.rim_mode(), "variable" | "open-rim-g2-body") {
-            420
-        } else {
-            364
-        }
-    } else {
-        224
+    let exact_fillet = model.dialog == "edge-fillet" && model.selected_nurbs.is_some();
+    let mode = model.state["filletMode"].as_str().unwrap_or("constant");
+    let brep_hint = matches!(model.dialog.as_str(), "chamfer" | "edge-fillet")
+        && model.selected_nurbs.is_some()
+        && (!exact_fillet || matches!(mode, "constant" | "variable" | "corner"));
+    let hint_inner = if brep_hint { 76 } else { 36 };
+    let mut h = 36 + (hint_inner + 10);
+    if model.state["faceDistanceError"].is_string() {
+        h += 34;
     }
+    if exact_fillet {
+        h += 124;
+        if matches!(mode, "variable" | "open-rim-g2-body") {
+            h += 34;
+        }
+    }
+    if !model.radius_free_rim() {
+        h += 34;
+    }
+    if model.dialog == "split"
+        || (model.dialog == "edge-fillet" && model.selected_nurbs.is_none())
+    {
+        h += 34;
+    }
+    if model.dialog == "shell" {
+        h += 24;
+    }
+    h += 8 + 38 + 4;
+    h
 }
 
 pub fn isometric_camera() -> [f64; 3] {
@@ -1062,13 +1082,51 @@ impl Workspace {
         ])
     }
 
-    pub fn subtract_panel(&self) -> [f64; 3] {
-        let width = self.viewport.min(300.);
-        [
-            self.sketch + self.splitter + self.viewport - width,
-            width,
-            210.,
-        ]
+    pub fn subtract_panel(&self, ready: bool) -> [f64; 3] {
+        let width = self.viewport.min(312.).max(180.).min(f64::from(self.width));
+        let left = (self.sketch + self.splitter + self.viewport - width - 8.).max(0.);
+        let footer_h = crate::command_panel::native_actions_height(ready, "Заполните оба поля");
+        let h = 36. + 8. + 100. + 38. + 4. + footer_h + 4.;
+        [left, width, h]
+    }
+
+    pub fn floating_card_local_rect(&self, model: &Model) -> Option<[f64; 4]> {
+        let max_h = (f64::from(self.height) - 36.).max(140.);
+        match model.dialog.as_str() {
+            "subtract" => {
+                let ready = model.state["subtractGroups"]
+                    .as_array()
+                    .is_some_and(|gs| gs.iter().all(|g| g.as_array().is_some_and(|a| !a.is_empty())));
+                let [left, w, h] = self.subtract_panel(ready);
+                Some([left, 6., w, h.min(max_h)])
+            }
+            "pushPull" | "shell" | "split" | "chamfer" | "edge-fillet" => {
+                let w = self.viewport.min(312.).max(180.).min(f64::from(self.width));
+                let left = (self.sketch + self.splitter + self.viewport - w - 8.).max(0.);
+                let h = f64::from(planar_panel_height(model)).min(max_h);
+                Some([left, 6., w, h])
+            }
+            "loft" | "sweep" => {
+                let w = self.viewport.min(324.).max(180.).min(f64::from(self.width));
+                let left = (self.sketch + self.splitter + self.viewport - w - 8.).max(0.);
+                let h = crate::loft::panel_height(model, max_h);
+                Some([left, 6., w, h])
+            }
+            "curveMatch" | "surfaceMatch" | "surfacePreparation" => {
+                let w = self.viewport.min(324.).max(180.).min(f64::from(self.width));
+                let left = (self.sketch + self.splitter + self.viewport - w - 8.).max(0.);
+                let h = crate::curve_match::panel_height(model, max_h);
+                Some([left, 6., w, h])
+            }
+            _ => None,
+        }
+    }
+
+    pub fn in_floating_card(&self, model: &Model, [x, y]: [f64; 2]) -> bool {
+        let Some([left, top, w, h]) = self.floating_card_local_rect(model) else {
+            return false;
+        };
+        (left..left + w).contains(&x) && (top..top + h).contains(&y)
     }
 
     #[cfg(feature = "native")]
@@ -1237,7 +1295,7 @@ fn scene_panel(model: &Model, width: f64, height: f64) -> Result<Document, Strin
             "NativeTransformInspector.ui": include_str!("../project/NativeTransformInspector.ui"),
             "NativeScenePanel.ui": include_str!("../project/NativeScenePanel.ui"),
             "NativeSceneObjects.ui": include_str!("../project/NativeSceneObjects.ui"),
-            "GroupParent.ui": include_str!("../project/GroupParent.ui"),
+            "NativeGroupParent.ui": include_str!("../project/NativeGroupParent.ui"),
             "LeftText.component.ui": include_str!("../project/LeftText.component.ui"),
             "SurfaceBox.component.ui": include_str!("../project/SurfaceBox.component.ui"),
             "SolidButton.component.ui": include_str!("../project/SolidButton.component.ui"),
@@ -1415,12 +1473,20 @@ fn scene_panel(model: &Model, width: f64, height: f64) -> Result<Document, Strin
         let parent = model
             .groups
             .name(model.groups.parents[model.active_group as usize - 1]);
-        let state = json!({"width":width,"labelWidth":width*0.5,"buttonWidth":width*0.5,"label":"Родительская группа",
-            "parentLabel":if parent.is_empty(){"Корень сцены"}else{parent}});
+        let button_w = (inner_w * 0.48).clamp(84., 136.);
+        let label_w = (inner_w - button_w - 8.).max(30.);
+        let state = json!({
+            "width": width,
+            "labelWidth": label_w,
+            "buttonWidth": button_w,
+            "label": "Родительская группа",
+            "labelRuns": [{"text": "Родительская", "color": "#b7b5b1"}],
+            "parentLabel": if parent.is_empty() { "Корень сцены" } else { parent },
+        });
         crate::project::mount(
             &mut doc,
             "hierarchy",
-            crate::project::document(files, "GroupParent.ui", &state)?,
+            crate::project::document(files, "NativeGroupParent.ui", &state)?,
         )?;
         let mut fields = crate::model::transform_fields().to_vec();
         for field in &mut fields {
@@ -1604,6 +1670,10 @@ fn workspace_document(
     gpu_underlay: bool,
 ) -> Result<(Document, usize), String> {
     let [canvas_width, sketch_height] = workspace.sketch_size();
+    let floating_card_w = workspace
+        .floating_card_local_rect(model)
+        .map(|[_, _, w, _]| w + 16.)
+        .unwrap_or(0.);
     let Workspace {
         width,
         height,
@@ -1670,23 +1740,14 @@ fn workspace_document(
             .as_f64()
             .unwrap(),
     );
-    let show_framing = viewport >= 124. && height >= 50 && model.dialog.is_empty();
-    let show_pick_modes = show_framing && viewport >= 240.;
-    let show_gizmo_modes = show_pick_modes && viewport >= 640.;
+    let avail_framing_w = (viewport - floating_card_w).max(0.);
+    let show_framing = avail_framing_w >= 124. && height >= 50;
+    let show_pick_modes = show_framing && avail_framing_w >= 240.;
+    let show_gizmo_modes = show_pick_modes && avail_framing_w >= 640.;
     let show_view_tail = show_gizmo_modes;
     let show_pick_divider = show_pick_modes && !show_gizmo_modes;
     let has_dock_rail = rail_width > 0.;
-    let has_dock_body = dock > rail_width
-        && model.state["dockOpen"] == true
-        && matches!(
-            model.dialog.as_str(),
-            "" | "subtract"
-                | "openFileMenu"
-                | "openExportDialog"
-                | "openCommandPalette"
-                | "chooseGroup"
-                | "chooseGroupParent"
-        );
+    let has_dock_body = dock > rail_width && model.state["dockOpen"] == true;
     let sketch_pill = bar >= 40. && sketch >= 60.;
     let show_sketch_extras = sketch_pill && sketch >= 390.;
     let sketch_tools_w = if show_sketch_extras {
@@ -1737,7 +1798,7 @@ fn workspace_document(
     let show_sketch_hud =
         sketch > 0. && canvas_width >= 310. && sketch_height >= 220. && !numeric_card;
     let show_viewport_hud =
-        viewport >= 340. && height >= 260 && model.dialog.is_empty() && !model.profile_command();
+        viewport >= 340. && height >= 260 && !(command == 0. && model.profile_command());
     let mut state = json!({"showPickModes":show_pick_modes,"showGizmoModes":show_gizmo_modes,"showViewTail":show_view_tail,"showPickDivider":show_pick_divider,"viewTailColumn":tail_col,"framingPillWidth":framing_pill_width,"framingInnerColumn":framing_col,"framingInnerColumns":framing_inner_columns,"showFraming":show_framing,"framingRows":[6,34,"*"],"framingColumns":[10.,framing_pill_width,"*"],"hasDockRail":has_dock_rail,"hasDockBody":has_dock_body,"railWidth":rail_width.max(1.),"dockBodyWidth":(dock - rail_width).max(1.),"splitterWidth":splitter.max(1.),"dockTracks":[rail_width,"*"],"emptySketch":empty_sketch,"emptyScene":empty_scene,"sketchHintRows":["*",54,"*"],"sceneHintRows":["*",54,"*"],"sketchHintColumns":hint_columns(canvas_width),"sceneHintColumns":hint_columns(viewport)});
     if let Some(obj) = state.as_object_mut() {
         obj.extend(
@@ -2130,66 +2191,139 @@ fn workspace_document(
         {
             static SLOT_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
             let files = SLOT_FILES.get_or_init(|| {
-                json!({"SlotDimensions.ui":include_str!("../project/SlotDimensions.ui"),
-                    "CommandText.component.ui":include_str!("../project/CommandText.component.ui")})
+                json!({
+                    "NativeSlotDimensions.ui": include_str!("../project/NativeSlotDimensions.ui"),
+                    "LeftText.component.ui": include_str!("../project/LeftText.component.ui"),
+                    "SurfaceBox.component.ui": include_str!("../project/SurfaceBox.component.ui"),
+                })
                 .to_string()
             });
             let distance = slot.center_distance().ok_or("Invalid slot dimensions")?;
-            let state = json!({"width":dock,"lengthLabel":"Длина паза, мм","widthLabel":"Ширина паза, мм",
-                "lengthText":(distance+slot.width).to_string(),"widthText":slot.width.to_string(),"error":model.state["slotEditError"],"showError":model.state["slotEditError"].as_str().is_some_and(|s|!s.is_empty())});
-            let dimensions = crate::project::document(files, "SlotDimensions.ui", &state)?;
+            let input_w = (inner_w * 0.42).clamp(64., 112.);
+            let label_w = (inner_w - input_w - 8.).max(30.);
+            let err_str = model.state["slotEditError"].as_str().unwrap_or("");
+            let state = json!({
+                "width": dock,
+                "innerWidth": inner_w,
+                "labelWidth": label_w,
+                "inputWidth": input_w,
+                "inputInnerWidth": (input_w - 12.).max(20.),
+                "sectionRuns": [{"text": "РАЗМЕРЫ ПАЗА", "color": "#8c877f"}],
+                "lengthLabel": "Длина паза, мм",
+                "widthLabel": "Ширина паза, мм",
+                "lengthRuns": [{"text": "Длина, мм", "color": "#b7b5b1"}],
+                "widthRuns": [{"text": "Ширина, мм", "color": "#b7b5b1"}],
+                "lengthText": (distance + slot.width).to_string(),
+                "widthText": slot.width.to_string(),
+                "errorRuns": [{"text": err_str, "color": "#ebb067"}],
+                "showError": !err_str.is_empty(),
+            });
+            let dimensions = crate::project::document(files, "NativeSlotDimensions.ui", &state)?;
             crate::project::mount(&mut panel, "dimensions", dimensions)?;
         }
         crate::project::mount(&mut doc, "dock-body", panel)?;
     }
     if model.profile_command() {
-        let width = if command > 0. { command } else { viewport };
+        let op_width = if command > 0. { command } else { viewport };
+        let op_height = if command > 0. {
+            f64::from(height)
+        } else {
+            180.
+        };
         crate::project::mount(
             &mut doc,
             "operation",
-            crate::command_panel::extrusion(model, width)?,
+            crate::command_panel::extrusion(model, op_width, op_height, command == 0.)?,
         )?;
     }
     if numeric_card {
         static AUTHORING_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         static RECT_FIELDS: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
         let files = AUTHORING_FILES.get_or_init(|| {
-            json!({"SketchAuthoring.ui":include_str!("../project/SketchAuthoring.ui"),
-                "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
-                "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT})
+            json!({
+                "NativeSketchAuthoring.ui": include_str!("../project/NativeSketchAuthoring.ui"),
+                "LeftText.component.ui": include_str!("../project/LeftText.component.ui"),
+                "SurfaceBox.component.ui": include_str!("../project/SurfaceBox.component.ui"),
+                "SolidButton.component.ui": include_str!("../project/SolidButton.component.ui"),
+                "Button.component.ui": forma::BUTTON_COMPONENT,
+            })
             .to_string()
         });
-        let fields = RECT_FIELDS
-            .get_or_init(|| {
-                let mut base: Vec<Value> =
-                    serde_json::from_str(include_str!("../project/rectangle-fields.json")).unwrap();
-                for field in &mut base {
-                    field["label"] = field["ru"].clone();
-                    field["inputKey"] =
-                        json!(format!("rectangle-{}", field["id"].as_str().unwrap()));
-                }
-                base
-            })
-            .clone();
-        let error = model.state["rectangleError"].as_str().unwrap_or("");
-        let mut state = json!({"slot":false,"width":card_width,"labelWidth":card_width*0.48,"inputWidth":card_width*0.48,
-            "fields":fields,"title":"Прямоугольник — точка и размеры","applyLabel":"Создать прямоугольник",
-            "hint":"Начальная точка и положительные размеры в активной плоскости, мм.","invalid":!error.is_empty(),"error":error});
-        if model.state["sketchTool"] == "slot" {
-            let error = model.slot_draft.slot().err();
-            state["slot"] = json!(true);
-            state["title"] = json!("Паз — центры и ширина");
-            state["hint"] = json!("Два центра торцов и полная ширина, мм.");
-            state["applyLabel"] = json!("Создать паз");
-            state["invalid"] = json!(error.is_some());
-            state["disabled"] = json!(error.is_some());
-            state["error"] = json!(error);
-            state["fields"] = json!(model.slot_draft.fields());
+        let is_slot = model.state["sketchTool"] == "slot";
+        let mut fields = if is_slot {
+            model.slot_draft.fields()
+        } else {
+            RECT_FIELDS
+                .get_or_init(|| {
+                    let mut base: Vec<Value> =
+                        serde_json::from_str(include_str!("../project/rectangle-fields.json"))
+                            .unwrap();
+                    for field in &mut base {
+                        field["label"] = field["ru"].clone();
+                        field["inputKey"] =
+                            json!(format!("rectangle-{}", field["id"].as_str().unwrap()));
+                    }
+                    base
+                })
+                .clone()
+        };
+        for field in &mut fields {
+            let lbl = field["label"].as_str().unwrap_or("").to_owned();
+            field["labelRuns"] = json!([{"text": lbl, "color": "#b7b5b1"}]);
         }
+        let inner_w = (card_width - 24.).max(80.);
+        let input_w = (inner_w * 0.44).clamp(64., 112.);
+        let label_w = (inner_w - input_w - 8.).max(30.);
+        let card_h = if stacked {
+            (f64::from(height) - bar - sketch_height).max(160.)
+        } else {
+            sketch_height.max(160.)
+        };
+        let (title, hint, apply_label, err_str, disabled) = if is_slot {
+            let err = model.slot_draft.slot().err().unwrap_or_default();
+            (
+                "Паз — центры и ширина",
+                "Два центра торцов и полная ширина, мм.",
+                "Создать паз",
+                err.clone(),
+                !err.is_empty(),
+            )
+        } else {
+            let err = model.state["rectangleError"].as_str().unwrap_or("").to_owned();
+            (
+                "Прямоугольник — размеры",
+                "Начальная точка и положительные размеры, мм.",
+                "Создать прямоугольник",
+                err,
+                false,
+            )
+        };
+        let hint_inner = if is_slot { 18. } else { 30. };
+        let state = json!({
+            "slot": is_slot,
+            "stacked": stacked,
+            "width": card_width,
+            "cardHeight": card_h,
+            "borderHeight": (card_h - 1.).max(1.),
+            "borderWidth": (card_width - 1.).max(1.),
+            "innerWidth": inner_w,
+            "labelWidth": label_w,
+            "inputWidth": input_w,
+            "inputInnerWidth": (input_w - 12.).max(20.),
+            "fields": fields,
+            "titleRuns": [{"text": title, "color": "#ece9e4"}],
+            "hintInnerHeight": hint_inner,
+            "hintBoxHeight": hint_inner + 6.,
+            "hintRuns": [{"text": hint, "color": "#8c877f"}],
+            "applyLabel": apply_label,
+            "invalid": !err_str.is_empty(),
+            "disabled": disabled,
+            "errorRuns": [{"text": err_str, "color": "#ebb067"}],
+        });
         crate::project::mount(
             &mut doc,
             "numeric-sketch",
-            crate::project::document(files, "SketchAuthoring.ui", &state)?,
+            crate::project::document(files, "NativeSketchAuthoring.ui", &state)?,
         )?;
     }
     if sketch > 0. {
@@ -2248,7 +2382,7 @@ fn workspace_document(
 pub fn render(model: &Model, workspace: Workspace) -> Result<WorkspaceScene, String> {
     let (width, height) = (workspace.width, workspace.height);
     let (doc, triangles) = workspace_document(model, workspace, false)?;
-    finish_scene(model, doc, triangles, width, height)
+    finish_scene(model, doc, triangles, width, height, 0)
 }
 
 fn show_edge_selection(model: &Model) -> bool {
@@ -2271,7 +2405,7 @@ pub fn viewport_rect_3d(model: &Model, [width, height]: [u32; 2]) -> Option<[f64
     let ws_h = height - bar;
     if model.state["editorOpen"] == true {
         let w = f64::from(width);
-        let panel_w = 440_f64.min(w * 0.7);
+        let panel_w = 520_f64.min(w * 0.7);
         let vw = w - panel_w;
         return (vw > 1.0).then_some([panel_w, f64::from(bar), vw, f64::from(ws_h)]);
     }
@@ -2300,7 +2434,7 @@ fn source_workspace(
 ) -> Result<(Document, usize), String> {
     let width = f64::from(width);
     let height = f64::from(height);
-    let panel_width = 440_f64.min(width * 0.7);
+    let panel_width = 520_f64.min(width * 0.7);
     let viewport_width = width - panel_width;
     let (image, triangles) = if gpu_underlay {
         let tris: usize = visible_meshes_colored(model)
@@ -2361,8 +2495,8 @@ fn source_workspace(
         "hasMesh": image.is_some(),
         "textHeight": text_h,
         "bottomReserve": bottom_reserve,
-        "editorInnerWidth": (panel_width - 18.0).max(40.0),
-        "editorInnerHeight": (text_h - 12.0).max(20.0),
+        "editorInnerWidth": (panel_width - 2.0).max(40.0),
+        "editorInnerHeight": (text_h - 6.0).max(20.0),
         "source": model.source,
         "sourceLabel": model.state["sourceLabel"],
         "renderLabel": model.state["renderLabel"],
@@ -2406,8 +2540,16 @@ pub fn window_scene_with_gpu(
         std::array::from_fn(|mask| {
             let undo_color = if (mask & 1) != 0 { "#c8c4bd" } else { "#5c5852" };
             let redo_color = if (mask & 2) != 0 { "#c8c4bd" } else { "#5c5852" };
-            json!({"EdgeSelection.ui":include_str!("../project/EdgeSelection.ui"),"EdgeChoices.ui":include_str!("../project/EdgeChoices.ui"),"GroupChoices.ui":include_str!("../project/GroupChoices.ui"),"GroupTools.ui":include_str!("../project/GroupTools.ui"),"SolidWorkspaceBar.ui":include_str!("../project/SolidWorkspaceBar.ui"),"PrimitiveBar.ui":include_str!("../project/PrimitiveBar.ui"),"HistoryTools.ui":include_str!("../project/HistoryTools.ui"),"WorkbenchShell.ui":include_str!("../project/WorkbenchShell.ui"),
-                "ShellActions.ui":include_str!("../project/ShellActions.ui"),"FileActions.ui":include_str!("../project/FileActions.ui"),
+            json!({
+                "NativeEdgeSelection.ui":include_str!("../project/NativeEdgeSelection.ui"),
+                "NativeMenuChoices.ui":include_str!("../project/NativeMenuChoices.ui"),
+                "GroupTools.ui":include_str!("../project/GroupTools.ui"),
+                "SolidWorkspaceBar.ui":include_str!("../project/SolidWorkspaceBar.ui"),
+                "PrimitiveBar.ui":include_str!("../project/PrimitiveBar.ui"),
+                "HistoryTools.ui":include_str!("../project/HistoryTools.ui"),
+                "WorkbenchShell.ui":include_str!("../project/WorkbenchShell.ui"),
+                "ShellActions.ui":include_str!("../project/ShellActions.ui"),
+                "LeftText.component.ui":include_str!("../project/LeftText.component.ui"),
                 "SketchIcon.component.ui":include_str!("../project/SketchIcon.component.ui"),"ToolButton.component.ui":include_str!("../project/ToolButton.component.ui"),
                 "SurfaceBox.component.ui":include_str!("../project/SurfaceBox.component.ui"),
                 "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
@@ -2542,12 +2684,19 @@ pub fn window_scene_with_gpu(
                 .map(|i| (i + 1).to_string())
                 .unwrap_or_else(|| "—".into())
         };
-        let width = f64::from(width).min(440.);
-        let state = json!({"width":width,"choiceWidth":((width-66.)*0.30).max(1.),"addWidth":((width-66.)*0.4).max(1.),"hasSelection":count>0,"countLabel":format!("Рёбра: {count}"),"primaryLabel":format!("Ребро {}",label("selectedEdge")),"additionalLabel":label("additionalEdge"),"addLabel":"Добавить ребро","addDisabled":model.state["additionalEdge"].is_null()});
+        let state = json!({
+            "width": bar_inner_w,
+            "hasSelection": count > 0,
+            "countLabel": format!("Рёбра: {count}"),
+            "primaryLabel": format!("Ребро {}", label("selectedEdge")),
+            "additionalLabel": format!("+ Ребро {}", label("additionalEdge")),
+            "addLabel": "Добавить ребро",
+            "addDisabled": model.state["additionalEdge"].is_null(),
+        });
         crate::project::mount(
             &mut shell,
             "edge-selection",
-            crate::project::document(files, "EdgeSelection.ui", &state)?,
+            crate::project::document(files, "NativeEdgeSelection.ui", &state)?,
         )?;
     }
     if show_workspace_bar {
@@ -2646,18 +2795,66 @@ pub fn window_scene_with_gpu(
         };
         let mut rows = crate::group_edit::tree(&model.groups.parents, 0);
         rows.insert(0, [0, 0]);
-        let items=rows.into_iter().filter_map(|[i,depth]|{
-            if choosing_parent && !crate::group_edit::change_parent(&mut model.groups.parents.clone(),model.active_group,i){return None}
-            let name=model.groups.name(i);
-            let label=if name.is_empty(){if choosing_parent{"Корень сцены"}else{"Без группы"}}else{name};
-            Some(json!({"id":i,"key":format!("group-choice-{i}"),"name":name,"label":format!("{}{label}","　".repeat(depth.min(8) as usize)),"active":i==active}))
-        }).collect::<Vec<_>>();
-        let w = 200_f64.min(width.into());
-        let menu_top = if show_workspace_bar { header + 36 } else { bar };
-        let h = (32. * items.len() as f64).min((height - menu_top).into());
-        let state = json!({"width":w,"height":h,"items":items});
-        let choices = crate::project::document(files, "GroupChoices.ui", &state)?;
-        let picker_left = 10. + ws_prefix_w + if show_label { 76. } else { 0. };
+        let items = rows
+            .into_iter()
+            .filter_map(|[i, depth]| {
+                if choosing_parent
+                    && !crate::group_edit::change_parent(
+                        &mut model.groups.parents.clone(),
+                        model.active_group,
+                        i,
+                    )
+                {
+                    return None;
+                }
+                let name = model.groups.name(i);
+                let label = if name.is_empty() {
+                    if choosing_parent {
+                        "Корень сцены"
+                    } else {
+                        "Без группы"
+                    }
+                } else {
+                    name
+                };
+                let indent = "  ".repeat(depth.min(8) as usize);
+                let text = format!("{indent}{label}");
+                let active_row = i == active;
+                Some(json!({
+                    "id": i,
+                    "key": format!("group-choice-{i}"),
+                    "name": name,
+                    "active": active_row,
+                    "runs": [{"text": text, "color": if active_row { "#f7efe6" } else { "#e8e6e3" }}],
+                }))
+            })
+            .collect::<Vec<_>>();
+        let w = 208_f64.min(width.into());
+        let menu_top = if choosing_parent {
+            f64::from(bar) + 42.
+        } else if show_workspace_bar {
+            f64::from(header + 36)
+        } else {
+            f64::from(bar)
+        };
+        let h = (8. + 30. * items.len() as f64).min((f64::from(height) - menu_top).max(40.));
+        let item_w = (w - 8.).max(32.);
+        let state = json!({
+            "width": w,
+            "height": h,
+            "itemWidth": item_w,
+            "textWidth": (item_w - 20.).max(20.),
+            "isFileMenu": false,
+            "isEdgeMenu": false,
+            "isGroupMenu": true,
+            "items": items,
+        });
+        let choices = crate::project::document(files, "NativeMenuChoices.ui", &state)?;
+        let picker_left = if choosing_parent {
+            (f64::from(width) - 46. - w - 12.).max(0.)
+        } else {
+            10. + ws_prefix_w + if show_label { 76. } else { 0. }
+        };
         shell = crate::project::dropdown(
             shell,
             choices,
@@ -2665,7 +2862,7 @@ pub fn window_scene_with_gpu(
             [w, h],
             [
                 picker_left.clamp(0., (f64::from(width) - w).max(0.)),
-                menu_top.into(),
+                menu_top,
             ],
         )?;
     }
@@ -2676,40 +2873,71 @@ pub fn window_scene_with_gpu(
         } else {
             "selectedEdge"
         }];
-        let items=model.selected_edges()?.iter().map(|e|json!({"id":e.index.to_string(),"key":format!("edge-choice-{}",e.index),"active":selected.as_u64()==Some(e.index as u64),"label":(e.index+1).to_string()})).collect::<Vec<_>>();
-        let w = f64::from(width).min(160.);
-        let h = (32. * (items.len() + 1) as f64).min((height - bar).into());
-        let state = json!({"width":w,"height":h,"items":items});
-        let choices = crate::project::document(files, "EdgeChoices.ui", &state)?;
-        let picker_width = f64::from(width).min(440.);
-        let controls_left = (f64::from(width) - picker_width) / 2.;
-        let additional_offset = (picker_width - 66.).max(0.) * 0.30
-            + if model.state["selectedEdge"].is_null() {
-                0.
-            } else {
-                66.
-            };
-        let left = (controls_left + if additional { additional_offset } else { 0. })
-            .clamp(0., f64::from(width) - w);
+        let items = model
+            .selected_edges()?
+            .iter()
+            .map(|e| {
+                let active_row = selected.as_u64() == Some(e.index as u64);
+                let text = format!("Ребро {}", e.index + 1);
+                json!({
+                    "id": e.index.to_string(),
+                    "key": format!("edge-choice-{}", e.index),
+                    "active": active_row,
+                    "runs": [{"text": text, "color": if active_row { "#f7efe6" } else { "#e8e6e3" }}],
+                })
+            })
+            .collect::<Vec<_>>();
+        let w = f64::from(width).min(176.);
+        let h = (8. + 30. * (items.len() + 1) as f64).min((height - bar).into());
+        let item_w = (w - 8.).max(32.);
+        let state = json!({
+            "width": w,
+            "height": h,
+            "itemWidth": item_w,
+            "textWidth": (item_w - 20.).max(20.),
+            "isFileMenu": false,
+            "isEdgeMenu": true,
+            "isGroupMenu": false,
+            "noneRuns": [{"text": "Сбросить выбор", "color": "#9b968e"}],
+            "items": items,
+        });
+        let choices = crate::project::document(files, "NativeMenuChoices.ui", &state)?;
+        let count = model.state["selectedEdges"].as_array().map_or(0, Vec::len);
+        let additional_offset = 114.0_f64 + 8. + if count > 0 { 64. + 8. } else { 0. };
+        let left = (10.0_f64 + if additional { additional_offset } else { 0. })
+            .clamp(0., (f64::from(width) - w).max(0.));
         shell =
             crate::project::dropdown(shell, choices, [width, height], [w, h], [left, bar.into()])?;
     }
     if model.dialog == "openFileMenu" {
         let width_panel = 200_f64.min(f64::from(width));
-        let state = json!({"width":width_panel,"openLabel":"Открыть","saveLabel":"Сохранить","openTitle":"Открыть файл","saveTitle":"Сохранить файл"});
-        let panel = crate::project::document(files, "FileActions.ui", &state)?;
+        let item_w = (width_panel - 8.).max(32.);
+        let state = json!({
+            "width": width_panel,
+            "height": 68.,
+            "itemWidth": item_w,
+            "textWidth": (item_w - 20.).max(20.),
+            "isFileMenu": true,
+            "isEdgeMenu": false,
+            "isGroupMenu": false,
+            "openTitle": "Открыть файл",
+            "saveTitle": "Сохранить файл",
+            "openRuns": [{"text": "Открыть...", "color": "#e8e6e3"}],
+            "saveRuns": [{"text": "Сохранить...", "color": "#e8e6e3"}],
+        });
+        let panel = crate::project::document(files, "NativeMenuChoices.ui", &state)?;
         shell = crate::project::dropdown(
             shell,
             panel,
             [width, height],
-            [width_panel, 64.],
+            [width_panel, 68.],
             [
                 left_pad.min((f64::from(width) - width_panel).max(0.)),
                 header.into(),
             ],
         )?;
     }
-    finish_scene(model, shell, triangles, width, height)
+    finish_scene(model, shell, triangles, width, height, bar)
 }
 
 fn finish_scene(
@@ -2718,29 +2946,39 @@ fn finish_scene(
     triangles: usize,
     width: u32,
     height: u32,
+    bar: u32,
 ) -> Result<WorkspaceScene, String> {
+    let ws_h = height.saturating_sub(bar).max(1);
+    let card_rect = Workspace::for_size(model, width, ws_h)?
+        .floating_card_local_rect(model)
+        .map(|[left, local_top, w, h]| [left, f64::from(bar) + local_top, w, h]);
     if matches!(
         model.dialog.as_str(),
         "curveMatch" | "surfaceMatch" | "surfacePreparation"
     ) {
-        doc = crate::curve_match::panel(model, doc, width, height)?;
+        let rect = card_rect.unwrap_or([(f64::from(width) - 320.).max(0.), f64::from(bar) + 6., 320., 340.]);
+        doc = crate::curve_match::panel(model, doc, [width, height], rect)?;
     } else if matches!(model.dialog.as_str(), "loft" | "sweep") {
-        doc = crate::loft::panel(model, doc, width, height)?;
+        let rect = card_rect.unwrap_or([(f64::from(width) - 320.).max(0.), f64::from(bar) + 6., 320., 340.]);
+        doc = crate::loft::panel(model, doc, [width, height], rect)?;
     } else if matches!(
         model.dialog.as_str(),
         "pushPull" | "shell" | "split" | "chamfer" | "edge-fillet"
     ) {
-        let panel_width = f64::from(width).min(300.);
+        let [left, top, panel_width, panel_height] = card_rect.unwrap_or([
+            (f64::from(width) - 312.).max(0.),
+            f64::from(bar) + 6.,
+            312.,
+            f64::from(planar_panel_height(model)),
+        ]);
         static PLANAR_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let files = PLANAR_FILES.get_or_init(|| {
             json!({
-                "PlanarEdit.ui":include_str!("../project/PlanarEdit.ui"),
-                "FilletSettings.ui":include_str!("../project/FilletSettings.ui"),
-                "PlanarDistance.ui":include_str!("../project/PlanarDistance.ui"),
-                "CommandActions.ui":include_str!("../project/CommandActions.ui"),
+                "NativePlanarEdit.ui":include_str!("../project/NativePlanarEdit.ui"),
+                "LeftText.component.ui":include_str!("../project/LeftText.component.ui"),
+                "SurfaceBox.component.ui":include_str!("../project/SurfaceBox.component.ui"),
                 "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
                 "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),
-                "SolidHint.component.ui":include_str!("../project/SolidHint.component.ui"),
                 "Button.component.ui":forma::BUTTON_COMPONENT
             })
             .to_string()
@@ -2765,99 +3003,211 @@ fn finish_scene(
         } else {
             "push"
         }]["ru"];
-        let panel_height = planar_panel_height(model);
         let exact_fillet = model.dialog == "edge-fillet" && model.selected_nurbs.is_some();
         let mode = model.state["filletMode"].as_str().unwrap_or("constant");
-        let mut state = json!({"width":panel_width,"panelHeight":panel_height,"settingsHeight":panel_height-224,"exactFillet":exact_fillet,"hideRadius":model.radius_free_rim(),"secondRadius":matches!(mode,"variable"|"open-rim-g2-body"),"endLabel":if mode=="open-rim-g2-body" {"Отступ B, мм"}else{"Радиус B, мм"},"endRadius":model.state["filletEndRadius"].as_str().unwrap_or("3"),"mode":mode,"meshFillet":model.dialog=="edge-fillet" && model.selected_nurbs.is_none(),"minSegments":model.state["filletSegments"]==2,"maxSegments":model.state["filletSegments"]==32,"segmentsLabel":language["segments"],"segments":model.state["filletSegments"].as_u64().unwrap_or(12).to_string(),"shell":shell,"split":model.dialog=="split","axis":model.state["splitAxis"],"openings":format!("{} {openings}",language["openings"].as_str().unwrap_or_default()),"title":language["title"],"hint":language[if matches!(model.dialog.as_str(),"chamfer"|"edge-fillet") && model.selected_nurbs.is_some() {"brepHint"}else{"hint"}],"hasError":model.state["faceDistanceError"].is_string(),"label":if exact_fillet && mode=="open-rim-g2-body" {json!("Отступ A, мм")}else if exact_fillet && mode=="open-rim-g2-preview"{json!("Отступ, мм")}else if exact_fillet && mode=="variable" {json!("Радиус A, мм")} else {language["label"].clone()},"value":model.state["faceDistanceInput"],
-            "ready":model.face_preview.is_some() && !(exact_fillet && model.preview_only_rim()),"applyLabel":"Применить · Enter","cancelLabel":"Отмена","groupLabel":"Команда",
-            "showReason":false,"reason":"","description":"","error":model.state["faceDistanceError"]});
+        let inner_w = (panel_width - 24.).max(80.);
+        let half_w = ((inner_w - 4.) / 2.).max(32.);
+        let col3_c = 54_f64.min(inner_w * 0.24);
+        let col3_rem = (inner_w - col3_c - 8.).max(40.);
+        let col3_a = (col3_rem * 0.5).floor();
+        let col3_b = (col3_rem - col3_a).max(20.);
+        let col2_a = (inner_w * 0.45).floor();
+        let col2_b = (inner_w - col2_a - 4.).max(20.);
+        let input_w = (inner_w * 0.42).clamp(72., 116.);
+        let label_w = (inner_w - input_w - 8.).max(30.);
+        let title_str = language["title"].as_str().unwrap_or("Операция");
+        let brep_hint = matches!(model.dialog.as_str(), "chamfer" | "edge-fillet")
+            && model.selected_nurbs.is_some()
+            && (!exact_fillet || matches!(mode, "constant" | "variable" | "corner"));
+        let mut hint_str = language[if brep_hint { "brepHint" } else { "hint" }]
+            .as_str()
+            .unwrap_or("")
+            .to_owned();
+        if exact_fillet {
+            if model.preview_only_rim() {
+                hint_str = match mode {
+                    "rounded-rim-g2-preview" => {
+                        "Выберите дугу существующего обода. Esc закрывает просмотр."
+                    }
+                    "open-rim-g2-preview" => {
+                        "Выберите открытое ребро и задайте отступ. Esc закрывает просмотр."
+                    }
+                    _ => "Выберите внешнюю дугу кольца. Esc закрывает просмотр.",
+                }
+                .into();
+            } else if mode == "open-rim-g2-body" {
+                hint_str = "Выберите открытое ребро и задайте отступы A и B.".into();
+            } else if mode == "rounded-rim-g2-body" {
+                hint_str = "Выберите дугу существующего обода.".into();
+            }
+        }
+        let hint_inner = if brep_hint { 76. } else { 36. };
+        let dist_label = if exact_fillet && mode == "open-rim-g2-body" {
+            "Отступ A, мм"
+        } else if exact_fillet && mode == "open-rim-g2-preview" {
+            "Отступ, мм"
+        } else if exact_fillet && mode == "variable" {
+            "Радиус A, мм"
+        } else {
+            language["label"].as_str().unwrap_or("Размер, мм")
+        };
+        let end_label = if mode == "open-rim-g2-body" {
+            "Отступ B, мм"
+        } else {
+            "Радиус B, мм"
+        };
+        let err_str = model.state["faceDistanceError"].as_str().unwrap_or("");
+        let seg_lbl = language["segments"].as_str().unwrap_or("Сегменты");
+        let openings_str = format!(
+            "{} {}",
+            language["openings"].as_str().unwrap_or_default(),
+            if openings.is_empty() { "—" } else { &openings }
+        );
+        let ready = model.face_preview.is_some() && !(exact_fillet && model.preview_only_rim());
+        let mut state = json!({
+            "width": panel_width,
+            "panelHeight": panel_height,
+            "innerWidth": inner_w,
+            "halfWidth": half_w,
+            "col3A": col3_a,
+            "col3B": col3_b,
+            "col3C": col3_c,
+            "col2A": col2_a,
+            "col2B": col2_b,
+            "labelWidth": label_w,
+            "inputWidth": input_w,
+            "inputInnerWidth": (input_w - 12.).max(20.),
+            "splitLabelWidth": (inner_w - (42. * 3. + 8.) - 8.).max(28.),
+            "segLabelWidth": (inner_w - (28. + 36. + 28.) - 8.).max(36.),
+            "titleRuns": [{"text": title_str, "color": "#ece9e4"}],
+            "hintInnerHeight": hint_inner,
+            "hintBoxHeight": hint_inner + 10.,
+            "hintRuns": [{"text": hint_str, "color": "#8c877f"}],
+            "hasError": !err_str.is_empty(),
+            "errorRuns": [{"text": err_str, "color": "#ebb067"}],
+            "exactFillet": exact_fillet,
+            "hideRadius": model.radius_free_rim(),
+            "secondRadius": matches!(mode, "variable" | "open-rim-g2-body"),
+            "endLabelRuns": [{"text": end_label, "color": "#b7b5b1"}],
+            "endRadius": model.state["filletEndRadius"].as_str().unwrap_or("3"),
+            "mode": mode,
+            "meshFillet": model.dialog == "edge-fillet" && model.selected_nurbs.is_none(),
+            "minSegments": model.state["filletSegments"] == 2,
+            "maxSegments": model.state["filletSegments"] == 32,
+            "segRuns": [{"text": seg_lbl, "color": "#b7b5b1"}],
+            "segments": model.state["filletSegments"].as_u64().unwrap_or(12).to_string(),
+            "shell": shell,
+            "split": model.dialog == "split",
+            "axis": model.state["splitAxis"],
+            "axisRuns": [{"text": "Плоскость", "color": "#b7b5b1"}],
+            "openingsRuns": [{"text": openings_str, "color": "#9b968e"}],
+            "labelRuns": [{"text": dist_label, "color": "#b7b5b1"}],
+            "value": model.state["faceDistanceInput"],
+        });
         if exact_fillet {
             if let Some(modes) = workbench::project()["filletModes"].as_array() {
                 for (index, option) in modes.iter().enumerate() {
-                    state[format!("modeTitle{index}")] = option["ru"].clone();
+                    let ru = option["ru"]
+                        .as_str()
+                        .unwrap_or("")
+                        .replace("→", "..");
+                    state[format!("modeTitle{index}")] = json!(ru);
                 }
             }
-            if model.preview_only_rim() {
-                state["hint"] = json!(match mode {
-                    "rounded-rim-g2-preview" =>
-                        "Выберите дугу существующего обода. Esc закрывает просмотр.",
-                    "open-rim-g2-preview" =>
-                        "Выберите одно открытое ребро и задайте отступ. Esc закрывает просмотр.",
-                    _ => "Выберите одну внешнюю дугу кольца. Esc закрывает просмотр.",
-                });
-            } else if mode == "open-rim-g2-body" {
-                state["hint"] = json!("Выберите открытое ребро и задайте отступы A и B.");
-            } else if mode == "rounded-rim-g2-body" {
-                state["hint"] = json!("Выберите дугу существующего обода.");
-            }
         }
-        let mut panel = crate::project::document(files, "PlanarEdit.ui", &state)?;
-        if exact_fillet {
-            crate::project::mount(
-                &mut panel,
-                "filletSettings",
-                crate::project::document(files, "FilletSettings.ui", &state)?,
-            )?;
-        }
-        for (key, file) in [
-            ("distance", "PlanarDistance.ui"),
-            ("buttons", "CommandActions.ui"),
-        ] {
-            if key == "distance" && model.radius_free_rim() {
-                continue;
-            }
-            crate::project::mount(
-                &mut panel,
-                key,
-                crate::project::document(files, file, &state)?,
-            )?;
-        }
-        doc = crate::project::floating(
-            doc,
-            panel,
-            [width, height],
-            [panel_width, panel_height as f64],
-            [
-                (f64::from(width) - panel_width).max(0.),
-                f64::from(shell_height(model, height)),
-            ],
-        )?;
-    } else if model.dialog == "subtract" {
-        let [left, w, h] = Workspace::for_size(model, width, height - shell_height(model, height))?
-            .subtract_panel();
-        static SUBTRACT_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        let files = SUBTRACT_FILES.get_or_init(|| {
-            json!({"SubtractPanel.ui":include_str!("../project/SubtractPanel.ui"),
-                "CommandText.component.ui":include_str!("../project/CommandText.component.ui"),
-                "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),"Button.component.ui":forma::BUTTON_COMPONENT})
-            .to_string()
-        });
-        let groups: [Vec<usize>; 2] = serde_json::from_value(model.state["subtractGroups"].clone())
-            .map_err(|e| e.to_string())?;
-        let labels = &workbench::project()["subtract"]["ru"];
-        let fields = ["a","b"].into_iter().enumerate().map(|(i,side)| {
-            let active = model.state["subtractField"] == side;
-            let caption = format!("{}{}", if active {"▸ "} else {""}, labels[side].as_str().unwrap_or_default());
-            let names = if groups[i].is_empty() {"пусто".into()} else {groups[i].iter().map(|&v| model.subtract_operand_name(v)).collect::<Vec<_>>().join(", ")};
-            let id = if i==0 {"booleanA"} else {"booleanB"};
-            json!({"side":side,"id":id,"key":id,"caption":caption,"names":names,"text":format!("{caption} · {names}"),"active":active,"invalid":false})
-        }).collect::<Vec<_>>();
-        let state =
-            json!({"width":w,"title":labels["title"],"fields":fields,"hint":labels["hint"]});
-        let mut panel = crate::project::document(files, "SubtractPanel.ui", &state)?;
-        let ready = groups.iter().all(|g| !g.is_empty());
+        let mut panel = crate::project::document(files, "NativePlanarEdit.ui", &state)?;
         crate::project::mount(
             &mut panel,
             "buttons",
-            crate::command_panel::actions(ready, "Заполните оба поля")?,
+            crate::command_panel::native_actions(
+                panel_width,
+                12.,
+                ready,
+                "",
+                "Применить · Enter",
+                "Отмена",
+            )?,
         )?;
         doc = crate::project::floating(
             doc,
             panel,
             [width, height],
-            [w, h],
-            [left, f64::from(shell_height(model, height))],
+            [panel_width, panel_height],
+            [left, top],
         )?;
+    } else if model.dialog == "subtract" {
+        let groups: [Vec<usize>; 2] = serde_json::from_value(model.state["subtractGroups"].clone())
+            .map_err(|e| e.to_string())?;
+        let ready = groups.iter().all(|g| !g.is_empty());
+        let [left, top, w, h] = card_rect.unwrap_or([
+            (f64::from(width) - 312.).max(0.),
+            f64::from(bar) + 6.,
+            312.,
+            250.,
+        ]);
+        static SUBTRACT_FILES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let files = SUBTRACT_FILES.get_or_init(|| {
+            json!({
+                "NativeSubtractPanel.ui":include_str!("../project/NativeSubtractPanel.ui"),
+                "LeftText.component.ui":include_str!("../project/LeftText.component.ui"),
+                "SurfaceBox.component.ui":include_str!("../project/SurfaceBox.component.ui"),
+                "SolidButton.component.ui":include_str!("../project/SolidButton.component.ui"),
+                "Button.component.ui":forma::BUTTON_COMPONENT
+            })
+            .to_string()
+        });
+        let labels = &workbench::project()["subtract"]["ru"];
+        let inner_w = (w - 24.).max(80.);
+        let fields = ["a", "b"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, side)| {
+                let active = model.state["subtractField"] == side;
+                let caption = labels[side].as_str().unwrap_or_default();
+                let empty = groups[i].is_empty();
+                let names = if empty {
+                    "Не выбрано — кликните по телу".into()
+                } else {
+                    groups[i]
+                        .iter()
+                        .map(|&v| model.subtract_operand_name(v))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                let id = if i == 0 { "booleanA" } else { "booleanB" };
+                json!({
+                    "side": side,
+                    "id": id,
+                    "key": id,
+                    "active": active,
+                    "captionRuns": [{"text": caption, "color": if active { "#f5cfa6" } else { "#c8c4bd" }}],
+                    "namesRuns": [{"text": names, "color": if empty { "#7c776f" } else { "#ece9e4" }}],
+                })
+            })
+            .collect::<Vec<_>>();
+        let state = json!({
+            "width": w,
+            "panelHeight": h,
+            "innerWidth": inner_w,
+            "fieldTextWidth": (inner_w - 36.).max(30.),
+            "titleRuns": [{"text": labels["title"], "color": "#ece9e4"}],
+            "fields": fields,
+            "hintRuns": [{"text": labels["hint"], "color": "#8c877f"}],
+        });
+        let mut panel = crate::project::document(files, "NativeSubtractPanel.ui", &state)?;
+        crate::project::mount(
+            &mut panel,
+            "buttons",
+            crate::command_panel::native_actions(
+                w,
+                12.,
+                ready,
+                "Заполните оба поля",
+                "Готово · Enter",
+                "Отмена",
+            )?,
+        )?;
+        doc = crate::project::floating(doc, panel, [width, height], [w, h], [left, top])?;
     } else if model.dialog == "openCommandPalette" {
         doc = crate::palette::overlay(model, doc, width, height)?;
     } else if model.dialog == "openExportDialog" {

@@ -189,6 +189,7 @@ pub fn overlay(
             };
             json!({
                 "id": id,
+                "key": format!("palette-cmd-{id}"),
                 "index": index,
                 "active": active,
                 "disabled": disabled,

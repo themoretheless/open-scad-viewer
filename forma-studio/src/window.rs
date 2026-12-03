@@ -1121,7 +1121,12 @@ impl NativeApp for SolidWindow {
             } else if self.runtime.clicks() != clicks
                 && self.runtime.action() == "actions.executeCommand"
             {
-                let id = self.runtime.key();
+                let raw = self.runtime.key();
+                let id = self
+                    .click_values
+                    .get(&raw)
+                    .cloned()
+                    .unwrap_or(raw);
                 if crate::palette::binding(&id, &self.studio.model).is_some() {
                     self.studio.invoke("executeCommand", &[json!(id)])?;
                     self.refresh()?;
@@ -1728,7 +1733,7 @@ impl NativeApp for SolidWindow {
         let bar = viewport::shell_height(&self.studio.model, height);
         let point = [f64::from(x), f64::from(y) - f64::from(bar)];
         if self.studio.model.state["editorOpen"] == true {
-            let panel = 440_f64.min(f64::from(width) * 0.7);
+            let panel = 520_f64.min(f64::from(width) * 0.7);
             let vw = (f64::from(width) - panel).max(0.);
             let vh = f64::from(height.saturating_sub(bar));
             if phase == CanvasPointerPhase::Cancel {
@@ -1794,9 +1799,8 @@ impl NativeApp for SolidWindow {
         }
         if self.studio.model.dialog == "subtract" {
             let layout = viewport::Workspace::for_size(&self.studio.model, width, height - bar)?;
-            let [left, w, h] = layout.subtract_panel();
             if phase != CanvasPointerPhase::Press
-                || ((left..left + w).contains(&point[0]) && (0. ..h).contains(&point[1]))
+                || layout.in_floating_card(&self.studio.model, point)
             {
                 return Ok(false);
             }
@@ -1811,12 +1815,10 @@ impl NativeApp for SolidWindow {
         }
         if self.studio.model.dialog == "split" {
             if phase == CanvasPointerPhase::Press {
-                if x >= width.saturating_sub(300) as f32 && point[1] >= 0. && point[1] < 224. {
-                    return Ok(false);
-                }
                 let layout =
                     viewport::Workspace::for_size(&self.studio.model, width, height - bar)?;
-                if !layout.in_body_view(point) {
+                if layout.in_floating_card(&self.studio.model, point) || !layout.in_body_view(point)
+                {
                     return Ok(false);
                 }
                 if let Some((center, direction, initial)) = layout.split_handle(&self.studio.model)
@@ -1868,14 +1870,12 @@ impl NativeApp for SolidWindow {
             self.studio.model.dialog.as_str(),
             "shell" | "chamfer" | "edge-fillet"
         ) {
+            let layout = viewport::Workspace::for_size(&self.studio.model, width, height - bar)?;
             if phase != CanvasPointerPhase::Press
-                || (x >= width.saturating_sub(300) as f32
-                    && y >= bar as f32
-                    && y < (bar + viewport::planar_panel_height(&self.studio.model)) as f32)
+                || layout.in_floating_card(&self.studio.model, point)
             {
                 return Ok(false);
             }
-            let layout = viewport::Workspace::for_size(&self.studio.model, width, height - bar)?;
             if let Some(projected) = layout.body_point(&self.studio.model, point) {
                 if let Some(i) = (0..self.runtime.control_count())
                     .find(|&i| self.runtime.control_key(i) == "face-distance")
@@ -1930,6 +1930,9 @@ impl NativeApp for SolidWindow {
         let layout = viewport::Workspace::for_size(&self.studio.model, width, height - bar)?;
         match phase {
             CanvasPointerPhase::Press => {
+                if layout.in_floating_card(&self.studio.model, point) {
+                    return Ok(false);
+                }
                 if (0..self.runtime.control_count()).any(|i| {
                     let action = self.runtime.control_action(i);
                     let raw = self.runtime.control_key(i);
@@ -2240,7 +2243,7 @@ impl NativeApp for SolidWindow {
         let point = [f64::from(x), f64::from(y) - f64::from(bar)];
         let factor = (-f64::from(dy) * 0.0025).clamp(-1., 1.).exp();
         if self.studio.model.state["editorOpen"] == true {
-            let panel = 440_f64.min(f64::from(width) * 0.7);
+            let panel = 520_f64.min(f64::from(width) * 0.7);
             let vw = (f64::from(width) - panel).max(0.);
             let vh = f64::from(height - bar);
             if point[0] < panel || vw <= 0. || vh <= 0. {
@@ -2259,18 +2262,7 @@ impl NativeApp for SolidWindow {
             return Ok(true);
         }
         let layout = viewport::Workspace::for_size(&self.studio.model, width, height - bar)?;
-        if self.studio.model.dialog == "subtract" {
-            let [left, w, h] = layout.subtract_panel();
-            if (left..left + w).contains(&point[0]) && (0.0..h).contains(&point[1]) {
-                return Ok(false);
-            }
-        }
-        if matches!(
-            self.studio.model.dialog.as_str(),
-            "shell" | "chamfer" | "edge-fillet" | "pushPull" | "split"
-        ) && x >= width.saturating_sub(300) as f32
-            && y < (bar + viewport::planar_panel_height(&self.studio.model)) as f32
-        {
+        if layout.in_floating_card(&self.studio.model, point) {
             return Ok(false);
         }
         if layout.zoom_body_at(&mut self.studio.model, point, factor) {
@@ -2346,7 +2338,10 @@ pub fn run() -> Result<(), String> {
     config.height = 900.;
     config.unified_titlebar_height = Some(40.);
     let listener = bridge::listen().map_err(|e| e.to_string())?;
-    native_window::run(SolidWindow::new(Some(listener), [1440, 900])?, config)
+    let mut window = SolidWindow::new(Some(listener), [1440, 900])?;
+    window.studio.model.load_initial_spinner();
+    window.refresh()?;
+    native_window::run(window, config)
 }
 
 #[cfg(test)]
@@ -3578,7 +3573,7 @@ mod tests {
         window.refresh().unwrap();
         for key in ["profile-0", "profile-1"] {
             let i = (0..window.runtime.control_count())
-                .find(|&i| window.runtime.control_key(i) == key)
+                .find(|&i| window.runtime.control_key(i).ends_with(key))
                 .unwrap();
             let r = window.runtime.control_bounds(i);
             let (x, y) = (r[0] + r[2] / 2., r[1] + r[3] / 2.);
@@ -4012,7 +4007,7 @@ mod tests {
             .unwrap();
         assert_eq!(window.studio.model.state["paletteQuery"], "rectangle");
         let row = (0..window.runtime.control_count())
-            .find(|&i| window.runtime.control_key(i) == "tool-rectangle")
+            .find(|&i| window.runtime.control_key(i).ends_with("tool-rectangle"))
             .unwrap();
         let bounds = window.runtime.control_bounds(row);
         assert_eq!(bounds, [410., 174., 620., 48.]);

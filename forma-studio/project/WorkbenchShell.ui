@@ -71,7 +71,17 @@ component WorkbenchShell {
                     }
                 }
             }
-            if state.showEdges { Frame { row: state.edgeRow; key: "edge-selection"; } }
+            if state.showEdges {
+                Stack { row: state.edgeRow; width: state.width; height: 36;
+                    SurfaceBox { width: state.width; height: 36; fill: #232220; borderWidth: 0; }
+                    Frame { width: state.width; height: 36; rows: [3, 30, 2, 1];
+                        Frame { row: 2; columns: [10, "*", 10];
+                            Frame { column: 2; key: "edge-selection"; }
+                        }
+                        SurfaceBox { row: 4; width: state.width; height: 1; fill: #383530; borderWidth: 0; }
+                    }
+                }
+            }
             Frame { row: state.workspaceRow; columns: ["*"]; rows: ["*"]; clip: true;
                 Frame { row: 1; column: 1; key: "workspace"; clip: true; }
                 if state.showStatusbar {

@@ -113,8 +113,8 @@ impl Studio {
         match name {
             "pickOpenFile" => {
                 if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("CAD / 3D Models", &["scad", "stl", "obj", "ply", "off"])
-                    .add_filter("OpenSCAD", &["scad"])
+                    .add_filter("CAD / 3D Models", &["r", "scad", "stl", "obj", "ply", "off"])
+                    .add_filter("Rush / OpenSCAD", &["r", "scad"])
                     .add_filter("Mesh (STL, OBJ, PLY, OFF)", &["stl", "obj", "ply", "off"])
                     .pick_file()
                 {

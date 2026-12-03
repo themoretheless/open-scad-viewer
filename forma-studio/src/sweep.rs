@@ -191,17 +191,29 @@ impl Settings {
         width: f64,
         files: &str,
     ) -> Result<forma::form_document::Document, String> {
-        let fields:Vec<_>=FIELDS.iter().enumerate().map(|(i,(id,label))|json!({"id":id,"label":label,"key":format!("sweep-field-{id}"),"text":self.fields[i]})).collect();
+        let fields: Vec<_> = FIELDS
+            .iter()
+            .enumerate()
+            .map(|(i, (id, label))| {
+                json!({
+                    "id": id,
+                    "label": label,
+                    "labelRuns": [{"text": label, "color": "#b7b5b1"}],
+                    "key": format!("sweep-field-{id}"),
+                    "text": self.fields[i],
+                })
+            })
+            .collect();
         let modes = [
-            ("translation", "Постоянная", !self.framed),
-            ("framed", "По касательной пути", self.framed),
+            ("translation", "Постоянная", !self.framed, 2),
+            ("framed", "По касательной", self.framed, 4),
         ]
-        .map(|(id, label, active)| json!({"id":id,"label":label,"active":active}));
+        .map(|(id, label, active, col)| json!({"id":id,"label":label,"active":active,"col":col}));
         let report = self.report["sampledControlDeviation"]
             .as_f64()
             .map(|v| {
                 format!(
-                    "Измеренное отклонение: {v:.4} мм · сечений: {}",
+                    "Отклонение: {v:.4} мм · сечений: {}",
                     self.report["stations"]
                 )
             })
@@ -209,13 +221,78 @@ impl Settings {
         static RESULTS: std::sync::LazyLock<Vec<Value>> = std::sync::LazyLock::new(|| {
             serde_json::from_str(include_str!("../project/sweep-results.json")).unwrap()
         });
-        let results:Vec<_>=RESULTS.iter().map(|item|json!({"id":item["id"],"label":item["ru"],"active":item["id"]==self.result.as_str()})).collect();
-        let targets:Vec<_>=scene.nurbs.iter().filter(|(_,o)|o.definition.get("brep").is_some()).enumerate().map(|(i,(_,o))|{
-            let id=o.definition["id"].as_str().unwrap_or_default();
-            let active=self.targets.iter().any(|t|t==id);
-            json!({"id":id,"label":format!("{} {} {}",if active{"☑"}else{"☐"},o.name(),i+1),"active":active})
-        }).collect();
-        let state = json!({"results":results,"chooseTargets":self.combines(),"targets":targets,"body":self.result!="surface","tolerance":self.path_tolerance,"resultWidth":width/results.len() as f64,"resultLabel":"Результат протяжки","title":"Ориентация профиля","width":width,"labelWidth":width*0.64,"inputWidth":width*0.36,"fields":fields,"modes":modes,"framed":self.framed,"report":report});
-        crate::project::document_json(files, "SweepOrientation.ui", &state.to_string())
+        let results_top: Vec<_> = RESULTS
+            .iter()
+            .take(3)
+            .enumerate()
+            .map(|(idx, item)| {
+                json!({
+                    "id": item["id"],
+                    "label": item["ru"],
+                    "active": item["id"] == self.result.as_str(),
+                    "col": idx * 2 + 1,
+                })
+            })
+            .collect();
+        let results_bottom: Vec<_> = RESULTS
+            .iter()
+            .skip(3)
+            .enumerate()
+            .map(|(idx, item)| {
+                json!({
+                    "id": item["id"],
+                    "label": item["ru"],
+                    "active": item["id"] == self.result.as_str(),
+                    "col": idx * 2 + 1,
+                })
+            })
+            .collect();
+        let inner_w = (width - 24.).max(80.);
+        let row1_w = ((inner_w - 8.) / 3.).max(32.);
+        let row2_w = ((inner_w - 4.) / 2.).max(40.);
+        let input_w = (inner_w * 0.36).clamp(64., 104.);
+        let label_w = (inner_w - input_w - 8.).max(40.);
+        let targets: Vec<_> = scene
+            .nurbs
+            .iter()
+            .filter(|(_, o)| o.definition.get("brep").is_some())
+            .enumerate()
+            .map(|(i, (_, o))| {
+                let id = o.definition["id"].as_str().unwrap_or_default();
+                let active = self.targets.iter().any(|t| t == id);
+                let name = format!("{} {}", o.name(), i + 1);
+                json!({
+                    "id": id,
+                    "active": active,
+                    "runs": [{"text": name, "color": if active { "#f7efe6" } else { "#c8c4bd" }}],
+                })
+            })
+            .collect();
+        let state = json!({
+            "width": width,
+            "innerWidth": inner_w,
+            "row1W": row1_w,
+            "row2W": row2_w,
+            "labelWidth": label_w,
+            "inputWidth": input_w,
+            "inputInnerWidth": (input_w - 12.).max(20.),
+            "targetTextWidth": (inner_w - 40.).max(30.),
+            "resultsTop": results_top,
+            "resultsBottom": results_bottom,
+            "resultHeaderRuns": [{"text": "РЕЗУЛЬТАТ ПРОТЯЖКИ", "color": "#8c877f"}],
+            "tolLabelRuns": [{"text": "Допуск пути, мм", "color": "#b7b5b1"}],
+            "targetsHeaderRuns": [{"text": "ЦЕЛЕВЫЕ ТЕЛА", "color": "#8c877f"}],
+            "orientHeaderRuns": [{"text": "ОРИЕНТАЦИЯ ПРОФИЛЯ", "color": "#8c877f"}],
+            "chooseTargets": self.combines(),
+            "targets": targets,
+            "body": self.result != "surface",
+            "tolerance": self.path_tolerance,
+            "fields": fields,
+            "modes": modes,
+            "framed": self.framed,
+            "hasReport": !report.is_empty(),
+            "reportRuns": [{"text": report, "color": "#9b968e"}],
+        });
+        crate::project::document_json(files, "NativeSweepOrientation.ui", &state.to_string())
     }
 }

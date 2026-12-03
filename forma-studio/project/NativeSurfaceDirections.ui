@@ -1,0 +1,33 @@
+component NativeSurfaceDirections {
+    Column { unstyled: true; width: state.width;
+        for item in state.sections key item.key {
+            Frame { width: state.width; height: 28; columns: [12, state.innerWidth, 12]; rows: [1, 26, 1];
+                Stack { row: 2; column: 2; width: state.innerWidth; height: 26;
+                    SolidButton {
+                        key: item.key; text: ""; active: item.reversed; width: state.innerWidth; height: 26; radius: 5;
+                        background: item.reversed ? #2c241d : #1b1a18;
+                        borderColor: item.reversed ? #6c5036 : #34312d;
+                        clicked -> actions.reverseSection(item.id);
+                    }
+                    Frame { width: state.innerWidth; height: 26; columns: [8, 16, 8, state.dirTextWidth, 8]; rows: [5, 16, 5];
+                        Stack { row: 2; column: 2; width: 16; height: 16;
+                            SurfaceBox { width: 16; height: 16; radius: 4; fill: item.reversed ? #e29a5a : #262523; borderColor: item.reversed ? #e29a5a : #564f46; }
+                            if item.reversed { CommandText { text: "✓"; fontSize: 11; color: #1e1d1b; width: 16; height: 16; } }
+                        }
+                        LeftText { row: 2; column: 4; width: state.dirTextWidth; height: 16; runs: item.runs; fontSize: 11.5; }
+                    }
+                }
+            }
+        }
+        if state.canReorder {
+            Frame { width: state.width; height: 34; columns: [12, state.innerWidth, 12]; rows: [4, 28, 2];
+                SolidButton {
+                    row: 2; column: 2; key: "reverse-sections"; text: state.orderLabel;
+                    width: state.innerWidth; height: 28; radius: 6; fontSize: 11.5;
+                    background: #1b1a18; hoverBackground: #2c2a27; borderColor: #383530;
+                    clicked -> actions.reverseSectionOrder();
+                }
+            }
+        }
+    }
+}

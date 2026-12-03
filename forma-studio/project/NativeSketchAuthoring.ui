@@ -1,0 +1,56 @@
+component NativeSketchAuthoring {
+    Stack { width: state.width; height: state.cardHeight;
+        SurfaceBox { width: state.width; height: state.cardHeight; fill: #232220; borderWidth: 0; }
+        Frame { width: state.width; height: state.cardHeight; rows: [1, "*"];
+            SurfaceBox { row: 1; width: state.width; height: 1; fill: #383530; borderWidth: 0; }
+        }
+        Column { unstyled: true; width: state.width;
+            Frame { width: state.width; height: 28; columns: [12, state.innerWidth, 12]; rows: [8, 18, 2];
+                LeftText { row: 2; column: 2; width: state.innerWidth; height: 18; runs: state.titleRuns; fontSize: 12.5; }
+            }
+            Frame { width: state.width; height: state.hintBoxHeight; columns: [12, state.innerWidth, 12]; rows: [2, state.hintInnerHeight, 4];
+                LeftText { row: 2; column: 2; width: state.innerWidth; height: state.hintInnerHeight; runs: state.hintRuns; fontSize: 11; wrap: true; }
+            }
+            if state.invalid {
+                Frame { width: state.width; height: 30; columns: [12, state.innerWidth, 12]; rows: [2, 26, 2];
+                    LeftText { row: 2; column: 2; width: state.innerWidth; height: 26; runs: state.errorRuns; fontSize: 11; wrap: true; }
+                }
+            }
+            for field in state.fields key field.id {
+                Frame { width: state.width; height: 30; columns: [12, state.labelWidth, 8, state.inputWidth, 12]; rows: [2, 26, 2];
+                    LeftText { row: 2; column: 2; width: state.labelWidth; height: 26; runs: field.labelRuns; fontSize: 11.5; }
+                    Stack { row: 2; column: 4; width: state.inputWidth; height: 26;
+                        SurfaceBox { width: state.inputWidth; height: 26; radius: 5; fill: #1b1a18; borderColor: #383530; }
+                        Frame { width: state.inputWidth; height: 26; columns: [6, state.inputInnerWidth, 6]; rows: [2, 22, 2];
+                            TextInput { row: 2; column: 2; key: field.inputKey; value: field.initial; label: field.label; width: state.inputInnerWidth; height: 22; fontSize: 12; }
+                        }
+                    }
+                }
+            }
+            Frame { width: state.width; height: 42; columns: [12, state.innerWidth, 12]; rows: [6, 30, 6];
+                if state.slot {
+                    SolidButton {
+                        row: 2; column: 2; key: "slot-draft-apply"; fontSize: 12;
+                        text: state.applyLabel; disabled: state.disabled;
+                        background: #33271c; hoverBackground: #423325; borderColor: #e29a5a;
+                        disabledBackground: #2c2a27;
+                        color: state.disabled ? #6d6962 : #f5cfa6;
+                        width: state.innerWidth; height: 30;
+                        clicked -> actions.createExactSlot();
+                    }
+                }
+                if !state.slot {
+                    SolidButton {
+                        row: 2; column: 2; key: "rectangle-apply"; fontSize: 12;
+                        text: state.applyLabel; disabled: state.disabled;
+                        background: #33271c; hoverBackground: #423325; borderColor: #e29a5a;
+                        disabledBackground: #2c2a27;
+                        color: state.disabled ? #6d6962 : #f5cfa6;
+                        width: state.innerWidth; height: 30;
+                        clicked -> actions.createExactRectangle();
+                    }
+                }
+            }
+        }
+    }
+}
