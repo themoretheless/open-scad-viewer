@@ -1,4 +1,6 @@
-const linerGeometry = `module liner_convex_domain_2d(k = 0, lay = liner_layout) {
+//! OpenSCAD removable & stackable solid inner liner (`inner_liner`) modules.
+
+const LINER_GEOMETRY: &str = r#"module liner_convex_domain_2d(k = 0, lay = liner_layout) {
   if (lay != "auto") {
     xm0 = (lay == "1+1+1") ? (wall + min(2, k) * cav_w / 3)
         : ((lay == "1+1") ? (wall + min(1, k) * cav_w / 2)
@@ -326,11 +328,9 @@ module liner_tabs_in_keep(k = 0, lay = liner_layout) {
     }
   }
 }
-`
+"#;
 
-export function emitLiner(hasSkadisStrips: boolean): string {
-  const linerStripHelper = hasSkadisStrips
-    ? `module liner_strip_box_2d(s0, s1, pad = 0) {
+const LINER_STRIP_HELPER: &str = r#"module liner_strip_box_2d(s0, s1, pad = 0) {
   sx0 = (s0 <= cx + liner_clearance + liner_wall + 1.5) ? -4 : s0;
   sx1 = (s1 >= width - cx - liner_clearance - liner_wall - 1.5) ? (width + 4) : s1;
   sw = sx1 - sx0;
@@ -419,10 +419,9 @@ module liner_strips_inner_keep(eff_grip = liner_grip) {
     }
   }
 }
-`
-    : ''
-  const linerBodyMod = hasSkadisStrips
-    ? `module inner_liner(k = 0, t = 0) {
+"#;
+
+const LINER_BODY_SKADIS: &str = r#"module inner_liner(k = 0, t = 0) {
   lay = (t > 0) ? eff_upper_layout : liner_layout;
   is_top_tier = (t >= eff_liner_tiers - 1) ? 1 : 0;
   eff_grip = (is_top_tier > 0 || (liner_grip != "lip" && liner_grip != "tabs_up")) ? liner_grip : "none";
@@ -446,8 +445,9 @@ module liner_strips_inner_keep(eff_grip = liner_grip) {
       liner_hull_inner(k, lay, eff_grip);
     }
   }
-}`
-    : `module inner_liner(k = 0, t = 0) {
+}"#;
+
+const LINER_BODY_GENERIC: &str = r#"module inner_liner(k = 0, t = 0) {
   lay = (t > 0) ? eff_upper_layout : liner_layout;
   is_top_tier = (t >= eff_liner_tiers - 1) ? 1 : 0;
   eff_grip = (is_top_tier > 0 || (liner_grip != "lip" && liner_grip != "tabs_up")) ? liner_grip : "none";
@@ -463,6 +463,12 @@ module liner_strips_inner_keep(eff_grip = liner_grip) {
       liner_hull_inner(k, lay, eff_grip);
     }
   }
-}`
-  return linerGeometry + linerStripHelper + linerBodyMod
+}"#;
+
+pub fn emit_liner(has_skadis_strips: bool) -> String {
+    if has_skadis_strips {
+        format!("{LINER_GEOMETRY}{LINER_STRIP_HELPER}{LINER_BODY_SKADIS}")
+    } else {
+        format!("{LINER_GEOMETRY}{LINER_BODY_GENERIC}")
+    }
 }

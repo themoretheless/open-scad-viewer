@@ -76,7 +76,7 @@ impl<'a> Evaluator<'a> {
             .filter(|shape| shape.dimension == 3)
             .filter_map(|shape| shape.geometry)
             .collect();
-        if self.is_stable() {
+        if self.is_stable() && !self.allow_viewer_extensions {
             shapes = self.boolean_shapes(shapes, "union", 0, "union")?;
         }
         let sections = shapes.iter().filter(|s| s.dimension == 2).count();

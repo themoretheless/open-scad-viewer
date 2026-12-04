@@ -1,50 +1,62 @@
-import type { SkadisVoronoiBoxParams } from './schema'
+//! OpenSCAD mount modules & Customizer mount variables for SKÅDIS dovetail,
+//! SKÅDIS integral hooks, and universal rail mounts.
 
-export function emitMountVariables(p: SkadisVoronoiBoxParams, locale: 'ru' | 'en' = 'ru'): string[] {
-  const ru = locale === 'ru'
-  if (p.mount_system === 'skadis_dovetail') {
-    return [
-      `/* [SKADIS Dovetail Mount] */`,
-      `skadis_part = ${p.skadis_part}; // [0, 1, 2, 3, 4, 5] ${ru ? 'Деталь: 0 — сборка, 1 — корпус, 2 — крючок лёжа, 3 — печатный стол, 4 — вкладыши на столе, 5 — стек вкладышей' : 'Output: 0 = assembly, 1 = box only, 2 = flat hook, 3 = print plate, 4 = liners on bed, 5 = liner stack'}`,
-      `hook_count = ${p.hook_count}; // [0:1:8] ${ru ? 'Число крючков SKÅDIS (0 — авто по ширине коробки, 2–8 — вручную)' : 'Number of SKÅDIS hooks (0 = auto by box width, 2-8 = manual)'}`,
-      `skadis_spacing_steps = ${p.skadis_spacing_steps}; // [1:1:6] ${ru ? 'Шаг между крючками в ячейках SKÅDIS по 40 мм' : 'Hook spacing in 40 mm SKÅDIS pitch steps'}`,
-      `skadis_top_offset = ${p.skadis_top_offset}; // [8:1:40] ${ru ? 'Отступ крючков от верхнего края коробки, мм' : 'Hook offset from top rim, mm'}`,
-      `skadis_back_thickness = ${p.skadis_back_thickness}; // [7:0.5:16] ${ru ? 'Толщина колонн с пазом «ласточкин хвост» на задней стенке, мм' : 'Back-wall dovetail column thickness, mm'}`,
-      `skadis_fit = ${p.skadis_fit}; // [0.02:0.01:0.4] ${ru ? 'Монтажный зазор паза «ласточкин хвост» на сторону, мм (меньше — плотнее)' : 'Dovetail fit clearance per side, mm (smaller = tighter)'}`,
-      `skadis_friction_ridge = ${p.skadis_friction_ridge}; // ${ru ? 'Фиксирующий выступ натяга внутри паза крючка' : 'Friction retention ridge inside dovetail slot'}`,
+use super::js_num;
+use super::skadis_schema::SkadisVoronoiBoxParams;
+
+fn emit_skadis_dovetail_vars(p: &SkadisVoronoiBoxParams, ru: bool) -> Vec<String> {
+    let c = |r: &'static str, e: &'static str| -> &'static str { if ru { r } else { e } };
+    vec![
+        "/* [SKADIS Dovetail Mount] */".into(),
+        format!("skadis_part = {}; // [0, 1, 2, 3, 4, 5] {}", p.skadis_part, c("Деталь: 0 — сборка, 1 — корпус, 2 — крючок лёжа, 3 — печатный стол, 4 — вкладыши на столе, 5 — стек вкладышей", "Output: 0 = assembly, 1 = box only, 2 = flat hook, 3 = print plate, 4 = liners on bed, 5 = liner stack")),
+        format!("hook_count = {}; // [0:1:8] {}", p.hook_count, c("Число крючков SKÅDIS (0 — авто по ширине коробки, 2–8 — вручную)", "Number of SKÅDIS hooks (0 = auto by box width, 2-8 = manual)")),
+        format!("skadis_spacing_steps = {}; // [1:1:6] {}", p.skadis_spacing_steps, c("Шаг между крючками в ячейках SKÅDIS по 40 мм", "Hook spacing in 40 mm SKÅDIS pitch steps")),
+        format!("skadis_top_offset = {}; // [8:1:40] {}", js_num(p.skadis_top_offset), c("Отступ крючков от верхнего края коробки, мм", "Hook offset from top rim, mm")),
+        format!("skadis_back_thickness = {}; // [7:0.5:16] {}", js_num(p.skadis_back_thickness), c("Толщина колонн с пазом «ласточкин хвост» на задней стенке, мм", "Back-wall dovetail column thickness, mm")),
+        format!("skadis_fit = {}; // [0.02:0.01:0.4] {}", js_num(p.skadis_fit), c("Монтажный зазор паза «ласточкин хвост» на сторону, мм (меньше — плотнее)", "Dovetail fit clearance per side, mm (smaller = tighter)")),
+        format!("skadis_friction_ridge = {}; // {}", p.skadis_friction_ridge, c("Фиксирующий выступ натяга внутри паза крючка", "Friction retention ridge inside dovetail slot")),
     ]
-  }
-  if (p.mount_system === 'skadis_integral') {
-    return [
-      `/* [SKADIS Integral Hooks] */`,
-      `hook_count = ${p.hook_count}; // [0:1:8] ${ru ? 'Число цельных крючков SKÅDIS (0 — авто по ширине, 1–8 — вручную)' : 'Number of integral SKÅDIS hooks (0 = auto by width, 1-8 = manual)'}`,
-      `skadis_spacing_steps = ${p.skadis_spacing_steps}; // [1:1:6] ${ru ? 'Шаг между крючками в ячейках SKÅDIS по 40 мм' : 'Hook spacing in 40 mm SKÅDIS pitch steps'}`,
-      `skadis_top_offset = ${p.skadis_top_offset}; // [8:1:40] ${ru ? 'Отступ крючков от верхнего края коробки, мм' : 'Hook offset from top rim, mm'}`,
-      `hook_chamfer = ${p.hook_chamfer}; // ${ru ? 'Косынка 45° под крючком для печати без поддержек' : '45-degree support-free gusset under hook'}`,
-    ]
-  }
-  if (p.mount_system === 'none') {
-    return [
-      `hook_count = 0; // ${ru ? 'Без навесного крепления (настольный органайзер)' : 'No wall mount hooks (desk organizer)'}`,
-    ]
-  }
-  const hookMount = p.mount_system === 'rail_t_slot' ? 1 : p.mount_system === 'rail_dovetail' ? 2 : 0
-  return [
-    `/* [Rail Hooks] */`,
-    `hook_count = ${p.hook_count}; // [0:1:8] ${ru ? 'Число крючков на рейку (0 — авто по ширине, 1–8 — вручную)' : 'Number of rail hooks (0 = auto by width, 1-8 = manual)'}`,
-    `hook_width = ${p.hook_width}; // [2:0.5:40] ${ru ? 'Ширина каждого крючка, мм' : 'Width of each hook, mm'}`,
-    `hook_thickness = ${p.hook_thickness}; // [1.5:0.2:10] ${ru ? 'Толщина стенки крючка, мм' : 'Hook wall thickness, mm'}`,
-    `hook_gap = ${p.hook_gap}; // [2:0.5:30] ${ru ? 'Зазор крючка под толщину рейки, мм' : 'Gap for mounting rail thickness, mm'}`,
-    `hook_drop = ${p.hook_drop}; // [4:1:80] ${ru ? 'Длина вертикального зацепа крючка, мм' : 'Vertical hook drop length, mm'}`,
-    `hook_spacing = ${p.hook_spacing}; // [0:1:300] ${ru ? 'Шаг между крючками (0 — авто по точкам Бесселя), мм' : 'Hook center spacing (0 = auto Bessel points), mm'}`,
-    `hook_chamfer = ${p.hook_chamfer}; // ${ru ? 'Косынка 45° под полкой крючка' : '45-degree chamfer gusset under hook'}`,
-    `hook_mount = ${hookMount}; // [0, 1, 2] ${ru ? 'Тип крючка: 0 — монолит, 1 — Т-прорезь, 2 — салазки ласточкин хвост' : 'Mount type: 0 = monolithic, 1 = T-slot, 2 = dovetail slide'}`,
-    `hook_tolerance = ${p.hook_tolerance}; // [0.02:0.01:0.6] ${ru ? 'Монтажный зазор съёмного крючка, мм' : 'Clearance tolerance for detachable hooks, mm'}`,
-  ]
 }
 
-export function emitSkadisDovetailModules(): string {
-  return `mount_shift = height - skadis_top_offset - 66;
+fn emit_rail_vars(p: &SkadisVoronoiBoxParams, ru: bool) -> Vec<String> {
+    let c = |r: &'static str, e: &'static str| -> &'static str { if ru { r } else { e } };
+    let hook_mount = match p.mount_system.as_str() {
+        "rail_t_slot" => 1,
+        "rail_dovetail" => 2,
+        _ => 0,
+    };
+    vec![
+        "/* [Rail Hooks] */".into(),
+        format!("hook_count = {}; // [0:1:8] {}", p.hook_count, c("Число крючков на рейку (0 — авто по ширине, 1–8 — вручную)", "Number of rail hooks (0 = auto by width, 1-8 = manual)")),
+        format!("hook_width = {}; // [2:0.5:40] {}", js_num(p.hook_width), c("Ширина каждого крючка, мм", "Width of each hook, mm")),
+        format!("hook_thickness = {}; // [1.5:0.2:10] {}", js_num(p.hook_thickness), c("Толщина стенки крючка, мм", "Hook wall thickness, mm")),
+        format!("hook_gap = {}; // [2:0.5:30] {}", js_num(p.hook_gap), c("Зазор крючка под толщину рейки, мм", "Gap for mounting rail thickness, mm")),
+        format!("hook_drop = {}; // [4:1:80] {}", js_num(p.hook_drop), c("Длина вертикального зацепа крючка, мм", "Vertical hook drop length, mm")),
+        format!("hook_spacing = {}; // [0:1:300] {}", js_num(p.hook_spacing), c("Шаг между крючками (0 — авто по точкам Бесселя), мм", "Hook center spacing (0 = auto Bessel points), mm")),
+        format!("hook_chamfer = {}; // {}", p.hook_chamfer, c("Косынка 45° под полкой крючка", "45-degree chamfer gusset under hook")),
+        format!("hook_mount = {hook_mount}; // [0, 1, 2] {}", c("Тип крючка: 0 — монолит, 1 — Т-прорезь, 2 — салазки ласточкин хвост", "Mount type: 0 = monolithic, 1 = T-slot, 2 = dovetail slide")),
+        format!("hook_tolerance = {}; // [0.02:0.01:0.6] {}", js_num(p.hook_tolerance), c("Монтажный зазор съёмного крючка, мм", "Clearance tolerance for detachable hooks, mm")),
+    ]
+}
+
+pub fn emit_mount_variables(p: &SkadisVoronoiBoxParams, locale: &str) -> Vec<String> {
+    let ru = locale == "ru";
+    let c = |r: &'static str, e: &'static str| -> &'static str { if ru { r } else { e } };
+    match p.mount_system.as_str() {
+        "skadis_dovetail" => emit_skadis_dovetail_vars(p, ru),
+        "skadis_integral" => vec![
+            "/* [SKADIS Integral Hooks] */".into(),
+            format!("hook_count = {}; // [0:1:8] {}", p.hook_count, c("Число цельных крючков SKÅDIS (0 — авто по ширине, 1–8 — вручную)", "Number of integral SKÅDIS hooks (0 = auto by width, 1-8 = manual)")),
+            format!("skadis_spacing_steps = {}; // [1:1:6] {}", p.skadis_spacing_steps, c("Шаг между крючками в ячейках SKÅDIS по 40 мм", "Hook spacing in 40 mm SKÅDIS pitch steps")),
+            format!("skadis_top_offset = {}; // [8:1:40] {}", js_num(p.skadis_top_offset), c("Отступ крючков от верхнего края коробки, мм", "Hook offset from top rim, mm")),
+            format!("hook_chamfer = {}; // {}", p.hook_chamfer, c("Косынка 45° под крючком для печати без поддержек", "45-degree support-free gusset under hook")),
+        ],
+        "none" => vec![format!("hook_count = 0; // {}", c("Без навесного крепления (настольный органайзер)", "No wall mount hooks (desk organizer)"))],
+        _ => emit_rail_vars(p, ru),
+    }
+}
+
+pub const SKADIS_DOVETAIL_MODULES: &str = r#"mount_shift = height - skadis_top_offset - 66;
 
 module skadis_male_section() { polygon([[-2.2, 0], [2.2, 0], [6.2, 4], [-2.2, 4]]); }
 module skadis_female_section() { offset(delta = skadis_fit) skadis_male_section(); }
@@ -97,11 +109,9 @@ module skadis_body() {
   corner_posts();
   if (dividers > 0) for (i = [1:dividers])
     translate([divider_margin + i*divider_step - wall/2, back_wall, 0]) divider_slab();
-}`
-}
+}"#;
 
-export function emitSkadisIntegralHooks(): string {
-  return `module skadis_integral_hook(hook_w, gap, thick, lip, top_z) {
+pub const SKADIS_INTEGRAL_HOOKS_MODULES: &str = r#"module skadis_integral_hook(hook_w, gap, thick, lip, top_z) {
   union() {
     translate([0, -gap - thick, top_z - thick]) cube([hook_w, gap + thick + 0.3, thick]);
     translate([0, -gap - thick, top_z - thick - lip]) cube([hook_w, thick, lip + thick]);
@@ -118,16 +128,13 @@ module skadis_integral_hooks() {
   if (eff_hook_count > 0) for (i = [0:eff_hook_count - 1])
     translate([hook_first_x + i*hook_spacing_skadis - hook_w/2, 0, 0])
       skadis_integral_hook(hook_w, gap, thick, lip, top_z);
-}`
-}
+}"#;
 
-export function emitRailMountModules(p: SkadisVoronoiBoxParams): string {
-  if (p.mount_system === 'none') {
-    return `module mount_sockets() {}
-module attached_mounts() {}
-module detached_mounts() {}`
-  }
-  return `module mount_socket_at(px) {
+pub fn emit_rail_mount_modules(p: &SkadisVoronoiBoxParams) -> &'static str {
+    if p.mount_system == "none" {
+        return "module mount_sockets() {}\nmodule attached_mounts() {}\nmodule detached_mounts() {}";
+    }
+    r#"module mount_socket_at(px) {
   slot_h = max(10, min(wall_height - wall*1.5, hook_drop + hook_thickness));
   slot_z = height - wall - slot_h;
   dove_d = max(1.2, wall*0.6);
@@ -194,5 +201,5 @@ module detached_mounts() {
       }
     }
   }
-}`
+}"#
 }

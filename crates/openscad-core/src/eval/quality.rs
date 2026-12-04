@@ -23,16 +23,51 @@ pub struct GearCall {
     pub detail: usize,
 }
 
+/// Parameters of a `viewer_voronoi(...)` builtin call resolved by the OpenSCAD evaluator.
+#[derive(Debug, Clone)]
+pub struct VoronoiCall {
+    pub min: [f64; 2],
+    pub max: [f64; 2],
+    pub pattern: String,
+    pub cell: f64,
+    pub rib: f64,
+    pub seed: f64,
+    pub jitter: f64,
+    pub overhang: f64,
+    pub gradient: f64,
+    pub gradient_mode: String,
+    pub radius: f64,
+    pub slope: f64,
+    pub frame: f64,
+    pub max_sites: usize,
+    pub seam_offset: f64,
+    pub seam_dir: f64,
+    pub perimeter: f64,
+    pub open_left: bool,
+    pub open_right: bool,
+    pub open_bottom: bool,
+    pub keep_out: Vec<[f64; 4]>,
+    pub clip_out: Vec<[f64; 4]>,
+    pub notches: Vec<[f64; 5]>,
+    pub couple_walls: Option<Vec<f64>>,
+}
+
 /// Host knobs for one evaluation. `should_abort` is the synchronous
 /// cancellation flag (TS `shouldAbort` polled at statement/loop checkpoints).
 pub struct EvaluatorOptions<'h> {
     pub record_geometry: bool,
+    /// Allow viewer-specific mesh/lattice extensions (`viewer_voronoi`, `viewer_bend`)
+    /// even when evaluating under `LanguageProfile::Stable2021`.
+    pub allow_viewer_extensions: bool,
     pub should_abort: Option<&'h dyn Fn() -> bool>,
     /// Unseeded `rands` stream. TS uses `Math.random`; the deterministic
     /// default here is a splitmix64 stream (seeded `rands` is exact either way).
     pub random: Option<&'h RefCell<dyn FnMut() -> f64>>,
     /// Optional host callback for `brep_gear(...)` tessellation.
     pub external_gear: Option<&'h dyn Fn(&GearCall) -> Result<geometry_ops::Triangles, String>>,
+    /// Optional host callback for `viewer_voronoi(...)` planar cell generation.
+    pub external_voronoi:
+        Option<&'h dyn Fn(&VoronoiCall) -> Result<Vec<Vec<[f64; 2]>>, String>>,
     /// Host animation position exposed as `$t` (0..1).
     pub animation_time: f64,
     pub quality: Quality,
@@ -42,9 +77,11 @@ impl Default for EvaluatorOptions<'_> {
     fn default() -> Self {
         Self {
             record_geometry: false,
+            allow_viewer_extensions: false,
             should_abort: None,
             random: None,
             external_gear: None,
+            external_voronoi: None,
             animation_time: 0.0,
             quality: Quality::Full,
         }
@@ -117,6 +154,7 @@ impl<'a> Ctx<'a> {
 /// Shared evaluator state (one per `evaluate` call).
 pub struct Evaluator<'a> {
     pub(super) record_geometry: bool,
+    pub(super) allow_viewer_extensions: bool,
     pub(super) geometry: RefCell<Vec<geometry_ops::solid_program::Node>>,
     pub(super) gear_nodes:
         RefCell<HashMap<([u64; 8], usize, usize, bool, bool), usize>>,
@@ -135,6 +173,8 @@ pub struct Evaluator<'a> {
     pub(super) random_host: Option<&'a RefCell<dyn FnMut() -> f64>>,
     pub(super) external_gear:
         Option<&'a dyn Fn(&GearCall) -> Result<geometry_ops::Triangles, String>>,
+    pub(super) external_voronoi:
+        Option<&'a dyn Fn(&VoronoiCall) -> Result<Vec<Vec<[f64; 2]>>, String>>,
     pub(super) animation_time: f64,
     pub(super) random_state: Cell<u64>,
 }

@@ -65,6 +65,13 @@ pub enum Node {
         input: usize,
         matrix: affine::AffineMatrix,
     },
+    Bend {
+        input: usize,
+        radius: f64,
+        center: f64,
+        step: f64,
+        reverse: bool,
+    },
     Minkowski {
         inputs: Vec<usize>,
     },
@@ -86,7 +93,8 @@ impl Node {
         match self {
             Self::Resize { input, .. }
             | Self::Translate { input, .. }
-            | Self::Transform { input, .. } => std::slice::from_ref(input),
+            | Self::Transform { input, .. }
+            | Self::Bend { input, .. } => std::slice::from_ref(input),
             Self::Boolean { inputs, .. } | Self::Hull { inputs } | Self::Minkowski { inputs } => {
                 inputs
             }
@@ -104,7 +112,8 @@ impl Program {
             |node, indices| match node {
                 Node::Resize { input, .. }
                 | Node::Translate { input, .. }
-                | Node::Transform { input, .. } => *input = indices[*input],
+                | Node::Transform { input, .. }
+                | Node::Bend { input, .. } => *input = indices[*input],
                 Node::Boolean { inputs, .. }
                 | Node::Hull { inputs }
                 | Node::Minkowski { inputs } => {
@@ -168,6 +177,18 @@ impl Program {
                 Node::Translate { delta, .. } => delta.iter().all(|value| value.is_finite()),
                 Node::Transform { matrix, .. } => {
                     matrix.iter().flatten().all(|value| value.is_finite())
+                }
+                Node::Bend {
+                    radius,
+                    center,
+                    step,
+                    ..
+                } => {
+                    radius.is_finite()
+                        && *radius > 0.
+                        && center.is_finite()
+                        && step.is_finite()
+                        && *step > 0.
                 }
                 _ => true,
             };
@@ -345,6 +366,15 @@ mod serialization {
                 Self::Transform { input, matrix } => {
                     json!({"kind":"transform","input":input,"matrix":matrix})
                 }
+                Self::Bend {
+                    input,
+                    radius,
+                    center,
+                    step,
+                    reverse,
+                } => {
+                    json!({"kind":"bend","input":input,"radius":radius,"center":center,"step":step,"reverse":reverse})
+                }
                 Self::Minkowski { inputs } => json!({"kind":"minkowski","inputs":inputs}),
                 Self::Hull { inputs } => json!({"kind":"hull","inputs":inputs}),
                 Self::Boolean { operation, inputs } => {
@@ -417,6 +447,13 @@ mod serialization {
                 "transform" => Self::Transform {
                     input: codec::required(&mut o, "input")?,
                     matrix: codec::required(&mut o, "matrix")?,
+                },
+                "bend" => Self::Bend {
+                    input: codec::required(&mut o, "input")?,
+                    radius: codec::required(&mut o, "radius")?,
+                    center: codec::required(&mut o, "center")?,
+                    step: codec::required(&mut o, "step")?,
+                    reverse: codec::optional(&mut o, "reverse", false)?,
                 },
                 "minkowski" => Self::Minkowski {
                     inputs: codec::required(&mut o, "inputs")?,

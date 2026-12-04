@@ -9,6 +9,7 @@ import { BrowserWorkspacePersistence } from './app/workspacePersistence'
 import { readWorkspaceShareHash } from './app/workspaceShare'
 import { setOptionalWasmCompiler } from './kernel/wasmCompilation'
 import { compileStreamingWasm } from './kernel/wasmStreaming'
+import { loadSolidActions } from './forma/solidActions.mjs'
 import { installTestSeamHooks } from './dev/testSeam'
 
 if (import.meta.env.DEV && new URLSearchParams(location.search).get('xrEmulator') === '1') {
@@ -18,6 +19,7 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).get('xrEmulator'
 
 setOptionalWasmCompiler(compileStreamingWasm)
 installTestSeamHooks()
+const solidActionsReady = loadSolidActions()
 
 // Apply the bounded built-in palette before the asynchronous workspace bootstrap.
 const legacyThemeRaw = storageGet('scad-theme')
@@ -44,11 +46,14 @@ const legacyStorage = {
 }
 const workspacePersistence = new BrowserWorkspacePersistence(new IndexedDbWorkspaceRepository(), legacyStorage)
 const importedSource = readWorkspaceShareHash(location.hash)
-const bootstrap = await workspacePersistence.initialize({
-  fallbackSource: DEFAULT_EXAMPLE_SOURCE,
-  importedSource,
-  importedFileName: `shared-model${sourceFileExtension(importedSource ?? '')}`,
-})
+const [bootstrap] = await Promise.all([
+  workspacePersistence.initialize({
+    fallbackSource: DEFAULT_EXAMPLE_SOURCE,
+    importedSource,
+    importedFileName: `shared-model${sourceFileExtension(importedSource ?? '')}`,
+  }),
+  solidActionsReady,
+])
 
 // A valid shared source remains recoverable in the URL until IndexedDB has
 // committed it. localStorage-only fallback keeps the URL as a second copy.

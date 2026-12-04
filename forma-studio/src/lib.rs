@@ -25,6 +25,10 @@ mod export;
 #[cfg(feature = "web-window")]
 mod export_dialog;
 #[cfg(feature = "web-window")]
+mod generator_dialog;
+#[cfg(feature = "web-window")]
+mod generator_state;
+#[cfg(feature = "web-window")]
 mod extrusion;
 #[cfg(feature = "web-window")]
 mod floor_grid;
@@ -467,6 +471,133 @@ mod web {
         )
         .map_err(|e| JsError::new(&e))?;
         Ok(serde_json::to_string(&edit)?)
+    }
+
+    fn parse_vc(input: &str) -> Result<value_codec::Value, JsError> {
+        value_codec::from_str(input).map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = skadisVoronoiDefaultsJson)]
+    pub fn skadis_voronoi_defaults_json() -> String {
+        mechanical_core::generators::skadis_schema::SkadisVoronoiBoxParams::default()
+            .to_value()
+            .to_string()
+    }
+
+    #[wasm_bindgen(js_name = legacyBoxDefaultsJson)]
+    pub fn legacy_box_defaults_json() -> String {
+        mechanical_core::generators::skadis_schema::LegacyBoxParams::default()
+            .to_value()
+            .to_string()
+    }
+
+    #[wasm_bindgen(js_name = skadisVoronoiPresetsJson)]
+    pub fn skadis_voronoi_presets_json() -> String {
+        mechanical_core::generators::skadis_presets::skadis_voronoi_presets_json().to_string()
+    }
+
+    #[wasm_bindgen(js_name = parseSkadisVoronoiBoxJson)]
+    pub fn parse_skadis_voronoi_box_json(input: &str) -> Result<String, JsError> {
+        let v = parse_vc(input)?;
+        let p = mechanical_core::generators::skadis_validation::parse_skadis_voronoi_box_value(&v)
+            .map_err(|e| JsError::new(&e))?;
+        Ok(p.to_value().to_string())
+    }
+
+    #[wasm_bindgen(js_name = parseLegacyBoxJson)]
+    pub fn parse_legacy_box_json(input: &str) -> Result<String, JsError> {
+        let v = parse_vc(input)?;
+        let (legacy, unified) =
+            mechanical_core::generators::skadis_validation::parse_legacy_box_value(&v)
+                .map_err(|e| JsError::new(&e))?;
+        Ok(value_codec::json!({
+            "legacy": legacy.to_value(),
+            "unified": unified.to_value(),
+        })
+        .to_string())
+    }
+
+    #[wasm_bindgen(js_name = computeSkadisLayoutJson)]
+    pub fn compute_skadis_layout_json(input: &str) -> Result<String, JsError> {
+        let v = parse_vc(input)?;
+        let p = mechanical_core::generators::skadis_validation::coerce_skadis_voronoi_box_value(&v)
+            .map_err(|e| JsError::new(&e))?;
+        Ok(mechanical_core::generators::skadis_layout::compute_skadis_layout(&p)
+            .to_value()
+            .to_string())
+    }
+
+    #[wasm_bindgen(js_name = summarizeSkadisBox)]
+    pub fn summarize_skadis_box_wasm(input: &str, locale: &str) -> Result<String, JsError> {
+        let v = parse_vc(input)?;
+        let p = mechanical_core::generators::skadis_validation::coerce_skadis_voronoi_box_value(&v)
+            .map_err(|e| JsError::new(&e))?;
+        Ok(mechanical_core::generators::skadis_layout::summarize_skadis_box(&p, locale))
+    }
+
+    #[wasm_bindgen(js_name = generateSkadisVoronoiBox)]
+    pub fn generate_skadis_voronoi_box_wasm(input: &str, locale: &str) -> Result<String, JsError> {
+        let v = parse_vc(input)?;
+        mechanical_core::generators::skadis_scad::generate_skadis_voronoi_box_value(&v, locale)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    #[wasm_bindgen(js_name = generateLegacyBox)]
+    pub fn generate_legacy_box_wasm(input: &str) -> Result<String, JsError> {
+        let v = parse_vc(input)?;
+        mechanical_core::generators::legacy_box::generate_legacy_box_value(&v)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    #[wasm_bindgen(js_name = generateBushing)]
+    pub fn generate_bushing_wasm(input: &str) -> Result<String, JsError> {
+        let v = parse_vc(input)?;
+        mechanical_core::generators::bushing::generate_bushing_value(&v)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    #[wasm_bindgen(js_name = computeBushingSuggestionsJson)]
+    pub fn compute_bushing_suggestions_json(changed_key: &str, input: &str) -> Result<String, JsError> {
+        let v = parse_vc(input)?;
+        Ok(mechanical_core::generators::bushing::compute_bushing_suggestions_value(changed_key, &v).to_string())
+    }
+
+    #[wasm_bindgen(js_name = standardMetricPitch)]
+    pub fn standard_metric_pitch_wasm(diameter: f64) -> f64 {
+        mechanical_core::generators::bushing::standard_metric_pitch(diameter)
+    }
+
+    #[wasm_bindgen(js_name = fdmRadialClearance)]
+    pub fn fdm_radial_clearance_wasm(diameter: f64) -> f64 {
+        mechanical_core::generators::bushing::fdm_radial_clearance(diameter)
+    }
+
+    #[wasm_bindgen(js_name = generateSpinner)]
+    pub fn generate_spinner_wasm(input: &str) -> Result<String, JsError> {
+        let v = parse_vc(input)?;
+        mechanical_core::generators::spinner::generate_spinner_value(&v)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    #[wasm_bindgen(js_name = generateSpinnerSafe)]
+    pub fn generate_spinner_safe_wasm(input: &str) -> Result<String, JsError> {
+        let v = parse_vc(input)?;
+        mechanical_core::generators::spinner::generate_spinner_safe_value(&v)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    #[wasm_bindgen(js_name = computeSpinnerSuggestionsJson)]
+    pub fn compute_spinner_suggestions_json(changed_name: &str, input: &str) -> Result<String, JsError> {
+        let v = parse_vc(input)?;
+        Ok(mechanical_core::generators::spinner::compute_spinner_suggestions_value(changed_name, &v).to_string())
+    }
+
+    #[wasm_bindgen(js_name = createMechanicalDocumentJson)]
+    pub fn create_mechanical_document_json(input: &str) -> Result<String, JsError> {
+        let v = parse_vc(input)?;
+        mechanical_core::generators::spinner::create_mechanical_document_value(&v)
+            .map(|v| v.to_string())
+            .map_err(|e| JsError::new(&e))
     }
 
     #[cfg(feature = "web-window")]

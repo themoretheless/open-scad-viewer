@@ -657,6 +657,72 @@ impl Model {
                 gear_cache.borrow_mut().insert(key, tris.clone());
                 Ok(tris)
             };
+        let voronoi_cb = |call: &openscad_core::eval::VoronoiCall| -> Result<Vec<Vec<[f64; 2]>>, String> {
+            use polygon_core::lattice_tools::{
+                CoupleWallsSpec, GradientMode, RimNotchSpec, ViewerVoronoiOptions,
+                generate_viewer_voronoi,
+            };
+            let gradient_mode = match call.gradient_mode.as_str() {
+                "vertical" => GradientMode::Vertical,
+                "radial" => GradientMode::Radial,
+                _ => GradientMode::None,
+            };
+            let notches = call
+                .notches
+                .iter()
+                .map(|v| RimNotchSpec {
+                    u_center: v[0],
+                    top_y: v[1],
+                    nw: v[2],
+                    nd: v[3],
+                    pad: v[4],
+                })
+                .collect();
+            let couple_walls = call.couple_walls.as_ref().map(|v| CoupleWallsSpec {
+                perimeter: v[0],
+                s_shift: v[1],
+                span_x: v[2],
+                side_span: v[3],
+                corner_arc: v[4],
+                inner_r: v[5],
+                cx: v[6],
+                cy_back: v[7],
+                cy_front: v[8],
+                wall_overhang: v[9],
+                wall_cell: v[10],
+                wall_rib: v[11],
+                wall_jitter: v[12],
+                wall_seed: v[13],
+                wall_height: v.get(14).copied(),
+            });
+            generate_viewer_voronoi(&ViewerVoronoiOptions {
+                min: call.min,
+                max: call.max,
+                pattern: call.pattern.clone(),
+                cell: call.cell,
+                rib: call.rib,
+                seed: call.seed,
+                jitter: call.jitter,
+                overhang: call.overhang,
+                gradient: call.gradient,
+                gradient_mode,
+                radius: call.radius,
+                slope: call.slope,
+                frame: call.frame,
+                max_sites: call.max_sites,
+                seam_offset: call.seam_offset,
+                seam_dir: call.seam_dir,
+                perimeter: call.perimeter,
+                open_left: call.open_left,
+                open_right: call.open_right,
+                open_bottom: call.open_bottom,
+                keep_out: call.keep_out.clone(),
+                clip_out: call.clip_out.clone(),
+                notches,
+                couple_walls,
+            })
+            .map_err(|e| e.message)
+        };
         let rush_scad = if is_rush_source(&self.source) {
             Some(compile_rush_to_scad(&self.source)?)
         } else {
@@ -668,7 +734,9 @@ impl Model {
             LanguageProfile::Stable2021,
             EvaluatorOptions {
                 record_geometry: true,
+                allow_viewer_extensions: true,
                 external_gear: Some(&gear_cb),
+                external_voronoi: Some(&voronoi_cb),
                 ..Default::default()
             },
         )
@@ -2503,6 +2571,23 @@ impl Model {
                 self.state["dockTab"] = json!(if state & 2 != 0 { "props" } else { "scene" });
             }
             "openFileMenu" | "openExportDialog" => self.dialog = name.into(),
+            "openGeneratorDialog" => {
+                crate::generator_state::ensure_initialized(self);
+                self.dialog = name.into();
+            }
+            "setGeneratorTab" => crate::generator_state::set_tab(self, arg)?,
+            "selectSkadisPreset" => crate::generator_state::select_skadis_preset(self, arg)?,
+            "setGeneratorOption" => crate::generator_state::set_option(self, arg)?,
+            "stepGeneratorParam" => crate::generator_state::step_param(self, arg)?,
+            "applyGenerator" => {
+                crate::generator_state::ensure_initialized(self);
+                let (code, filename) = crate::generator_state::generate_current(self)?;
+                self.replace_and_build(code)?;
+                self.name = filename;
+                let [yaw, pitch, _] = crate::viewport::isometric_camera();
+                self.fit_view([yaw, pitch], false);
+                self.dialog.clear();
+            }
             "dismiss" => {
                 self.face_preview = None;
                 self.split_preview = None;

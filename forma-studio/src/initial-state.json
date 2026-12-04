@@ -37,6 +37,7 @@
   ],
   "sourceLabel": "Исходный код",
   "commandsLabel": "Команды",
+  "generatorsLabel": "Генераторы",
   "exportLabel": "Экспорт",
   "renderLabel": "Собрать",
   "autoLabel": "Авто",
@@ -83,5 +84,8 @@
   "exportFormat": "stl",
   "exportQuality": "high",
   "exportSplit": false,
-  "exportZip": true
+  "exportZip": true,
+  "generatorTab": "skadis",
+  "skadisPreset": "skadis_voronoi_liner",
+  "generatorError": ""
 }

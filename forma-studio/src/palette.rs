@@ -88,6 +88,7 @@ pub fn binding(id: &str, model: &Model) -> Option<(&'static str, Vec<Value>)> {
         "focus-selection" if model.has_view_selection() => ("fitSelection", None),
         "fit" => ("fitView", None),
         "iso" => ("resetView", None),
+        "open-generators" => ("openGeneratorDialog", None),
         "revolve" if model.closed_profile().is_some() => ("beginRevolve", None),
         "extrude" if model.closed_profile().is_some() => ("beginExtrude", None),
         _ => return None,

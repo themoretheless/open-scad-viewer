@@ -43,6 +43,9 @@ impl<'a> Evaluator<'a> {
                         | "render"
                 )
                 && !(node.name == "brep_gear" && self.external_gear.is_some())
+                && !(self.allow_viewer_extensions
+                    && (node.name == "viewer_bend"
+                        || (node.name == "viewer_voronoi" && self.external_voronoi.is_some())))
                 && !self.modules.contains_key(&node.name))
                 || (!self.is_stable()
                     && !matches!(
@@ -106,6 +109,8 @@ impl<'a> Evaluator<'a> {
             | "import_stl" | "import_off" | "import_dxf" | "surface" | "text" | "square"
             | "circle" | "polygon" => self.eval_primitive_node(node, ctx),
             "brep_gear" if self.external_gear.is_some() => self.eval_primitive_node(node, ctx),
+            "viewer_bend" if self.allow_viewer_extensions => self.eval_viewer_bend(node, ctx),
+            "viewer_voronoi" if self.allow_viewer_extensions => self.eval_viewer_voronoi(node, ctx),
             "translate" | "rotate" | "scale" | "resize" | "mirror" | "multmatrix" | "color"
             | "union" | "difference" | "intersection" | "minkowski" | "hull" => {
                 self.eval_transform_node(node, ctx)

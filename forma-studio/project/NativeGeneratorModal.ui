@@ -1,0 +1,189 @@
+component NativeGeneratorModal {
+    Column { unstyled: true; width: state.panelWidth; height: state.panelHeight;
+        Stack { width: state.panelWidth; height: 54;
+            SurfaceBox { width: state.panelWidth; height: 54; fill: #262523; borderWidth: 0; }
+            Frame { width: state.panelWidth; height: 54; columns: [16, state.headerTextWidth, "*"]; rows: [10, 18, 2, 15, 9];
+                LeftText { row: 2; column: 2; width: state.headerTextWidth; height: 18; runs: state.titleRuns; fontSize: 14; }
+                LeftText { row: 4; column: 2; width: state.headerTextWidth; height: 15; runs: state.summaryRuns; fontSize: 11; }
+            }
+            Frame { width: state.panelWidth; height: 54; columns: ["*", 28, 12]; rows: [10, 28, "*"];
+                SolidButton { row: 2; column: 2; key: "gen-close"; background: #00000000; hoverBackground: #36332f; borderColor: #00000000; hoverBorderColor: #4a4640; color: #9b968e; fontSize: 16; radius: 6; text: "×"; title: "Закрыть"; width: 28; height: 28; clicked -> actions.dismiss(); }
+            }
+            Frame { width: state.panelWidth; height: 54; rows: ["*", 1];
+                SurfaceBox { row: 2; width: state.panelWidth; height: 1; fill: #383530; borderWidth: 0; }
+            }
+        }
+        Stack { width: state.panelWidth; height: 38;
+            SurfaceBox { width: state.panelWidth; height: 38; fill: #201f1d; borderWidth: 0; }
+            Frame { width: state.panelWidth; height: 38; columns: [16, state.contentWidth, 16]; rows: [6, 25, 7];
+                Frame { row: 2; column: 2; width: state.contentWidth; height: 25; columns: state.tabColumns;
+                    for tab in state.tabs key tab.key {
+                        SolidButton {
+                            column: tab.col; key: tab.key; width: tab.width; height: 25; radius: 5;
+                            fontSize: 11; text: tab.label; active: tab.selected;
+                            background: tab.selected ? #33271c : #1b1a18;
+                            hoverBackground: #2c2823;
+                            borderColor: tab.selected ? #e29a5a : #383530;
+                            hoverBorderColor: #5c4936;
+                            color: tab.selected ? #f5cfa6 : #b8b3aa;
+                            clicked -> actions.setGeneratorTab(tab.id);
+                        }
+                    }
+                }
+            }
+            Frame { width: state.panelWidth; height: 38; rows: ["*", 1];
+                SurfaceBox { row: 2; width: state.panelWidth; height: 1; fill: #302e2a; borderWidth: 0; }
+            }
+        }
+        if state.hasPresets {
+            Frame { width: state.panelWidth; height: state.presetsSectionHeight; columns: [16, state.contentWidth, 16]; rows: [6, 14, 4, state.presetsGridHeight, 4];
+                LeftText { row: 2; column: 2; width: state.contentWidth; height: 14; runs: state.presetsHeaderRuns; fontSize: 10; }
+                Frame { row: 4; column: 2; width: state.contentWidth; height: state.presetsGridHeight; columns: state.presetColumns; rows: state.presetRows;
+                    for preset in state.presetCards key preset.key {
+                        Column {
+                            column: preset.col; row: preset.row; key: preset.key; capture: true;
+                            width: state.presetCardWidth; height: 28;
+                            clicked -> actions.selectSkadisPreset(preset.id);
+                            Stack { width: state.presetCardWidth; height: 28;
+                                SurfaceBox {
+                                    width: state.presetCardWidth; height: 28; radius: 6;
+                                    fill: preset.selected ? #33271c : #1b1a18;
+                                    borderColor: preset.selected ? #e29a5a : #383530;
+                                }
+                                Frame { width: state.presetCardWidth; height: 28; columns: [8, state.presetInnerWidth, 6]; rows: [6, 16, 6];
+                                    LeftText { row: 2; column: 2; width: state.presetInnerWidth; height: 16; runs: preset.labelRuns; fontSize: 11; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if state.hasOptions {
+            Frame { width: state.panelWidth; height: state.optionsSectionHeight; columns: [16, state.contentWidth, 16]; rows: [4, state.optionsBoxHeight, 4];
+                Stack { row: 2; column: 2; width: state.contentWidth; height: state.optionsBoxHeight;
+                    SurfaceBox { width: state.contentWidth; height: state.optionsBoxHeight; fill: #1b1a18; borderColor: #383530; radius: 8; }
+                    Frame { width: state.contentWidth; height: state.optionsBoxHeight; columns: [10, state.optionsInnerWidth, 10]; rows: state.optionsBoxRows;
+                        if state.hasOptRow1 {
+                            Frame { row: 2; column: 2; width: state.optionsInnerWidth; height: 24; columns: [88, 6, state.optChipsAreaWidth];
+                                LeftText { column: 1; width: 88; height: 24; runs: state.opt1LabelRuns; fontSize: 11; }
+                                Frame { column: 3; width: state.optChipsAreaWidth; height: 24; columns: state.opt1Columns;
+                                    for chip in state.opt1Chips key chip.key {
+                                        SolidButton {
+                                            column: chip.col; key: chip.key; width: chip.width; height: 24; radius: 5;
+                                            fontSize: 10.5; text: chip.label; active: chip.selected;
+                                            background: chip.selected ? #33271c : #252320;
+                                            hoverBackground: #302b25;
+                                            borderColor: chip.selected ? #e29a5a : #3a3732;
+                                            hoverBorderColor: #5c4936;
+                                            color: chip.selected ? #f5cfa6 : #b8b3aa;
+                                            clicked -> actions.setGeneratorOption(chip.id);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if state.hasOptRow2 {
+                            Frame { row: 4; column: 2; width: state.optionsInnerWidth; height: 24; columns: [88, 6, state.optChipsAreaWidth];
+                                LeftText { column: 1; width: 88; height: 24; runs: state.opt2LabelRuns; fontSize: 11; }
+                                Frame { column: 3; width: state.optChipsAreaWidth; height: 24; columns: state.opt2Columns;
+                                    for chip in state.opt2Chips key chip.key {
+                                        SolidButton {
+                                            column: chip.col; key: chip.key; width: chip.width; height: 24; radius: 5;
+                                            fontSize: 10.5; text: chip.label; active: chip.selected;
+                                            background: chip.selected ? #33271c : #252320;
+                                            hoverBackground: #302b25;
+                                            borderColor: chip.selected ? #e29a5a : #3a3732;
+                                            hoverBorderColor: #5c4936;
+                                            color: chip.selected ? #f5cfa6 : #b8b3aa;
+                                            clicked -> actions.setGeneratorOption(chip.id);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if state.hasOptRow3 {
+                            Frame { row: 6; column: 2; width: state.optionsInnerWidth; height: 24; columns: [88, 6, state.optChipsAreaWidth];
+                                LeftText { column: 1; width: 88; height: 24; runs: state.opt3LabelRuns; fontSize: 11; }
+                                Frame { column: 3; width: state.optChipsAreaWidth; height: 24; columns: state.opt3Columns;
+                                    for chip in state.opt3Chips key chip.key {
+                                        SolidButton {
+                                            column: chip.col; key: chip.key; width: chip.width; height: 24; radius: 5;
+                                            fontSize: 10.5; text: chip.label; active: chip.selected;
+                                            background: chip.selected ? #33271c : #252320;
+                                            hoverBackground: #302b25;
+                                            borderColor: chip.selected ? #e29a5a : #3a3732;
+                                            hoverBorderColor: #5c4936;
+                                            color: chip.selected ? #f5cfa6 : #b8b3aa;
+                                            clicked -> actions.setGeneratorOption(chip.id);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if state.hasOptRow4 {
+                            Frame { row: 8; column: 2; width: state.optionsInnerWidth; height: 24; columns: [88, 6, state.optChipsAreaWidth];
+                                LeftText { column: 1; width: 88; height: 24; runs: state.opt4LabelRuns; fontSize: 11; }
+                                Frame { column: 3; width: state.optChipsAreaWidth; height: 24; columns: state.opt4Columns;
+                                    for chip in state.opt4Chips key chip.key {
+                                        SolidButton {
+                                            column: chip.col; key: chip.key; width: chip.width; height: 24; radius: 5;
+                                            fontSize: 10.5; text: chip.label; active: chip.selected;
+                                            background: chip.selected ? #33271c : #252320;
+                                            hoverBackground: #302b25;
+                                            borderColor: chip.selected ? #e29a5a : #3a3732;
+                                            hoverBorderColor: #5c4936;
+                                            color: chip.selected ? #f5cfa6 : #b8b3aa;
+                                            clicked -> actions.setGeneratorOption(chip.id);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Frame { width: state.panelWidth; height: state.paramsSectionHeight; columns: [16, state.contentWidth, 16]; rows: [4, 14, 4, state.paramsGridHeight, 4];
+            LeftText { row: 2; column: 2; width: state.contentWidth; height: 14; runs: state.paramsHeaderRuns; fontSize: 10; }
+            Frame { row: 4; column: 2; width: state.contentWidth; height: state.paramsGridHeight; columns: state.paramColumns; rows: state.paramRows;
+                for param in state.paramCards key param.key {
+                    Stack { column: param.col; row: param.row; width: state.paramCardWidth; height: 30;
+                        SurfaceBox { width: state.paramCardWidth; height: 30; radius: 6; fill: #1b1a18; borderColor: #383530; }
+                        Frame { width: state.paramCardWidth; height: 30; columns: [10, state.paramTextWidth, 4, 24, 4, 24, 6]; rows: [3, 24, 3];
+                            LeftText { row: 2; column: 2; width: state.paramTextWidth; height: 24; runs: param.runs; fontSize: 11; }
+                            SolidButton { row: 2; column: 4; key: param.minusKey; width: 24; height: 24; radius: 4; fontSize: 12; text: "−"; background: #262523; hoverBackground: #36332f; borderColor: #3f3c37; clicked -> actions.stepGeneratorParam(param.minusId); }
+                            SolidButton { row: 2; column: 6; key: param.plusKey; width: 24; height: 24; radius: 4; fontSize: 12; text: "+"; background: #262523; hoverBackground: #36332f; borderColor: #3f3c37; clicked -> actions.stepGeneratorParam(param.plusId); }
+                        }
+                    }
+                }
+            }
+        }
+        Frame { width: state.panelWidth; height: state.noteSectionHeight; columns: [16, state.contentWidth, 16]; rows: [4, state.noteBoxHeight, 6];
+            Stack { row: 2; column: 2; width: state.contentWidth; height: state.noteBoxHeight;
+                SurfaceBox { width: state.contentWidth; height: state.noteBoxHeight; radius: 6; fill: state.hasError ? #2d1e17 : #1b1a18; borderColor: state.hasError ? #8a4b2a : #383530; }
+                Frame { width: state.contentWidth; height: state.noteBoxHeight; columns: [10, state.noteTextWidth, 10]; rows: [6, state.noteInnerHeight, 6];
+                    LeftText { row: 2; column: 2; width: state.noteTextWidth; height: state.noteInnerHeight; runs: state.noteRuns; fontSize: 11; wrap: true; }
+                }
+            }
+        }
+        Stack { width: state.panelWidth; height: 48;
+            SurfaceBox { width: state.panelWidth; height: 48; fill: #1b1a18; borderWidth: 0; }
+            Frame { width: state.panelWidth; height: 48; rows: [1, "*"];
+                SurfaceBox { row: 1; width: state.panelWidth; height: 1; fill: #383530; borderWidth: 0; }
+            }
+            Frame { width: state.panelWidth; height: 48; columns: [16, state.footerInfoWidth, "*", 80, 6, state.applyWidth, 16]; rows: [9, 30, 9];
+                LeftText { row: 2; column: 2; width: state.footerInfoWidth; height: 30; runs: state.targetFileRuns; fontSize: 11; }
+                SolidButton { row: 2; column: 4; key: "gen-cancel"; background: #262523; hoverBackground: #36332f; borderColor: #3f3c37; fontSize: 12; text: "Отмена"; width: 80; height: 30; clicked -> actions.dismiss(); }
+                SolidButton {
+                    row: 2; column: 6; key: "gen-apply"; fontSize: 12;
+                    text: state.applyLabel;
+                    background: #e29a5a; hoverBackground: #f0b98a; borderColor: #e29a5a;
+                    color: #1e1d1b;
+                    width: state.applyWidth; height: 30;
+                    clicked -> actions.applyGenerator();
+                }
+            }
+        }
+    }
+}

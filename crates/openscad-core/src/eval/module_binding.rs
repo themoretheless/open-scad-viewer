@@ -411,6 +411,9 @@ impl<'a> Evaluator<'a> {
                 ..definition_ctx
             };
             let shapes = self.eval_nodes(&module.children, &module_ctx, false)?;
+            if self.allow_viewer_extensions {
+                return Ok(shapes);
+            }
             return self.boolean_shapes(shapes, "union", call.p, &module.name);
         }
         let mut env = ctx.env.borrow().clone();

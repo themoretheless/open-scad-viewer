@@ -49,6 +49,7 @@ rush-frontend = { path = "../crates/rush-frontend", optional = true }
 rush-runtime = { path = "../crates/rush-runtime", optional = true }
 planar-geometry = { path = "../crates/planar-geometry" }
 polygon-core = { path = "../crates/polygon-core" }
+mechanical-core = { path = "../crates/mechanical-core" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rfd = "=0.15.4"

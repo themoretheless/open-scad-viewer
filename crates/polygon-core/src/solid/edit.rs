@@ -43,6 +43,62 @@ pub fn brush(mesh: &Mesh, brush: &geometry_ops::Brush) -> Result<BuiltMesh> {
         .collect();
     finish(result)
 }
+/// Cylindrical bend matching `viewer_bend`: X is mapped to the arc axis, Y is radial, Z is preserved.
+pub fn bend_cylindrical(
+    mesh: &Mesh,
+    radius: f64,
+    center: f64,
+    reverse: bool,
+    step: f64,
+) -> Result<Mesh> {
+    if !radius.is_finite()
+        || radius <= 0.
+        || !center.is_finite()
+        || !step.is_finite()
+        || step <= 0.
+    {
+        return Err(error("Invalid bend dimensions"));
+    }
+    if mesh.indices.is_empty() {
+        return Ok(mesh.clone());
+    }
+    let direction = if reverse { -1. } else { 1. };
+    let mut cur = mesh.transform([
+        [0., 0., 1., 0.],
+        [0., direction, 0., 0.],
+        [1., 0., 0., -center],
+        [0., 0., 0., 1.],
+    ])?;
+    for _ in 0..24 {
+        let edge_list = crate::mesh_editor::edges(&cur)?;
+        let ids: Vec<usize> = edge_list
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &[a, b])| {
+                ((cur.positions[a * 3 + 2] - cur.positions[b * 3 + 2]).abs() > step * (1. + 1e-9))
+                    .then_some(i)
+            })
+            .collect();
+        if ids.is_empty() {
+            let bent = deform(
+                &cur,
+                &geometry_ops::Deformation::Bend {
+                    origin: [0., 0., 0.],
+                    radius,
+                },
+            )?
+            .mesh;
+            return bent.transform([
+                [0., 0., 1., center],
+                [0., direction, 0., 0.],
+                [1., 0., 0., 0.],
+                [0., 0., 0., 1.],
+            ]);
+        }
+        cur = crate::mesh_editor::knife(&cur, &ids)?;
+    }
+    Err(error("Bend refinement did not converge"))
+}
 /// Area-weighted unit vertex normals and one-ring adjacency of a triangle mesh.
 pub fn sculpt_target(mesh: &Mesh) -> Result<geometry_ops::SculptTarget> {
     mesh.validate()?;

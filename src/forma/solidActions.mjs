@@ -1,21 +1,37 @@
-// File, worker and browser objects stay in their host. The Solid document edits run in Rust.
+// File, worker and browser objects stay in their host. The Solid document edits and unified generators run in Rust.
+import * as solidModule from '../generated/forma-solid/solid.js'
+
+let initialized = false
 let loading
+
+export function getSolidKernelSync() {
+  if (initialized) return solidModule
+  const asset = new URL('../generated/forma-solid/solid_bg.wasm', import.meta.url)
+  if (asset.protocol === 'file:' && globalThis.process?.versions?.node) {
+    const { readFileSync } = globalThis.process.getBuiltinModule('node:fs')
+    solidModule.initSync({ module: readFileSync(asset) })
+    initialized = true
+    return solidModule
+  }
+  throw new Error('Forma Solid WASM kernel is not initialized yet; await loadSolidActions() at startup.')
+}
+
 export function loadSolidActions() {
-  loading ??= import('../generated/forma-solid/solid.js')
-    .then(async module => {
-      const asset = new URL('../generated/forma-solid/solid_bg.wasm', import.meta.url)
-      if (asset.protocol === 'file:' && globalThis.process?.versions?.node) {
-        const { readFile } = globalThis.process.getBuiltinModule('node:fs/promises')
-        await module.default({ module_or_path: await readFile(asset) })
-      } else {
-        await module.default({ module_or_path: asset })
-      }
-      return module
-    })
-    .catch(error => {
-      loading = undefined
-      throw error
-    })
+  if (initialized) return Promise.resolve(solidModule)
+  loading ??= (async () => {
+    const asset = new URL('../generated/forma-solid/solid_bg.wasm', import.meta.url)
+    if (asset.protocol === 'file:' && globalThis.process?.versions?.node) {
+      const { readFile } = globalThis.process.getBuiltinModule('node:fs/promises')
+      await solidModule.default({ module_or_path: await readFile(asset) })
+    } else {
+      await solidModule.default({ module_or_path: asset })
+    }
+    initialized = true
+    return solidModule
+  })().catch(error => {
+    loading = undefined
+    throw error
+  })
   return loading
 }
 

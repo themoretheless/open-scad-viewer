@@ -242,6 +242,19 @@ pub fn execute_report(program: &Program, max_retained_triangles: usize) -> Resul
                     mesh.transform_projective(*matrix)?
                 }
             }
+            Node::Bend {
+                input,
+                radius,
+                center,
+                step,
+                reverse,
+            } => super::edit::bend_cylindrical(
+                results[*input].as_ref().unwrap(),
+                *radius,
+                *center,
+                *reverse,
+                *step,
+            )?,
             Node::Minkowski { inputs } => {
                 let mut result = inputs.first().map_or_else(primitives::empty, |&input| {
                     results[input].as_ref().unwrap().clone()

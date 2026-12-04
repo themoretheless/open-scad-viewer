@@ -13,6 +13,7 @@ impl<'a> Evaluator<'a> {
         collect_modules(statements, &mut modules);
         Self {
             record_geometry: options.record_geometry,
+            allow_viewer_extensions: options.allow_viewer_extensions,
             geometry: RefCell::new(if options.record_geometry {
                 Vec::with_capacity(statements.len().min(64))
             } else {
@@ -34,6 +35,7 @@ impl<'a> Evaluator<'a> {
             should_abort: options.should_abort,
             random_host: options.random,
             external_gear: options.external_gear,
+            external_voronoi: options.external_voronoi,
             random_state: Cell::new(0x853c49e6748fea9b),
         }
     }

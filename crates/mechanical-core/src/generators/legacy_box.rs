@@ -1,4 +1,11 @@
-export const boxGeometrySource = `$fn = 12;
+//! Legacy organizer box SCAD generator (`?generator=box` compatibility).
+
+use super::js_num;
+use super::skadis_schema::LegacyBoxParams;
+use super::skadis_validation::parse_legacy_box_value;
+use value_codec::Value;
+
+const BOX_GEOMETRY_SOURCE: &str = r#"$fn = 12;
 slope = tan(front_angle);
 radius = corner_radius;
 wall_height = height-floor;
@@ -409,4 +416,56 @@ if(hooks && hook_mount>0) {
   if(radius>0 || print_optimized || !porous || !organic) detached_hooks();
   else color([0.26,0.52,0.96]) detached_hooks();
 }
-`
+"#;
+
+pub fn emit_legacy_box_scad(p: &LegacyBoxParams) -> String {
+    let vars = [
+        format!("width = {};", js_num(p.width)),
+        format!("depth = {};", js_num(p.depth)),
+        format!("height = {};", js_num(p.height)),
+        format!("wall = {};", js_num(p.wall)),
+        format!("floor = {};", js_num(p.floor)),
+        format!("porous = {};", p.porous),
+        format!("corner_radius = {};", js_num(p.corner_radius)),
+        format!("front_angle = {};", js_num(p.front_angle)),
+        format!("bend_radius = {};", js_num(p.bend_radius)),
+        format!("bend_reverse = {};", p.bend_reverse),
+        format!("bend_segments = {};", p.bend_segments),
+        format!("organic = {};", p.organic),
+        format!("cell_size = {};", js_num(p.cell_size)),
+        format!("cell_radius = {};", js_num(p.cell_radius)),
+        format!("rib = {};", js_num(p.rib)),
+        format!("stress_gradient = {};", js_num(p.stress_gradient)),
+        format!("mesh_density = {};", js_num(p.mesh_density)),
+        format!("print_optimized = {};", p.print_optimized),
+        format!("overhang_angle = {};", js_num(p.overhang_angle)),
+        format!("pattern_seed = {};", p.pattern_seed),
+        format!("hole_diameter = {};", js_num(p.hole_diameter)),
+        format!("hole_pitch = {};", js_num(p.hole_pitch)),
+        format!("floor_mesh = {};", p.floor_mesh),
+        format!("floor_cell_size = {};", js_num(p.floor_cell_size)),
+        format!("floor_rib = {};", js_num(p.floor_rib)),
+        format!("dividers = {};", p.dividers),
+        format!("drain = {};", p.drain),
+        format!("hooks = {};", p.hooks),
+        format!("hook_count = {};", p.hook_count),
+        format!("hook_width = {};", js_num(p.hook_width)),
+        format!("hook_thickness = {};", js_num(p.hook_thickness)),
+        format!("hook_gap = {};", js_num(p.hook_gap)),
+        format!("hook_drop = {};", js_num(p.hook_drop)),
+        format!("hook_spacing = {};", js_num(p.hook_spacing)),
+        format!("hook_chamfer = {};", p.hook_chamfer),
+        format!("hook_mount = {};", p.hook_mount),
+        format!("hook_tolerance = {};", js_num(p.hook_tolerance)),
+    ]
+    .join("\n");
+
+    format!(
+        "// Organizer box. External dimensions in mm; organic skeletal walls.\n// Generic rail hooks: measure your rail. No load rating or physical fit test.\n{vars}\n{BOX_GEOMETRY_SOURCE}"
+    )
+}
+
+pub fn generate_legacy_box_value(raw: &Value) -> Result<String, String> {
+    let (legacy, _) = parse_legacy_box_value(raw)?;
+    Ok(emit_legacy_box_scad(&legacy))
+}

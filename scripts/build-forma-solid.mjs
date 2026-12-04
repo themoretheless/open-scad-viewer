@@ -48,6 +48,7 @@ function computeInputDigest() {
     'crates/mesh-topology',
     'crates/planar-geometry',
     'crates/polygon-core',
+    'crates/mechanical-core',
   ]) {
     walkInputs(join(root, dep), entries)
   }

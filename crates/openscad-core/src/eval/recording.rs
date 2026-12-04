@@ -353,6 +353,9 @@ impl<'a> Evaluator<'a> {
         name: &str,
         p: usize,
     ) -> EvalResult<Vec<ShapeDescriptor>> {
+        if shapes.is_empty() && self.allow_viewer_extensions {
+            return Ok(shapes);
+        }
         let dimension = shapes.first().map_or(3, |shape| shape.dimension);
         let analysis = crate::transform_plan::analyze(matrix);
         let singular = if dimension == 2 {
@@ -383,17 +386,24 @@ impl<'a> Evaluator<'a> {
             let matrix = std::array::from_fn(|row| {
                 std::array::from_fn(|column| analysis.matrix2d[column * 3 + row])
             });
-            let shape = shapes
-                .first()
-                .ok_or_else(|| self.error(p, "Missing native profile input"))?;
-            let input = shape
-                .profile
-                .ok_or_else(|| self.error(p, "Unsupported native profile input"))?;
-            return self.emit_profile(
-                name,
-                geometry_ops::profile_program::Node::Transform { input, matrix },
-                p,
-            );
+            let mut out = Vec::with_capacity(shapes.len());
+            for shape in shapes {
+                let input = shape
+                    .profile
+                    .ok_or_else(|| self.error(p, "Unsupported native profile input"))?;
+                let mut emitted = self.emit_profile(
+                    name,
+                    geometry_ops::profile_program::Node::Transform { input, matrix },
+                    p,
+                )?;
+                for item in &mut emitted {
+                    if item.color.is_none() {
+                        item.color = shape.color;
+                    }
+                }
+                out.extend(emitted);
+            }
+            return Ok(out);
         }
         let matrix =
             std::array::from_fn(|row| std::array::from_fn(|column| matrix[column * 4 + row]));
@@ -406,6 +416,9 @@ impl<'a> Evaluator<'a> {
         ctx: &Ctx<'a>,
     ) -> EvalResult<Vec<ShapeDescriptor>> {
         let shapes = self.eval_nodes(&node.children, ctx, true)?;
+        if self.allow_viewer_extensions {
+            return Ok(shapes);
+        }
         self.boolean_shapes(shapes, "union", node.p, &node.name)
     }
 

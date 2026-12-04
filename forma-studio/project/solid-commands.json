@@ -394,5 +394,9 @@
   "add-torus": {
     "ru": "Тор",
     "en": "Torus"
+  },
+  "open-generators": {
+    "ru": "Генераторы: коробка SKÅDIS + Вороной (с вкладышем), втулки, шестерни",
+    "en": "Generators: SKÅDIS + Voronoi box (with liner), bushings, gears"
   }
 }

@@ -468,6 +468,10 @@ fn mesh_layer(model: &Model, width: f64, height: f64) -> Result<Option<Image>, S
     let projection = polygon_core::orbit_projection::OrbitProjection::new(yaw, pitch);
     let mut projected_verts: Vec<[f64; 3]> = Vec::new();
     let mut screen_verts: Vec<[f64; 2]> = Vec::new();
+    let total_raw_tris: usize = visible_meshes(model)
+        .map(|(m, _, _)| m.indices.len() / 3)
+        .sum();
+    let cpu_tri_stride = total_raw_tris.div_ceil(3500).max(1);
     for (mesh, selected, material) in visible_meshes(model) {
         mesh.validate().map_err(|e| e.message)?;
         let show_face =
@@ -490,6 +494,9 @@ fn mesh_layer(model: &Model, width: f64, height: f64) -> Result<Option<Image>, S
         let tris = mesh.indices.as_chunks::<3>().0;
         faces.reserve(tris.len());
         for (triangle, &[i0, i1, i2]) in tris.iter().enumerate() {
+            if cpu_tri_stride > 1 && triangle % cpu_tri_stride != 0 {
+                continue;
+            }
             let p0 = projected_verts[i0];
             let p1 = projected_verts[i1];
             let p2 = projected_verts[i2];
@@ -801,6 +808,10 @@ pub fn body_shapes_f32(
                 });
             let mut items: Vec<(f64, ProjectedPrim)> = Vec::new();
             let mut projected_verts: Vec<[f64; 3]> = Vec::new();
+            let total_raw_tris: usize = visible_meshes(model)
+                .map(|(m, _, _)| m.indices.len() / 3)
+                .sum();
+            let cpu_tri_stride = total_raw_tris.div_ceil(3500).max(1);
             for (mesh, selected, material) in visible_meshes(model) {
                 mesh.validate().map_err(|e| e.message)?;
                 let show_face = face_mesh.is_some_and(|m| std::ptr::eq(m, mesh))
@@ -819,6 +830,9 @@ pub fn body_shapes_f32(
                 let tris = mesh.indices.as_chunks::<3>().0;
                 items.reserve(tris.len());
                 for (triangle, &[i0, i1, i2]) in tris.iter().enumerate() {
+                    if cpu_tri_stride > 1 && triangle % cpu_tri_stride != 0 {
+                        continue;
+                    }
                     let p0 = projected_verts[i0];
                     let p1 = projected_verts[i1];
                     let p2 = projected_verts[i2];
@@ -2593,13 +2607,17 @@ pub fn window_scene_with_gpu(
     } else {
         (w_px - source_width).clamp(0., 132.) * 0.6
     };
+    let generators_width = if !compact_actions { 92. } else { 0. };
     let export_width = if !compact_actions {
         78.
     } else {
         (w_px - source_width).clamp(0., 132.) * 0.4
     };
-    let actions_total =
-        source_width + command_width + export_width + if !compact_actions { 12. } else { 0. };
+    let actions_total = source_width
+        + command_width
+        + generators_width
+        + export_width
+        + if !compact_actions { 18. } else { 0. };
     let pad_sum = left_pad + right_pad;
     let file_width = (w_px - actions_total - pad_sum).clamp(1., 128.);
     let gap1 = if file_width > 0. && w_px >= 520. {
@@ -2778,7 +2796,7 @@ pub fn window_scene_with_gpu(
         "history",
         crate::project::document(files, "HistoryTools.ui", &history)?,
     )?;
-    let state = json!({"compactActions":compact_actions,"height":control_height,"width":actions_total,"sourceWidth":source_width,"sourceLabel":model.state["sourceLabel"],"editorOpen":model.state["editorOpen"],"commandWidth":command_width,"commandTextWidth":if !compact_actions {(command_width - 62.).max(24.)} else {(command_width - 28.).max(16.)},"exportWidth":export_width,
+    let state = json!({"compactActions":compact_actions,"height":control_height,"width":actions_total,"sourceWidth":source_width,"sourceLabel":model.state["sourceLabel"],"editorOpen":model.state["editorOpen"],"commandWidth":command_width,"commandTextWidth":if !compact_actions {(command_width - 62.).max(24.)} else {(command_width - 28.).max(16.)},"generatorsWidth":generators_width,"generatorsLabel":model.state["generatorsLabel"],"generatorsTitle":"Генераторы: коробка SKÅDIS + Вороной (с вкладышем), втулки, шестерни","exportWidth":export_width,
         "commandsLabel":model.state["commandsLabel"],"exportLabel":model.state["exportLabel"],"commandHelp":"Палитра команд","exportTitle":"Экспорт модели"});
     crate::project::mount(
         &mut shell,
@@ -3210,6 +3228,8 @@ fn finish_scene(
         doc = crate::project::floating(doc, panel, [width, height], [w, h], [left, top])?;
     } else if model.dialog == "openCommandPalette" {
         doc = crate::palette::overlay(model, doc, width, height)?;
+    } else if model.dialog == "openGeneratorDialog" {
+        doc = crate::generator_dialog::overlay(model, doc, width, height)?;
     } else if model.dialog == "openExportDialog" {
         doc = crate::export_dialog::overlay(model, doc, width, height)?;
     }

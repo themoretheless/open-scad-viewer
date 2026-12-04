@@ -1,14 +1,21 @@
-import { emitRailMountModules, emitSkadisDovetailModules, emitSkadisIntegralHooks } from './mountScad'
-import type { SkadisVoronoiBoxParams } from './schema'
+//! Top-level OpenSCAD emitter for the unified SKÅDIS & Voronoi + Inner Liner box.
 
-import { emitVoronoiFloorModule, emitWallOpeningsHelper } from './floorAndOpeningsScad'
-import { emitPanelsAndCorners } from './boxPanelScad'
-import { emitBoxHeader, emitDerivedSettings } from './boxSettingsScad'
-import { emitLiner } from './linerScad'
+use super::skadis_liner_scad::emit_liner;
+use super::skadis_mount_scad::{
+    SKADIS_DOVETAIL_MODULES, SKADIS_INTEGRAL_HOOKS_MODULES, emit_rail_mount_modules,
+};
+use super::skadis_panels_scad::{
+    emit_panels_and_corners, emit_voronoi_floor_module, emit_wall_openings_helper,
+};
+use super::skadis_schema::SkadisVoronoiBoxParams;
+use super::skadis_settings_scad::{emit_box_header, emit_derived_settings};
+use super::skadis_validation::parse_skadis_voronoi_box_value;
+use value_codec::Value;
 
-function emitCavity(hasSkadisStrips: boolean): string {
-  const strip2dHelper = hasSkadisStrips
-    ? `\nmodule slot_strip_2d(s0, s1) {
+fn emit_cavity(has_skadis_strips: bool) -> String {
+    let strip_2d_helper = if has_skadis_strips {
+        r#"
+module slot_strip_2d(s0, s1) {
   sw = s1 - s0;
   br = min(2, max(0, slot_wall - wall), sw/2 - 0.1);
   translate([s0, 0]) union() {
@@ -34,33 +41,24 @@ module slot_strips_raw_2d() {
 module slot_strips_2d(pad = 0) {
   if (pad > 0) offset(r = pad, $fn = 32) slot_strips_raw_2d();
   else slot_strips_raw_2d();
-}`
-    : ''
-
-  return `module rr(w, d, r) {
-  if (r > 0) {
+}"#
+    } else {
+        ""
+    };
+    format!(
+        r#"module rr(w, d, r) {{
+  if (r > 0) {{
     cr = min(r, w/2 - 0.05, d/2 - 0.05);
     hull() for (x = [cr, w - cr]) for (y = [cr, d - cr]) translate([x, y]) circle(r = cr, $fn = 64);
-  } else square([w, d]);
-}
-module inner_cavity_2d() {
+  }} else square([w, d]);
+}}
+module inner_cavity_2d() {{
   translate([wall, wall]) rr(width - 2*wall, depth - 2*wall, inner_r);
-}${strip2dHelper}`
+}}{strip_2d_helper}"#
+    )
 }
 
-export function emitSkadisVoronoiScad(p: SkadisVoronoiBoxParams, locale: 'ru' | 'en' = 'ru'): string {
-  const hasSkadisStrips = p.mount_system === 'skadis_dovetail'
-  const header = emitBoxHeader(p, locale)
-  const derived = emitDerivedSettings(p)
-  const rrHelper = emitCavity(hasSkadisStrips)
-  const floorMod = emitVoronoiFloorModule(p)
-  const linerMod = emitLiner(hasSkadisStrips)
-  const wallHelper = emitWallOpeningsHelper()
-  const panelsMod = emitPanelsAndCorners(p)
-
-  if (p.mount_system === 'skadis_dovetail') {
-    const dovetailMods = emitSkadisDovetailModules()
-    const mainEmit = `if (skadis_part == 1) {
+const SKADIS_DOVETAIL_MAIN_EMIT: &str = r#"if (skadis_part == 1) {
   color([0.18, 0.55, 0.64]) skadis_body();
 } else if (skadis_part == 2) {
   color([0.95, 0.65, 0.22]) skadis_print_hook();
@@ -105,13 +103,35 @@ export function emitSkadisVoronoiScad(p: SkadisVoronoiBoxParams, locale: 'ru' | 
         translate([0, 0, floor + liner_clearance + t * liner_tier_step])
           inner_liner(k, t);
   }
-}`
-    return [header, derived, rrHelper, floorMod, linerMod, wallHelper, panelsMod, dovetailMods, mainEmit].join('\n\n')
-  }
+}"#;
 
-  if (p.mount_system === 'skadis_integral') {
-    const integralHooks = emitSkadisIntegralHooks()
-    const body = `module skadis_box() {
+pub fn emit_skadis_voronoi_scad(p: &SkadisVoronoiBoxParams, locale: &str) -> String {
+    let has_skadis_strips = p.mount_system == "skadis_dovetail";
+    let header = emit_box_header(p, locale);
+    let derived = emit_derived_settings(p);
+    let rr_helper = emit_cavity(has_skadis_strips);
+    let floor_mod = emit_voronoi_floor_module(p);
+    let liner_mod = emit_liner(has_skadis_strips);
+    let wall_helper = emit_wall_openings_helper();
+    let panels_mod = emit_panels_and_corners(p);
+
+    if p.mount_system == "skadis_dovetail" {
+        return [
+            header.as_str(),
+            derived.as_str(),
+            rr_helper.as_str(),
+            floor_mod.as_str(),
+            liner_mod.as_str(),
+            wall_helper.as_str(),
+            panels_mod.as_str(),
+            SKADIS_DOVETAIL_MODULES,
+            SKADIS_DOVETAIL_MAIN_EMIT,
+        ]
+        .join("\n\n");
+    }
+
+    if p.mount_system == "skadis_integral" {
+        let body = r#"module skadis_box() {
   color([0.18, 0.55, 0.64]) {
     floor_slab();
     front_panel();
@@ -132,12 +152,23 @@ if (inner_liner) for (t = [0:eff_liner_tiers - 1]) {
     color([0.86, 0.89, 0.92])
       translate([0, 0, floor + liner_clearance + t * liner_tier_step])
         inner_liner(k, t);
-}`
-    return [header, derived, rrHelper, floorMod, linerMod, wallHelper, panelsMod, integralHooks, body].join('\n\n')
-  }
+}"#;
+        return [
+            header.as_str(),
+            derived.as_str(),
+            rr_helper.as_str(),
+            floor_mod.as_str(),
+            liner_mod.as_str(),
+            wall_helper.as_str(),
+            panels_mod.as_str(),
+            SKADIS_INTEGRAL_HOOKS_MODULES,
+            body,
+        ]
+        .join("\n\n");
+    }
 
-  const railMods = emitRailMountModules(p)
-  const straightBody = `module straight_box() {
+    let rail_mods = emit_rail_mount_modules(p);
+    let straight_body = r#"module straight_box() {
   color([0.18, 0.55, 0.64]) {
     floor_slab();
     front_panel();
@@ -149,8 +180,8 @@ if (inner_liner) for (t = [0:eff_liner_tiers - 1]) {
       translate([divider_margin + i*divider_step - wall/2, back_wall, 0]) divider_slab();
     attached_mounts();
   }
-}`
-  const bendEmit = `bend_step = width/min(bend_segments, 14);
+}"#;
+    let bend_emit = r#"bend_step = width/min(bend_segments, 14);
 if (bend_radius > 0) viewer_bend(radius=bend_radius, center=width/2, step=bend_step, reverse=bend_reverse) straight_box();
 else straight_box();
 detached_mounts();
@@ -165,8 +196,23 @@ if (inner_liner) for (t = [0:eff_liner_tiers - 1]) {
       else
         translate([0, 0, floor + liner_clearance + t * liner_tier_step])
           inner_liner(k, t);
-}`
-  return [header, derived, rrHelper, floorMod, linerMod, wallHelper, panelsMod, railMods, straightBody, bendEmit].join(
-    '\n\n',
-  )
+}"#;
+    [
+        header.as_str(),
+        derived.as_str(),
+        rr_helper.as_str(),
+        floor_mod.as_str(),
+        liner_mod.as_str(),
+        wall_helper.as_str(),
+        panels_mod.as_str(),
+        rail_mods,
+        straight_body,
+        bend_emit,
+    ]
+    .join("\n\n")
+}
+
+pub fn generate_skadis_voronoi_box_value(raw: &Value, locale: &str) -> Result<String, String> {
+    let p = parse_skadis_voronoi_box_value(raw)?;
+    Ok(emit_skadis_voronoi_scad(&p, locale))
 }

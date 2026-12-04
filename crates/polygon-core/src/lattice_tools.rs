@@ -353,7 +353,14 @@ pub fn centered_graph(
     Ok(SpatialGraph { nodes, edges })
 }
 
+mod coupled_floor;
 mod lightening;
+mod trabecular_cells;
+mod trabecular_geom;
+mod viewer_voronoi;
 mod voronoi;
-pub use lightening::{generate_lightening_cells, LighteningOptions, lighten};
+mod wall_clipping;
+pub use lightening::{LighteningOptions, generate_lightening_cells, lighten};
+pub use trabecular_geom::{CoupleWallsSpec, RimNotchSpec};
+pub use viewer_voronoi::{ViewerVoronoiOptions, generate_viewer_voronoi};
 pub use voronoi::{GradientMode, VoronoiLatticeOptions, generate_voronoi_cells};

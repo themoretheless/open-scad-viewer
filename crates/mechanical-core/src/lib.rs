@@ -45,6 +45,8 @@ fn err(path: &str, message: impl Into<String>) -> Error {
 #[cfg(feature = "codec")]
 mod codec;
 #[cfg(feature = "codec")]
+pub mod generators;
+#[cfg(feature = "codec")]
 pub use codec::{
     Generated, append_number, extrude, gear, number, planetary, thread, thread_geometry,
     thread_radius,

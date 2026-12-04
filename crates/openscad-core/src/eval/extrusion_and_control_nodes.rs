@@ -336,7 +336,7 @@ impl<'a> Evaluator<'a> {
             }
             "group" => {
                 let shapes = self.eval_nodes(&node.children, &ctx, true)?;
-                if self.is_stable() {
+                if self.is_stable() && !self.allow_viewer_extensions {
                     return self.boolean_shapes(shapes, "union", node.p, "group");
                 }
                 Ok(shapes)

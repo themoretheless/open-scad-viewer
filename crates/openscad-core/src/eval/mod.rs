@@ -60,3 +60,4 @@ mod primitive_nodes;
 mod transform_nodes;
 mod extrusion_and_control_nodes;
 mod legacy_child_node;
+mod viewer_extensions;

@@ -881,7 +881,11 @@ impl NativeApp for SolidWindow {
                     action.as_str(),
                     "actions.pickOpenFile" | "actions.pickSaveFile" | "actions.dismiss"
                 ),
-                "openCommandPalette" | "openExportDialog" | "chooseGroup" | "chooseGroupParent" => {
+                "openCommandPalette"
+                | "openGeneratorDialog"
+                | "openExportDialog"
+                | "chooseGroup"
+                | "chooseGroupParent" => {
                     false
                 }
                 _ => matches!(
@@ -921,6 +925,7 @@ impl NativeApp for SolidWindow {
                         | "actions.setAutoRender"
                         | "actions.openFileMenu"
                         | "actions.openCommandPalette"
+                        | "actions.openGeneratorDialog"
                         | "actions.openExportDialog"
                 ),
             };
@@ -1003,6 +1008,7 @@ impl NativeApp for SolidWindow {
             && self.runtime.action() == "actions.beginSketch"
             && self.search_input.is_none()
             && self.studio.model.dialog != "openExportDialog"
+            && self.studio.model.dialog != "openGeneratorDialog"
         {
             let raw = self.runtime.key();
             let tool = self.click_values.get(&raw).cloned().unwrap_or_else(|| {
@@ -1080,7 +1086,30 @@ impl NativeApp for SolidWindow {
                 }
             }
         }
-        if self.studio.model.dialog == "openExportDialog" && self.runtime.clicks() != clicks {
+        if self.studio.model.dialog == "openGeneratorDialog" && self.runtime.clicks() != clicks {
+            match self.runtime.action().as_str() {
+                action @ ("actions.setGeneratorTab"
+                | "actions.selectSkadisPreset"
+                | "actions.setGeneratorOption"
+                | "actions.stepGeneratorParam") => {
+                    let value = self
+                        .click_values
+                        .get(&self.runtime.key())
+                        .ok_or("Missing generator option")?;
+                    self.studio.invoke(&action[8..], &[json!(value)])?;
+                }
+                "actions.dismiss" => {
+                    self.studio.invoke("dismiss", &[])?;
+                }
+                "actions.applyGenerator" => {
+                    if let Err(reason) = self.studio.invoke("applyGenerator", &[]) {
+                        self.studio.model.state["generatorError"] = json!(reason);
+                    }
+                }
+                _ => return Ok(()),
+            }
+            self.refresh()?;
+        } else if self.studio.model.dialog == "openExportDialog" && self.runtime.clicks() != clicks {
             match self.runtime.action().as_str() {
                 action @ ("actions.setExportFormat" | "actions.setExportQuality") => {
                     let value = self
@@ -1192,6 +1221,7 @@ impl NativeApp for SolidWindow {
             || matches!(
                 self.studio.model.dialog.as_str(),
                 "openExportDialog"
+                    | "openGeneratorDialog"
                     | "openFileMenu"
                     | "chooseGroup"
                     | "chooseGroupParent"
@@ -1532,6 +1562,7 @@ impl NativeApp for SolidWindow {
                 | "loft"
                 | "sweep"
                 | "openExportDialog"
+                | "openGeneratorDialog"
                 | "openFileMenu"
                 | "chooseGroup"
                 | "chooseGroupParent"
@@ -1721,6 +1752,7 @@ impl NativeApp for SolidWindow {
             || matches!(
                 self.studio.model.dialog.as_str(),
                 "openExportDialog"
+                    | "openGeneratorDialog"
                     | "openFileMenu"
                     | "pushPull"
                     | "chooseEdge"
@@ -2226,6 +2258,7 @@ impl NativeApp for SolidWindow {
             || matches!(
                 self.studio.model.dialog.as_str(),
                 "openExportDialog"
+                    | "openGeneratorDialog"
                     | "openFileMenu"
                     | "chooseGroup"
                     | "chooseGroupParent"
@@ -3438,6 +3471,7 @@ mod tests {
         for (key, dialog) in [
             ("shell-file", "openFileMenu"),
             ("shell-commands", "openCommandPalette"),
+            ("shell-generators", "openGeneratorDialog"),
             ("shell-export", "openExportDialog"),
         ] {
             let i = (0..window.runtime.control_count())
@@ -3463,6 +3497,69 @@ mod tests {
             window.studio.invoke("dismiss", &[]).unwrap();
             window.refresh().unwrap();
         }
+    }
+
+    #[test]
+    fn generator_dialog_builds_skadis_voronoi_box_with_inner_liner_and_bushing() {
+        let mut window = SolidWindow::new(None, [1440, 900]).unwrap();
+        let click = |window: &mut SolidWindow, key: &str| {
+            let i = (0..window.runtime.control_count())
+                .find(|&i| window.runtime.control_key(i).contains(key))
+                .unwrap_or_else(|| {
+                    let all: Vec<_> = (0..window.runtime.control_count())
+                        .map(|i| window.runtime.control_key(i))
+                        .collect();
+                    panic!("Missing control: {key} (dialog={}, controls={all:?})", window.studio.model.dialog)
+                });
+            let r = window.runtime.control_bounds(i);
+            let (x, y) = (r[0] + r[2] / 2., r[1] + r[3] / 2.);
+            assert!(x >= 0. && x < 1440. && y >= 0. && y < 900.);
+            window.update(&mut |ui| ui.pointer(x, y, 1)).unwrap();
+            window.update(&mut |ui| ui.pointer(x, y, 2)).unwrap();
+        };
+        click(&mut window, "shell-generators");
+        assert_eq!(window.studio.model.dialog, "openGeneratorDialog");
+        assert_eq!(window.studio.model.state["skadisPreset"], "skadis_voronoi_liner");
+        assert_eq!(window.studio.model.state["skadisParams"]["inner_liner"], true);
+
+        click(&mut window, "gen-preset-skadis_mod_m_stack");
+        assert_eq!(window.studio.model.state["skadisPreset"], "skadis_mod_m_stack");
+        assert_eq!(window.studio.model.state["skadisParams"]["liner_tiers"], 2);
+
+        click(&mut window, "gen-preset-skadis_voronoi_liner");
+        click(&mut window, "gen-apply");
+        assert!(
+            window.studio.model.dialog.is_empty(),
+            "applyGenerator failed: {}",
+            window.studio.model.state["generatorError"]
+        );
+        assert_eq!(window.studio.model.name, "skadis-voronoi-liner.scad");
+        assert!(!window.studio.model.dirty);
+        assert!(window.studio.model.source.contains("inner_liner = true;"));
+        assert!(window.studio.model.source.contains("viewer_voronoi("));
+        assert!(window.studio.model.part_meshes.len() >= 4);
+
+        let has_color = |rgb: [f32; 3]| {
+            window.studio.model.part_colors.iter().any(|c| {
+                (c[0] - rgb[0]).abs() < 0.02
+                    && (c[1] - rgb[1]).abs() < 0.02
+                    && (c[2] - rgb[2]).abs() < 0.02
+            })
+        };
+        assert!(has_color([0.18, 0.55, 0.64]), "missing Voronoi outer body color");
+        assert!(has_color([0.95, 0.65, 0.22]), "missing SKÅDIS hook color");
+        assert!(has_color([0.86, 0.89, 0.92]), "missing solid inner liner color");
+
+        click(&mut window, "shell-generators");
+        click(&mut window, "gen-tab-bushing");
+        click(&mut window, "gen-apply");
+        assert!(
+            window.studio.model.dialog.is_empty(),
+            "applyGenerator failed: {}",
+            window.studio.model.state["generatorError"]
+        );
+        assert_eq!(window.studio.model.name, "bushing-mama-papa.scad");
+        assert!(!window.studio.model.meshes.is_empty());
     }
 
     #[test]

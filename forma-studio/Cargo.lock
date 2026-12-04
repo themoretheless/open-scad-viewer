@@ -2574,6 +2574,7 @@ dependencies = [
  "geometry-ops",
  "js-sys",
  "math-core",
+ "mechanical-core",
  "mesh-io",
  "mesh-topology",
  "nurbs-core",

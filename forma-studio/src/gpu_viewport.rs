@@ -121,6 +121,102 @@ fn fs(in: VertexOut) -> @location(0) vec4<f32> {
 }
 "#;
 
+const GRID_PLANE_SHADER: &str = r#"
+struct Uniforms {
+  rot0: vec4<f32>,
+  rot1: vec4<f32>,
+  rot2: vec4<f32>,
+  view: vec4<f32>,
+  screen: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
+struct GridOut {
+  @builtin(position) position: vec4<f32>,
+  @location(0) screen_pt: vec2<f32>,
+};
+
+struct GridFrag {
+  @location(0) color: vec4<f32>,
+  @builtin(frag_depth) depth: f32,
+};
+
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+  return pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2));
+}
+
+fn line_mask(coord: vec2<f32>, width: vec2<f32>) -> f32 {
+  let g = abs(fract(coord - 0.5) - 0.5) / max(width, vec2<f32>(0.000001));
+  return 1.0 - min(min(g.x, g.y), 1.0);
+}
+
+@vertex
+fn vs(@builtin(vertex_index) vid: u32) -> GridOut {
+  var corners = array<vec2<f32>, 6>(
+    vec2<f32>(-1.0, -1.0),
+    vec2<f32>( 1.0, -1.0),
+    vec2<f32>( 1.0,  1.0),
+    vec2<f32>(-1.0, -1.0),
+    vec2<f32>( 1.0,  1.0),
+    vec2<f32>(-1.0,  1.0),
+  );
+  let c = corners[vid];
+  var out: GridOut;
+  out.position = vec4<f32>(c, 0.5, 1.0);
+  out.screen_pt = vec2<f32>((c.x + 1.0) * 0.5 * u.screen.x, (1.0 - c.y) * 0.5 * u.screen.y);
+  return out;
+}
+
+@fragment
+fn fs(in: GridOut) -> GridFrag {
+  let scale = min(u.screen.x, u.screen.y) / max(u.view.z, 0.000001);
+  let px = (in.screen_pt.x - u.screen.x * 0.5) / scale + u.view.x;
+  let py = (in.screen_pt.y - u.screen.y * 0.5) / scale + u.view.y;
+  let sp = u.rot2.z;
+  let cp = -u.rot2.y;
+  let cy = u.rot0.x;
+  let sy = -u.rot1.x;
+  let sp_safe = select(-1.0, 1.0, sp >= 0.0) * max(abs(sp), 0.0001);
+  let world = vec2<f32>(
+    px * cy + (py / sp_safe) * sy,
+    -px * sy + (py / sp_safe) * cy,
+  );
+  let pz = py * (cp / sp_safe);
+
+  // Derivatives precede any non-uniform discard.
+  let pixel_width = max(fwidth(world), vec2<f32>(0.000001));
+  let base_step = 10.0;
+  let level = max(-3.0, log2(max(pixel_width.x, pixel_width.y) * 8.0 / base_step) / log2(10.0));
+  let step = base_step * pow(10.0, floor(level));
+  let blend = fract(level);
+  let minor = line_mask(world / step, pixel_width * 1.15 / step);
+  let major = line_mask(world / (step * 10.0), pixel_width * 1.35 / (step * 10.0));
+  let coarse = line_mask(world / (step * 100.0), pixel_width * 1.35 / (step * 100.0));
+  var alpha = max(
+    max(minor * 0.075 * (1.0 - blend), major * mix(0.16, 0.075, blend)),
+    coarse * 0.16 * blend,
+  );
+  var color = vec3<f32>(1.0, 1.0, 1.0);
+  let axis_w = pixel_width * 1.35;
+  let x_mask = clamp(1.0 - (abs(world.y) - axis_w.y * 0.5) / max(pixel_width.y, 0.000001), 0.0, 1.0);
+  let y_mask = clamp(1.0 - (abs(world.x) - axis_w.x * 0.5) / max(pixel_width.x, 0.000001), 0.0, 1.0);
+  if (x_mask > 0.001) {
+    color = mix(color, vec3<f32>(0.95, 0.18, 0.16), x_mask);
+    alpha = max(alpha, 0.88 * x_mask);
+  }
+  if (y_mask > 0.001) {
+    color = mix(color, vec3<f32>(0.20, 0.85, 0.25), y_mask);
+    alpha = max(alpha, 0.88 * y_mask);
+  }
+  if (abs(sp) <= 0.001 || alpha <= 0.002) {
+    discard;
+  }
+  let rgb = select(color, srgb_to_linear(color), u.screen.z > 0.5);
+  let z_ndc = clamp(0.5 - pz / u.view.w - 0.0001, 0.00005, 0.999999);
+  return GridFrag(vec4<f32>(rgb * alpha, alpha), z_ndc);
+}
+"#;
+
 const LINE_3D_SHADER: &str = r#"
 struct Uniforms {
   rot0: vec4<f32>,
@@ -210,6 +306,7 @@ struct Pipelines {
     bind_group: wgpu::BindGroup,
     opaque_pipeline: wgpu::RenderPipeline,
     transparent_pipeline: wgpu::RenderPipeline,
+    grid_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
 }
 
@@ -310,6 +407,10 @@ impl SolidGpu3d {
         let mesh_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("solid 3d mesh shader"),
             source: wgpu::ShaderSource::Wgsl(MESH_SHADER.into()),
+        });
+        let grid_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("solid 3d grid shader"),
+            source: wgpu::ShaderSource::Wgsl(GRID_PLANE_SHADER.into()),
         });
         let line_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("solid 3d line shader"),
@@ -487,12 +588,45 @@ impl SolidGpu3d {
             cache: None,
         });
 
+        let grid_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("solid 3d grid pipeline"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &grid_mod,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &grid_mod,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &line_targets,
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth24Plus,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
         self.pipelines = Some(Pipelines {
             format,
             uniform_buf,
             bind_group,
             opaque_pipeline: make_mesh_pipeline(false, "solid 3d opaque"),
             transparent_pipeline: make_mesh_pipeline(true, "solid 3d transparent"),
+            grid_pipeline,
             line_pipeline,
         });
     }
@@ -744,47 +878,9 @@ impl SolidGpu3d {
         let mut verts = Vec::new();
 
         if grid_visible {
-            let level = (160.0 / (zoom.max(1e-4) * 80.0)).log10().floor();
-            let step = (10.0 * 10.0_f64.powf(level)).clamp(0.1, 10_000.0) as f32;
-            let pan_reach = (model.view_center[0].hypot(model.view_center[1]) as f32) * 1.4;
-            let half_cells = ((self.depth_extent.max(240.0) + pan_reach) / step)
-                .ceil()
-                .clamp(16.0, 90.0) as i32;
-            let extent = half_cells as f32 * step;
-
-            // Major & minor XY floor grid lines (skipping i == 0 where the X and Y axes sit)
-            let minor_c = [1.0_f32, 1.0, 1.0, 0.055];
-            let major_c = [1.0_f32, 1.0, 1.0, 0.135];
-            for i in -half_cells..=half_cells {
-                if i == 0 {
-                    continue;
-                }
-                let v = i as f32 * step;
-                let (hw, c) = if i % 10 == 0 {
-                    (0.62_f32, major_c)
-                } else {
-                    (0.45_f32, minor_c)
-                };
-                push_segment_3d(&mut verts, [-extent, v, 0.0], [extent, v, 0.0], hw, c);
-                push_segment_3d(&mut verts, [v, -extent, 0.0], [v, extent, 0.0], hw, c);
-            }
-
-            // Red X axis, Green Y axis, Blue Z axis (matching raster-core/shaders/grid.wgsl + Z gizmo)
-            push_segment_3d(
-                &mut verts,
-                [-extent, 0.0, 0.0],
-                [extent, 0.0, 0.0],
-                0.92,
-                [0.95, 0.18, 0.16, 0.88],
-            );
-            push_segment_3d(
-                &mut verts,
-                [0.0, -extent, 0.0],
-                [0.0, extent, 0.0],
-                0.92,
-                [0.20, 0.85, 0.25, 0.88],
-            );
-            let z_ext = extent * 0.75;
+            let view_span = (160.0 / zoom.max(1e-4)) as f32;
+            let pan_reach = model.view_center[0].hypot(model.view_center[1]) as f32;
+            let z_ext = (self.depth_extent.max(240.0) + view_span * 2.0 + pan_reach).min(1e6);
             push_segment_3d(
                 &mut verts,
                 [0.0, 0.0, -z_ext],
@@ -954,6 +1050,10 @@ impl SolidGpu3d {
                     pass.set_vertex_buffer(0, buf.slice(..));
                     pass.draw(0..self.opaque_count, 0..1);
                 }
+            }
+            if model.state["gridVisible"] == true {
+                pass.set_pipeline(&pipes.grid_pipeline);
+                pass.draw(0..6, 0..1);
             }
             if self.line_count > 0 {
                 if let Some((_, buf)) = &self.line_vbo {
@@ -1203,7 +1303,7 @@ mod tests {
             .unwrap();
         assert!(drew);
         assert!(gpu_3d.opaque_count > 300);
-        assert!(gpu_3d.line_count > 100);
+        assert!(gpu_3d.line_count >= 6);
 
         ui_renderer
             .draw_overlay(&runtime, &view, forma::gpu::Viewport::new(1440, 900, 1.0))
