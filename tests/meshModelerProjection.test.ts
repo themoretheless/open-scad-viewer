@@ -10,7 +10,7 @@ describe('Mesh viewport closed-shell visibility', () => {
     for (const pitch of [-1.2, -0.4, 0.2, 0.8, 1.4]) {
       for (let step = 0; step < 72; step++) {
         const yaw = ((step + 0.37) * Math.PI) / 36
-        const direction = [Math.sin(yaw) * Math.cos(pitch), Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch)]
+        const direction = [Math.sin(yaw) * Math.cos(pitch), -Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch)]
         const faces = projectMeshModelerFaces(mesh, { yaw, pitch })
         expect(faces).toHaveLength(8)
         for (const { face } of faces) {

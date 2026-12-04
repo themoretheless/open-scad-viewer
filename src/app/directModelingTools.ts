@@ -30,7 +30,7 @@ export function unprojectDirectXY(p: Point2, camera: OrbitCamera): Point2 {
   const horizontal = p[1] / sp,
     cy = Math.cos(camera.yaw),
     sy = Math.sin(camera.yaw)
-  return [p[0] * cy + horizontal * sy, -p[0] * sy + horizontal * cy]
+  return [p[0] * cy + horizontal * sy, p[0] * sy - horizontal * cy]
 }
 /** Intersect an orthographic viewport ray with an arbitrary sketch plane. */
 export function unprojectDirectPlane(p: Point2, plane: SketchPlane, camera: OrbitCamera): Point2 {

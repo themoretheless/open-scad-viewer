@@ -1,5 +1,5 @@
 [toolchain]
 # Keep generated WASM compatible with the Node 20 validation/runtime floor.
-channel = "nightly-2026-11-28"
+channel = "nightly-2026-12-04"
 targets = ["wasm32-unknown-unknown"]
 components = ["rustfmt", "clippy", "rust-src"]

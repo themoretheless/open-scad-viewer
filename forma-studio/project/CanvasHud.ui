@@ -30,7 +30,7 @@ component CanvasHud {
                 }
             }
         }
-        Row { column: 4; width: 60; height: 28;
+        Row { column: 4; width: 60; height: 28; gap: 4;
             for btn in state.zoomButtons key btn.key {
                 SolidButton { key: btn.key; background: #262523; hoverBackground: #36332f; borderColor: #383530; fontSize: 15; text: btn.label; title: btn.title; width: 28; height: 28; clicked -> actions.zoomView(btn.dir); }
             }

@@ -55,7 +55,7 @@ export function createMeshInteraction(context: MeshInteractionContext) {
       sy0 = Math.sin(cam.yaw),
       cp = Math.cos(cam.pitch),
       sp = Math.sin(cam.pitch)
-    return [sx * cy + sy * sy0 * sp, -sx * sy0 + sy * cy * sp, -sy * cp]
+    return [sx * cy + sy * sy0 * sp, sx * sy0 - sy * cy * sp, -sy * cp]
   }
   function startElementDrag(event: PointerEvent, objectId: string, kind: 'vertex' | 'edge' | 'face', id: number) {
     if (event.button !== 0 || event.shiftKey || event.altKey) {

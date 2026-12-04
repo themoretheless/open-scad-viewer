@@ -59,9 +59,14 @@ pub fn layer(
     let [fine, opacity] = spacing(width.min(height) / scale, 10.);
     let (sy, cy) = yaw.sin_cos();
     let sp = pitch.sin();
+    let t_fade = ((sp.abs() - 0.015) / (0.35 - 0.015)).clamp(0., 1.);
+    let angle_fade = t_fade * t_fade * (3. - 2. * t_fade);
     for (spacing, alpha) in [(fine, opacity), (fine * 10., 1.)] {
-        let color = format!("#46423d{:02x}", (255. * 0.45 * alpha).round() as u8);
-        for [dx, dy] in [[cy, sy * sp], [-sy, cy * sp]] {
+        let color = format!(
+            "#46423d{:02x}",
+            (255. * 0.45 * alpha * angle_fade).round() as u8
+        );
+        for [dx, dy] in [[cy, sy * sp], [sy, -cy * sp]] {
             let length = dx.hypot(dy);
             let (nx, ny) = (-dy / length, dx / length);
             let distance = spacing * scale * sp.abs() / length;
@@ -106,7 +111,7 @@ pub fn layer(
     let reach = fine * 100.;
     for ([dx, dy], axis_color) in [
         ([cy, sy * sp], "#f22e29c8"),
-        ([-sy, cy * sp], "#33d940c8"),
+        ([sy, -cy * sp], "#33d940c8"),
         ([0., -cp], "#428cf5b8"),
     ] {
         if dx.hypot(dy) > 1e-6 {
@@ -145,9 +150,16 @@ pub fn shapes_f32(
     let [fine, opacity] = spacing(width.min(height) / scale, 10.);
     let (sy, cy) = yaw.sin_cos();
     let sp = pitch.sin();
+    let t_fade = ((sp.abs() - 0.015) / (0.35 - 0.015)).clamp(0., 1.);
+    let angle_fade = t_fade * t_fade * (3. - 2. * t_fade);
     for (step_world, alpha) in [(fine, opacity), (fine * 10., 1.)] {
-        let color = [0x46, 0x42, 0x3d, (255. * 0.45 * alpha).round() as u8];
-        for [dx, dy] in [[cy, sy * sp], [-sy, cy * sp]] {
+        let color = [
+            0x46,
+            0x42,
+            0x3d,
+            (255. * 0.45 * alpha * angle_fade).round() as u8,
+        ];
+        for [dx, dy] in [[cy, sy * sp], [sy, -cy * sp]] {
             let length = dx.hypot(dy);
             let (nx, ny) = (-dy / length, dx / length);
             let distance = step_world * scale * sp.abs() / length;

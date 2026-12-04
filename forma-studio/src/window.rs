@@ -3267,6 +3267,9 @@ mod tests {
         w.studio.invoke("previousView", &[]).unwrap();
         assert_eq!(w.studio.model.camera, old);
         assert_eq!(w.studio.model.view_center, [0., 0.]);
+        assert_eq!(w.studio.model.state["sketchPaneOpen"], false);
+        click(&mut w, "view-sketch-pane");
+        assert_eq!(w.studio.model.state["sketchPaneOpen"], true);
         click(&mut w, "view-sketch-pane");
         assert_eq!(w.studio.model.state["sketchPaneOpen"], false);
         w.studio.invoke("orbitView", &[json!([15, 20])]).unwrap();
@@ -3598,6 +3601,10 @@ mod tests {
     #[test]
     fn sketch_toolbar_draws_a_slot_and_trims_it_on_the_canvas() {
         let mut window = SolidWindow::new(None, [1440, 900]).unwrap();
+        window
+            .studio
+            .invoke("toggleSketchPane", &[])
+            .unwrap();
         window
             .studio
             .invoke("selectDockTab", &[json!("scene")])
@@ -4137,13 +4144,15 @@ mod tests {
             window.update(&mut |_| {}).unwrap();
             pending.recv().unwrap().unwrap()
         };
+        assert_eq!(window.studio.model.state["sketchPaneOpen"], false);
+        request(&mut window, "beginSketch", json!(["rectangle"]));
+        assert_eq!(window.studio.model.state["sketchPaneOpen"], true);
         request(
             &mut window,
             "moveSplitter",
             json!([{"width":1440,"height":700,"x":548}]),
         );
         assert_eq!(window.studio.model.state["splitPercent"], 50.);
-        request(&mut window, "beginSketch", json!(["rectangle"]));
         assert!(window
             .on_canvas_pointer(CanvasPointerPhase::Press, 200., 300.)
             .unwrap());
@@ -4192,8 +4201,11 @@ mod tests {
         assert!((world_3d_after[1] - world_3d_before[1]).abs() < 1e-9);
 
         // Wheel up (dy < 0) over 2D sketch canvas zooms in around cursor.
+        w.studio.invoke("toggleSketchPane", &[]).unwrap();
+        w.refresh().unwrap();
+        let layout_sketch = viewport::Workspace::for_size(&w.studio.model, 1440, 900 - bar).unwrap();
         let sketch_pt = [180., 260.];
-        let world_2d_before = layout_after.sketch_point(sketch_pt).unwrap();
+        let world_2d_before = layout_sketch.sketch_point(sketch_pt).unwrap();
         assert!(w
             .on_canvas_wheel(
                 sketch_pt[0] as f32,
@@ -4284,6 +4296,8 @@ mod tests {
         assert_ne!(w.studio.model.camera, prev_cam);
 
         // Shift + Left-drag pans 2D sketch canvas.
+        w.studio.invoke("toggleSketchPane", &[]).unwrap();
+        w.refresh().unwrap();
         let shift_mods = NativeModifiers {
             shift: true,
             ..mods

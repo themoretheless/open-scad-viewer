@@ -465,7 +465,7 @@ pub fn project_faces(
     for (i, t) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
         let [a, b, c] = t.map(|i| points[i]);
         let facing = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-        if orientation != 0. && facing * orientation <= 0. {
+        if orientation != 0. && facing * orientation >= 0. {
             continue;
         }
         faces.push(([a, b, c], i, (a[2] + b[2] + c[2]) / 3.));

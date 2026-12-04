@@ -122,8 +122,8 @@ export function orbitProjector(yaw, pitch) {
     const x = p[0],
       y = p[1],
       z = p[2] ?? 0
-    const horizontal = x * sy + y * cy
-    return [x * cy - y * sy, horizontal * sp - z * cp, horizontal * cp + z * sp]
+    const horizontal = x * sy - y * cy
+    return [x * cy + y * sy, horizontal * sp - z * cp, horizontal * cp + z * sp]
   }
 }
 

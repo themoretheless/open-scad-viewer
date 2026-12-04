@@ -6,10 +6,12 @@ let loading
 
 export function getSolidKernelSync() {
   if (initialized) return solidModule
-  const asset = new URL('../generated/forma-solid/solid_bg.wasm', import.meta.url)
-  if (asset.protocol === 'file:' && globalThis.process?.versions?.node) {
+  if (globalThis.process?.versions?.node) {
     const { readFileSync } = globalThis.process.getBuiltinModule('node:fs')
-    solidModule.initSync({ module: readFileSync(asset) })
+    const { fileURLToPath } = globalThis.process.getBuiltinModule('node:url')
+    const { dirname, join } = globalThis.process.getBuiltinModule('node:path')
+    const wasmPath = join(dirname(fileURLToPath(import.meta.url)), '../generated/forma-solid/solid_bg.wasm')
+    solidModule.initSync({ module: readFileSync(wasmPath) })
     initialized = true
     return solidModule
   }
@@ -19,11 +21,14 @@ export function getSolidKernelSync() {
 export function loadSolidActions() {
   if (initialized) return Promise.resolve(solidModule)
   loading ??= (async () => {
-    const asset = new URL('../generated/forma-solid/solid_bg.wasm', import.meta.url)
-    if (asset.protocol === 'file:' && globalThis.process?.versions?.node) {
+    if (globalThis.process?.versions?.node) {
       const { readFile } = globalThis.process.getBuiltinModule('node:fs/promises')
-      await solidModule.default({ module_or_path: await readFile(asset) })
+      const { fileURLToPath } = globalThis.process.getBuiltinModule('node:url')
+      const { dirname, join } = globalThis.process.getBuiltinModule('node:path')
+      const wasmPath = join(dirname(fileURLToPath(import.meta.url)), '../generated/forma-solid/solid_bg.wasm')
+      await solidModule.default({ module_or_path: await readFile(wasmPath) })
     } else {
+      const asset = new URL('../generated/forma-solid/solid_bg.wasm', import.meta.url)
       await solidModule.default({ module_or_path: asset })
     }
     initialized = true

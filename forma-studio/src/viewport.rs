@@ -3343,6 +3343,8 @@ mod tests {
     fn drawing_on_the_shared_canvas_edits_the_profile_used_for_extrusion() {
         let mut model = Model::new();
         model.dispatch("closeDock", &[]).unwrap();
+        assert_eq!(model.state["sketchPaneOpen"], false);
+        model.dispatch("toggleSketchPane", &[]).unwrap();
         let view = json!({"width":1280,"height":500});
         let before = pixels(&snapshot(&model, &view).unwrap());
         model

@@ -3236,8 +3236,9 @@ mod extrusion_tests {
             model.dispatch("applyCommand", &[]).unwrap();
             assert!(model.source.contains(&format!("{untouched}\n{mode}()")));
             assert!(model.source.ends_with("// конец"));
+            let total_vol: f64 = model.meshes.iter().map(|m| m.volume().abs()).sum();
             assert!(
-                (model.meshes[0].volume().abs() - volume).abs() < 1e-6,
+                (total_vol - volume).abs() < 1e-6,
                 "{mode}: {:?}",
                 model.state["volumeValue"]
             );

@@ -1,6 +1,5 @@
 import { meshObjectStats, buildEdgeList } from '../kernel/meshEditing'
-import { callGeometryRust } from '../kernel/geometry/kernel'
-import { projectDirectPoint, type OrbitCamera } from './directModelingTools'
+import { createDirectProjector, projectDirectPoint, type OrbitCamera } from './directModelingTools'
 import { inspectPolygonMesh, type PolygonMesh } from '../kernel/geometry/polygon'
 import type { KernelManifoldReport } from '../kernel/geometry/manifoldAnalysis'
 
@@ -18,14 +17,29 @@ function closedOrientation(mesh: PolygonMesh): number {
 
 export function projectMeshModelerFaces(mesh: PolygonMesh, camera: OrbitCamera) {
   const sign = closedOrientation(mesh)
-  const faces = callGeometryRust<Array<[[number[], number[], number[]], number, number]>>('mesh_editor', {
-    action: 'project_faces',
-    mesh,
-    yaw: camera.yaw,
-    pitch: camera.pitch,
-    orientation: sign,
-  })
-  return faces.map(([points, face, depth]) => ({ points: points.map(p => `${p[0]},${-p[1]!}`).join(' '), face, depth }))
+  const project = createDirectProjector(camera)
+  const pos = mesh.positions
+  const idx = mesh.indices
+  const vCount = (pos.length / 3) | 0
+  const pts = new Array<[number, number, number]>(vCount)
+  for (let i = 0; i < vCount; i++) {
+    pts[i] = project([pos[i * 3]!, pos[i * 3 + 1]!, pos[i * 3 + 2]!])
+  }
+  const out: Array<{ points: string; face: number; depth: number }> = []
+  const triCount = (idx.length / 3) | 0
+  for (let face = 0; face < triCount; face++) {
+    const a = pts[idx[face * 3]!]!,
+      b = pts[idx[face * 3 + 1]!]!,
+      c = pts[idx[face * 3 + 2]!]!
+    const facing = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    if (sign !== 0 && facing * sign >= 0) continue
+    out.push({
+      points: `${a[0]},${-a[1]} ${b[0]},${-b[1]} ${c[0]},${-c[1]}`,
+      face,
+      depth: (a[2] + b[2] + c[2]) / 3,
+    })
+  }
+  return out
 }
 
 export interface ProjectedMeshLine {

@@ -175,11 +175,11 @@ fn fs(in: GridOut) -> GridFrag {
   let sp = u.rot2.z;
   let cp = -u.rot2.y;
   let cy = u.rot0.x;
-  let sy = -u.rot1.x;
+  let sy = u.rot1.x;
   let sp_safe = select(-1.0, 1.0, sp >= 0.0) * max(abs(sp), 0.0001);
   let world = vec2<f32>(
     px * cy + (py / sp_safe) * sy,
-    -px * sy + (py / sp_safe) * cy,
+    px * sy - (py / sp_safe) * cy,
   );
   let pz = py * (cp / sp_safe);
 
@@ -192,21 +192,23 @@ fn fs(in: GridOut) -> GridFrag {
   let minor = line_mask(world / step, pixel_width * 1.15 / step);
   let major = line_mask(world / (step * 10.0), pixel_width * 1.35 / (step * 10.0));
   let coarse = line_mask(world / (step * 100.0), pixel_width * 1.35 / (step * 100.0));
+  let angle_fade = smoothstep(0.015, 0.35, abs(sp));
+  let axis_fade = smoothstep(0.005, 0.12, abs(sp));
   var alpha = max(
     max(minor * 0.075 * (1.0 - blend), major * mix(0.16, 0.075, blend)),
     coarse * 0.16 * blend,
-  );
+  ) * angle_fade;
   var color = vec3<f32>(1.0, 1.0, 1.0);
   let axis_w = pixel_width * 1.35;
   let x_mask = clamp(1.0 - (abs(world.y) - axis_w.y * 0.5) / max(pixel_width.y, 0.000001), 0.0, 1.0);
   let y_mask = clamp(1.0 - (abs(world.x) - axis_w.x * 0.5) / max(pixel_width.x, 0.000001), 0.0, 1.0);
   if (x_mask > 0.001) {
     color = mix(color, vec3<f32>(0.95, 0.18, 0.16), x_mask);
-    alpha = max(alpha, 0.88 * x_mask);
+    alpha = max(alpha, 0.88 * x_mask * axis_fade);
   }
   if (y_mask > 0.001) {
     color = mix(color, vec3<f32>(0.20, 0.85, 0.25), y_mask);
-    alpha = max(alpha, 0.88 * y_mask);
+    alpha = max(alpha, 0.88 * y_mask * axis_fade);
   }
   if (abs(sp) <= 0.001 || alpha <= 0.002) {
     discard;
@@ -975,9 +977,9 @@ impl SolidGpu3d {
             sy * sp,
             sy * cp,
             0.0,
-            -sy,
-            cy * sp,
-            cy * cp,
+            sy,
+            -cy * sp,
+            -cy * cp,
             0.0,
             0.0,
             -cp,
