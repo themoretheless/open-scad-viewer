@@ -24,6 +24,7 @@ export class MeshDrawBundle {
   private scene: GPUBindGroup | null = null
   /** Extra group (e.g. the matcap capture) bound at index 2, part of the key. */
   private extraGroup: GPUBindGroup | null = null
+  private sampleCount = 1
 
   clear() {
     this.bundle = null
@@ -31,6 +32,7 @@ export class MeshDrawBundle {
     this.pipeline = null
     this.scene = null
     this.extraGroup = null
+    this.sampleCount = 1
   }
 
   draw(
@@ -42,6 +44,7 @@ export class MeshDrawBundle {
     meshes: readonly BundleMesh[],
     edges = false,
     extraGroup?: GPUBindGroup,
+    sampleCount = 1,
   ) {
     const encode = (encoder: GPURenderPassEncoder | GPURenderBundleEncoder) => {
       encoder.setPipeline(pipeline)
@@ -66,6 +69,7 @@ export class MeshDrawBundle {
       this.pipeline !== pipeline ||
       this.scene !== scene ||
       this.extraGroup !== (extraGroup ?? null) ||
+      this.sampleCount !== sampleCount ||
       this.meshes.length !== meshes.length
     for (let i = 0; !changed && i < meshes.length; i++) {
       const mesh = meshes[i]!
@@ -76,7 +80,11 @@ export class MeshDrawBundle {
         this.counts[i] !== (edges ? mesh.edgeIC : mesh.ic)
     }
     if (changed) {
-      const encoder = device.createRenderBundleEncoder({ colorFormats: [format], depthStencilFormat: 'depth24plus' })
+      const encoder = device.createRenderBundleEncoder({
+        colorFormats: [format],
+        depthStencilFormat: 'depth24plus',
+        ...(sampleCount > 1 ? { sampleCount } : {}),
+      })
       encode(encoder)
       const bundle = encoder.finish()
       this.meshes.length = this.indices.length = this.morphSlots.length = this.counts.length = meshes.length
@@ -90,6 +98,7 @@ export class MeshDrawBundle {
       this.pipeline = pipeline
       this.scene = scene
       this.extraGroup = extraGroup ?? null
+      this.sampleCount = sampleCount
       this.bundle = bundle
     }
     pass.executeBundles([this.bundle!])

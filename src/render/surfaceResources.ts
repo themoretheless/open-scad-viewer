@@ -40,11 +40,12 @@ export interface DepthTarget {
 }
 
 /** Allocates the main pass depth attachment for the given surface size. */
-export function createDepthTarget(device: GPUDevice, size: SurfaceSize): DepthTarget {
+export function createDepthTarget(device: GPUDevice, size: SurfaceSize, sampleCount: 1 | 4 = 1): DepthTarget {
   const texture = device.createTexture({
     size: [size.width, size.height],
     format: 'depth24plus',
     usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    ...(sampleCount > 1 ? { sampleCount } : {}),
   })
   return { texture, view: texture.createView() }
 }

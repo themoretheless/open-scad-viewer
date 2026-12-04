@@ -22,6 +22,7 @@ import type { TextureResources } from '../textureResources'
 import { GpuCsgRenderer, type GpuCsgTree } from '../gpuCsgPreview'
 
 import type { GpuWboitRenderer } from '../gpuWboit'
+import type { AntiAliasingMode, GpuAntiAliasingPass } from '../antiAliasing'
 
 import { type Bounds, type GMesh, type OverlaySlot } from '../types'
 
@@ -236,6 +237,8 @@ export interface EncodeFramePassContext {
   readonly ensureCsgDepthStencil: (dev: GPUDevice, width: number, height: number) => GPUTextureView | null
   readonly getCsgRenderer: () => GpuCsgRenderer
   readonly getWboitRenderer: () => GpuWboitRenderer
+  readonly antiAliasingMode?: AntiAliasingMode
+  readonly antiAliasingPass?: GpuAntiAliasingPass
   readonly isMeshVisible: (index: number) => boolean
   readonly usesObjectSelectionStyle: (index: number) => boolean
   readonly usesObjectHoverStyle: (index: number) => boolean

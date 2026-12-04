@@ -79,6 +79,7 @@
   "snapEnabled": true,
   "boxSelect": false,
   "smoothDisplay": true,
+  "antiAliasing": "msaa4",
   "createOpen": false,
   "toolsOpen": true,
   "exportFormat": "stl",

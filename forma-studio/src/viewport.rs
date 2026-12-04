@@ -2613,10 +2613,13 @@ pub fn window_scene_with_gpu(
     } else {
         (w_px - source_width).clamp(0., 132.) * 0.4
     };
+    let show_native_settings = !compact_actions && w_px >= 760.;
+    let settings_width = if show_native_settings { 34. } else { 0. };
     let actions_total = source_width
         + command_width
         + generators_width
         + export_width
+        + settings_width
         + if !compact_actions { 18. } else { 0. };
     let pad_sum = left_pad + right_pad;
     let file_width = (w_px - actions_total - pad_sum).clamp(1., 128.);
@@ -2796,7 +2799,7 @@ pub fn window_scene_with_gpu(
         "history",
         crate::project::document(files, "HistoryTools.ui", &history)?,
     )?;
-    let state = json!({"compactActions":compact_actions,"height":control_height,"width":actions_total,"sourceWidth":source_width,"sourceLabel":model.state["sourceLabel"],"editorOpen":model.state["editorOpen"],"commandWidth":command_width,"commandTextWidth":if !compact_actions {(command_width - 62.).max(24.)} else {(command_width - 28.).max(16.)},"generatorsWidth":generators_width,"generatorsLabel":model.state["generatorsLabel"],"generatorsTitle":"Генераторы: коробка SKÅDIS + Вороной (с вкладышем), втулки, шестерни","exportWidth":export_width,
+    let state = json!({"compactActions":compact_actions,"showNativeSettings":show_native_settings,"height":control_height,"width":actions_total,"sourceWidth":source_width,"sourceLabel":model.state["sourceLabel"],"editorOpen":model.state["editorOpen"],"commandWidth":command_width,"commandTextWidth":if !compact_actions {(command_width - 62.).max(24.)} else {(command_width - 28.).max(16.)},"generatorsWidth":generators_width,"generatorsLabel":model.state["generatorsLabel"],"generatorsTitle":"Генераторы: коробка SKÅDIS + Вороной (с вкладышем), втулки, шестерни","exportWidth":export_width,
         "commandsLabel":model.state["commandsLabel"],"exportLabel":model.state["exportLabel"],"commandHelp":"Палитра команд","exportTitle":"Экспорт модели"});
     crate::project::mount(
         &mut shell,
@@ -2865,6 +2868,7 @@ pub fn window_scene_with_gpu(
             "isFileMenu": false,
             "isEdgeMenu": false,
             "isGroupMenu": true,
+            "isSettingsMenu": false,
             "items": items,
         });
         let choices = crate::project::document(files, "NativeMenuChoices.ui", &state)?;
@@ -2916,6 +2920,7 @@ pub fn window_scene_with_gpu(
             "isFileMenu": false,
             "isEdgeMenu": true,
             "isGroupMenu": false,
+            "isSettingsMenu": false,
             "noneRuns": [{"text": "Сбросить выбор", "color": "#9b968e"}],
             "items": items,
         });
@@ -2938,6 +2943,7 @@ pub fn window_scene_with_gpu(
             "isFileMenu": true,
             "isEdgeMenu": false,
             "isGroupMenu": false,
+            "isSettingsMenu": false,
             "openTitle": "Открыть файл",
             "saveTitle": "Сохранить файл",
             "openRuns": [{"text": "Открыть...", "color": "#e8e6e3"}],
@@ -2953,6 +2959,57 @@ pub fn window_scene_with_gpu(
                 left_pad.min((f64::from(width) - width_panel).max(0.)),
                 header.into(),
             ],
+        )?;
+    }
+    if model.dialog == "openSettingsMenu" {
+        let current_aa = model.state["antiAliasing"].as_str().unwrap_or("msaa4");
+        let modes = [
+            ("off", "Выкл (1×)"),
+            ("msaa2", "MSAA 2×"),
+            ("msaa4", "MSAA 4×"),
+            ("fxaa", "FXAA"),
+            ("msaa4_fxaa", "MSAA 4× + FXAA"),
+        ];
+        let items: Vec<_> = modes
+            .iter()
+            .map(|&(id, label)| {
+                let active_row = current_aa == id;
+                let text = if active_row {
+                    format!("✓ {label}")
+                } else {
+                    format!("   {label}")
+                };
+                json!({
+                    "id": id,
+                    "key": format!("aa-choice-{id}"),
+                    "active": active_row,
+                    "runs": [{"text": text, "color": if active_row { "#f7efe6" } else { "#e8e6e3" }}],
+                })
+            })
+            .collect();
+        let width_panel = 216_f64.min(f64::from(width));
+        let height_panel = 8. + 22. + 30. * items.len() as f64;
+        let item_w = (width_panel - 8.).max(32.);
+        let state = json!({
+            "width": width_panel,
+            "height": height_panel,
+            "itemWidth": item_w,
+            "textWidth": (item_w - 20.).max(20.),
+            "isFileMenu": false,
+            "isEdgeMenu": false,
+            "isGroupMenu": false,
+            "isSettingsMenu": true,
+            "headerRuns": [{"text": "Сглаживание 3D", "color": "#9b968e"}],
+            "items": items,
+        });
+        let panel = crate::project::document(files, "NativeMenuChoices.ui", &state)?;
+        let left = (f64::from(width) - right_pad - width_panel).max(0.);
+        shell = crate::project::dropdown(
+            shell,
+            panel,
+            [width, height],
+            [width_panel, height_panel],
+            [left, header.into()],
         )?;
     }
     finish_scene(model, shell, triangles, width, height, bar)

@@ -2,6 +2,7 @@
 import { toRef } from 'svet'
 import { useDisplayQuality, type DisplayBudgetTarget } from '../composables/useDisplayQuality'
 import { DISPLAY_QUALITY_PRESETS, type DisplayQualityPreset } from '../render/displayScheduler'
+import AntiAliasingControl from './AntiAliasingControl.svt'
 
 /** Display-quality budget preset of one viewer, persisted per viewer and applied to the LOD scheduler. */
 const props = defineProps<{
@@ -39,4 +40,5 @@ const names: Record<DisplayQualityPreset, [string, string]> = {
       </option>
     </select>
   </label>
+  <AntiAliasingControl :locale="locale" />
 </template>

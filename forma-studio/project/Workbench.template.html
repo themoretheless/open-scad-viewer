@@ -40,6 +40,12 @@
                   <option v-for="theme in THEME_CATALOG" :key="theme.id" :value="theme.id">{{ theme.name[lang] }}</option>
                 </select>
               </div>
+              <div class="menu-row" @click.stop>
+                <span>{{ t('antiAliasing') }}</span>
+                <select :value="antiAliasingMode" :aria-label="t('antiAliasing')" @change="setAntiAliasing">
+                  <option v-for="aaMode in antiAliasingModes" :key="aaMode" :value="aaMode">{{ t(`aa.${aaMode}`) }}</option>
+                </select>
+              </div>
               <label class="menu-row" @click.stop>
                 <span>{{ t('customBase') }}</span>
                 <input type="color" :value="customBase ?? effectiveTokens['--bg']" :aria-label="t('customBase')" @input="setCustomColor('base', $event)">

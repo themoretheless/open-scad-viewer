@@ -9,12 +9,14 @@ import { reconcileCarriedSelection, SceneIntentGenerations } from '../../app/sce
 import type { WebGPURenderer } from '../../render/webgpuRenderer'
 import { createViewportRenderer } from '../../render/viewportRendererFactory'
 import { getDisplayBudget, subscribeDisplayBudget } from '../../render/displayBudgetSetting'
+import { getAntiAliasingMode, subscribeAntiAliasingMode } from '../../render/antiAliasing'
 import { buildSources } from '../../appHelpers'
 import type { RendererRecoveryNavigationSnapshot } from '../useBuildAndRendererLifecycle'
 import type { RendererOperationsContext } from './rendererOperationsContext'
 export function createRendererOperations(context: RendererOperationsContext) {
   // One subscription per lifecycle; it always targets the current renderer.
   let unsubscribeDisplayBudget: (() => void) | null = null
+  let unsubscribeAntiAliasing: (() => void) | null = null
   // Publication intents are tagged with their document revision; older ones are dropped.
   const publicationGenerations = new SceneIntentGenerations()
   async function initializeViewportRenderer() {
@@ -63,6 +65,8 @@ export function createRendererOperations(context: RendererOperationsContext) {
     nextRenderer.setShadowsEnabled(context.options.shadowsEnabled.value)
     nextRenderer.setDisplayBudget(getDisplayBudget())
     unsubscribeDisplayBudget ??= subscribeDisplayBudget(budget => context.renderer?.setDisplayBudget(budget))
+    nextRenderer.setAntiAliasingMode(getAntiAliasingMode())
+    unsubscribeAntiAliasing ??= subscribeAntiAliasingMode(mode => context.renderer?.setAntiAliasingMode(mode))
     nextRenderer.setBackgroundColor(context.options.effectiveCanvasColor())
     // Applied after the app-theme background so a theme backgroundColor wins.
     nextRenderer.setTheme(context.options.renderThemeId.value)

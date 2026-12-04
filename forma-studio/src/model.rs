@@ -2141,6 +2141,14 @@ impl Model {
             "toggleSnap" => toggle(&mut self.state, "snapEnabled"),
             "toggleBoxSelect" => toggle(&mut self.state, "boxSelect"),
             "toggleSmooth" => toggle(&mut self.state, "smoothDisplay"),
+            "setAntiAliasing"
+                if ["off", "msaa2", "msaa4", "fxaa", "msaa4_fxaa"].contains(&arg) =>
+            {
+                self.state["antiAliasing"] = json!(arg);
+                if self.dialog == "openSettingsMenu" {
+                    self.dialog.clear();
+                }
+            }
             "resetWorkplane" => self.state["workplane"] = json!("XY"),
             "openSketchDimensions" => {
                 self.state["dockOpen"] = json!(true);
@@ -2570,7 +2578,7 @@ impl Model {
                 self.state["dockOpen"] = json!(state & 1 != 0);
                 self.state["dockTab"] = json!(if state & 2 != 0 { "props" } else { "scene" });
             }
-            "openFileMenu" | "openExportDialog" => self.dialog = name.into(),
+            "openFileMenu" | "openSettingsMenu" | "openExportDialog" => self.dialog = name.into(),
             "openGeneratorDialog" => {
                 crate::generator_state::ensure_initialized(self);
                 self.dialog = name.into();

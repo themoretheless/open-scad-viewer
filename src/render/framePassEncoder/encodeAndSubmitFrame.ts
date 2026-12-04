@@ -188,12 +188,18 @@ export function encodeAndSubmitFrame(frame: EncodeFramePassContext): void {
 
   // GPU CSG Preview: evaluate Boolean terms on WebGPU hardware when active
   const isCsgActive = frame.csgPreviewTree !== null && frame.csgPreviewTree.terms.length > 0
+  const swapchainView = ctx.getCurrentTexture().createView()
+  const aa =
+    !isCsgActive && frame.antiAliasingPass && frame.antiAliasingMode && frame.antiAliasingMode !== 'off'
+      ? frame.antiAliasingPass.prepare(dev, fmt, canvas.width, canvas.height, frame.antiAliasingMode, swapchainView)
+      : null
+  const sc = aa ? aa.sampleCount : 1
+  pipelines.setSampleCount(sc)
   if (isCsgActive) {
     const csgDepthView = frame.ensureCsgDepthStencil(dev, canvas.width, canvas.height)
     if (csgDepthView) {
       const csgRenderer = frame.getCsgRenderer()
-      const colorView = ctx.getCurrentTexture().createView()
-      csgRenderer.renderCsg(dev, enc, colorView, csgDepthView, frame.csgPreviewTree!, {
+      csgRenderer.renderCsg(dev, enc, swapchainView, csgDepthView, frame.csgPreviewTree!, {
         viewProjection,
         eyePosition: [eye[0], eye[1], eye[2]],
         lightDirection: [0.55, 0.75, 0.45],
@@ -205,7 +211,8 @@ export function encodeAndSubmitFrame(frame: EncodeFramePassContext): void {
   const pass = enc.beginRenderPass({
     colorAttachments: [
       {
-        view: ctx.getCurrentTexture().createView(),
+        view: aa ? aa.colorView : swapchainView,
+        ...(aa?.resolveTarget ? { resolveTarget: aa.resolveTarget } : {}),
         clearValue: {
           r: frame.backgroundColor[0],
           g: frame.backgroundColor[1],
@@ -213,7 +220,7 @@ export function encodeAndSubmitFrame(frame: EncodeFramePassContext): void {
           a: 1,
         },
         loadOp: isCsgActive ? 'load' : 'clear',
-        storeOp: 'store',
+        storeOp: sc > 1 ? 'discard' : 'store',
       },
     ],
     depthStencilAttachment: {
@@ -262,7 +269,7 @@ export function encodeAndSubmitFrame(frame: EncodeFramePassContext): void {
       frame.instancedOpaque.encode(pass, getRenderPipeline('mesh', { variant: 'instanceStep' }), sceneBG, shadowBG)
       const rest = frame.instancedOpaque.perEntity as GMesh[]
       if (rest.length)
-        frame.opaqueBundle.draw(pass, dev, fmt, getRenderPipeline('mesh'), sceneBG, rest, false, shadowBG)
+        frame.opaqueBundle.draw(pass, dev, fmt, getRenderPipeline('mesh'), sceneBG, rest, false, shadowBG, sc)
     } else if (
       !customOpaque &&
       (transitioning ||
@@ -287,6 +294,7 @@ export function encodeAndSubmitFrame(frame: EncodeFramePassContext): void {
         frame.opaqueDraws,
         false,
         textures.shadowBG ?? undefined,
+        sc,
       )
     } else if (customOpaque) {
       for (const group of groupByShadingModel(frame.opaqueDraws)) {
@@ -300,6 +308,7 @@ export function encodeAndSubmitFrame(frame: EncodeFramePassContext): void {
           group,
           false,
           extraBindGroupForShader(shaderId),
+          sc,
         )
       }
     }
@@ -324,6 +333,7 @@ export function encodeAndSubmitFrame(frame: EncodeFramePassContext): void {
           frame.opaqueDraws,
           false,
           extraBindGroupForShader('meshSectionCap'),
+          sc,
         )
     }
 
@@ -471,7 +481,7 @@ export function encodeAndSubmitFrame(frame: EncodeFramePassContext): void {
       edgeGroup,
     )
   ) {
-    frame.edgeBundle.draw(pass, dev, fmt, getRenderPipeline('edge'), sceneBG, frame.edgeDraws, true, edgeGroup)
+    frame.edgeBundle.draw(pass, dev, fmt, getRenderPipeline('edge'), sceneBG, frame.edgeDraws, true, edgeGroup, sc)
   }
 
   if (deepSelectedIndex !== null) {
@@ -517,7 +527,7 @@ export function encodeAndSubmitFrame(frame: EncodeFramePassContext): void {
     if (frame.transparentDraws.length) {
       sortOpaqueDraws(frame.transparentDraws)
       const wboit = frame.getWboitRenderer()
-      wboit.ensureTextures(dev, canvas.width, canvas.height)
+      wboit.ensureTextures(dev, canvas.width, canvas.height, sc)
       const wboitPass = wboit.beginWboitPass(enc, depthView)
       wboitPass.setBindGroup(0, sceneBG)
       if (textures.shadowBG) wboitPass.setBindGroup(2, textures.shadowBG)
@@ -527,7 +537,7 @@ export function encodeAndSubmitFrame(frame: EncodeFramePassContext): void {
         if (g.shadingModel !== activeModel) {
           activeModel = g.shadingModel
           const shaderId = resolveMeshShaderId(activeModel)
-          const pipe = wboit.getWboitPipeline(dev, shaderId, pipelines.objectLayout, pipelines.vertexLayouts.mesh)
+          const pipe = wboit.getWboitPipeline(dev, shaderId, pipelines.objectLayout, pipelines.vertexLayouts.mesh, sc)
           wboitPass.setPipeline(pipe)
           const extraGroup = extraBindGroupForShader(shaderId)
           if (extraGroup) wboitPass.setBindGroup(2, extraGroup)
@@ -540,8 +550,12 @@ export function encodeAndSubmitFrame(frame: EncodeFramePassContext): void {
       }
       wboitPass.end()
 
-      wboit.composite(dev, enc, ctx.getCurrentTexture().createView(), fmt)
+      wboit.composite(dev, enc, aa ? aa.singleSampleView : swapchainView, fmt)
     }
+  }
+
+  if (aa?.fxaa && frame.antiAliasingPass) {
+    frame.antiAliasingPass.encodeFxaa(enc, swapchainView)
   }
 
   dev.queue.submit([enc.finish()])

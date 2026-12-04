@@ -75,6 +75,12 @@ import { ResizeWatcher } from './resizeWatcher'
 export { GpuPicker } from './gpuPicker'
 import { GpuWboitRenderer } from './gpuWboit'
 export { GpuWboitRenderer } from './gpuWboit'
+import {
+  DEFAULT_ANTI_ALIASING_MODE,
+  GpuAntiAliasingPass,
+  resolveAntiAliasingSpec,
+  type AntiAliasingMode,
+} from './antiAliasing'
 import { GpuBufferArena } from './gpuZeroCopyPipeline'
 export { GpuBufferArena, createZeroCopyMeshBuffers } from './gpuZeroCopyPipeline'
 import { type SlicerResult } from './gpuSlicer'
@@ -200,6 +206,9 @@ export class WebGPURenderer {
   private sceneBG!: GPUBindGroup
   private depth: GPUTexture | null = null
   private depthView: GPUTextureView | null = null
+  private depthSampleCount: 1 | 4 = 1
+  private antiAliasingMode: AntiAliasingMode = DEFAULT_ANTI_ALIASING_MODE
+  private readonly antiAliasingPass = new GpuAntiAliasingPass()
   private csgRenderer: GpuCsgRenderer | null = null
   private csgPreviewTree: GpuCsgTree | null = null
   private csgPreviewSeq = 0
@@ -460,6 +469,7 @@ export class WebGPURenderer {
 
   private buildPipelines() {
     const dev = this.dev!
+    this.pipelines.setSampleCount(resolveAntiAliasingSpec(this.antiAliasingMode).sampleCount)
     this.pipelines.build(dev, this.fmt)
     this.morphDummyVB?.destroy()
     this.morphDummyVB = dev.createBuffer({ size: 12, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST })
@@ -565,6 +575,18 @@ export class WebGPURenderer {
 
   getTransparencyMode(): 'sorted' | 'wboit' {
     return this.transparencyMode
+  }
+
+  getAntiAliasingMode(): AntiAliasingMode {
+    return this.antiAliasingMode
+  }
+
+  setAntiAliasingMode(mode: AntiAliasingMode): void {
+    if (this.antiAliasingMode !== mode) {
+      this.antiAliasingMode = mode
+      this.pipelines.setSampleCount(resolveAntiAliasingSpec(mode).sampleCount)
+      this.requestRender()
+    }
   }
 
   isInstancingEnabled(): boolean {
@@ -1449,20 +1471,25 @@ export class WebGPURenderer {
       this.depth?.destroy()
       this.depth = null
       this.depthView = null
+      this.antiAliasingPass.releaseTargets()
       this.csgDepthStencil.release()
       return changed
     }
 
     const { width, height } = size
-    const changed = canvas.width !== width || canvas.height !== height || !this.depth
+    const isCsgActive = this.csgPreviewTree !== null && this.csgPreviewTree.terms.length > 0
+    const sc = isCsgActive ? 1 : resolveAntiAliasingSpec(this.antiAliasingMode).sampleCount
+    const changed =
+      canvas.width !== width || canvas.height !== height || !this.depth || this.depthSampleCount !== sc
 
     if (canvas.width !== width) canvas.width = width
     if (canvas.height !== height) canvas.height = height
     if (changed) {
       this.depth?.destroy()
-      const target = createDepthTarget(dev, size)
+      const target = createDepthTarget(dev, size, sc)
       this.depth = target.texture
       this.depthView = target.view
+      this.depthSampleCount = sc
       this.csgDepthStencil.release()
     }
     this.drawable = true
@@ -1599,6 +1626,8 @@ export class WebGPURenderer {
         return this.csgRenderer
       },
       getWboitRenderer: () => this.wboitRenderer,
+      antiAliasingMode: this.antiAliasingMode,
+      antiAliasingPass: this.antiAliasingPass,
       isMeshVisible: index => this.isMeshVisible(index) && !this.meshes[index]!.displayBox,
       boundingBoxSlot: this.display.boxes.slot,
       usesObjectSelectionStyle: index => this.usesObjectSelectionStyle(index),
@@ -2313,6 +2342,8 @@ export class WebGPURenderer {
     this.depth?.destroy()
     this.depth = null
     this.depthView = null
+    this.depthSampleCount = 1
+    this.antiAliasingPass.destroy()
     this.csgRenderer?.destroy()
     this.csgRenderer = null
     this.csgDepthStencil.release()

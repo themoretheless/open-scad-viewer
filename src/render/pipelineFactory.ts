@@ -83,8 +83,15 @@ export class PipelineFactory {
   vertexLayouts!: Record<ShaderVertexLayout, GPUVertexBufferLayout[]>
   immediateObjectStyle = false
   private fmt: GPUTextureFormat = 'bgra8unorm'
+  sampleCount: 1 | 4 = 1
   private readonly shaderModuleCache = new Map<string, GPUShaderModule>()
   private readonly pipelineCache = new Map<string, GPURenderPipeline>()
+
+  setSampleCount(count: 1 | 4): boolean {
+    if (this.sampleCount === count) return false
+    this.sampleCount = count
+    return true
+  }
 
   /**
    * (Re)creates every layout against the current device and clears the
@@ -248,7 +255,8 @@ export class PipelineFactory {
     const depth = flavor.depth ?? spec.depth
     const topology = flavor.topology ?? spec.topology
     const depthOnly = spec.depthOnly === true
-    const key = `${id}|${variant}|${blend}|${depth.writeEnabled ? 1 : 0}:${depth.compare}|${topology}${depthOnly ? '|shadow' : ''}`
+    const sc = depthOnly ? 1 : this.sampleCount
+    const key = `${id}|${variant}|${blend}|${depth.writeEnabled ? 1 : 0}:${depth.compare}|${topology}${depthOnly ? '|shadow' : sc > 1 ? `|msaa${sc}` : ''}`
     const cached = this.pipelineCache.get(key)
     if (cached) return cached
     const module = this.shaderModule(dev, id, variant)
@@ -318,6 +326,7 @@ export class PipelineFactory {
             },
             primitive: { topology, cullMode: spec.cullMode },
             depthStencil: { format: 'depth24plus', depthWriteEnabled: depth.writeEnabled, depthCompare: depth.compare },
+            ...(sc > 1 ? { multisample: { count: sc } } : {}),
           },
     )
     this.pipelineCache.set(key, pipeline)

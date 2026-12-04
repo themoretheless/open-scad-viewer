@@ -319,6 +319,17 @@
   "toggleSnap": {},
   "toggleBoxSelect": {},
   "toggleSmooth": {},
+  "openSettingsMenu": {},
+  "setAntiAliasing": {
+    "parameter": "mode",
+    "type": [
+      "off",
+      "msaa2",
+      "msaa4",
+      "fxaa",
+      "msaa4_fxaa"
+    ]
+  },
   "resetWorkplane": {},
   "openSketchDimensions": {},
   "setGizmoMode": {

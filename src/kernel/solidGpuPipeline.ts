@@ -85,7 +85,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
 
 export function solidGpuPipelineFactory(device: GPUDevice, format: GPUTextureFormat) {
   const module = device.createShaderModule({ code: SHADER })
-  return (transparent: boolean) =>
+  return (transparent: boolean, sampleCount: 1 | 4 = 1) =>
     device.createRenderPipeline({
       layout: 'auto',
       vertex: {
@@ -124,5 +124,6 @@ export function solidGpuPipelineFactory(device: GPUDevice, format: GPUTextureFor
       },
       primitive: { topology: 'triangle-list', cullMode: 'none' },
       depthStencil: { format: 'depth24plus', depthWriteEnabled: !transparent, depthCompare: 'less' },
+      ...(sampleCount > 1 ? { multisample: { count: sampleCount } } : {}),
     })
 }

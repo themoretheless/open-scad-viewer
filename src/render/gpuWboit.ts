@@ -100,6 +100,11 @@ export interface WboitTextures {
   revealTexture: GPUTexture
   accumView: GPUTextureView
   revealView: GPUTextureView
+  resolveAccumTexture?: GPUTexture | null
+  resolveRevealTexture?: GPUTexture | null
+  resolveAccumView?: GPUTextureView | null
+  resolveRevealView?: GPUTextureView | null
+  sampleCount?: 1 | 4
   width: number
   height: number
 }
@@ -113,11 +118,16 @@ export class GpuWboitRenderer {
   private readonly wboitPipelineCache = new Map<string, GPURenderPipeline>()
 
   /** Ensures offscreen accumulation and revealage textures match target dimensions. */
-  ensureTextures(device: GPUDevice, width: number, height: number): WboitTextures {
+  ensureTextures(device: GPUDevice, width: number, height: number, sampleCount: 1 | 4 = 1): WboitTextures {
     const clampedW = Math.max(1, Math.round(width))
     const clampedH = Math.max(1, Math.round(height))
 
-    if (this.textures && this.textures.width === clampedW && this.textures.height === clampedH) {
+    if (
+      this.textures &&
+      this.textures.width === clampedW &&
+      this.textures.height === clampedH &&
+      (this.textures.sampleCount ?? 1) === sampleCount
+    ) {
       return this.textures
     }
 
@@ -126,23 +136,49 @@ export class GpuWboitRenderer {
     const accumTexture = device.createTexture({
       size: [clampedW, clampedH, 1],
       format: WBOIT_ACCUM_FORMAT,
-      usage: USAGE_RENDER_ATTACHMENT | USAGE_TEXTURE_BINDING,
+      usage: sampleCount > 1 ? USAGE_RENDER_ATTACHMENT : USAGE_RENDER_ATTACHMENT | USAGE_TEXTURE_BINDING,
+      ...(sampleCount > 1 ? { sampleCount } : {}),
     })
 
     const revealTexture = device.createTexture({
       size: [clampedW, clampedH, 1],
       format: WBOIT_REVEAL_FORMAT,
-      usage: USAGE_RENDER_ATTACHMENT | USAGE_TEXTURE_BINDING,
+      usage: sampleCount > 1 ? USAGE_RENDER_ATTACHMENT : USAGE_RENDER_ATTACHMENT | USAGE_TEXTURE_BINDING,
+      ...(sampleCount > 1 ? { sampleCount } : {}),
     })
+
+    const resolveAccumTexture =
+      sampleCount > 1
+        ? device.createTexture({
+            size: [clampedW, clampedH, 1],
+            format: WBOIT_ACCUM_FORMAT,
+            usage: USAGE_RENDER_ATTACHMENT | USAGE_TEXTURE_BINDING,
+          })
+        : null
+    const resolveRevealTexture =
+      sampleCount > 1
+        ? device.createTexture({
+            size: [clampedW, clampedH, 1],
+            format: WBOIT_REVEAL_FORMAT,
+            usage: USAGE_RENDER_ATTACHMENT | USAGE_TEXTURE_BINDING,
+          })
+        : null
 
     const accumView = accumTexture.createView()
     const revealView = revealTexture.createView()
+    const resolveAccumView = resolveAccumTexture ? resolveAccumTexture.createView() : null
+    const resolveRevealView = resolveRevealTexture ? resolveRevealTexture.createView() : null
 
     this.textures = {
       accumTexture,
       revealTexture,
       accumView,
       revealView,
+      resolveAccumTexture,
+      resolveRevealTexture,
+      resolveAccumView,
+      resolveRevealView,
+      sampleCount,
       width: clampedW,
       height: clampedH,
     }
@@ -170,8 +206,8 @@ export class GpuWboitRenderer {
       this.compositeBG = device.createBindGroup({
         layout: bgl,
         entries: [
-          { binding: 0, resource: this.textures.accumView },
-          { binding: 1, resource: this.textures.revealView },
+          { binding: 0, resource: this.textures.resolveAccumView ?? this.textures.accumView },
+          { binding: 1, resource: this.textures.resolveRevealView ?? this.textures.revealView },
         ],
       })
     }
@@ -219,8 +255,10 @@ export class GpuWboitRenderer {
     shaderId: string,
     layout: GPUPipelineLayout,
     vertexLayouts: GPUVertexBufferLayout[],
+    sampleCount: 1 | 4 = 1,
   ): GPURenderPipeline {
-    let pipeline = this.wboitPipelineCache.get(shaderId)
+    const cacheKey = sampleCount > 1 ? `${shaderId}|msaa${sampleCount}` : shaderId
+    let pipeline = this.wboitPipelineCache.get(cacheKey)
     if (pipeline) return pipeline
 
     const spec = getShader(shaderId)
@@ -265,9 +303,10 @@ export class GpuWboitRenderer {
         depthWriteEnabled: false,
         depthCompare: 'less',
       },
+      ...(sampleCount > 1 ? { multisample: { count: sampleCount } } : {}),
     })
 
-    this.wboitPipelineCache.set(shaderId, pipeline)
+    this.wboitPipelineCache.set(cacheKey, pipeline)
     return pipeline
   }
 
@@ -276,20 +315,23 @@ export class GpuWboitRenderer {
    */
   beginWboitPass(encoder: GPUCommandEncoder, depthView: GPUTextureView): GPURenderPassEncoder {
     if (!this.textures) throw new Error('WBOIT textures must be initialized before beginWboitPass')
+    const msaa = (this.textures.sampleCount ?? 1) > 1
 
     return encoder.beginRenderPass({
       colorAttachments: [
         {
           view: this.textures.accumView,
+          ...(msaa && this.textures.resolveAccumView ? { resolveTarget: this.textures.resolveAccumView } : {}),
           clearValue: { r: 0, g: 0, b: 0, a: 0 },
           loadOp: 'clear',
-          storeOp: 'store',
+          storeOp: msaa ? 'discard' : 'store',
         },
         {
           view: this.textures.revealView,
+          ...(msaa && this.textures.resolveRevealView ? { resolveTarget: this.textures.resolveRevealView } : {}),
           clearValue: { r: 1, g: 1, b: 1, a: 1 },
           loadOp: 'clear',
-          storeOp: 'store',
+          storeOp: msaa ? 'discard' : 'store',
         },
       ],
       depthStencilAttachment: {
@@ -338,6 +380,12 @@ export class GpuWboitRenderer {
       }
       try {
         this.textures.revealTexture.destroy()
+      } catch {
+        /* ignore */
+      }
+      try {
+        this.textures.resolveAccumTexture?.destroy()
+        this.textures.resolveRevealTexture?.destroy()
       } catch {
         /* ignore */
       }

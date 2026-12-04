@@ -38,6 +38,7 @@ import {
 import type { WebGPUFrameDiagnostics } from './types'
 import { ISO_PITCH, ISO_YAW, standardViewOrientation, type ProjectionMode, type StandardView } from './viewportModel'
 import type { GpuBufferArena, GpuCsgTree, GpuWboitRenderer, SlicerResult, WebGPURenderer } from './webgpuRenderer'
+import { DEFAULT_ANTI_ALIASING_MODE, type AntiAliasingMode } from './antiAliasing'
 
 type PublicRenderer = Pick<WebGPURenderer, keyof WebGPURenderer>
 
@@ -101,6 +102,7 @@ export class RecordingRenderer implements PublicRenderer {
   private shadows = false
   private gridVisible = true
   private transparency: 'sorted' | 'wboit' = 'sorted'
+  private antiAliasing: AntiAliasingMode = DEFAULT_ANTI_ALIASING_MODE
   private displayBudget: DisplayBudget = DEFAULT_DISPLAY_BUDGET
   private csgTree: GpuCsgTree | null = null
   private measurement: DistanceMeasurement | null = null
@@ -623,6 +625,14 @@ export class RecordingRenderer implements PublicRenderer {
   setTransparencyMode(mode: 'sorted' | 'wboit') {
     this.record('setTransparencyMode')
     this.transparency = mode
+    this.requestRender()
+  }
+  getAntiAliasingMode(): AntiAliasingMode {
+    return this.antiAliasing
+  }
+  setAntiAliasingMode(mode: AntiAliasingMode) {
+    this.record('setAntiAliasingMode')
+    this.antiAliasing = mode
     this.requestRender()
   }
 

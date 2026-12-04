@@ -1,9 +1,16 @@
-import { computed, ref } from 'svet'
+import { computed, onUnmounted, ref } from 'svet'
 import { resolveFormaTokens } from '../forma/tokens'
 import type { Language } from '../i18n/appStrings'
 import { storageGet, storageGetEnum, storageSet } from '../core/safeStorage'
 import { customizeTokens, normalizeHex } from '../app/themeCustomization'
 import { resolveTheme, themeCanvasColor, THEME_SELECTIONS, type ThemeSelection } from '../app/themePreferences'
+import {
+  ANTI_ALIASING_MODES,
+  getAntiAliasingMode,
+  setAntiAliasingModeSetting,
+  subscribeAntiAliasingMode,
+  type AntiAliasingMode,
+} from '../render/antiAliasing'
 
 export interface AppearanceOptions {
   /** Called after every application of the preferences with the effective canvas colour. */
@@ -25,6 +32,14 @@ export function useAppearance(options: AppearanceOptions) {
   const systemPrefersDark = ref(themeMediaQuery.matches)
   const customAccent = ref<string | null>(normalizeHex(storageGet('scad-accent-v1')))
   const customBase = ref<string | null>(normalizeHex(storageGet('scad-base-v1')))
+  const antiAliasingMode = ref<AntiAliasingMode>(getAntiAliasingMode())
+  const stopAA = subscribeAntiAliasingMode(next => {
+    antiAliasingMode.value = next
+  })
+  function setAntiAliasing(event: Event | AntiAliasingMode) {
+    const next = typeof event === 'string' ? event : ((event.target as HTMLSelectElement).value as AntiAliasingMode)
+    setAntiAliasingModeSetting(next)
+  }
   const effectiveTokens = computed(() => resolveTheme(themeSelection.value, systemPrefersDark.value).tokens)
   const isDark = computed(() => resolveTheme(themeSelection.value, systemPrefersDark.value).scheme === 'dark')
 
@@ -97,13 +112,18 @@ export function useAppearance(options: AppearanceOptions) {
 
   function detachSystemTheme() {
     themeMediaQuery.removeEventListener('change', handleSystemThemeChange)
+    stopAA()
   }
+  onUnmounted(stopAA)
 
   return {
     lang,
     themeSelection,
     customAccent,
     customBase,
+    antiAliasingMode,
+    antiAliasingModes: ANTI_ALIASING_MODES,
+    setAntiAliasing,
     effectiveTokens,
     isDark,
     setCustomColor,

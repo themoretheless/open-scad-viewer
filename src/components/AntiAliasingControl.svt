@@ -1,0 +1,51 @@
+<script setup lang="ts">
+import { onUnmounted, ref } from 'svet'
+import {
+  ANTI_ALIASING_MODES,
+  getAntiAliasingMode,
+  setAntiAliasingModeSetting,
+  subscribeAntiAliasingMode,
+  type AntiAliasingMode,
+} from '../render/antiAliasing'
+
+const props = defineProps<{
+  locale: string
+  rowClass?: string
+}>()
+
+const mode = ref<AntiAliasingMode>(getAntiAliasingMode())
+const stop = subscribeAntiAliasingMode(next => {
+  mode.value = next
+})
+onUnmounted(stop)
+
+const label = (ru: string, en: string) => (props.locale === 'ru' ? ru : en)
+const onChange = (event: Event) =>
+  setAntiAliasingModeSetting((event.target as HTMLSelectElement).value as AntiAliasingMode)
+
+const names: Record<AntiAliasingMode, [string, string]> = {
+  off: ['Выкл (1×)', 'Off (1×)'],
+  msaa2: ['MSAA 2×', 'MSAA 2×'],
+  msaa4: ['MSAA 4×', 'MSAA 4×'],
+  fxaa: ['FXAA', 'FXAA'],
+  msaa4_fxaa: ['MSAA 4× + FXAA', 'MSAA 4× + FXAA'],
+}
+</script>
+
+<template>
+  <label
+    :class="rowClass || 'display-quality-control'"
+    :title="label('Сглаживание краёв 3D-геометрии', '3D geometry edge anti-aliasing')"
+  >
+    <span>{{ label('Сглаживание', 'Anti-aliasing') }}</span>
+    <select
+      :value="mode"
+      :aria-label="label('Сглаживание', 'Anti-aliasing')"
+      @change="onChange"
+    >
+      <option v-for="option in ANTI_ALIASING_MODES" :key="option" :value="option">
+        {{ names[option][locale === 'ru' ? 0 : 1] }}
+      </option>
+    </select>
+  </label>
+</template>

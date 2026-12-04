@@ -881,6 +881,10 @@ impl NativeApp for SolidWindow {
                     action.as_str(),
                     "actions.pickOpenFile" | "actions.pickSaveFile" | "actions.dismiss"
                 ),
+                "openSettingsMenu" => matches!(
+                    action.as_str(),
+                    "actions.setAntiAliasing" | "actions.dismiss" | "actions.openSettingsMenu"
+                ),
                 "openCommandPalette"
                 | "openGeneratorDialog"
                 | "openExportDialog"
@@ -924,14 +928,25 @@ impl NativeApp for SolidWindow {
                         | "actions.renderFull"
                         | "actions.setAutoRender"
                         | "actions.openFileMenu"
+                        | "actions.openSettingsMenu"
                         | "actions.openCommandPalette"
                         | "actions.openGeneratorDialog"
                         | "actions.openExportDialog"
                 ),
             };
             if shell_action {
-                if self.studio.model.dialog == "openFileMenu" {
+                if matches!(
+                    self.studio.model.dialog.as_str(),
+                    "openFileMenu" | "openSettingsMenu"
+                ) && action != "actions.openSettingsMenu"
+                {
                     self.studio.model.dialog.clear();
+                } else if self.studio.model.dialog == "openSettingsMenu"
+                    && action == "actions.openSettingsMenu"
+                {
+                    self.studio.model.dialog.clear();
+                    self.refresh()?;
+                    return Ok(());
                 }
                 let key = self.runtime.key();
                 let result = if action == "actions.zoomView" && key.ends_with("-2d") {
@@ -954,6 +969,7 @@ impl NativeApp for SolidWindow {
                         | "actions.insertPrimitive"
                         | "actions.addNurbs"
                         | "actions.zoomView"
+                        | "actions.setAntiAliasing"
                 ) {
                     let tab = self
                         .click_values
@@ -1182,9 +1198,7 @@ impl NativeApp for SolidWindow {
         queue: &forma::gpu_runtime::Queue,
         target: &forma::gpu_runtime::TextureView,
         format: forma::gpu_runtime::TextureFormat,
-        width: u32,
-        height: u32,
-        scale: f32,
+        viewport: forma::gpu::Viewport,
     ) -> Result<bool, String> {
         if !self.gpu_underlay.get() {
             return Ok(false);
@@ -1196,9 +1210,9 @@ impl NativeApp for SolidWindow {
             queue,
             target,
             format,
-            width,
-            height,
-            scale,
+            viewport.width,
+            viewport.height,
+            viewport.scale,
         )
     }
 
@@ -1223,6 +1237,7 @@ impl NativeApp for SolidWindow {
                 "openExportDialog"
                     | "openGeneratorDialog"
                     | "openFileMenu"
+                    | "openSettingsMenu"
                     | "chooseGroup"
                     | "chooseGroupParent"
                     | "chooseEdge"
@@ -1564,6 +1579,7 @@ impl NativeApp for SolidWindow {
                 | "openExportDialog"
                 | "openGeneratorDialog"
                 | "openFileMenu"
+                | "openSettingsMenu"
                 | "chooseGroup"
                 | "chooseGroupParent"
                 | "chooseEdge"
@@ -1754,6 +1770,7 @@ impl NativeApp for SolidWindow {
                 "openExportDialog"
                     | "openGeneratorDialog"
                     | "openFileMenu"
+                    | "openSettingsMenu"
                     | "pushPull"
                     | "chooseEdge"
                     | "chooseAdditionalEdge"
@@ -2260,6 +2277,7 @@ impl NativeApp for SolidWindow {
                 "openExportDialog"
                     | "openGeneratorDialog"
                     | "openFileMenu"
+                    | "openSettingsMenu"
                     | "chooseGroup"
                     | "chooseGroupParent"
                     | "chooseEdge"
@@ -3476,6 +3494,7 @@ mod tests {
             ("shell-commands", "openCommandPalette"),
             ("shell-generators", "openGeneratorDialog"),
             ("shell-export", "openExportDialog"),
+            ("shell-settings", "openSettingsMenu"),
         ] {
             let i = (0..window.runtime.control_count())
                 .find(|&i| window.runtime.control_key(i) == key)
@@ -3496,6 +3515,17 @@ mod tests {
                         .unwrap();
                     assert!(window.runtime.control_bounds(item)[0] < 150.);
                 }
+            } else if dialog == "openSettingsMenu" {
+                let item = (0..window.runtime.control_count())
+                    .find(|&i| window.runtime.control_key(i).contains("aa-choice-msaa4_fxaa"))
+                    .unwrap();
+                let ir = window.runtime.control_bounds(item);
+                let (ix, iy) = (ir[0] + ir[2] / 2., ir[1] + ir[3] / 2.);
+                window.update(&mut |ui| ui.pointer(ix, iy, 1)).unwrap();
+                window.update(&mut |ui| ui.pointer(ix, iy, 2)).unwrap();
+                assert_eq!(window.studio.model.state["antiAliasing"], "msaa4_fxaa");
+                assert!(window.studio.model.dialog.is_empty());
+                continue;
             }
             window.studio.invoke("dismiss", &[]).unwrap();
             window.refresh().unwrap();

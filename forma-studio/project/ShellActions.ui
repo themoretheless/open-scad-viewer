@@ -29,5 +29,9 @@ component ShellActions {
         }
         if !state.compactActions { SurfaceBox { width: 6; height: state.height; fill: #00000000; borderWidth: 0; } }
         SolidButton { key: "shell-export"; background: #e29a5a; hoverBackground: #f0b98a; borderColor: #e29a5a; color: #1e1d1b; class: "btn btn-primary forma-btn"; text: state.exportLabel; title: state.exportTitle; width: state.exportWidth; height: state.height; clicked -> actions.openExportDialog(); }
+        if state.showNativeSettings {
+            SurfaceBox { width: 6; height: state.height; fill: #00000000; borderWidth: 0; }
+            SolidButton { key: "shell-settings"; background: #262523; hoverBackground: #36332f; borderColor: #4a453e; hoverBorderColor: #e29a5a; color: #c8c4bd; class: "icon-btn forma-icon-btn"; text: "⋮"; ariaLabel: "Настройки"; title: "Настройки отображения и сглаживания"; width: 28; height: state.height; clicked -> actions.openSettingsMenu(); }
+        }
     }
 }

@@ -298,18 +298,104 @@ fn fs(in: LineOut) -> @location(0) vec4<f32> {
 }
 "#;
 
+const FXAA_SHADER: &str = r#"
+@group(0) @binding(0) var src_tex: texture_2d<f32>;
+@group(0) @binding(1) var src_samp: sampler;
+
+struct FxaaOut {
+  @builtin(position) position: vec4<f32>,
+  @location(0) uv: vec2<f32>,
+};
+
+fn luma(rgb: vec3<f32>) -> f32 {
+  return dot(sqrt(max(rgb, vec3<f32>(0.0))), vec3<f32>(0.299, 0.587, 0.114));
+}
+
+@vertex
+fn vs(@builtin(vertex_index) vid: u32) -> FxaaOut {
+  var corners = array<vec2<f32>, 6>(
+    vec2<f32>(-1.0, -1.0),
+    vec2<f32>( 1.0, -1.0),
+    vec2<f32>( 1.0,  1.0),
+    vec2<f32>(-1.0, -1.0),
+    vec2<f32>( 1.0,  1.0),
+    vec2<f32>(-1.0,  1.0),
+  );
+  let c = corners[vid];
+  var out: FxaaOut;
+  out.position = vec4<f32>(c, 0.0, 1.0);
+  out.uv = vec2<f32>((c.x + 1.0) * 0.5, (1.0 - c.y) * 0.5);
+  return out;
+}
+
+@fragment
+fn fs(in: FxaaOut) -> @location(0) vec4<f32> {
+  let dims = vec2<f32>(textureDimensions(src_tex));
+  let rcp = vec2<f32>(1.0) / max(dims, vec2<f32>(1.0));
+  let uv = in.position.xy * rcp;
+  let rgbaM = textureSampleLevel(src_tex, src_samp, uv, 0.0);
+  let rgbM = rgbaM.rgb;
+  let lumaM = luma(rgbM);
+  let lumaNW = luma(textureSampleLevel(src_tex, src_samp, uv + vec2<f32>(-1.0, -1.0) * rcp, 0.0).rgb);
+  let lumaNE = luma(textureSampleLevel(src_tex, src_samp, uv + vec2<f32>( 1.0, -1.0) * rcp, 0.0).rgb);
+  let lumaSW = luma(textureSampleLevel(src_tex, src_samp, uv + vec2<f32>(-1.0,  1.0) * rcp, 0.0).rgb);
+  let lumaSE = luma(textureSampleLevel(src_tex, src_samp, uv + vec2<f32>( 1.0,  1.0) * rcp, 0.0).rgb);
+
+  let lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+  let lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+  let range = lumaMax - lumaMin;
+  if (range < max(0.0312, lumaMax * 0.125)) {
+    return rgbaM;
+  }
+
+  var dir = vec2<f32>(
+    -((lumaNW + lumaNE) - (lumaSW + lumaSE)),
+    ((lumaNW + lumaSW) - (lumaNE + lumaSE)),
+  );
+  let dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * (0.25 * (1.0 / 8.0)), 1.0 / 128.0);
+  let rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+  dir = clamp(dir * rcpDirMin, vec2<f32>(-8.0), vec2<f32>(8.0)) * rcp;
+
+  let rgbA = 0.5 * (
+    textureSampleLevel(src_tex, src_samp, uv + dir * (1.0 / 3.0 - 0.5), 0.0).rgb +
+    textureSampleLevel(src_tex, src_samp, uv + dir * (2.0 / 3.0 - 0.5), 0.0).rgb
+  );
+  let rgbB = rgbA * 0.5 + 0.25 * (
+    textureSampleLevel(src_tex, src_samp, uv + dir * -0.5, 0.0).rgb +
+    textureSampleLevel(src_tex, src_samp, uv + dir *  0.5, 0.0).rgb
+  );
+  let lumaB = luma(rgbB);
+  let out_rgb = select(rgbB, rgbA, lumaB < lumaMin || lumaB > lumaMax);
+  return vec4<f32>(out_rgb, rgbaM.a);
+}
+"#;
+
+pub fn resolve_aa_mode(mode: Option<&str>) -> (u32, bool) {
+    match mode.unwrap_or("msaa4") {
+        "off" => (1, false),
+        "msaa2" => (2, false),
+        "fxaa" => (1, true),
+        "msaa4_fxaa" => (4, true),
+        _ => (4, false),
+    }
+}
+
 const MESH_VERTEX_STRIDE: u64 = 12 * 4;
 const LINE_VERTEX_STRIDE: u64 = 13 * 4;
 const UNIFORM_BYTES: usize = 20 * 4;
 
 struct Pipelines {
     format: wgpu::TextureFormat,
+    sample_count: u32,
     uniform_buf: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     opaque_pipeline: wgpu::RenderPipeline,
     transparent_pipeline: wgpu::RenderPipeline,
     grid_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
+    fxaa_bgl: wgpu::BindGroupLayout,
+    fxaa_sampler: wgpu::Sampler,
+    fxaa_pipeline: wgpu::RenderPipeline,
 }
 
 type NormalsKey = (usize, usize, usize, usize, u64, u64, bool);
@@ -317,7 +403,9 @@ type NormalsKey = (usize, usize, usize, usize, u64, u64, bool);
 #[derive(Default)]
 pub struct SolidGpu3d {
     pipelines: Option<Pipelines>,
-    depth: Option<(wgpu::Texture, wgpu::TextureView, u32, u32)>,
+    depth: Option<(wgpu::Texture, wgpu::TextureView, u32, u32, u32)>,
+    msaa_color: Option<(wgpu::Texture, wgpu::TextureView, u32, u32, u32, wgpu::TextureFormat)>,
+    fxaa_color: Option<(wgpu::Texture, wgpu::TextureView, wgpu::BindGroup, u32, u32, wgpu::TextureFormat)>,
     opaque_vbo: Option<(u64, wgpu::Buffer)>,
     opaque_count: u32,
     transparent_vbo: Option<(u64, wgpu::Buffer)>,
@@ -402,10 +490,25 @@ fn upload_vbo(
 }
 
 impl SolidGpu3d {
-    fn ensure_pipelines(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
-        if self.pipelines.as_ref().is_some_and(|p| p.format == format) {
+    fn ensure_pipelines(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        sample_count: u32,
+    ) {
+        if self
+            .pipelines
+            .as_ref()
+            .is_some_and(|p| p.format == format && p.sample_count == sample_count)
+        {
             return;
         }
+        self.fxaa_color = None;
+        let multisample = wgpu::MultisampleState {
+            count: sample_count,
+            mask: !0,
+            alpha_to_coverage_enabled: false,
+        };
         let mesh_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("solid 3d mesh shader"),
             source: wgpu::ShaderSource::Wgsl(MESH_SHADER.into()),
@@ -417,6 +520,10 @@ impl SolidGpu3d {
         let line_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("solid 3d line shader"),
             source: wgpu::ShaderSource::Wgsl(LINE_3D_SHADER.into()),
+        });
+        let fxaa_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("solid 3d fxaa shader"),
+            source: wgpu::ShaderSource::Wgsl(FXAA_SHADER.into()),
         });
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("solid 3d bgl"),
@@ -521,7 +628,7 @@ impl SolidGpu3d {
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),
-                multisample: wgpu::MultisampleState::default(),
+                multisample,
                 multiview_mask: None,
                 cache: None,
             })
@@ -585,7 +692,7 @@ impl SolidGpu3d {
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
-            multisample: wgpu::MultisampleState::default(),
+            multisample,
             multiview_mask: None,
             cache: None,
         });
@@ -617,6 +724,69 @@ impl SolidGpu3d {
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
+            multisample,
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let fxaa_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("solid 3d fxaa bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let fxaa_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("solid 3d fxaa layout"),
+            bind_group_layouts: &[Some(&fxaa_bgl)],
+            immediate_size: 0,
+        });
+        let fxaa_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("solid 3d fxaa sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let fxaa_targets = [Some(wgpu::ColorTargetState {
+            format,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        let fxaa_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("solid 3d fxaa pipeline"),
+            layout: Some(&fxaa_layout),
+            vertex: wgpu::VertexState {
+                module: &fxaa_mod,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &fxaa_mod,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &fxaa_targets,
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview_mask: None,
             cache: None,
@@ -624,41 +794,122 @@ impl SolidGpu3d {
 
         self.pipelines = Some(Pipelines {
             format,
+            sample_count,
             uniform_buf,
             bind_group,
             opaque_pipeline: make_mesh_pipeline(false, "solid 3d opaque"),
             transparent_pipeline: make_mesh_pipeline(true, "solid 3d transparent"),
             grid_pipeline,
             line_pipeline,
+            fxaa_bgl,
+            fxaa_sampler,
+            fxaa_pipeline,
         });
     }
 
-    fn ensure_depth(&mut self, device: &wgpu::Device, width: u32, height: u32) {
+    fn ensure_targets(
+        &mut self,
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+        sample_count: u32,
+        use_fxaa: bool,
+    ) {
         let width = width.max(1);
         let height = height.max(1);
-        if self
-            .depth
-            .as_ref()
-            .is_some_and(|(_, _, w, h)| *w == width && *h == height)
-        {
-            return;
+        if !self.depth.as_ref().is_some_and(|(_, _, w, h, s)| {
+            *w == width && *h == height && *s == sample_count
+        }) {
+            let tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("solid 3d depth"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Depth24Plus,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            });
+            let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+            self.depth = Some((tex, view, width, height, sample_count));
         }
-        let tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("solid 3d depth"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth24Plus,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
-        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
-        self.depth = Some((tex, view, width, height));
+
+        if sample_count > 1 {
+            if !self
+                .msaa_color
+                .as_ref()
+                .is_some_and(|(_, _, w, h, s, f)| {
+                    *w == width && *h == height && *s == sample_count && *f == format
+                })
+            {
+                let tex = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("solid 3d msaa color"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                });
+                let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+                self.msaa_color = Some((tex, view, width, height, sample_count, format));
+            }
+        } else {
+            self.msaa_color = None;
+        }
+
+        if use_fxaa {
+            if !self
+                .fxaa_color
+                .as_ref()
+                .is_some_and(|(_, _, _, w, h, f)| *w == width && *h == height && *f == format)
+            {
+                let tex = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("solid 3d fxaa color"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                });
+                let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+                let pipes = self.pipelines.as_ref().unwrap();
+                let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("solid 3d fxaa bg"),
+                    layout: &pipes.fxaa_bgl,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&pipes.fxaa_sampler),
+                        },
+                    ],
+                });
+                self.fxaa_color = Some((tex, view, bg, width, height, format));
+            }
+        } else {
+            self.fxaa_color = None;
+        }
     }
 
     fn compute_mesh_signature(
@@ -949,8 +1200,9 @@ impl SolidGpu3d {
             return Ok(false);
         }
 
-        self.ensure_pipelines(device, format);
-        self.ensure_depth(device, fb_width, fb_height);
+        let (sample_count, use_fxaa) = resolve_aa_mode(model.state["antiAliasing"].as_str());
+        self.ensure_pipelines(device, format, sample_count);
+        self.ensure_targets(device, fb_width, fb_height, format, sample_count, use_fxaa);
         self.sync_meshes(model, device, queue);
         self.sync_lines(model, device, queue);
 
@@ -998,7 +1250,7 @@ impl SolidGpu3d {
         push_f32_bytes(&mut u_bytes, &uniforms);
 
         let pipes = self.pipelines.as_ref().unwrap();
-        let (_, depth_view, _, _) = self.depth.as_ref().unwrap();
+        let (_, depth_view, _, _, _) = self.depth.as_ref().unwrap();
         queue.write_buffer(&pipes.uniform_buf, 0, &u_bytes);
 
         let clear_chan = |v: f64| -> f64 {
@@ -1015,6 +1267,21 @@ impl SolidGpu3d {
             a: 1.0,
         };
 
+        let single_sample_dest = if use_fxaa {
+            &self.fxaa_color.as_ref().unwrap().1
+        } else {
+            target
+        };
+        let (color_view, resolve_target, store_op) = if sample_count > 1 {
+            (
+                &self.msaa_color.as_ref().unwrap().1,
+                Some(single_sample_dest),
+                wgpu::StoreOp::Discard,
+            )
+        } else {
+            (single_sample_dest, None, wgpu::StoreOp::Store)
+        };
+
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("solid 3d encoder"),
         });
@@ -1022,19 +1289,19 @@ impl SolidGpu3d {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("solid 3d pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    resolve_target: None,
+                    view: color_view,
+                    resolve_target,
                     depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(clear),
-                        store: wgpu::StoreOp::Store,
+                        store: store_op,
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
+                        store: wgpu::StoreOp::Discard,
                     }),
                     stencil_ops: None,
                 }),
@@ -1071,6 +1338,30 @@ impl SolidGpu3d {
                     pass.draw(0..self.transparent_count, 0..1);
                 }
             }
+        }
+        if use_fxaa {
+            let fxaa_bg = &self.fxaa_color.as_ref().unwrap().2;
+            let mut fxaa_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("solid 3d fxaa pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(clear),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            fxaa_pass.set_viewport(px as f32, py as f32, pw as f32, ph as f32, 0.0, 1.0);
+            fxaa_pass.set_scissor_rect(px, py, pw, ph);
+            fxaa_pass.set_pipeline(&pipes.fxaa_pipeline);
+            fxaa_pass.set_bind_group(0, fxaa_bg, &[]);
+            fxaa_pass.draw(0..6, 0..1);
         }
         queue.submit(Some(encoder.finish()));
         Ok(true)
@@ -1290,26 +1581,29 @@ mod tests {
         let runtime = forma::Runtime::from_scene_ir(&scene.ir).unwrap();
 
         let mut gpu_3d = SolidGpu3d::default();
-        let drew = gpu_3d
-            .draw(
-                &model,
-                [1440, 900],
-                &ui_renderer.device,
-                &ui_renderer.queue,
-                &view,
-                format,
-                1440,
-                900,
-                1.0,
-            )
-            .unwrap();
-        assert!(drew);
-        assert!(gpu_3d.opaque_count > 300);
-        assert!(gpu_3d.line_count >= 6);
+        for mode in ["off", "msaa2", "msaa4", "fxaa", "msaa4_fxaa"] {
+            model.dispatch("setAntiAliasing", &[json!(mode)]).unwrap();
+            let drew = gpu_3d
+                .draw(
+                    &model,
+                    [1440, 900],
+                    &ui_renderer.device,
+                    &ui_renderer.queue,
+                    &view,
+                    format,
+                    1440,
+                    900,
+                    1.0,
+                )
+                .unwrap();
+            assert!(drew);
+            assert!(gpu_3d.opaque_count > 300);
+            assert!(gpu_3d.line_count >= 6);
 
-        ui_renderer
-            .draw_overlay(&runtime, &view, forma::gpu::Viewport::new(1440, 900, 1.0))
-            .unwrap();
-        ui_renderer.check_health().unwrap();
+            ui_renderer
+                .draw_overlay(&runtime, &view, forma::gpu::Viewport::new(1440, 900, 1.0))
+                .unwrap();
+            ui_renderer.check_health().unwrap();
+        }
     }
 }

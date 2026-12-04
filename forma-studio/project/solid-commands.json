@@ -398,5 +398,25 @@
   "open-generators": {
     "ru": "Генераторы: коробка SKÅDIS + Вороной (с вкладышем), втулки, шестерни",
     "en": "Generators: SKÅDIS + Voronoi box (with liner), bushings, gears"
+  },
+  "aa-off": {
+    "ru": "Сглаживание: Выкл (1×)",
+    "en": "Anti-aliasing: Off (1×)"
+  },
+  "aa-msaa2": {
+    "ru": "Сглаживание: MSAA 2×",
+    "en": "Anti-aliasing: MSAA 2×"
+  },
+  "aa-msaa4": {
+    "ru": "Сглаживание: MSAA 4×",
+    "en": "Anti-aliasing: MSAA 4×"
+  },
+  "aa-fxaa": {
+    "ru": "Сглаживание: FXAA",
+    "en": "Anti-aliasing: FXAA"
+  },
+  "aa-msaa4-fxaa": {
+    "ru": "Сглаживание: MSAA 4× + FXAA",
+    "en": "Anti-aliasing: MSAA 4× + FXAA"
   }
 }

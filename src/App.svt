@@ -101,7 +101,7 @@ const props = defineProps<{
 }>()
 
 const {
-  lang, themeSelection, customAccent, customBase, effectiveTokens, isDark, setCustomColor, effectiveCanvasColor, resetCustomColors, toggleLang, toggleTheme,
+  lang, themeSelection, customAccent, customBase, antiAliasingMode, antiAliasingModes, setAntiAliasing, effectiveTokens, isDark, setCustomColor, effectiveCanvasColor, resetCustomColors, toggleLang, toggleTheme,
   applyPreferences, attachSystemTheme, detachSystemTheme
 } = useAppearance({
   onApplied(canvasColor) {

@@ -66,6 +66,28 @@ component NativeMenuChoices {
                     }
                 }
             }
+            if state.isSettingsMenu {
+                Frame { width: state.width; height: 22; columns: [12, state.textWidth, 8]; rows: [4, 16, 2];
+                    LeftText { row: 2; column: 2; width: state.textWidth; height: 16; runs: state.headerRuns; fontSize: 11; }
+                }
+                for item in state.items key item.id {
+                    Frame { width: state.width; height: 30; columns: [4, state.itemWidth, 4];
+                        Stack { column: 2; width: state.itemWidth; height: 30;
+                            SolidButton {
+                                key: item.key; text: ""; active: item.active; ariaPressed: item.active; width: state.itemWidth; height: 30; radius: 6;
+                                background: item.active ? #33271c : #00000000;
+                                hoverBackground: item.active ? #3d2e21 : #34312d;
+                                borderColor: item.active ? #e29a5a : #00000000;
+                                hoverBorderColor: item.active ? #e29a5a : #00000000;
+                                clicked -> actions.setAntiAliasing(item.id);
+                            }
+                            Frame { width: state.itemWidth; height: 30; columns: [10, state.textWidth, 10]; rows: [6, 18, 6];
+                                LeftText { row: 2; column: 2; width: state.textWidth; height: 18; runs: item.runs; fontSize: 12; }
+                            }
+                        }
+                    }
+                }
+            }
             SurfaceBox { width: state.width; height: 4; fill: #00000000; borderWidth: 0; }
         }
     }
