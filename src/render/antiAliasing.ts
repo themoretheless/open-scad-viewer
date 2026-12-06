@@ -6,16 +6,18 @@ import { storageGet, storageSet } from '../core/safeStorage'
 
 export type AntiAliasingMode = 'off' | 'msaa2' | 'msaa4' | 'fxaa' | 'msaa4_fxaa'
 
-export const ANTI_ALIASING_MODES: readonly AntiAliasingMode[] = [
-  'off',
-  'msaa2',
-  'msaa4',
-  'fxaa',
-  'msaa4_fxaa',
-]
+export const ANTI_ALIASING_MODES: readonly AntiAliasingMode[] = ['off', 'msaa2', 'msaa4', 'fxaa', 'msaa4_fxaa']
 
 export const DEFAULT_ANTI_ALIASING_MODE: AntiAliasingMode = 'msaa4'
 export const ANTI_ALIASING_STORAGE_KEY = 'osv.antiAliasing'
+
+export function antiAliasingModeLabel(mode: AntiAliasingMode, locale: 'ru' | 'en'): string {
+  if (mode === 'off') return locale === 'ru' ? 'Выкл (1×)' : 'Off (1×)'
+  if (mode === 'msaa2') return locale === 'ru' ? 'MSAA 2× (4× на WebGPU)' : 'MSAA 2× (4× on WebGPU)'
+  if (mode === 'msaa4') return 'MSAA 4×'
+  if (mode === 'fxaa') return 'FXAA'
+  return locale === 'ru' ? 'MSAA 4× + FXAA' : 'MSAA 4× + FXAA'
+}
 
 export function isAntiAliasingMode(value: unknown): value is AntiAliasingMode {
   return typeof value === 'string' && (ANTI_ALIASING_MODES as readonly string[]).includes(value)
@@ -186,7 +188,14 @@ export class GpuAntiAliasingPass {
     const { sampleCount, fxaa } = resolveAntiAliasingSpec(mode)
 
     if (sampleCount > 1) {
-      if (!this.msaaTex || !this.msaaView || this.msaaW !== w || this.msaaH !== h || this.msaaCount !== sampleCount || this.msaaFmt !== format) {
+      if (
+        !this.msaaTex ||
+        !this.msaaView ||
+        this.msaaW !== w ||
+        this.msaaH !== h ||
+        this.msaaCount !== sampleCount ||
+        this.msaaFmt !== format
+      ) {
         this.msaaTex?.destroy()
         this.msaaTex = device.createTexture({
           size: [w, h],
@@ -209,7 +218,14 @@ export class GpuAntiAliasingPass {
 
     if (fxaa) {
       this.ensurePipeline(device, format)
-      if (!this.fxaaTex || !this.fxaaView || !this.fxaaBG || this.fxaaW !== w || this.fxaaH !== h || this.fxaaFmt !== format) {
+      if (
+        !this.fxaaTex ||
+        !this.fxaaView ||
+        !this.fxaaBG ||
+        this.fxaaW !== w ||
+        this.fxaaH !== h ||
+        this.fxaaFmt !== format
+      ) {
         this.fxaaTex?.destroy()
         this.fxaaTex = device.createTexture({
           size: [w, h],

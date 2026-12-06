@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ANTI_ALIASING_MODES,
   DEFAULT_ANTI_ALIASING_MODE,
+  antiAliasingModeLabel,
   getAntiAliasingMode,
   GpuAntiAliasingPass,
   isAntiAliasingMode,
@@ -26,6 +27,11 @@ describe('anti-aliasing modes and GPU pass', () => {
     expect(resolveAntiAliasingSpec('msaa4')).toEqual({ sampleCount: 4, fxaa: false })
     expect(resolveAntiAliasingSpec('fxaa')).toEqual({ sampleCount: 1, fxaa: true })
     expect(resolveAntiAliasingSpec('msaa4_fxaa')).toEqual({ sampleCount: 4, fxaa: true })
+  })
+
+  it('labels the WebGPU 2x compatibility mode without overstating hardware sample count', () => {
+    expect(antiAliasingModeLabel('msaa2', 'en')).toBe('MSAA 2× (4× on WebGPU)')
+    expect(antiAliasingModeLabel('msaa2', 'ru')).toBe('MSAA 2× (4× на WebGPU)')
   })
 
   it('notifies subscribers when the anti-aliasing setting changes', () => {
