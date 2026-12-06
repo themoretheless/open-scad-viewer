@@ -11,6 +11,14 @@ export const ANTI_ALIASING_MODES: readonly AntiAliasingMode[] = ['off', 'msaa2',
 export const DEFAULT_ANTI_ALIASING_MODE: AntiAliasingMode = 'msaa4'
 export const ANTI_ALIASING_STORAGE_KEY = 'osv.antiAliasing'
 
+export function antiAliasingModeLabel(mode: AntiAliasingMode, locale: 'ru' | 'en'): string {
+  if (mode === 'off') return locale === 'ru' ? 'Выкл (1×)' : 'Off (1×)'
+  if (mode === 'msaa2') return locale === 'ru' ? 'MSAA 2× (4× на WebGPU)' : 'MSAA 2× (4× on WebGPU)'
+  if (mode === 'msaa4') return 'MSAA 4×'
+  if (mode === 'fxaa') return 'FXAA'
+  return locale === 'ru' ? 'MSAA 4× + FXAA' : 'MSAA 4× + FXAA'
+}
+
 export function isAntiAliasingMode(value: unknown): value is AntiAliasingMode {
   return typeof value === 'string' && (ANTI_ALIASING_MODES as readonly string[]).includes(value)
 }
