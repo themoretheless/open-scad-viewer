@@ -1249,7 +1249,7 @@ dependencies = [
 
 [[package]]
 name = "forma"
-version = "0.3.8"
+version = "0.4.0"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -3656,7 +3656,7 @@ dependencies = [
 
 [[package]]
 name = "svet-graph"
-version = "0.3.8"
+version = "0.4.0"
 
 [[package]]
 name = "svgtypes"
