@@ -37,6 +37,32 @@ test('repeated optimization preserves Cargo input and produces identical runnabl
   }
 })
 
+test('constant-hoisting fallback stays runnable and is a distinct recipe from -Oz', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'wasm-opt-hoist-'))
+  const module = new binaryen.Module()
+  try {
+    let body = module.i32.const(0)
+    for (let i = 0; i < 8; i++) body = module.i32.add(body, module.i32.const(305419896))
+    module.addFunction('answer', binaryen.none, binaryen.i32, [], body)
+    module.addFunctionExport('answer', 'answer')
+    const original = Buffer.from(module.emitBinary())
+    const input = join(directory, 'cargo.wasm')
+    writeFileSync(input, original)
+    const answer = (8 * 305419896) | 0
+    const hoisted = optimizeWasm(input, { hoistConstantsOnly: true })
+    assert.deepEqual(readFileSync(input), original)
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(hoisted)).exports.answer(), answer)
+    const folded = optimizeWasm(input)
+    assert.deepEqual(readFileSync(input), original)
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(folded)).exports.answer(), answer)
+    // The size fallback must not collapse into the cached -Oz result.
+    assert.notDeepEqual(hoisted, folded)
+  } finally {
+    module.dispose()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test('optimizer failure is catchable and does not alter the input', () => {
   const directory = mkdtempSync(join(tmpdir(), 'wasm-opt-invalid-'))
   try {

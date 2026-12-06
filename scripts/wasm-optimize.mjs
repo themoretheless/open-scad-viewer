@@ -19,6 +19,7 @@ export function optimizeWasm(
     mergeSimilar = false,
     foldCode = false,
     stack = false,
+    hoistConstantsOnly = false,
   } = {},
 ) {
   if (!existsSync(wasmOpt)) throw new Error('wasm-opt (binaryen) is required to build the kernels: run `npm ci`.')
@@ -26,7 +27,7 @@ export function optimizeWasm(
   const flags = [
     ...(foldCode ? ['--code-folding'] : []),
     ...(mergeSimilar ? ['--merge-similar-functions'] : []),
-    '-Oz',
+    ...(hoistConstantsOnly ? ['--const-hoisting', '--reorder-globals'] : ['-Oz']),
     ...(foldCode ? ['--reorder-functions', '--reorder-globals'] : []),
     '--enable-bulk-memory',
     '--enable-sign-ext',

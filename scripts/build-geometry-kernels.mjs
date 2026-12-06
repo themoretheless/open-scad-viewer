@@ -134,6 +134,19 @@ if (wasm.length > MAX_KERNEL_BYTES) {
   }
 }
 
+// Immutable globals can encode repeated large constants more compactly than
+// repeating their immediates. Keep the smaller validated module.
+if (wasm.length > MAX_KERNEL_BYTES) {
+  const hoisted = optimizeWasm(built, { input: wasm, hoistConstantsOnly: true })
+  if (hoisted.length < wasm.length) wasm = hoisted
+}
+// Constant hoisting exposes new local redundancy; one final bounded -Oz pass
+// can realize it without changing the native profile or the ABI.
+if (wasm.length > MAX_KERNEL_BYTES) {
+  const polished = compactWasmTables(optimizeWasm(built, { input: wasm }))
+  if (polished.length < wasm.length) wasm = polished
+}
+
 console.log(
   `geometry-kernels artifact: sha256=${createHash('sha256').update(wasm).digest('hex')} bytes=${wasm.byteLength}`,
 )
