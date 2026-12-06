@@ -192,29 +192,19 @@ fn fs(in: GridOut) -> GridFrag {
   let minor = line_mask(world / step, pixel_width * 1.15 / step);
   let major = line_mask(world / (step * 10.0), pixel_width * 1.35 / (step * 10.0));
   let coarse = line_mask(world / (step * 100.0), pixel_width * 1.35 / (step * 100.0));
-  let angle_fade = smoothstep(0.015, 0.35, abs(sp));
-  let axis_fade = smoothstep(0.005, 0.12, abs(sp));
-  var alpha = max(
+  let angle_fade = smoothstep(0.05, 0.35, abs(sp));
+  let fade_r = u.screen.w;
+  let dist_fade = select(1.0, 1.0 - smoothstep(fade_r * 1.5, fade_r * 5.0, length(world)), fade_r > 0.0);
+  let alpha = max(
     max(minor * 0.075 * (1.0 - blend), major * mix(0.16, 0.075, blend)),
     coarse * 0.16 * blend,
-  ) * angle_fade;
-  var color = vec3<f32>(1.0, 1.0, 1.0);
-  let axis_w = pixel_width * 1.35;
-  let x_mask = clamp(1.0 - (abs(world.y) - axis_w.y * 0.5) / max(pixel_width.y, 0.000001), 0.0, 1.0);
-  let y_mask = clamp(1.0 - (abs(world.x) - axis_w.x * 0.5) / max(pixel_width.x, 0.000001), 0.0, 1.0);
-  if (x_mask > 0.001) {
-    color = mix(color, vec3<f32>(0.95, 0.18, 0.16), x_mask);
-    alpha = max(alpha, 0.88 * x_mask * axis_fade);
-  }
-  if (y_mask > 0.001) {
-    color = mix(color, vec3<f32>(0.20, 0.85, 0.25), y_mask);
-    alpha = max(alpha, 0.88 * y_mask * axis_fade);
-  }
-  if (abs(sp) <= 0.001 || alpha <= 0.002) {
+  ) * angle_fade * dist_fade;
+  if (abs(sp) <= 0.05 || alpha <= 0.0005) {
     discard;
   }
+  let color = vec3<f32>(1.0, 1.0, 1.0);
   let rgb = select(color, srgb_to_linear(color), u.screen.z > 0.5);
-  let z_ndc = clamp(0.5 - pz / u.view.w - 0.0001, 0.00005, 0.999999);
+  let z_ndc = clamp(0.5 - pz / u.view.w + 0.00002, 0.00005, 0.999999);
   return GridFrag(vec4<f32>(rgb * alpha, alpha), z_ndc);
 }
 "#;
@@ -234,6 +224,13 @@ struct LineOut {
   @location(0) color: vec4<f32>,
   @location(1) edge_dist: f32,
   @location(2) half_width: f32,
+  @location(3) pz: f32,
+  @location(4) world_pos: vec3<f32>,
+};
+
+struct LineFrag {
+  @location(0) color: vec4<f32>,
+  @builtin(frag_depth) depth: f32,
 };
 
 fn rotate_vec(v: vec3<f32>) -> vec3<f32> {
@@ -271,30 +268,38 @@ fn vs(
   let reach = hw + feather;
   let sp = mix(sa, sb, corner.x) + perp * (corner.y * reach);
   let pz = mix(pa.z, pb.z, corner.x);
-  let z_ndc = clamp(0.5 - pz / u.view.w - 0.00015, 0.00005, 0.99995);
 
   var out: LineOut;
   out.position = vec4<f32>(
     sp.x / u.screen.x * 2.0 - 1.0,
     1.0 - sp.y / u.screen.y * 2.0,
-    z_ndc,
+    0.5,
     1.0,
   );
   let rgb = select(color.rgb, srgb_to_linear(color.rgb), u.screen.z > 0.5);
   out.color = vec4<f32>(rgb, color.a);
   out.edge_dist = corner.y * reach;
   out.half_width = hw;
+  out.pz = pz;
+  out.world_pos = mix(pos_a, pos_b, corner.x);
   return out;
 }
 
 @fragment
-fn fs(in: LineOut) -> @location(0) vec4<f32> {
+fn fs(in: LineOut) -> LineFrag {
   let aa = clamp((in.half_width + 0.65 - abs(in.edge_dist)) / 0.65, 0.0, 1.0);
-  let a = in.color.a * aa;
-  if (a <= 0.002) {
+  var dist_fade = 1.0;
+  let fade_r = u.screen.w;
+  if (fade_r > 0.0 && in.half_width > 0.46) {
+    let d = length(in.world_pos);
+    dist_fade = mix(1.0, 0.8, smoothstep(fade_r * 1.5, fade_r * 5.0, d));
+  }
+  let a = in.color.a * aa * dist_fade;
+  if (a <= 0.0005) {
     discard;
   }
-  return vec4<f32>(in.color.rgb * a, a);
+  let z_ndc = clamp(0.5 - in.pz / u.view.w, 0.00005, 0.99995);
+  return LineFrag(vec4<f32>(in.color.rgb * a, a), z_ndc);
 }
 "#;
 
@@ -1133,12 +1138,28 @@ impl SolidGpu3d {
         if grid_visible {
             let view_span = (160.0 / zoom.max(1e-4)) as f32;
             let pan_reach = model.view_center[0].hypot(model.view_center[1]) as f32;
-            let z_ext = (self.depth_extent.max(240.0) + view_span * 2.0 + pan_reach).min(1e6);
+            let axis_ext = (self.depth_extent.max(240.0) + view_span * 10.0 + pan_reach * 4.0)
+                .max(10_000.0)
+                .min(1e6);
             push_segment_3d(
                 &mut verts,
-                [0.0, 0.0, -z_ext],
-                [0.0, 0.0, z_ext],
-                0.82,
+                [-axis_ext, 0.0, 0.0],
+                [axis_ext, 0.0, 0.0],
+                0.48,
+                [0.95, 0.18, 0.16, 0.88],
+            );
+            push_segment_3d(
+                &mut verts,
+                [0.0, -axis_ext, 0.0],
+                [0.0, axis_ext, 0.0],
+                0.48,
+                [0.20, 0.85, 0.25, 0.88],
+            );
+            push_segment_3d(
+                &mut verts,
+                [0.0, 0.0, -axis_ext],
+                [0.0, 0.0, axis_ext],
+                0.48,
                 [0.26, 0.55, 0.96, 0.84],
             );
         }
@@ -1244,7 +1265,7 @@ impl SolidGpu3d {
             vw as f32,
             vh as f32,
             is_srgb,
-            0.0,
+            (self.depth_extent / 3.5).max(40.0),
         ];
         let mut u_bytes = Vec::with_capacity(UNIFORM_BYTES);
         push_f32_bytes(&mut u_bytes, &uniforms);
@@ -1320,7 +1341,7 @@ impl SolidGpu3d {
                     pass.draw(0..self.opaque_count, 0..1);
                 }
             }
-            if model.state["gridVisible"] == true {
+            if model.state["gridVisible"] == true && sp.abs() > 0.05 {
                 pass.set_pipeline(&pipes.grid_pipeline);
                 pass.draw(0..6, 0..1);
             }

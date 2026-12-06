@@ -44,6 +44,7 @@ import {
   computePanUpdate,
   computePinchUpdate,
   computeWheelDistance,
+  isTrackpadPan,
 } from './cameraGestures'
 export { computePinchUpdate } from './cameraGestures'
 import type { KeyboardCameraStep } from './keyboardCamera'
@@ -97,6 +98,7 @@ import {
   GRID_MIN_EXTENT,
   MAX_DEPTH_CANDIDATES,
   MAX_ORBIT_PITCH,
+  PINCH_WHEEL_GAIN,
   WHEEL_HISTORY_IDLE_MS,
   type Bounds,
   type GMesh,
@@ -1479,8 +1481,7 @@ export class WebGPURenderer {
     const { width, height } = size
     const isCsgActive = this.csgPreviewTree !== null && this.csgPreviewTree.terms.length > 0
     const sc = isCsgActive ? 1 : resolveAntiAliasingSpec(this.antiAliasingMode).sampleCount
-    const changed =
-      canvas.width !== width || canvas.height !== height || !this.depth || this.depthSampleCount !== sc
+    const changed = canvas.width !== width || canvas.height !== height || !this.depth || this.depthSampleCount !== sc
 
     if (canvas.width !== width) canvas.width = width
     if (canvas.height !== height) canvas.height = height
@@ -2207,6 +2208,17 @@ export class WebGPURenderer {
     }
     if (shouldPick) this.pickAt(e.clientX, e.clientY)
   }
+  private beginWheelStep() {
+    this.flushActiveGestureCameraSnapshot()
+    const now = typeof performance === 'undefined' ? Date.now() : performance.now()
+    if (now - this.lastWheelHistoryAt > WHEEL_HISTORY_IDLE_MS) this.recordCameraSnapshot(this.getCameraState())
+    this.lastWheelHistoryAt = now
+    this.resetDepthCycle()
+  }
+  private endWheelStep() {
+    if (this.gestureCameraStart) this.gestureCameraStart = this.getCameraState()
+    this.requestRender()
+  }
   private onWheel = (e: WheelEvent) => {
     e.preventDefault()
     const unit =
@@ -2215,18 +2227,22 @@ export class WebGPURenderer {
         : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
           ? Math.max(1, this.canvas?.clientHeight || 1)
           : 1
-    const nextDistance = computeWheelDistance(this.dist, e.deltaY * unit)
-    if (nextDistance === this.dist) return
-    this.flushActiveGestureCameraSnapshot()
-    const now = typeof performance === 'undefined' ? Date.now() : performance.now()
-    if (now - this.lastWheelHistoryAt > WHEEL_HISTORY_IDLE_MS) {
-      this.recordCameraSnapshot(this.getCameraState())
+    // Trackpad: two-finger scroll pans (pixel deltas, no ctrl); pinch arrives as ctrl+wheel → zoom.
+    if (isTrackpadPan(e)) {
+      this.beginWheelStep()
+      const camera = { yaw: this.yaw, pitch: this.pitch, dist: this.dist, tx: this.tx, ty: this.ty, tz: this.tz }
+      const next = computePanUpdate(camera, -e.deltaX, -e.deltaY, this.canvas?.clientHeight || 1, this.perspectiveFovY)
+      this.tx = next.tx
+      this.ty = next.ty
+      this.tz = next.tz
+      this.endWheelStep()
+      return
     }
-    this.lastWheelHistoryAt = now
-    this.resetDepthCycle()
+    const nextDistance = computeWheelDistance(this.dist, e.deltaY * unit * (e.ctrlKey ? PINCH_WHEEL_GAIN : 1))
+    if (nextDistance === this.dist) return
+    this.beginWheelStep()
     this.dist = nextDistance
-    if (this.gestureCameraStart) this.gestureCameraStart = this.getCameraState()
-    this.requestRender()
+    this.endWheelStep()
   }
   private noCtx = (e: Event) => e.preventDefault()
   private onWindowResize = () => this.resize()

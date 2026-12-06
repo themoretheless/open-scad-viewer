@@ -1,3 +1,4 @@
+import { isTrackpadPan } from '../../../render/cameraGestures'
 import { prepareVrPolygons } from '../../../render/vrScene'
 import { stringifyMeshJson } from '../../../exchange/meshJson'
 import {
@@ -10,6 +11,19 @@ import { defaultDirectCamera } from '../../../app/directModelingTools'
 import { projectMeshModelerObject } from '../../../app/meshModelerProjection'
 import type { PolygonMesh } from '../../../kernel/geometry/polygon'
 import type { MeshInteractionContext } from './meshInteractionContext'
+function panUnit(svg: SVGSVGElement) {
+  return 200 / Math.max(1, Math.min(svg.clientWidth, svg.clientHeight))
+}
+function meshWheel(context: MeshInteractionContext, event: WheelEvent) {
+  event.preventDefault()
+  if (isTrackpadPan(event)) {
+    const unit = panUnit(event.currentTarget as SVGSVGElement)
+    const [cx, cy] = context.center.value
+    context.center.value = [cx - event.deltaX * unit, cy - event.deltaY * unit]
+    return
+  }
+  context.view.value = Math.max(20, Math.min(800, context.view.value * (event.deltaY > 0 ? 0.9 : 1.1)))
+}
 export function createMeshInteraction(context: MeshInteractionContext) {
   function downloadJson() {
     const blob = new Blob([stringifyMeshJson(context.document.value)], { type: 'application/json' })
@@ -207,8 +221,7 @@ export function createMeshInteraction(context: MeshInteractionContext) {
     context.orbit.moved = true
     context.dragSwallowsClick = true
     if (context.orbit.pan) {
-      const svg = event.currentTarget as SVGSVGElement
-      const unit = 200 / Math.max(1, Math.min(svg.clientWidth, svg.clientHeight))
+      const unit = panUnit(event.currentTarget as SVGSVGElement)
       context.center.value = [context.orbit.center[0] + dx * unit, context.orbit.center[1] + dy * unit]
       return
     }
@@ -233,10 +246,7 @@ export function createMeshInteraction(context: MeshInteractionContext) {
     context.view.value = 140
     context.center.value = [0, 0]
   }
-  function onWheel(event: WheelEvent) {
-    event.preventDefault()
-    context.view.value = Math.max(20, Math.min(800, context.view.value * (event.deltaY > 0 ? 0.9 : 1.1)))
-  }
+  const onWheel = (event: WheelEvent) => meshWheel(context, event)
   function vrSnapshot() {
     return prepareVrPolygons(context.document.value.objects.filter(object => object.visible).map(object => object.mesh))
   }

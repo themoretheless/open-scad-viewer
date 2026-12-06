@@ -126,6 +126,7 @@ vi.mock('../src/kernel/solidPreviewWorker', async () => {
   const { applySolidNurbsEdit } = await import('../src/kernel/solidNurbsEdit')
   const { offsetSolidCurve } = await import('../src/kernel/solidCurveOffset')
   return {
+    releaseIdleSolidWorkers: () => {},
     createSolidPreviewWorker: () => ({
       run: (job: MainSolidJob, options: MainSolidRunOptions) =>
         (job.kind === 'sketchSnaps'
@@ -9402,7 +9403,7 @@ it('keeps working cylinder fragment lighting equal to the original face shade ac
   ]) {
     svg.props.onPointermove({ ...ui.event(svg, x, y), button: 2 })
     await flushClearance()
-    const camera = { yaw: initial.yaw + x * 0.007, pitch: Math.max(-1.5, Math.min(1.5, initial.pitch + y * 0.007)) }
+    const camera = { yaw: initial.yaw - x * 0.007, pitch: Math.max(-1.5, Math.min(1.5, initial.pitch + y * 0.007)) }
     const fragments = ui.all(svg).filter(n => n.props['data-body'] === 'imported-cylinder')
     expect(fragments.length).toBeGreaterThan(0)
     for (const fragment of fragments) {

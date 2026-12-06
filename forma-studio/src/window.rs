@@ -2260,6 +2260,77 @@ impl NativeApp for SolidWindow {
         Ok(true)
     }
 
+    /// Two-finger trackpad scroll pans the view under the pointer; with Cmd/Ctrl held
+    /// it falls back to the wheel path (zoom). Content follows the fingers.
+    fn on_canvas_pan(
+        &mut self,
+        x: f32,
+        y: f32,
+        dx: f32,
+        dy: f32,
+        modifiers: NativeModifiers,
+    ) -> Result<bool, String> {
+        if modifiers.command
+            || modifiers.control
+            || !dx.is_finite()
+            || !dy.is_finite()
+            || (dx == 0. && dy == 0.)
+            || self.gesture.is_some()
+            || self.search_input.is_some()
+            || matches!(
+                self.studio.model.dialog.as_str(),
+                "openExportDialog"
+                    | "openGeneratorDialog"
+                    | "openFileMenu"
+                    | "openSettingsMenu"
+                    | "chooseGroup"
+                    | "chooseGroupParent"
+                    | "chooseEdge"
+                    | "chooseAdditionalEdge"
+            )
+        {
+            return Ok(false);
+        }
+        self.last_pointer = [x, y];
+        let [width, height] = self.size;
+        let bar = viewport::shell_height(&self.studio.model, height);
+        if y < bar as f32 || height <= bar {
+            return Ok(false);
+        }
+        let point = [f64::from(x), f64::from(y) - f64::from(bar)];
+        let (mx, my) = (-f64::from(dx), -f64::from(dy));
+        if self.studio.model.state["editorOpen"] == true {
+            let panel = 520_f64.min(f64::from(width) * 0.7);
+            let vw = (f64::from(width) - panel).max(0.);
+            let vh = f64::from(height - bar);
+            let scale = vw.min(vh) * self.studio.model.camera[2] / 160.;
+            if point[0] < panel || scale <= 0. {
+                return Ok(false);
+            }
+            let c = &mut self.studio.model.view_center;
+            *c = [c[0] - mx / scale, c[1] - my / scale];
+            self.refresh_body_canvas()?;
+            return Ok(true);
+        }
+        let layout = viewport::Workspace::for_size(&self.studio.model, width, height - bar)?;
+        if layout.in_floating_card(&self.studio.model, point) {
+            return Ok(false);
+        }
+        if layout.in_body_view(point) {
+            let center = self.studio.model.view_center;
+            layout.pan_body_from(&mut self.studio.model, center, mx, my);
+            self.refresh_body_canvas()?;
+            return Ok(true);
+        }
+        if layout.in_sketch_view(point) {
+            let center = self.studio.model.sketch_center;
+            layout.pan_sketch_from(&mut self.studio.model, center, mx, my);
+            self.refresh_sketch_canvas()?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     fn on_canvas_wheel(
         &mut self,
         x: f32,

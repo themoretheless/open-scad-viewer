@@ -52,55 +52,58 @@ pub fn layer(
         )],
     };
     let [yaw, pitch, zoom] = camera;
-    if !enabled || pitch.sin().abs() <= 0.001 {
+    if !enabled || pitch.sin().abs() <= 0.05 {
         return image;
     }
     let scale = width.min(height) * zoom / 160.;
     let [fine, opacity] = spacing(width.min(height) / scale, 10.);
     let (sy, cy) = yaw.sin_cos();
     let sp = pitch.sin();
-    let t_fade = ((sp.abs() - 0.015) / (0.35 - 0.015)).clamp(0., 1.);
+    let t_fade = ((sp.abs() - 0.05) / (0.35 - 0.05)).clamp(0., 1.);
     let angle_fade = t_fade * t_fade * (3. - 2. * t_fade);
-    for (spacing, alpha) in [(fine, opacity), (fine * 10., 1.)] {
-        let color = format!(
-            "#46423d{:02x}",
-            (255. * 0.45 * alpha * angle_fade).round() as u8
-        );
-        for [dx, dy] in [[cy, sy * sp], [sy, -cy * sp]] {
-            let length = dx.hypot(dy);
-            let (nx, ny) = (-dy / length, dx / length);
-            let distance = spacing * scale * sp.abs() / length;
-            // Below pixel resolution the coarser decade provides the visible grid.
-            if distance < 1. {
+    if angle_fade > 0.002 {
+        for (spacing, alpha) in [(fine, opacity), (fine * 10., 1.)] {
+            let a_u8 = (255. * 0.45 * alpha * angle_fade).round() as u8;
+            if a_u8 == 0 {
                 continue;
             }
-            let extent = (nx.abs() * width + ny.abs() * height) * 0.5;
-            let phase = (-(center[0] * nx + center[1] * ny) * scale).rem_euclid(distance);
-            let limit = (extent / distance).ceil() as i32;
-            for i in -limit..=limit {
-                let offset = distance * f64::from(i) + phase;
-                if offset.abs() > extent {
+            let color = format!("#46423d{a_u8:02x}");
+            for [dx, dy] in [[cy, sy * sp], [sy, -cy * sp]] {
+                let length = dx.hypot(dy);
+                let (nx, ny) = (-dy / length, dx / length);
+                let distance = spacing * scale * sp.abs() / length;
+                // Below pixel resolution the coarser decade provides the visible grid.
+                if distance < 1. {
                     continue;
                 }
-                let (x, y) = (width * 0.5 + nx * offset, height * 0.5 + ny * offset);
-                let (tx, ty) = (dx / length, dy / length);
-                let mut lo = f64::NEG_INFINITY;
-                let mut hi = f64::INFINITY;
-                for (p, v, edge) in [(x, tx, width), (y, ty, height)] {
-                    if v.abs() > 1e-12 {
-                        let (a, b) = (-p / v, (edge - p) / v);
-                        lo = lo.max(a.min(b));
-                        hi = hi.min(a.max(b));
+                let extent = (nx.abs() * width + ny.abs() * height) * 0.5;
+                let phase = (-(center[0] * nx + center[1] * ny) * scale).rem_euclid(distance);
+                let limit = (extent / distance).ceil() as i32;
+                for i in -limit..=limit {
+                    let offset = distance * f64::from(i) + phase;
+                    if offset.abs() > extent {
+                        continue;
                     }
-                }
-                if lo < hi {
-                    crate::sketch_canvas::stroke(
-                        &mut image,
-                        [x + tx * lo, y + ty * lo],
-                        [x + tx * hi, y + ty * hi],
-                        0.5,
-                        &color,
-                    );
+                    let (x, y) = (width * 0.5 + nx * offset, height * 0.5 + ny * offset);
+                    let (tx, ty) = (dx / length, dy / length);
+                    let mut lo = f64::NEG_INFINITY;
+                    let mut hi = f64::INFINITY;
+                    for (p, v, edge) in [(x, tx, width), (y, ty, height)] {
+                        if v.abs() > 1e-12 {
+                            let (a, b) = (-p / v, (edge - p) / v);
+                            lo = lo.max(a.min(b));
+                            hi = hi.min(a.max(b));
+                        }
+                    }
+                    if lo < hi {
+                        crate::sketch_canvas::stroke(
+                            &mut image,
+                            [x + tx * lo, y + ty * lo],
+                            [x + tx * hi, y + ty * hi],
+                            0.5,
+                            &color,
+                        );
+                    }
                 }
             }
         }
@@ -143,22 +146,21 @@ pub fn shapes_f32(
         [0x1e, 0x1d, 0x1b, 255],
     ));
     let [yaw, pitch, zoom] = camera;
-    if !enabled || pitch.sin().abs() <= 0.001 {
+    if !enabled || pitch.sin().abs() <= 0.05 {
         return shapes;
     }
     let scale = width.min(height) * zoom / 160.;
     let [fine, opacity] = spacing(width.min(height) / scale, 10.);
     let (sy, cy) = yaw.sin_cos();
     let sp = pitch.sin();
-    let t_fade = ((sp.abs() - 0.015) / (0.35 - 0.015)).clamp(0., 1.);
+    let t_fade = ((sp.abs() - 0.05) / (0.35 - 0.05)).clamp(0., 1.);
     let angle_fade = t_fade * t_fade * (3. - 2. * t_fade);
     for (step_world, alpha) in [(fine, opacity), (fine * 10., 1.)] {
-        let color = [
-            0x46,
-            0x42,
-            0x3d,
-            (255. * 0.45 * alpha * angle_fade).round() as u8,
-        ];
+        let a_u8 = (255. * 0.45 * alpha * angle_fade).round() as u8;
+        if a_u8 == 0 {
+            continue;
+        }
+        let color = [0x46, 0x42, 0x3d, a_u8];
         for [dx, dy] in [[cy, sy * sp], [sy, -cy * sp]] {
             let length = dx.hypot(dy);
             let (nx, ny) = (-dy / length, dx / length);
@@ -198,4 +200,25 @@ pub fn shapes_f32(
         }
     }
     shapes
+}
+
+#[cfg(all(test, not(solid_palette_kernel)))]
+mod tests {
+    use super::{layer, shapes_f32};
+
+    #[test]
+    fn top_down_angle_draws_only_the_background_in_both_paths() {
+        for pitch in [0., 0.03, 0.05] {
+            let camera = [0.3, pitch, 1.];
+            assert_eq!(layer(200., 200., camera, [0., 0.], true).shapes.len(), 1, "pitch {pitch}");
+            assert_eq!(shapes_f32(200., 200., camera, [0., 0.], true).len(), 1, "pitch {pitch}");
+        }
+    }
+
+    #[test]
+    fn raised_angle_draws_the_grid_in_both_paths() {
+        let camera = [0.3, 0.6, 1.];
+        assert!(layer(200., 200., camera, [0., 0.], true).shapes.len() > 1);
+        assert!(shapes_f32(200., 200., camera, [0., 0.], true).len() > 1);
+    }
 }

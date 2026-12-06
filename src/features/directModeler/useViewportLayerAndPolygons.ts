@@ -519,10 +519,7 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
       limited = !transparent.tree
       {
         const source = new Map(transparent.items.map(p => [p.key, p]))
-        // projectDirectPoint([0, 0, 1], camera) = [sin(yaw)*cos(pitch), cos(yaw)*cos(pitch), sin(pitch)]?
-        // Actually projectPoint([0, 0, 1]) is not identical, let's compute direction from projectDirectPoint or basis:
-        // Wait: projectDirectPoint([1,0,0], camera) gives [cos(yaw), -sin(yaw)*sin(pitch), sin(yaw)*cos(pitch)]!
-        // So the 3rd component of projectDirectPoint([1,0,0]), projectDirectPoint([0,1,0]), projectDirectPoint([0,0,1]) is literally [sin(yaw)*cos(pitch), cos(yaw)*cos(pitch), sin(pitch)]!
+        // The BSP sorts along the world-space view direction, which is the depth row of the projector basis.
         const ex = projectDirectPoint([1, 0, 0], options.camera.value)
         const ey = projectDirectPoint([0, 1, 0], options.camera.value)
         const ez = projectDirectPoint([0, 0, 1], options.camera.value)
@@ -545,7 +542,7 @@ export function useViewportLayerAndPolygons(options: UseViewportLayerAndPolygons
               !original.preview &&
               !original.surface &&
               (original.material?.opacity ?? 1) === 1 &&
-              (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) <= 0
+              (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) >= 0
             ) {
               return []
             }

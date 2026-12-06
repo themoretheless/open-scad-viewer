@@ -543,8 +543,7 @@ fn lineMask(coord: vec2f, width: vec2f) -> f32 {
   let major = lineMask(world.xy / (step * 10.0), pixelWidth / (step * 10.0));
   let coarse = lineMask(world.xy / (step * 100.0), pixelWidth / (step * 100.0));
   let viewCos = abs(normalize(ray).z);
-  let angleFade = smoothstep(0.015, 0.35, viewCos);
-  let axisFade = smoothstep(0.005, 0.12, viewCos);
+  let angleFade = smoothstep(0.05, 0.35, viewCos);
   var alpha = max(max(minor * 0.28 * (1.0 - blend), major * mix(0.55, 0.28, blend)), coarse * 0.55 * blend) * angleFade;
   var color = sc.gridColor;
   // Ground contact shadow: darken the floor where the model occludes the key
@@ -552,8 +551,8 @@ fn lineMask(coord: vec2f, width: vec2f) -> f32 {
   let shadow = shadowFactor(vec3f(world.xy, 0.02));
   color = color * shadow;
   let axisW = pixelWidth * 1.2;
-  if (abs(world.y) < axisW.y) { color = vec3f(0.95, 0.18, 0.16); alpha = max(alpha, 0.9 * axisFade); }
-  if (abs(world.x) < axisW.x) { color = vec3f(0.2, 0.85, 0.25); alpha = max(alpha, 0.9 * axisFade); }
+  if (abs(world.y) < axisW.y) { color = vec3f(0.95, 0.18, 0.16); alpha = max(alpha, 0.9); }
+  if (abs(world.x) < axisW.x) { color = vec3f(0.2, 0.85, 0.25); alpha = max(alpha, 0.9); }
   let clip = sc.vp * vec4f(world.xy, 0.0, 1.0);
   let depth = clip.z / clip.w;
   if (abs(ray.z) < 0.000001 || t < 0.0 || depth < 0.0 || alpha < 0.004) { discard; }

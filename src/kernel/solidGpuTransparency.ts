@@ -59,8 +59,7 @@ export function buildSolidTransparentBsp(options: {
     )
       throw error
     options.onTransparencyLimit?.(true)
-    for (const triangle of transparentTriangles)
-      for (let i = 0; i < 3; i++) packed[(triangle.first + i) * 13 + 12] = 1
+    for (const triangle of transparentTriangles) for (let i = 0; i < 3; i++) packed[(triangle.first + i) * 13 + 12] = 1
     options.onPromotedOpaque(transparentTriangles.length * 3)
     if (vertexBuffer) {
       const display = new Float32Array(packed)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isTrackpadPan } from '../render/cameraGestures'
 import FormaRegion from '../components/FormaRegion.svt'
 import solidWorkspaceUi from '../../forma-studio/project/SolidWorkspace.ui?raw'
 import extrusionModeOptions from '../../forma-studio/project/extrusion-modes.json'
@@ -2056,10 +2057,9 @@ function project(p: ArrayLike<number>, pane: Pane): Point2 { return pane === '2d
 function viewBox(pane: Pane) { const size = views.value[pane], center = centers.value[pane]; return `${center[0] - size / 2} ${center[1] - size / 2} ${size} ${size}` }
 function zoom(pane: Pane, factor: number) { views.value[pane] = Math.max(.1, Math.min(2e6, views.value[pane] * factor)) }
 function wheelZoom(e: WheelEvent, pane: Pane) {
+  const svg = e.currentTarget as SVGSVGElement, rect = svg.getBoundingClientRect(), pixels = Math.max(1, Math.min(rect.width, rect.height)), oldSize = views.value[pane]
+  if (isTrackpadPan(e)) { const u = oldSize / pixels, c = centers.value[pane]; centers.value[pane] = [c[0] + e.deltaX * u, c[1] + e.deltaY * u]; return }
   if (!e.deltaY) return
-  const svg = e.currentTarget as SVGSVGElement, rect = svg.getBoundingClientRect()
-  const pixels = Math.max(1, Math.min(rect.width, rect.height))
-  const oldSize = views.value[pane]
   const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rect.height : 1)
   zoom(pane, Math.exp(Math.max(-1, Math.min(1, delta * .0015))))
   const change = (oldSize - views.value[pane]) / pixels

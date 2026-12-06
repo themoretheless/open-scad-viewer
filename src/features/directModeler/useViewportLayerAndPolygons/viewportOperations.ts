@@ -160,8 +160,8 @@ export function createViewportOperations(context: ViewportOperationsContext) {
       const nx = n[0]!,
         ny = n[1]!,
         nz = n[2]!
-      const h = nx * sy + ny * cy
-      const lx = nx * cy - ny * sy
+      const h = nx * sy - ny * cy
+      const lx = nx * cy + ny * sy
       const ly = h * sp - nz * cp
       const lz = h * cp + nz * sp
       const s = 48 + 20 * lz - 15 * ly + 8 * lx
@@ -291,19 +291,25 @@ export function createViewportOperations(context: ViewportOperationsContext) {
     const pos = mesh.positions
     const vertCount = pos.length / 3
     const points = new Array<[number, number, number]>(vertCount)
-    const cam = context.options.camera.value
-    const cy = Math.cos(cam.yaw),
-      sy = Math.sin(cam.yaw),
-      cp = Math.cos(cam.pitch),
-      sp = Math.sin(cam.pitch)
     const scratchPt = [0, 0, 0]
+    // Only the inline projector needs the camera. Reading it unconditionally would subscribe
+    // world-space transparency geometry to every orbit frame and rebuild its BSP per pointermove.
+    let cy = 0,
+      sy = 0,
+      cp = 0,
+      sp = 0
     if (!projectPoint) {
+      const cam = context.options.camera.value
+      cy = Math.cos(cam.yaw)
+      sy = Math.sin(cam.yaw)
+      cp = Math.cos(cam.pitch)
+      sp = Math.sin(cam.pitch)
       for (let v = 0, o = 0; v < vertCount; v++, o += 3) {
         const x = pos[o]!,
           y = pos[o + 1]!,
           z = pos[o + 2]!
-        const h = x * sy + y * cy
-        points[v] = [x * cy - y * sy, h * sp - z * cp, h * cp + z * sp]
+        const h = x * sy - y * cy
+        points[v] = [x * cy + y * sy, h * sp - z * cp, h * cp + z * sp]
       }
     } else {
       for (let v = 0, o = 0; v < vertCount; v++, o += 3) {
@@ -335,7 +341,8 @@ export function createViewportOperations(context: ViewportOperationsContext) {
       const p1 = points[indices[o + 1]!]!
       const p2 = points[indices[o + 2]!]!
       const isClosed = closed?.[i] ?? allClosed
-      if (checkBackface && isClosed && (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]) <= 0)
+      // Screen y points down and +depth faces the viewer, so a front face winds clockwise: cull area >= 0.
+      if (checkBackface && isClosed && (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]) >= 0)
         continue
       const triangle = display.map ? display.map[i]! : i
       const normal = display.normals[i]!

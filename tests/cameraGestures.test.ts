@@ -5,6 +5,7 @@ import {
   computeWheelDistance,
   computePinchUpdate,
   clampGestureDistance,
+  isTrackpadPan,
 } from '../src/render/cameraGestures'
 import reference from './fixtures/camera-gestures-reference-v1.json'
 
@@ -48,6 +49,35 @@ it('pans a collapsed pinch without zoom and leaves rejected input unchanged', ()
   const input = { ...initial }
   expect(() => computeOrbitUpdate(input, NaN, 0)).toThrow()
   expect(input).toEqual(initial)
+})
+
+describe('trackpad wheel classification', () => {
+  const wheel = (overrides: Partial<WheelEvent>) => ({
+    deltaMode: 0,
+    deltaX: 0,
+    deltaY: 0,
+    ctrlKey: false,
+    metaKey: false,
+    ...overrides,
+  })
+
+  it('recognizes horizontal and fine-grained vertical pixel scrolls', () => {
+    expect(isTrackpadPan(wheel({ deltaX: 3, deltaY: 100 }))).toBe(true)
+    expect(isTrackpadPan(wheel({ deltaY: 20 }))).toBe(true)
+    expect(isTrackpadPan(wheel({ deltaY: 20.5 }))).toBe(true)
+  })
+
+  it('keeps notched wheels, line scrolling and pinch gestures on the zoom path', () => {
+    expect(isTrackpadPan(wheel({ deltaY: 100 }))).toBe(false)
+    expect(isTrackpadPan(wheel({ deltaMode: 1, deltaY: 20.5 }))).toBe(false)
+    expect(isTrackpadPan(wheel({ deltaY: 20, ctrlKey: true }))).toBe(false)
+    expect(isTrackpadPan(wheel({ deltaY: 20, metaKey: true }))).toBe(false)
+  })
+
+  it('tolerates omitted deltas in partial host events without inventing a pan', () => {
+    expect(isTrackpadPan(wheel({ deltaX: undefined, deltaY: 100 }))).toBe(false)
+    expect(isTrackpadPan(wheel({ deltaX: undefined, deltaY: undefined }))).toBe(false)
+  })
 })
 
 describe('camera gesture math', () => {

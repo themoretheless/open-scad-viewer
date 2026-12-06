@@ -143,3 +143,16 @@ export function stepInertialOrbitCamera(
     moving,
   }
 }
+
+/**
+ * Heuristic: a pixel-mode wheel event without Ctrl (browsers report trackpad pinch as
+ * Ctrl+wheel) that has horizontal motion or fine-grained/fractional vertical motion comes
+ * from a two-finger trackpad scroll, which pans; notched mouse wheels keep zooming.
+ */
+export function isTrackpadPan(e: Pick<WheelEvent, 'deltaMode' | 'deltaX' | 'deltaY' | 'ctrlKey' | 'metaKey'>): boolean {
+  if (e.ctrlKey || e.metaKey || e.deltaMode !== 0) return false
+  const deltaX = e.deltaX ?? 0
+  const deltaY = e.deltaY ?? 0
+  if (deltaX !== 0) return true
+  return deltaY !== 0 && (!Number.isInteger(deltaY) || Math.abs(deltaY) < 50)
+}

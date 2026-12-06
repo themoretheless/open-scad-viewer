@@ -103,6 +103,8 @@ export const MAX_OVERLAY_BUFFER_BYTES = 16 * 1024 * 1024
 export const MAX_DEPTH_CANDIDATES = 32
 export const MAX_DEPTH_CONTINUATIONS = 256
 export const WHEEL_HISTORY_IDLE_MS = 250
+// Pinch arrives as ctrl+wheel with small pixel deltas; the gain matches a notched wheel's feel.
+export const PINCH_WHEEL_GAIN = 4
 
 export interface WebGPUFrameDiagnostics {
   opaqueMeshCount: number
