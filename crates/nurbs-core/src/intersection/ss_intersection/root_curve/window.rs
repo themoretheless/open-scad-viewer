@@ -57,6 +57,97 @@ impl OriginalSsRootCurve {
         Ok(proof)
     }
 
+    /// Recover the original free coordinate from this chart's exact clock.
+    pub fn original_clock_bounds(&self, clock: &[Q; 2]) -> Result<[Q; 2]> {
+        let [offset, scale] = &frames::frame(self)?[self.free_axis().index()];
+        Ok(clock.each_ref().map(|value| offset + scale * value))
+    }
+
+    /// Find the original knot spans and qualify the algebraic graph needed
+    /// for a complete third-surface census over this chart.
+    pub fn qualify_third_surface_chart(
+        self: &Arc<Self>,
+        algebra: ExactSsGroebnerLimits,
+        fiber: DeflatedSsFiberLimits,
+    ) -> Result<Arc<Self>> {
+        if self.original_deflated_span_ideal().is_some() {
+            return Ok(self.clone());
+        }
+        let original = self.original_graph_domain()?;
+        let surfaces = [self.source().first(), self.source().second()];
+        let mut spans = [0; 4];
+        for (axis, span) in spans.iter_mut().enumerate() {
+            let surface = surfaces[axis / 2];
+            let (knots, degree, count) = if axis % 2 == 0 {
+                (&surface.knots_u, surface.degree_u, surface.control_points.len())
+            } else {
+                (&surface.knots_v, surface.degree_v, surface.control_points[0].len())
+            };
+            *span = (degree..count).find(|&k| {
+                knots[k] < knots[k + 1]
+                    && Q::from_float(knots[k]).unwrap() <= original[axis][0]
+                    && original[axis][1] <= Q::from_float(knots[k + 1]).unwrap()
+            }).ok_or_else(|| crate::input("Third-surface chart crosses an original knot"))?;
+        }
+        let ideal = qualify_original_ss_ideal(self.source(), spans, algebra.algebra)?;
+        let basis = qualify_ss_groebner_basis(&ideal, algebra)?;
+        let system = qualify_ss_deflated_system(&basis, algebra.algebra)?;
+        Ok(self.qualify_deflated_graph_window(&system, fiber)?.curve().clone())
+    }
+
+    /// Transfer a bounded native graph to source-equivalent algebraic graph
+    /// authority on one original knot span per coordinate. The returned
+    /// window covers the complete original UV4 domain of the source chart.
+    pub fn qualify_deflated_graph_window(
+        &self,
+        system: &QualifiedSsDeflatedSystem,
+        limits: DeflatedSsFiberLimits,
+    ) -> Result<QualifiedOriginalSsGraphWindow> {
+        use num_traits::ToPrimitive;
+
+        check(
+            matches!(&self.carrier, Carrier::Native(_) | Carrier::Quotient(_))
+                && [self.source().first(), self.source().second()]
+                    .iter().all(|surface| !surface.periodic_u && !surface.periodic_v),
+            "Algebraic graph transfer requires a nonperiodic native chart",
+        )?;
+        let original = system.original().original();
+        check(
+            self.source().first() == original.source().first()
+                && self.source().second() == original.source().second(),
+            "Algebraic graph transfer has different ordered original carriers",
+        )?;
+        let domain = self.original_graph_domain()?;
+        let surfaces = [self.source().first(), self.source().second()];
+        let mut local = [[0.; 2]; 4];
+        for (axis, interval) in domain.iter().enumerate() {
+            let surface = surfaces[axis / 2];
+            let knots = if axis % 2 == 0 { &surface.knots_u } else { &surface.knots_v };
+            let span = original.spans()[axis];
+            let lo = Q::from_float(knots[span]).unwrap();
+            let hi = Q::from_float(knots[span + 1]).unwrap();
+            check(
+                lo <= interval[0] && interval[1] <= hi,
+                "Algebraic graph transfer leaves its original knot span",
+            )?;
+            let width = hi - &lo;
+            for (end, value) in interval.iter().enumerate() {
+                let bound = (value - &lo) / &width;
+                let rounded = bound.to_f64().ok_or_else(|| crate::input("Invalid local graph bound"))?;
+                let exact = Q::from_float(rounded).unwrap();
+                local[axis][end] = match end {
+                    0 if exact > bound => rounded.next_down(),
+                    1 if exact < bound => rounded.next_up(),
+                    _ => rounded,
+                };
+            }
+        }
+        let fiber = qualify_deflated_ss_fiber(system, local, self.free_axis(), limits)?
+            .into_fiber()
+            .ok_or_else(|| crate::input("Original chart lacks a uniform deflated graph on the span"))?;
+        Arc::new(Self::from_deflated(fiber)).qualify_graph_window(domain)
+    }
+
     /// Exact original-coordinate domain of an affine graph chart.
     pub fn original_graph_domain(&self) -> Result<[[Q; 2]; 4]> {
         let frame = frames::frame(self)?;

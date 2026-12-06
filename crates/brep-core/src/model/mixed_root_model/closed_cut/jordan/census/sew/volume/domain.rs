@@ -12,7 +12,11 @@ pub(super) struct Domains {
     faces: Vec<FluxDomain>,
 }
 
+#[path="arc_cover.rs"]
+mod arc_cover;
 struct FluxDomain {
+    mixed: Vec<(bool, arc_cover::ArcCover)>,
+    mixed_outer: bool,
     support: usize,
     root_outer: bool,
     wires: Vec<ss::OriginalSsRootWire>,
@@ -22,6 +26,23 @@ struct FluxDomain {
 }
 fn rectangle_disjoint(a: [[f64; 2]; 2], b: [[f64; 2]; 2]) -> bool {
     (0..2).any(|k| a[k][1] < b[k][0] || b[k][1] < a[k][0])
+}
+fn rational_curves(
+    surface: &crate::Surface,
+    wire: &[brep_topology::Coedge<MixedPcurve>],
+) -> Result<Vec<crate::Curve>> {
+    let mut curves = Vec::new();
+    for coedge in wire {
+        let MixedPcurve::Rational(curve) = &coedge.pcurve else {
+            return Err(unproved("Flux loop mixes rational and SS edges"));
+        };
+        let mut active = crate::Coedge::new(coedge.edge, coedge.reversed, curve.clone());
+        if let Some(trim) = coedge.trim() {
+            active = active.with_trim(trim)?;
+        }
+        curves.extend(crate::face_domain::active_coedge_pcurves(surface, &active)?);
+    }
+    Ok(curves)
 }
 impl Domains {
     pub fn new(
@@ -109,18 +130,24 @@ impl Domains {
             let mut support = None;
             let mut root_outer = false;
             let mut wires = Vec::new();
+            let mut mixed = Vec::new();
+            let mut mixed_outer = false;
             let mut rational = Vec::new();
             for l in std::iter::once(face.outer).chain(face.holes.iter().copied()) {
                 let wire = &t.loops[l].coedges;
+                if wire.iter().any(|c| matches!(c.pcurve, MixedPcurve::RestrictedRim(_))) ||
+                    (wire.iter().any(|c| matches!(c.pcurve, MixedPcurve::Root(_))) &&
+                     wire.iter().any(|c| matches!(c.pcurve, MixedPcurve::Rational(_)))) {
+                    let Some(cover) = arc_cover::ArcCover::mixed_loop(t, l, &face.surface, limits.arc_subdivisions, limits.geometry)?
+                        else { return Ok(None) };
+                    let outer = l == face.outer;
+                    mixed.push((outer, cover));
+                    mixed_outer |= outer;
+                    root_outer |= outer;
+                    continue;
+                }
                 if matches!(wire[0].pcurve, MixedPcurve::Rational(_)) {
-                    let curves = wire
-                        .iter()
-                        .map(|c| match &c.pcurve {
-                            MixedPcurve::Rational(curve) => Ok(curve.clone()),
-                            _ => Err(unproved("Flux loop mixes rational and SS edges")),
-                        })
-                        .collect::<Result<Vec<_>>>()?;
-                    rational.push(curves);
+                    rational.push(rational_curves(&face.surface, wire)?);
                     continue;
                 }
                 root_outer |= l == face.outer;
@@ -175,7 +202,7 @@ impl Domains {
                     })
                     .transpose()?
             };
-            roots.push(if root_outer {
+            roots.push(if root_outer && !mixed_outer {
                 root_bounds
             } else {
                 [
@@ -191,7 +218,7 @@ impl Domains {
             });
             domains.push(FluxDomain {
                 support: support.unwrap_or(0),
-                root_outer,
+                root_outer, mixed_outer, mixed,
                 wires,
                 known: Vec::new(),
                 rational,
@@ -213,6 +240,8 @@ impl Domains {
         out: &mut RootBoundaryVolumeReport,
     ) -> Result<Option<bool>> {
         let domain = &mut self.faces[face];
+        let mixed = domain.mixed_gate(rectangle)?;
+        if mixed != Some(true) { return Ok(mixed); }
         let rational = domain.classify_rational(rectangle)?;
         if rational != Some(true) {
             return Ok(rational);
@@ -248,7 +277,7 @@ impl Domains {
                     return Ok(None);
                 };
                 let w = w.winding();
-                if domain.root_outer && i == 0 {
+                if domain.root_outer && !domain.mixed_outer && i == 0 {
                     if w == 0 {
                         inside = false;
                         break;
@@ -286,6 +315,8 @@ impl Domains {
         out: &mut RootBoundaryVolumeReport,
     ) -> Result<Option<bool>> {
         let domain = &mut self.faces[face];
+        let mixed = domain.mixed_gate(rectangle)?;
+        if mixed != Some(true) { return Ok(mixed); }
         let rational = domain.classify_rational(rectangle)?;
         if rational != Some(true) {
             return Ok(rational);
@@ -315,7 +346,7 @@ impl Domains {
                 return Ok(None);
             };
             let w = proof.winding();
-            if domain.root_outer && i == 0 {
+            if domain.root_outer && !domain.mixed_outer && i == 0 {
                 if w == 0 {
                     inside = false;
                     break;
@@ -351,6 +382,15 @@ impl Domains {
 }
 
 impl FluxDomain {
+    /// Mixed rim/root loops gate the whole rectangle before any rational or winding proof.
+    fn mixed_gate(&self, rectangle: [[f64; 2]; 2]) -> Result<Option<bool>> {
+        let query = rectangle.map(|r| r.map(|v| num_rational::BigRational::from_float(v).unwrap()));
+        for (outer, cover) in &self.mixed {
+            let Some(inside) = cover.inside(&query) else { return Ok(None) };
+            if inside != *outer { return Ok(Some(false)); }
+        }
+        Ok(Some(true))
+    }
     fn classify_rational(&self, rectangle: [[f64; 2]; 2]) -> Result<Option<bool>> {
         use nurbs_core::trim_domain::Location;
         if let Some(rational) = &self.rational {

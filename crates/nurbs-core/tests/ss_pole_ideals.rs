@@ -9,7 +9,10 @@ fn exact_source_pole_and_general_elimination_distinguish_a_contact_from_an_off_p
     for vertical in [false, true] {
         let source = ss::FiberSources::new(&cone(), &plane(vertical)).unwrap();
         let ideal = ss::qualify_original_ss_ideal(&source, [1; 4], Default::default()).unwrap();
-        let pole = ss::qualify_ss_pole_stratum(&ideal, 0, 1, 0, Default::default()).unwrap();
+        let poles = ss::discover_ss_pole_strata(&ideal, Default::default()).unwrap();
+        assert_eq!(poles.len(), 1);
+        let pole = &poles[0];
+        assert_eq!((pole.support(), pole.axis(), pole.shore()), (0, 1, 0));
         assert_eq!(
             pole.point(),
             &[
@@ -49,4 +52,17 @@ fn original_pole_root_arc_keeps_the_collapsed_endpoint_and_the_full_radial_inter
     let mut away = domain;
     away[1][0] = 0.125;
     assert!(ss::qualify_pole_ss_root_arc(&saturated, away, Default::default()).is_err());
+}
+
+#[test]
+fn automatic_pole_census_is_symmetric_and_does_not_hide_resource_exhaustion() {
+    let source = ss::FiberSources::new(&plane(true), &cone()).unwrap();
+    let ideal = ss::qualify_original_ss_ideal(&source, [1; 4], Default::default()).unwrap();
+    let poles = ss::discover_ss_pole_strata(&ideal, Default::default()).unwrap();
+    assert_eq!(poles.len(), 1);
+    let pole = &poles[0];
+    assert_eq!((pole.support(), pole.axis(), pole.shore()), (1, 1, 0));
+    pole.reverify().unwrap();
+    let limits = ss::ExactSsAlgebraLimits { max_work: 1, ..Default::default() };
+    assert!(ss::discover_ss_pole_strata(&ideal, limits).is_err());
 }

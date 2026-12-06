@@ -100,7 +100,7 @@ impl QualifiedInteriorSsLoop {
         .map(|_| ())
     }
 }
-fn find_cycle_cut_seed(
+pub(super) fn find_cycle_cut_seed(
     model: &crate::Model,
     face: usize,
     wire: &ss::OriginalSsRootWire,
@@ -299,7 +299,7 @@ pub fn qualify_paired_interior_loop(
 
 mod census;
 pub use census::{
-    CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, ClosedSsBooleanLimits,
+    split_closed_branch_arrangement, ClosedBranchArrangement, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, ClosedSsBooleanLimits,
     ClosedSsCensusLimits, InteriorCensusAnchor, InteriorCensusLimits, PairedBooleanPatches,
     PairedRootSolidAdmission, QualifiedArrangementMaterialRectangle,
     QualifiedCensusMaterialRectangle, QualifiedInteriorSsCensus, QualifiedPairedRootBoundary,

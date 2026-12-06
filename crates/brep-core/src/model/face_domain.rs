@@ -14,13 +14,18 @@ mod paired_chart_seam;
 pub(crate) use affine_trim_hull::affine_support;
 pub use box_containment::{BoxDecision,BoxContainment,inspect_box_containment};
 
+pub(crate) fn active_coedge_pcurves(surface: &Surface, coedge: &crate::Coedge) -> Result<Vec<Curve>> {
+    let active = active_pcurves(coedge)?;
+    if let Some(trim) = coedge.trim() {
+        periodic_wire::verify_lifts(surface, &active, trim.periodic_lift)?;
+    }
+    Ok(active)
+}
+
 fn wire_pcurves(surface: &Surface, wire: &Loop) -> Result<Vec<Curve>> {
     let mut curves = Vec::new();
     for coedge in &wire.coedges {
-        let active = active_pcurves(coedge)?;
-        if let Some(trim) = coedge.trim() {
-            periodic_wire::verify_lifts(surface, &active, trim.periodic_lift)?;
-        }
+        let active = active_coedge_pcurves(surface, coedge)?;
         curves.extend(active);
     }
     Ok(curves)
@@ -97,6 +102,15 @@ impl FaceDomain {
             });
         }
         Ok(domain)
+    }
+
+    pub(crate) fn nonperiodic_outer(model: &Model, face: usize, tolerance_uv: f64) -> Result<Self> {
+        let face = &model.faces[face];
+        if face.surface.periodic_u || face.surface.periodic_v {
+            return Err(Error::new("BREP_INVALID_INPUT", "Outer domain requires a nonperiodic chart"));
+        }
+        let outer = wire_pcurves(&face.surface, &model.loops[face.outer])?;
+        Self::from_pcurves(&face.surface, &[outer], tolerance_uv)
     }
 
     pub(crate) fn from_pcurves(
@@ -648,3 +662,6 @@ mod trim_audit_tests {
         assert_eq!(format!("{m:?}"), before);
     }
 }
+
+mod periodic_rectangle;
+pub(crate) use periodic_rectangle::PeriodicRectangleDomain;

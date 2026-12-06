@@ -111,24 +111,40 @@ impl OriginalSsRootEdge {
         Ok([endpoint(low, 1), endpoint(high, 0)])
     }
     pub fn enclose(&self, limits: OriginalSsCurveLimits) -> Result<OriginalSsCurveBounds> {
-        let bounds = self.parameter_bounds();
+        self.enclose_clock(self.parameter_bounds(), limits)
+    }
+
+    fn enclose_clock(&self, bounds: [Q; 2], limits: OriginalSsCurveLimits) -> Result<OriginalSsCurveBounds> {
         let natural = self.curve().parameter_domain();
-        let mut d = [0.; 2];
-        for k in 0..2 {
-            let x = bounds[k]
-                .to_f64()
-                .filter(|x| x.is_finite())
-                .ok_or_else(|| crate::input("Root-valued edge clock overflow"))?;
-            let q = Q::from_float(x).unwrap();
-            d[k] = if k == 0 {
-                if q > bounds[k] { x.next_down() } else { x }
-            } else {
-                if q < bounds[k] { x.next_up() } else { x }
+        let [lo, hi] = bounds;
+        self.curve().enclose([
+            frames::outward(lo)?[0].max(natural[0]),
+            frames::outward(hi)?[1].min(natural[1]),
+        ], limits)
+    }
+
+    /// Cover consecutive portions in edge traversal order. Interior cuts lie
+    /// between both endpoint isolators, hence on the physical edge for every
+    /// admissible value of either algebraic endpoint.
+    pub fn enclose_subarcs(&self, count: usize, limits: OriginalSsCurveLimits)
+        -> Result<Vec<OriginalSsCurveBounds>> {
+        check((1..=64).contains(&count), "Invalid root edge subdivision")?;
+        let (low, high) = if self.forward {
+            (self.start.parameter_bounds(), self.end.parameter_bounds())
+        } else {
+            (self.end.parameter_bounds(), self.start.parameter_bounds())
+        };
+        let mut previous = low[0].clone();
+        let mut boxes = Vec::with_capacity(count);
+        for i in 1..=count {
+            let next = if i == count { high[1].clone() } else {
+                &low[1] + (&high[0] - &low[1]) * Q::new(i.into(), count.into())
             };
+            boxes.push(self.enclose_clock([previous, next.clone()], limits)?);
+            previous = next;
         }
-        d[0] = d[0].max(natural[0]);
-        d[1] = d[1].min(natural[1]);
-        self.curve().enclose(d, limits)
+        if !self.forward { boxes.reverse(); }
+        Ok(boxes)
     }
     pub fn reverify(&self) -> Result<()> {
         self.start.reverify()?;

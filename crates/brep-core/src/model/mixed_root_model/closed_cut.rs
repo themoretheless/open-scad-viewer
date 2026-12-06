@@ -325,7 +325,7 @@ pub use material::{CutMaterialLimits, QualifiedCutMaterialRectangle};
 
 mod jordan;
 pub use jordan::{
-    CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, ClosedSsBooleanLimits,
+    split_closed_branch_arrangement, ClosedBranchArrangement, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, ClosedSsBooleanLimits,
     ClosedSsCensusLimits, InteriorCensusAnchor, InteriorCensusLimits, InteriorLoopLimits,
     PairedBooleanPatches, PairedRootSolidAdmission, QualifiedArrangementMaterialRectangle,
     QualifiedCensusMaterialRectangle, QualifiedInteriorSsCensus, QualifiedInteriorSsLoop,
@@ -338,3 +338,27 @@ pub use jordan::{
     RootSolidRayReport, RootSurfaceMaterialLimits, SeparatedRootBoolean,
     qualify_interior_ss_census, qualify_loop_neighborhoods, qualify_paired_interior_loop,
 };
+
+mod rim_events;
+pub use rim_events::{discover_iso_rim_events, partition_iso_rim_edges, split_iso_rims_and_ss_wire, RimEventLimits, IsoRimSplit, RimEvent};
+
+use crate::face_domain::PeriodicRectangleDomain;
+use crate::root_model::{QualifiedRootPeriodicFace, RootBrep, RootFaceContour};
+fn cut_winding(
+    wire: &ss::OriginalSsRootWire,
+    support: usize,
+    lifted: Option<&Arc<RootBrep>>,
+    query: [[f64; 2]; 2],
+    limits: ss::OriginalSsWindingLimits,
+) -> Result<(i32, usize)> {
+    if let Some(face) = lifted {
+        let domain = Arc::new(QualifiedRootPeriodicFace::qualify(face.clone(), 0, limits)?);
+        let proof = domain.classify_box(query)?;
+        return Ok((proof.outer_winding(), proof.segments()));
+    }
+    let proof = wire.winding_box(support, query, limits)?;
+    Ok((proof.winding(), proof.segments()))
+}
+
+mod crossed_hole;
+pub use crossed_hole::{CrossedHoleCut,split_contour_crossing_iso_hole};

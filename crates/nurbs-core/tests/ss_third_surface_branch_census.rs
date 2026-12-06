@@ -56,3 +56,28 @@ fn unresolved_lifts_and_global_or_local_budgets_never_return_partial_coverage() 
         assert!(ss::QualifiedSsThirdSurfaceBranchCensus::qualify(source.clone(),curve.clone(),limits).is_err());
     }
 }
+
+#[test]
+fn four_contacts_on_two_parallel_rims_keep_both_branches() {
+    let wire = circle::wire();
+    for station in [0.4, 0.6] {
+        let mut rim = sheet(0.);
+        for point in rim.control_points.iter_mut().flatten() {
+            point[0] = station;
+        }
+        for (edge, upper) in [(0, true), (4, false)] {
+            let curve = wire.edges()[edge].curve().clone();
+            let proof = ss::QualifiedSsThirdSurfaceBranchCensus::qualify(
+                source(&curve, &rim), curve, Default::default(),
+            ).unwrap();
+            assert_eq!(proof.entries().len(), 1);
+            let ss::SsThirdSurfaceBranchEntry::Inside(point) = &proof.entries()[0] else {
+                panic!("Missing intersection on rim {station}");
+            };
+            let bounds = point.local_bounds();
+            let half = num_rational::BigRational::from_float(0.5).unwrap();
+            assert!(if upper { bounds[1][0] > half } else { bounds[1][1] < half });
+            proof.reverify().unwrap();
+        }
+    }
+}

@@ -7,6 +7,8 @@ pub struct CensusArrangementLimits {
     /// Per exact selector query.
     pub geometry: ss::OriginalSsCurveLimits,
 }
+mod closed_branches;
+pub use closed_branches::{ClosedBranchArrangement, split_closed_branch_arrangement};
 pub struct CensusFaceArrangement {
     census: Arc<QualifiedInteriorSsCensus>,
     support: usize,

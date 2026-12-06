@@ -1684,3 +1684,100 @@ fn periodic_band_trims_away_a_proved_collapsed_shore() {
             .any(|face| &face.surface == upper.source().second())
     );
 }
+
+#[test]
+fn four_crossings_split_the_original_wire_and_both_shared_rims() {
+    use brep_core::{closed_solid, mixed_root_model};
+
+    let stock = brep_core::extrude_polygon_with_holes(
+        &[[0., 0.], [1., 0.], [1., 1.], [0., 1.]],
+        &[vec![[0.4, 0.1], [0.4, 0.9], [0.6, 0.9], [0.6, 0.1]]], -1., 0.,
+    ).unwrap();
+    let solid = closed_solid::qualify(stock, solid_policy::policy()).unwrap().into_solid().unwrap();
+    let face = solid.model().faces.iter().position(|face|
+        face.surface.control_points.iter().flatten().all(|point| point[2] == 0.)
+    ).unwrap();
+    let contour = fixture::wire_on(solid.model().faces[face].surface.clone());
+    let split = mixed_root_model::split_iso_rims_and_ss_wire(
+        &solid, face, &contour, 0, Default::default(),
+    ).unwrap();
+    assert_eq!(split.contour_events.len(), 4);
+    assert_eq!(split.rims.len(), 2);
+    for rim in split.rims {
+        assert_eq!(rim.events.len(), 2);
+        assert_eq!(rim.fragments.len(), 3);
+        assert!(rim.fragments.iter().all(|fragment| fragment.uses.len() == 2));
+    }
+}
+
+#[test]
+fn four_crossings_on_one_rim_create_two_inner_faces() {
+    use brep_core::{closed_solid as solid, mixed_root_model as mixed};
+
+    let stock = brep_core::extrude_polygon_with_holes(
+        &[[0., 0.], [1., 0.], [1., 1.], [0., 1.]],
+        &[vec![[0.4, 0.1], [0.4, 0.9], [0.6, 0.9], [0.6, 0.1]]],
+        -1., 0.,
+    ).unwrap();
+    let stock = solid::qualify(stock, solid_policy::policy()).unwrap().into_solid().unwrap();
+    let face = stock.model().faces.iter().position(|face| {
+        face.surface.control_points.iter().flatten().all(|point| point[2] == 0.)
+    }).unwrap();
+    let contour = fixture::wire_on(stock.model().faces[face].surface.clone());
+    let events = mixed::discover_iso_rim_events(
+        &stock, face, &contour, 0, Default::default(),
+    ).unwrap();
+    assert_eq!(events.len(), 4);
+    let cut = mixed::split_contour_crossing_iso_hole(
+        &stock, face, &contour, 0, None, Default::default(),
+    ).unwrap();
+    assert_eq!(cut.inside_faces().len(), 2);
+    let topology = cut.model.topology();
+    assert_eq!(topology.faces.len(), stock.model().faces.len() + 2);
+    assert_eq!(topology.euler_characteristic(), stock.model().euler_characteristic());
+    assert!(topology.boundary_edges().is_empty());
+    let limits = mixed::RootBoundaryVolumeLimits {
+        axis: 2, origin: -1., absolute_error: 0.02, arc_subdivisions: 32,
+        winding_queries: 4096, ..Default::default()
+    };
+    let r = 0.3125_f64;
+    let x = 0.1_f64;
+    let expected = r * r * (x / r).acos() - x * (r * r - x * x).sqrt();
+    for &face in cut.inside_faces() {
+        let flux = cut.model.signed_trim_face_flux(face, 1e-8, limits).unwrap();
+        let [lo, hi] = flux.signed_bounds.expect("inner component flux");
+        assert!(flux.accuracy_proven && lo <= expected && expected <= hi, "{flux:?}");
+    }
+    let shell = cut.model.signed_trim_shell_flux(0, 1e-8, mixed::RootBoundaryVolumeLimits {
+        origin: 0., ..limits
+    }).unwrap();
+    let [lo, hi] = shell.signed_bounds.expect("refined stock shell flux");
+    let stock_volume = 1. - 0.2 * 0.8;
+    assert!(shell.accuracy_proven && lo <= stock_volume && stock_volume <= hi, "{shell:?}");
+    let other = brep_core::extrude_polygon_with_holes(
+        &[[2.,0.],[3.,0.],[3.,1.],[2.,1.]], &[], -1., 0.,
+    ).unwrap();
+    let other = solid::qualify(other, solid_policy::policy()).unwrap().into_solid().unwrap();
+    use solid::BooleanMaterialOp::*;
+    for (op, bodies, expected) in [
+        (Union, 2, 1.84), (Intersection, 0, 0.),
+        (Difference, 1, 0.84), (Xor, 2, 1.84),
+    ] {
+        let (model, [lo, hi]) = cut.boolean_with_separated_stock(&other, op,
+            mixed::RootBoundaryVolumeLimits { origin: 0., ..limits }).unwrap();
+        assert_eq!(model.as_ref().map_or(0, |m| m.topology().bodies.len()), bodies);
+        assert!(lo <= expected && expected <= hi && hi - lo <= limits.absolute_error);
+    }
+    let cavity = brep_core::extrude_polygon_with_holes(
+        &[[0.0625,0.25],[0.1875,0.25],[0.1875,0.375],[0.0625,0.375]], &[], -0.625, -0.5,
+    ).unwrap();
+    let cavity = solid::qualify(cavity, solid_policy::policy()).unwrap().into_solid().unwrap();
+    let (result, [lo, hi]) = cut.boolean_with_separated_stock(&cavity, Difference,
+        mixed::RootBoundaryVolumeLimits { origin: 0., ..limits }).unwrap();
+    let result = result.unwrap();
+    assert_eq!(result.topology().bodies[0].inner_shells.len(), 1);
+    assert_eq!(result.topology().faces.len(), topology.faces.len() + 6);
+    let expected = stock_volume - 0.125_f64.powi(3);
+    assert!(lo <= expected && expected <= hi);
+    assert!(cut.boolean_with_separated_stock(&stock, Union, limits).is_err());
+}

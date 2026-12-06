@@ -297,3 +297,6 @@ mod periodic_band;
 mod shell_flux;
 pub use periodic_band::RootPeriodicBandLimits;
 pub use shell_flux::{QualifiedRootShellPositiveFlux, RootShellFluxLimits, RootShellFluxReport};
+
+pub(crate) use face_region::{overlapping_period_offsets, visit_period_offsets};
+pub(crate) use winding::{face_periods, translate as translate_uv_box};

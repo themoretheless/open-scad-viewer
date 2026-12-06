@@ -64,6 +64,7 @@ fn represented_weights(poles: &[Point]) -> Result<Vec<f64>> {
 
 pub(crate) fn materialize_span(curve: &Curve, fragment: &[Point], interval: &[Q]) -> Result<Curve> {
     let mut piece = curve.clone();
+    piece.periodic = false;
     piece.weights = represented_weights(fragment)?;
     piece.control_points.truncate(fragment.len());
     // Affine reclocking preserves the exact homogeneous
@@ -101,21 +102,31 @@ pub(crate) fn active_pcurves(coedge: &Coedge) -> Result<Vec<Curve>> {
     )
 }
 
-pub(crate) fn restrict_pcurve(curve: &Curve, [a, b]: [Q; 2]) -> Result<Vec<Curve>> {
+#[derive(Clone, Debug)]
+pub struct ExactPcurveSpan {
+    pub interval: [Q; 2],
+    pub poles: Vec<Point>,
+}
+
+pub(crate) fn restrict_pcurve(curve: &Curve, interval: [Q; 2]) -> Result<Vec<Curve>> {
+    exact_pcurve_spans(curve, interval)?.into_iter().map(|span| {
+        let mut domain = span.interval;
+        domain.sort();
+        materialize_span(curve, &span.poles, &domain)
+    }).collect()
+}
+
+pub(crate) fn exact_pcurve_spans(curve: &Curve, [a, b]: [Q; 2]) -> Result<Vec<ExactPcurveSpan>> {
     curve.validate()?;
     let [lo, hi] = [(&a).min(&b).clone(), (&a).max(&b).clone()];
     let [start, end] = curve.domain().map(|v| Q::from_float(v).unwrap());
     if lo < start || hi > end || lo == hi {
-        return Err(unsupported(
-            "Exact pcurve restriction needs a nonempty native interval",
-        ));
+        return Err(unsupported("Exact pcurve restriction needs a nonempty native interval"));
     }
     let native;
     let curve = if curve.periodic {
         if !nurbs_core::curve_partition_agreement::verify_periodic_source_closure(curve)? {
-            return Err(unsupported(
-                "Exact periodic pcurve restriction needs a closed native period",
-            ));
+            return Err(unsupported("Exact periodic pcurve restriction needs a closed native period"));
         }
         // Within the native period, ordinary B-spline evaluation uses the
         // same active poles. Exact closure identifies the endpoint limits.
@@ -143,12 +154,8 @@ pub(crate) fn restrict_pcurve(curve: &Curve, [a, b]: [Q; 2]) -> Result<Vec<Curve
         .windows(2)
         .map(|clock| {
             let interval = [clock[0].clone(), clock[1].clone()];
-            let net = exact_curve_bernstein_interval(curve, &interval[0], &interval[1])?;
-            // On a reversed trim the net is already reversed. Its new natural
-            // domain must still increase.
-            let mut domain = interval;
-            domain.sort();
-            materialize_span(curve, &net, &domain)
+            let poles = exact_curve_bernstein_interval(curve, &interval[0], &interval[1])?;
+            Ok(ExactPcurveSpan { interval, poles })
         })
         .collect()
 }
@@ -180,8 +187,25 @@ mod tests {
                 .all(|pair| { pair[0].control_points.last() == pair[1].control_points.first() })
         );
         let reverse = restrict_pcurve(&curve, range([1., 0.125])).unwrap();
+        assert_eq!(reverse.len(), 4);
         assert_eq!(reverse[0].control_points[0], vec![0., 0.]);
         assert_eq!(reverse[3].control_points[1], vec![0.5, 0.]);
+        for (a, b) in forward.iter().zip(reverse.iter().rev()) {
+            assert_eq!(a.knots, b.knots);
+            assert_eq!(
+                a.control_points,
+                b.control_points.iter().rev().cloned().collect::<Vec<_>>()
+            );
+        }
+        let full = restrict_pcurve(&curve, range(curve.domain())).unwrap();
+        assert_eq!(full.len(), 4);
+        assert_eq!(full[0].control_points.first(), full[3].control_points.last());
+        for piece in forward.iter().chain(&reverse).chain(&full) {
+            assert!(!piece.periodic);
+            assert_eq!(piece.control_points.len(), curve.degree + 1);
+            piece.validate().unwrap();
+        }
+        assert!(curve.periodic);
         assert!(restrict_pcurve(&curve, range([0.5, 0.5])).is_err());
         assert!(restrict_pcurve(&curve, range([0.5, 1.25])).is_err());
     }

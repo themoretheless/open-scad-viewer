@@ -683,7 +683,7 @@ pub use regions::{CensusRectangleReport, QualifiedCensusMaterialRectangle};
 
 mod arrangement;
 pub use arrangement::{
-    CensusArrangementLimits, CensusFaceArrangement, QualifiedArrangementMaterialRectangle,
+    split_closed_branch_arrangement, ClosedBranchArrangement, CensusArrangementLimits, CensusFaceArrangement, QualifiedArrangementMaterialRectangle,
 };
 
 mod sew;

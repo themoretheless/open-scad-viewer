@@ -352,7 +352,7 @@ pub(super) fn sew_selected_shells<'a>(
                         let old = &source.edges[old_id];
                         let id = match &old.curve {
                             MixedEdge::Root(root) => root_index.insert_edge(&mut target, root)?,
-                            MixedEdge::Rational(_) => {
+                            MixedEdge::Rational(_) | MixedEdge::RestrictedRim(_) => {
                                 let mut edge = old.clone();
                                 edge.vertices = old.vertices.map(|vertex| {
                                     *vertices[vertex].get_or_insert_with(|| {
@@ -470,6 +470,7 @@ fn shell_is_inside(
     let face = &topology.faces[source.faces[0].face];
     let coedge = &topology.loops[face.outer].coedges[0];
     let bounds = match &coedge.pcurve {
+        MixedPcurve::RestrictedRim(_) => return Err(unproved("Containment requires a restricted rim witness")),
         MixedPcurve::Root(_) => {
             let edge = &topology.edges[coedge.edge];
             let super::MixedVertex::Root(point) = &topology.vertices[edge.vertices[0]].point else {

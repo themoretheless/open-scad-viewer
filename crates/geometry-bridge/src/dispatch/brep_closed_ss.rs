@@ -425,3 +425,166 @@ pub(super) fn qualify_isolated_contact(v: Value) -> Result<Value> {
         "The source pair has no proved complete isolated graph contact",
     ))
 }
+
+/// Subdivide a finite stock face by all completely covered interior cycles.
+pub(super) fn split_closed_regions(v: Value) -> Result<Value> {
+    use brep_core::{closed_solid, mixed_root_model as mixed};
+    use nurbs_core::ss_intersection as ss;
+
+    let tolerance: f64 = field(&v, "toleranceUv")?;
+    if !tolerance.is_finite() || tolerance <= 0. {
+        return Err(input("Invalid closed region UV tolerance"));
+    }
+    let stock = closed_solid::qualify(field(&v, "model")?, closed_solid_policy(tolerance))?
+        .into_solid().ok_or_else(|| input("Closed region subdivision needs a qualified stock"))?;
+    let face: usize = field(&v, "face")?;
+    let surface = &stock.model().faces.get(face).ok_or_else(|| input("Missing region face"))?.surface;
+    let opposing = field(&v, "opposingSurface")?;
+    let pair = ss::FiberSources::new(surface, &opposing)?;
+    let mut discovery = ss::ClosedSSBuildLimits::default();
+    discovery.max_repairs = 32;
+    let owner = ss::construct_qualified_closed_ss_branches(&pair, discovery)?;
+    let mut limits = mixed::InteriorLoopLimits::default();
+    limits.cuts[0].tolerance_uv = tolerance;
+    let regions = mixed::split_closed_branch_arrangement(&stock, face, &owner, 0, limits, Default::default())?;
+    let topology = regions.model.topology();
+    Ok(json!({"branches":regions.branches, "regionFaces":regions.region_faces, "parents":regions.parents,
+        "boundaryEdges":topology.boundary_edges().len(), "faceCount":topology.faces.len()}))
+}
+
+/// Rebuild an authored cycle from its original span charts, then cut and measure
+/// the bounded face. Chart proposals are verified by the native SS solver.
+pub(super) fn split_crossed_hole(v: Value) -> Result<Value> {
+    use brep_core::{closed_solid, mixed_root_model as mixed};
+    use nurbs_core::ss_intersection as ss;
+
+    let model: brep_core::Model = field(&v, "model")?;
+    let face_id: usize = field(&v, "face")?;
+    let opposing = field(&v, "opposingSurface")?;
+    let tolerance: f64 = field(&v, "toleranceUv")?;
+    let seed = v.get("seedUv").map(|_| field::<[f64; 2]>(&v, "seedUv")).transpose()?;
+    let mut volume = mixed::RootBoundaryVolumeLimits::default();
+    volume.axis = field(&v, "volumeAxis")?;
+    volume.origin = field(&v, "volumeOrigin")?;
+    volume.absolute_error = field(&v, "volumeError")?;
+    volume.arc_subdivisions = 32;
+    volume.winding_queries = 4096;
+    if tolerance <= 0. || !tolerance.is_finite() || volume.axis > 2 || !volume.origin.is_finite()
+        || !volume.absolute_error.is_finite() || volume.absolute_error <= 0. {
+        return Err(input("Invalid trim measurement policy"));
+    }
+    let solid = closed_solid::qualify(model, closed_solid_policy(tolerance))?.into_solid()
+        .ok_or_else(|| input("Crossed-hole trim requires a qualified closed solid"))?;
+    let face = solid.model().faces.get(face_id).ok_or_else(|| input("Missing trim face"))?;
+    let source = ss::FiberSources::new(&face.surface, &opposing)?;
+    let wire = if let Some(charts) = v.get("charts") {
+        authored_trim_wire(&source, charts)?
+    } else {
+        let owner = ss::construct_qualified_closed_ss_branches(&source, Default::default())?;
+        if !owner.owner().proof().coverage().covers_entire_surfaces() {
+            return Err(input("Closed branch census has incomplete support coverage"));
+        }
+        let count = owner.branches().len();
+        let domain = if count > 1 {
+            Some(brep_core::face_domain::FaceDomain::new(solid.model(), face_id, tolerance)?)
+        } else { None };
+        let mut retained = None;
+        let mut domain_cells = 100_000usize;
+        for index in 0..count {
+            let wire = ss::order_closed_fiber_cycle(&owner, index, Default::default())?
+                .to_root_wire(Default::default())?;
+            if let Some(domain) = &domain {
+                let mut outside = true;
+                for edge in wire.edges() {
+                    let uv = edge.enclose(Default::default())?.uv;
+                    if domain_cells == 0 {
+                        return Err(input("Finite face classification budget exhausted"));
+                    }
+                    let classification = domain.classify([uv[0], uv[1]], domain_cells)?;
+                    domain_cells = domain_cells.saturating_sub(classification.cells);
+                    if classification.location != nurbs_core::trim_domain::Location::Outside {
+                        outside = false;
+                        break;
+                    }
+                }
+                if outside { continue; }
+            }
+            if retained.replace(wire).is_some() {
+                return Err(input("Multiple closed branches require a joint finite-face arrangement"));
+            }
+        }
+        retained.ok_or_else(|| input("No closed branch meets the finite trim face"))?
+    };
+    let cut = mixed::split_contour_crossing_iso_hole(&solid, face_id, &wire, 0, seed, Default::default())?;
+    let mut measured = Vec::new();
+    for &id in cut.inside_faces() {
+        let flux = cut.model.signed_trim_face_flux(id, tolerance, volume)?;
+        if !flux.accuracy_proven { return Err(input("Trim face flux accuracy is unresolved")); }
+        measured.push(json!({"face":id, "signedFluxBounds":flux.signed_bounds}));
+    }
+    let topology = cut.model.topology();
+    let mut report = json!({"insideFaces":measured, "faceCount":topology.faces.len(),
+        "boundaryEdges":topology.boundary_edges().len(), "eulerCharacteristic":topology.euler_characteristic()});
+    if v.get("measureShell").is_some() {
+        let shell = field::<usize>(&v, "measureShell")?;
+        // A closed shell's flux is independent of the origin.
+        let proof = cut.model.signed_trim_shell_flux(shell, tolerance,
+            mixed::RootBoundaryVolumeLimits { origin: 0., ..volume })?;
+        if !proof.accuracy_proven {
+            return Err(input("Refined shell volume accuracy is unresolved"));
+        }
+        report["signedShellVolumeBounds"] = json!(proof.signed_bounds);
+    }
+    if let Some(next) = v.get("nextBoolean") {
+        use closed_solid::BooleanMaterialOp::*;
+        let operation = match next["operation"].as_str() {
+            Some("union") => Union,
+            Some("intersection") => Intersection,
+            Some("difference") => Difference,
+            Some("xor") => Xor,
+            _ => return Err(input("Unknown next Boolean operation")),
+        };
+        let other = closed_solid::qualify(field(next, "model")?, closed_solid_policy(tolerance))?
+            .into_solid().ok_or_else(|| input("Next Boolean operand needs a qualified closed solid"))?;
+        let (result, bounds) = cut.boolean_with_separated_stock(&other, operation,
+            mixed::RootBoundaryVolumeLimits { origin: 0., ..volume })?;
+        report["nextBoolean"] = json!({"bodies":result.as_ref().map_or(0, |m| m.topology().bodies.len()),
+            "faces":result.as_ref().map_or(0, |m| m.topology().faces.len()),
+            "cavities":result.as_ref().map_or(0, |m| m.topology().bodies.iter().map(|b| b.inner_shells.len()).sum::<usize>()),
+            "volumeBounds":bounds});
+    }
+    Ok(report)
+}
+
+
+fn authored_trim_wire(source: &nurbs_core::ss_intersection::FiberSources, charts: &Value)
+    -> Result<nurbs_core::ss_intersection::OriginalSsRootWire>
+{
+    use nurbs_core::ss_intersection as ss;
+    use std::sync::Arc;
+    let charts = charts.as_array().ok_or_else(|| input("Expected ordered SS charts"))?;
+    if !(1..=192).contains(&charts.len()) { return Err(input("Invalid SS chart count")); }
+    let mut curves = Vec::new();
+    let mut points = Vec::new();
+    for chart in charts {
+        let axis = match field::<usize>(chart, "axis")? {
+            0 => ss::FiberAxis::FirstU, 1 => ss::FiberAxis::FirstV,
+            2 => ss::FiberAxis::SecondU, 3 => ss::FiberAxis::SecondV,
+            _ => return Err(input("Invalid chart axis")),
+        };
+        let ideal = ss::qualify_original_ss_ideal(source, field(chart, "spans")?, Default::default())?;
+        let basis = ss::qualify_ss_groebner_basis(&ideal, Default::default())?;
+        let system = ss::qualify_ss_deflated_system(&basis, Default::default())?;
+        let graph = ss::qualify_deflated_ss_fiber(&system, field(chart, "domain")?, axis, Default::default())?
+            .into_fiber().ok_or_else(|| input("Could not certify the proposed SS chart"))?;
+        let curve = Arc::new(ss::OriginalSsRootCurve::from_deflated(graph));
+        points.push(Arc::new(ss::OriginalSsRootPoint::new(curve.clone(), field(chart, "start")?)?));
+        curves.push(curve);
+    }
+    let mut edges = Vec::new();
+    for (i, curve) in curves.iter().enumerate() {
+        let bind = |j: usize| ss::bind_original_ss_port(points[j].clone(), curve.clone(), [0;4], Default::default());
+        edges.push(ss::OriginalSsRootEdge::new(bind(i)?, bind((i+1) % curves.len())?)?);
+    }
+    ss::OriginalSsRootWire::new(edges)
+}

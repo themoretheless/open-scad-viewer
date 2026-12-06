@@ -13,11 +13,13 @@ pub enum MixedVertex {
 pub enum MixedEdge {
     Rational(Curve),
     Root(ss::OriginalSsRootEdge),
+    RestrictedRim(Arc<RestrictedRimEdge>),
 }
 #[derive(Clone, Debug)]
 pub enum MixedPcurve {
     Rational(Curve),
     Root(crate::root_model::RootPcurve),
+    RestrictedRim(RestrictedRimPcurve),
 }
 pub type MixedTopology = brep_topology::Model<MixedEdge, Surface, MixedPcurve, MixedVertex>;
 #[derive(Clone, Debug)]
@@ -103,6 +105,13 @@ impl MixedBrep {
                         return Err(unproved("Rational world edge must be spatial"));
                     }
                 }
+                MixedEdge::RestrictedRim(rim) => {
+                    if e.degenerate || e.vertices.iter().enumerate().any(|(side, &id)| {
+                        !rim.owns_vertex(side, &topology.vertices[id].point)
+                    }) {
+                        return Err(unproved("Restricted rim lost its exact endpoints"));
+                    }
+                }
                 MixedEdge::Root(root) => {
                     if e.degenerate {
                         return Err(unproved("Root edge has no collapsed-bridge authority"));
@@ -140,6 +149,11 @@ impl MixedBrep {
                                 return Err(unproved(
                                     "Rational pcurve must have two UV coordinates",
                                 ));
+                            }
+                        }
+                        (MixedEdge::RestrictedRim(edge), MixedPcurve::RestrictedRim(p)) => {
+                            if c.trim().is_some() || !p.owns_use(edge, &face.surface, c.reversed) {
+                                return Err(unproved("Restricted rim pcurve lost its exact source use"));
                             }
                         }
                         (MixedEdge::Root(e), MixedPcurve::Root(p)) => {
@@ -181,7 +195,7 @@ impl MixedBrep {
 }
 mod closed_cut;
 pub use closed_cut::{
-    CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, ClosedCutCandidate,
+    split_closed_branch_arrangement, ClosedBranchArrangement, CensusArrangementLimits, CensusFaceArrangement, CensusRectangleReport, ClosedCutCandidate,
     ClosedCutLimits, ClosedSsBooleanLimits, ClosedSsCensusLimits, CutMaterialLimits,
     CutRectangleLimits, CutRectangleReport, InteriorCensusAnchor, InteriorCensusLimits,
     InteriorLoopLimits, PairedBooleanPatches, PairedRootSolidAdmission,
@@ -202,3 +216,10 @@ mod transfer;
 pub use transfer::{MixedTopologyMap, MixedTopologyTransfer};
 
 mod root_transfer;
+
+pub use closed_cut::{discover_iso_rim_events, partition_iso_rim_edges, split_iso_rims_and_ss_wire, RimEventLimits, IsoRimSplit, RimEvent};
+
+mod rim_topology;
+pub use rim_topology::{insert_iso_rim_fragments, InsertedIsoRimSplit, RestrictedRimEdge, RestrictedRimPcurve};
+
+pub use closed_cut::{CrossedHoleCut, split_contour_crossing_iso_hole};

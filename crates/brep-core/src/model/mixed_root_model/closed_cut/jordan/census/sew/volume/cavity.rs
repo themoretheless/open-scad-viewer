@@ -478,3 +478,64 @@ fn root_boundary_bounds(
     }
     bounds
 }
+
+impl crate::mixed_root_model::CrossedHoleCut {
+    /// Apply the Boolean truth table when the second solid lies in one proved material region.
+    pub fn boolean_with_separated_stock(
+        &self,
+        other: &crate::closed_solid::QualifiedClosedSolid,
+        operation: crate::closed_solid::BooleanMaterialOp,
+        limits: crate::mixed_root_model::RootBoundaryVolumeLimits,
+    ) -> Result<(Option<MixedBrep>, [f64; 2])> {
+        use crate::closed_solid::BooleanMaterialOp::*;
+        use nurbs_core::interval_eval::Interval;
+        if self.model.snapshot != self.cut_snapshot {
+            return Err(unproved("Refined shell no longer owns this cut"));
+        }
+        let right = MixedBrep::from_closed_solid(other)?;
+        let bounds = |model: &MixedBrep| carrier_bounds(model.topology().faces.iter().map(|f| &f.surface));
+        let other_bounds = bounds(&right);
+        let inside = if bounds_separated(&bounds(&self.model), &other_bounds) {
+            false
+        } else {
+            self.source.material_in_world_box(other_bounds)?
+        };
+        let model = match (inside, operation) {
+            (false, Intersection) => return Ok((None, [0.; 2])),
+            (false, Difference) | (true, Union) => self.model.clone(),
+            (false, Union | Xor) => self.model.concatenate(&right)?.into_parts().0,
+            (true, Intersection) => right,
+            (true, Difference | Xor) => {
+                if self.model.topology().bodies.len() != 1 || right.topology().bodies.len() != 1
+                    || right.topology().shells.len() != 1 {
+                    return Err(unproved("Nested Boolean needs one host and one cavity shell"));
+                }
+                topology::assemble_models(self.model.clone(), &right)?.0
+            }
+        };
+        let topology = model.topology();
+        if !topology.boundary_edges().is_empty() || !topology.non_manifold_edges().is_empty() {
+            return Err(unproved("Next Boolean produced an open or nonmanifold boundary"));
+        }
+        let mut total = Interval::point(0.);
+        let mut shell_limits = limits;
+        shell_limits.absolute_error /= topology.shells.len() as f64;
+        for body in &topology.bodies {
+            let outer = std::iter::once((body.outer_shell, true));
+            let cavities = body.inner_shells.iter().map(|&id| (id, false));
+            for (shell, outward) in outer.chain(cavities) {
+                let proof = model.signed_trim_shell_flux(shell, self.tolerance_uv, shell_limits)?;
+                let [lo, hi] = proof.signed_bounds.filter(|_| proof.accuracy_proven)
+                    .ok_or_else(|| unproved("Next Boolean shell volume unresolved"))?;
+                if (outward && lo <= 0.) || (!outward && hi >= 0.) {
+                    return Err(unproved("Next Boolean shell orientation unresolved"));
+                }
+                total = total.add(Interval::new(lo, hi)?)?;
+            }
+        }
+        if total.lo <= 0. || I::point(total.hi).sub(I::point(total.lo))?.hi > limits.absolute_error {
+            return Err(unproved("Next Boolean material volume unresolved"));
+        }
+        Ok((Some(model), [total.lo, total.hi]))
+    }
+}

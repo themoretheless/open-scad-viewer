@@ -127,7 +127,7 @@ mod gcd;
 mod deflate;
 pub use deflate::{ExactSsDeflationProof,QualifiedSsDeflatedSystem,qualify_ss_deflated_system};
 mod pole;
-pub use pole::{QualifiedSsPoleStratum,QualifiedSsPoleSaturation,qualify_ss_pole_stratum,qualify_ss_pole_saturation};
+pub use pole::{QualifiedSsPoleStratum,QualifiedSsPoleSaturation,discover_ss_pole_strata,qualify_ss_pole_stratum,qualify_ss_pole_saturation};
 mod fiber;
 pub use fiber::{QualifiedPoleSsRootArc,qualify_pole_ss_root_arc,DeflatedSsFiberLimits,DeflatedSsFiberReport,QualifiedDeflatedSsFiber,DeflatedSsFiberResult,qualify_deflated_ss_fiber};
 mod localization;

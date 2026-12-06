@@ -82,6 +82,34 @@ pub fn qualify_ss_pole_stratum(
         "Invalid original SS pole shore",
     )?;
     let mut w = Work { used: 0, limits };
+    qualify_shore(original, support, axis, shore, &mut w)?
+        .ok_or_else(|| crate::input("Original source shore is not one world point"))
+}
+
+/// Enumerate the collapsed shores of both original knot patches under one work budget.
+pub fn discover_ss_pole_strata(
+    original: &QualifiedOriginalSsIdeal,
+    limits: ExactSsAlgebraLimits,
+) -> Result<Vec<QualifiedSsPoleStratum>> {
+    validate_limits(limits)?;
+    let mut work = Work { used: 0, limits };
+    let mut poles = Vec::new();
+    for support in 0..2 {
+        for axis in 0..2 {
+            for shore in 0..2 {
+                if let Some(pole) = qualify_shore(original, support, axis, shore, &mut work)? {
+                    poles.push(pole);
+                }
+            }
+        }
+    }
+    Ok(poles)
+}
+
+fn qualify_shore(
+    original: &QualifiedOriginalSsIdeal, support: usize, axis: usize, shore: usize, w: &mut Work,
+) -> Result<Option<QualifiedSsPoleStratum>> {
+    let start_work = w.used;
     let coordinate = 2 * support + axis;
     let value = Q::from_integer(shore.into());
     let mut origin = std::array::from_fn(|_| Q::zero());
@@ -95,22 +123,21 @@ pub fn qualify_ss_pole_stratum(
     let point: [Q; 3] = std::array::from_fn(|k| h[k].evaluate(&origin) / &weight);
     for k in 0..3 {
         w.coefficient(&point[k])?;
-        let expected = h[3].scale_monomial([0; 4], &point[k], &mut w)?;
-        let difference = h[k].subtract(&expected, &mut w)?;
-        check(
-            specialize(&difference, coordinate, &value, &mut w)?.is_zero(),
-            "Original source shore is not one world point",
-        )?;
+        let expected = h[3].scale_monomial([0; 4], &point[k], w)?;
+        let difference = h[k].subtract(&expected, w)?;
+        if !specialize(&difference, coordinate, &value, w)?.is_zero() {
+            return Ok(None);
+        }
     }
-    Ok(QualifiedSsPoleStratum {
+    Ok(Some(QualifiedSsPoleStratum {
         original: original.clone(),
         support,
         axis,
         shore,
         point,
-        limits,
-        work: w.used,
-    })
+        limits: w.limits,
+        work: w.used - start_work,
+    }))
 }
 #[derive(Clone, Debug)]
 pub struct QualifiedSsPoleSaturation {

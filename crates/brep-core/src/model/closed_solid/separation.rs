@@ -104,3 +104,14 @@ pub(super) fn qualify(
         parity_domain_cells: report.domain_cells,
     })
 }
+
+
+impl QualifiedClosedSolid {
+    pub(crate) fn material_in_world_box(&self, bounds: [[f64; 2]; 3]) -> Result<bool> {
+        if bounds.iter().any(|[lo, hi]| !lo.is_finite() || !hi.is_finite() || lo > hi) {
+            return Err(unproved("Invalid world enclosure for solid classification"));
+        }
+        let directions = [[1., 0.317, 0.173], [0.239, 1., 0.419], [0., 0., 1.]];
+        Ok(qualify(self, bounds, &directions, Default::default(), 100_000)?.inside)
+    }
+}

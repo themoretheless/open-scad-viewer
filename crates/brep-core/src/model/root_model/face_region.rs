@@ -279,7 +279,7 @@ fn infer_hole_offsets(
         .collect())
 }
 
-pub(super) fn overlapping_period_offsets(
+pub(crate) fn overlapping_period_offsets(
     source: [[f64; 2]; 2],
     target: [[f64; 2]; 2],
     periods: &[BigRational; 2],
@@ -416,7 +416,7 @@ fn unique_inside_offset(
     selected.ok_or_else(|| unproved("Lifted hole enclosure lies outside the outer contour"))
 }
 
-pub(super) fn visit_period_offsets(
+pub(crate) fn visit_period_offsets(
     [[u_min, u_max], [v_min, v_max]]: [[i32; 2]; 2],
     mut visit: impl FnMut([i32; 2]) -> Result<()>,
 ) -> Result<()> {
@@ -627,6 +627,7 @@ impl QualifiedRootPeriodicFace {
         Ok(QualifiedRootPeriodicFaceBox {
             domain: self.clone(),
             query,
+            segments: self.limits.max_segments - segments,
             image,
         })
     }
@@ -635,6 +636,7 @@ impl QualifiedRootPeriodicFace {
 /// Classification of a whole UV box modulo the periods of a face.
 #[derive(Clone, Debug)]
 pub struct QualifiedRootPeriodicFaceBox {
+    segments: usize,
     domain: Arc<QualifiedRootPeriodicFace>,
     query: [[f64; 2]; 2],
     image: Option<([i32; 2], QualifiedRootFaceRegion)>,
@@ -646,6 +648,10 @@ impl QualifiedRootPeriodicFaceBox {
             .as_ref()
             .map_or(&RootFaceRegion::OutsideOuter, |(_, proof)| proof.region())
     }
+
+    pub(crate) fn segments(&self) -> usize { self.segments }
+
+    pub(crate) fn outer_winding(&self) -> i32 { self.image.as_ref().map_or(0, |(_, proof)| proof.loops[0].winding()) }
 
     pub fn image_offset(&self) -> Option<[i32; 2]> {
         self.image.as_ref().map(|(offset, _)| *offset)
