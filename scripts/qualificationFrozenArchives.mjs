@@ -44,6 +44,16 @@ const historicalPlanHashes = [
   '27b756158efdee25758bb012394fc056d1fb676e4f87af393ec2a4c4d784fbda',
 ]
 export const FROZEN_ARCHIVES = Object.freeze({
+  'scripts/refresh-qualification-fingerprints-v120-v137.mjs':
+    'f284982769d444af4ee84b34115455216925ba7962e4461d59810176db43e573',
+  'docs/qualification/g0-toolchain-fingerprints-v120.json':
+    'dc6347964c3c6daba633809d0602d14f1a40d470e3a79191b20b103284138c84',
+  'docs/qualification/semantic-manifold-g1-plan-v137.json':
+    '45b371ae9483011d0000fdc4f1d5d355b8304b5531c38649a97118e8b4db7af9',
+  'docs/qualification/g0-v120-g1-v137-refreeze-status-v1.json':
+    '52c5fbad184e87fd9f13773280c4984a4a758cea7559b64adb657b6225ff9ceb',
+  'docs/qualification/g0-v120-g1-v137-refreeze-review.md':
+    '90d12457db4604dfb12ea99d198607247c1f2d9c444a19b5586854be25f05a60',
   'scripts/refresh-qualification-fingerprints-v119-v136.mjs':
     'a8d9ce8323728a1362a5fd2c625c62a42494d076d79c5c5cd7f9c578cd9dc69f',
   'docs/qualification/g0-toolchain-fingerprints-v119.json':
