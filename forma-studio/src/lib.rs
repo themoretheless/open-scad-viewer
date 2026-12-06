@@ -25,6 +25,8 @@ mod export;
 #[cfg(feature = "web-window")]
 mod export_dialog;
 #[cfg(feature = "web-window")]
+mod cup_generator;
+#[cfg(feature = "web-window")]
 mod generator_dialog;
 #[cfg(feature = "web-window")]
 mod generator_state;

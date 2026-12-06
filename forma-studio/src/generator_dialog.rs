@@ -156,6 +156,30 @@ fn option_rows_for_tab(model: &Model, tab: &str) -> Vec<(&'static str, Vec<(&'st
                 ),
             ]
         }
+        "cup" => {
+            let vase = model.state["cupParams"]["vase_mode"].as_bool().unwrap_or(true);
+            let pattern = model.state["cupParams"]["pattern"].as_str().unwrap_or("smooth");
+            vec![
+                (
+                    "Режим:",
+                    vec![
+                        ("cup_mode:on", "Vase (сплошной)", vase),
+                        ("cup_mode:off", "Полый 1 мм", !vase),
+                    ],
+                ),
+                (
+                    "Узор:",
+                    vec![
+                        ("cup_pattern:smooth", "Гладкий", pattern == "smooth"),
+                        ("cup_pattern:flutes", "Рёбра", pattern == "flutes"),
+                        ("cup_pattern:knit", "Вязаный", pattern == "knit"),
+                        ("cup_pattern:spiral", "Спираль", pattern == "spiral"),
+                        ("cup_pattern:fuzzy", "Пушистый", pattern == "fuzzy"),
+                        ("cup_pattern:loops", "Петельки", pattern == "loops"),
+                    ],
+                ),
+            ]
+        }
         "gear" => {
             let internal = model.state["gearParams"]["internal"].as_bool().unwrap_or(false);
             vec![(
@@ -382,7 +406,7 @@ pub fn overlay(
         "panelHeight": total_h,
         "contentWidth": content_w,
         "headerTextWidth": (content_w - 34.0).max(80.0),
-        "titleRuns": run("Генераторы моделей и коробок SKÅDIS", "#ece9e4"),
+        "titleRuns": run("Генераторы деталей", "#ece9e4"),
         "summaryRuns": run(&summary, "#9b968e"),
         "tabColumns": tab_cols,
         "tabs": tabs,

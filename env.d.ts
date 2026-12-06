@@ -12,3 +12,8 @@ declare module '*.ui?raw' {
   export default src
 }
 
+
+declare module '*.scad?raw' {
+  const src: string
+  export default src
+}

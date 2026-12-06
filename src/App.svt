@@ -647,7 +647,7 @@ async function loadExample(id: string) {
 async function loadMechanicalModel(source: string, name: string) {
   groupEdit.value = null
   editorOpen.value = true
-  if (name === 'skadis-voronoi-box.scad' || name === 'voronoi-box.scad') {
+  if (name === 'skadis-voronoi-box.scad' || name === 'voronoi-box.scad' || name === 'cup-vase-mode.scad') {
     dockOpen.value = true
     dockTab.value = 'parameters'
   } else if (name === 'spinner.r' || name === 'bushing.scad') {

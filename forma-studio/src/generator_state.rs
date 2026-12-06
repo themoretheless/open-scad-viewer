@@ -14,10 +14,11 @@ use mechanical_core::generators::{
 };
 use serde_json::{Value, json};
 
-pub const TABS: [(&str, &str); 8] = [
+pub const TABS: [(&str, &str); 9] = [
     ("skadis", "SKÅDIS + Вороной"),
     ("legacy_box", "Коробка"),
     ("bushing", "Втулка мама–папа"),
+    ("cup", "Стакан vase"),
     ("spinner_safe", "Спиннер 2"),
     ("spinner", "Спиннер 1"),
     ("gear", "Шестерня"),
@@ -97,6 +98,9 @@ pub fn ensure_initialized(model: &mut Model) {
             "split_slot_width": b.split_slot_width, "segments": b.segments,
         });
     }
+    if !model.state["cupParams"].is_object() {
+        model.state["cupParams"] = crate::cup_generator::default_params();
+    }
     if !model.state["spinnerSafeParams"].is_object() {
         let s = SpinnerSafeOptions::default();
         model.state["spinnerSafeParams"] = json!({
@@ -144,6 +148,7 @@ pub fn state_key_for_tab(tab: &str) -> &'static str {
     match tab {
         "legacy_box" => "legacyBoxParams",
         "bushing" => "bushingParams",
+        "cup" => "cupParams",
         "spinner_safe" => "spinnerSafeParams",
         "spinner" => "spinnerParams",
         "gear" => "gearParams",
@@ -170,6 +175,14 @@ pub fn param_specs(tab: &str) -> [ParamSpec; 6] {
             ParamSpec { key: "outer_diameter", label: "Наружн. Ø", step: 1.0, min: 6.0, max: 200.0, decimals: 1 },
             ParamSpec { key: "clearance", label: "Зазор FDM", step: 0.02, min: 0.04, max: 0.8, decimals: 2 },
             ParamSpec { key: "chamfer", label: "Фаска", step: 0.1, min: 0.0, max: 4.0, decimals: 1 },
+        ],
+        "cup" => [
+            ParamSpec { key: "bottom_diameter", label: "Дно Ø", step: 1.0, min: 40.0, max: 160.0, decimals: 0 },
+            ParamSpec { key: "top_diameter", label: "Верх Ø", step: 1.0, min: 40.0, max: 180.0, decimals: 0 },
+            ParamSpec { key: "height", label: "Высота", step: 1.0, min: 25.0, max: 180.0, decimals: 0 },
+            ParamSpec { key: "wall_thickness", label: "Стенка", step: 0.1, min: 0.8, max: 5.0, decimals: 1 },
+            ParamSpec { key: "base_chamfer", label: "Фаска дна", step: 0.5, min: 0.0, max: 12.0, decimals: 1 },
+            ParamSpec { key: "segments", label: "Сегменты", step: 8.0, min: 24.0, max: 192.0, decimals: 0 },
         ],
         "spinner_safe" => [
             ParamSpec { key: "hole", label: "Отверстие Ø", step: 2.0, min: 10.0, max: 100.0, decimals: 1 },
@@ -290,6 +303,19 @@ pub fn set_option(model: &mut Model, option: &str) -> Result<(), String> {
             model.state["bushingParams"]["outer_shape"] = json!(s);
         }
         "bushing_flange" => model.state["bushingParams"]["flange"] = json!(val == "on"),
+        "cup_mode" => {
+            let vase_mode = val == "on";
+            model.state["cupParams"]["vase_mode"] = json!(vase_mode);
+            if vase_mode {
+                model.state["cupParams"]["pattern"] = json!("smooth");
+            }
+        }
+        "cup_pattern" => {
+            model.state["cupParams"]["pattern"] = json!(val);
+            if val != "smooth" {
+                model.state["cupParams"]["vase_mode"] = json!(false);
+            }
+        }
         "gear_internal" => model.state["gearParams"]["internal"] = json!(val == "on"),
         "thread_internal" => model.state["threadParams"]["internal"] = json!(val == "on"),
         "thread_lh" => model.state["threadParams"]["left_handed"] = json!(val == "on"),
@@ -361,6 +387,10 @@ pub fn generate_current(model: &Model) -> Result<(String, String), String> {
             let rush = generate_spinner_value(&vc)?;
             Ok((rush, "spinner.r".into()))
         }
+        "cup" => {
+            let scad = crate::cup_generator::generate(params)?;
+            Ok((scad, "cup-vase-mode.scad".into()))
+        }
         "gear" | "planetary_gears" | "thread" => {
             let ir = create_mechanical_document_value(&vc)?;
             let compiled = rush_runtime::compile(ir).map_err(|e| {
@@ -400,6 +430,7 @@ pub fn summary_and_note(model: &Model) -> (String, String, String) {
         }
         "legacy_box" => "organizer-box.scad",
         "bushing" => "bushing-mama-papa.scad",
+        "cup" => "cup-vase-mode.scad",
         "spinner_safe" => "spinner-safe.r",
         "spinner" => "spinner.r",
         "gear" => "gear.scad",
@@ -413,6 +444,7 @@ pub fn summary_and_note(model: &Model) -> (String, String, String) {
             .unwrap_or_else(|_| "Коробка SKÅDIS + Вороной с модульным вкладышем".into()),
         "legacy_box" => "Прямоугольный органайзер с перегородками и крючками на рейку".into(),
         "bushing" => "Резьбовая втулка / модульная трубка «мама–папа» с автодопуском FDM".into(),
+        "cup" => "Круглая коробка-стакан: сплошная заготовка Spiral Vase или полый вариант".into(),
         "spinner_safe" => "Шевронный планетарный спиннер (вариант 2 — по отверстию и бортикам)".into(),
         "spinner" => "Шевронный планетарный спиннер (вариант 1 — по радиусам)".into(),
         "gear" => "Эвольвентное зубчатое колесо / внутренний венец (Rush IR)".into(),
@@ -426,6 +458,12 @@ pub fn summary_and_note(model: &Model) -> (String, String, String) {
             "Сплошной съёмный вкладыш внутри ажурного корпуса Вороного · цвета деталей сохраняются в 3D и 3MF".into()
         } else {
             "Включите «Сплошной вкл», чтобы добавить вынимаемую внутреннюю корзинку или 2-ярусный стек".into()
+        }
+    } else if tab == "cup" {
+        if model.state["cupParams"]["vase_mode"].as_bool().unwrap_or(true) {
+            "Сплошная заготовка под Spiral Vase: слайсер печатает только внешнюю стенку одной спиралью. Толщина стенки = line width слайсера: для 1 мм — line width 1.0 мм и сопло 0.8–1.0 мм; на 0.4 мм — полый вариант, 2 периметра по 0.5 мм".into()
+        } else {
+            "Полый стакан для обычной печати: дно, стенка и борт; фаска дна 45° без поддержек".into()
         }
     } else {
         "Единое Rust-ядро генераторов (mechanical-core) для Web и нативного Forma Studio".into()
