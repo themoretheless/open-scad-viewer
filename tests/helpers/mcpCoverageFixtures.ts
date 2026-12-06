@@ -52,6 +52,77 @@ export interface CoverageSeedIds {
 
 const sha = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
 
+// Mirrors the value schema of each action type in src/mcp/nativeEditorTools.ts.
+const TYPED_ARGUMENTS: Record<string, unknown> = {
+  plane: { origin: [0, 0, 0], normal: [0, 0, 1] },
+  bodySide: { index: 0, side: 'near' },
+  bodyIndices: [0],
+  faceIndices: [0],
+  profileChoice: { index: 0, enabled: true },
+  sketchPick: { index: 0, point: [0, 0] },
+  bodyMaterial: { name: 'steel', color: '#112233' },
+  sweepField: { field: 'sections', text: '12' },
+  slotDraftField: { field: 'width', text: '5' },
+  rectangle: { origin: [0, 0], size: [1, 1] },
+  slotDimensions: { length: 10 },
+  nurbsCurveObject: {
+    id: 'curve-0',
+    name: 'Curve 0',
+    curve: {
+      degree: 2,
+      knots: [0, 0, 0, 1, 1, 1],
+      controlPoints: [
+        [0, 0, 0],
+        [1, 1, 0],
+        [2, 0, 0],
+      ],
+      weights: [1, 1, 1],
+    },
+  },
+  nurbsControlPoint: { u: 0, v: 0, point: [0, 0, 0], weight: 1 },
+  sceneObject: 'body-0',
+  slotWidth: 1,
+  finiteNumber: 1,
+  revolveAngle: 90,
+  revolveSegments: 32,
+  height: 1,
+  viewSize: { width: 800, height: 600 },
+  splitterPointer: { width: 800, height: 600, x: 0 },
+  sketchGesture: {
+    width: 800,
+    height: 600,
+    points: [
+      [0, 0],
+      [1, 1],
+    ],
+    closed: false,
+  },
+  workbench: {
+    width: 800,
+    height: 600,
+    split: 50,
+    dockOpen: true,
+    sketchPane: true,
+    commandActive: false,
+  },
+  offset: 1,
+  sceneTransform: { delta: [1, 0, 0], angle: 0, scale: 1 },
+  sketchTransform: { delta: [1, 0], angle: 0, scale: 1 },
+  polyline: {
+    points: [
+      [0, 0],
+      [1, 1],
+    ],
+    closed: false,
+  },
+  point: [0, 0],
+  points: [
+    [0, 0],
+    [1, 1],
+  ],
+  number: 1,
+}
+
 function buildNativeEditorFixtures(): Record<string, ToolMatrixFixture> {
   const actions = JSON.parse(
     readFileSync(new URL('../../forma-studio/src/actions.json', import.meta.url), 'utf8'),
@@ -70,6 +141,11 @@ function buildNativeEditorFixtures(): Record<string, ToolMatrixFixture> {
       out[name] = { validArgs: { [spec.parameter]: true }, invalidArgs: { [spec.parameter]: 'not_bool' } }
     } else if (spec.type === 'integer') {
       out[name] = { validArgs: { [spec.parameter]: 0 }, invalidArgs: { [spec.parameter]: -1 } }
+    } else if (typeof spec.type === 'string' && spec.type in TYPED_ARGUMENTS) {
+      out[name] = {
+        validArgs: { [spec.parameter]: structuredClone(TYPED_ARGUMENTS[spec.type]) },
+        invalidArgs: { [spec.parameter]: '__invalid_value__' },
+      }
     } else {
       out[name] = { validArgs: { [spec.parameter]: 'cube(1);' }, invalidArgs: { [spec.parameter]: 123 } }
     }
