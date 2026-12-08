@@ -854,6 +854,52 @@ triangular::tests::every_degree_pair_retains_conditional_preimages_with_independ
 1 984 тестов и 3 теста-долгожителя). Результат и per-file покрытие — в
 следующей партии.
 
+
+## Партия 14: `nurbs-core` — точные правки, join-непрерывность, площадь
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_exact_edits_join_trim_contracts.rs` | 7 | 487 |
+
+Вторая партия избыточных интеграционных тестов `nurbs-core` (после партии 6).
+
+- **Точная вставка узла.** `insert` на unit-weight кубике: `inserted=1`,
+  degree/domain сохранены, геометрия совпадает на 32 точках; вторая вставка
+  в тот же параметр; **отказ** `NotRepresentable` для неделимого 0.3 и для
+  рациональных весов, у которых точное бинарное уточнение непредставимо
+  (возвращается буквально исходная кривая); отказы валидации (границы,
+  count=0, budget=0, периодическая память).
+- **Split/elevation/reduction.** `split(0.5)` даёт две кривые с общим швом и
+  сохранением закона; `elevate_exact(degree 4)` сохраняет геометрию и степень,
+  degree==p — no-op, degree<p/26 — Err; `reduce` отклоняет настоящую кубику,
+  но точно восстанавливает возведённую прямую; рациональные веса —
+  `NotRepresentable` отказы.
+- **Удаление узла.** Вставка+удаление возвращают исходную кривую; отсутствующий
+  узел — типизированный Err; границы/budget — Err.
+- **Правки поверхностей.** `surface_edit::insert/elevate/split` для
+  билинейного патча: точки сохраняются на сетке, split покрывает домен,
+  выход за домен/NaN — Err.
+- **Рациональный gauge.** `normalize_curve` даёт max weight ∈ [1,2),
+ контрольные точки/узлы не меняются, рациональный закон сохраняется;
+  экспоненты вне [-79,79] — Err, переполнение весов — `WeightRange` без
+  частичной геометрии; surface-вариант аналогично.
+- **Join-непрерывность.** Гладкий стык — G0/G1 WithinTolerance, G2
+  RegularityUnproven; прямой угол — G1 ExceedsTolerance; разнесённые концы —
+  G0 ExceedsTolerance; нулевой curvature-допуск валиден; размерность/NaN/
+  отрицательный допуск — Err.
+- **Площадь.** `trim::planar_area` для единичного квадрата: интервал содержит
+  1.0, converged, cells≥1; обратный обход — −1.0; открытая цепь, неверные
+  tolerance/budget, пустой список — Err; квадрат ×3 даёт площадь 9.
+
+### Статус `nurbs-core` coverage
+
+Инструментированный unit-прогон перезапущен с более агрессивным skip-листом
+(>1 с plain-времени, 104 теста исключены): прогон идёт (~1 380 из 1 952
+тестов на момент отчёта) и завершится в следующем раунде; предыдущая попытка
+со skip >2 с была остановлена, потому что тесты с plain-временем 1–2 с под
+инструментацией идут >60 с. Per-file покрытие и комбинированный замер
+(unit + эти интеграционные партии) — в партии 15.
+
 ## Воспроизведение
 
 ```sh
@@ -882,6 +928,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test e
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_projection_boundary_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_distance_subdivision_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_branch_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_edits_join_trim_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -892,6 +939,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test e
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_projection_boundary_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_distance_subdivision_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_branch_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_edits_join_trim_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -910,6 +958,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test e
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_projection_boundary_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_distance_subdivision_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_branch_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_edits_join_trim_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -948,8 +997,9 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 6. `nurbs-core`: завершить фоновый unit-замер, подключить выбранные
    интеграционные таргеты через `--no-report`-накопление и продолжить партии
    избыточных тестов (editing, analysis, join, trim, sweeps).
-7. Партия 14: per-file покрытие `nurbs-core` из прогона со skip-листом,
-   затем крупные партии избыточных тестов по слабым подсистемам.
+7. Партия 15: per-file покрытие `nurbs-core` из unit-прогона со skip-листом,
+   комбинированный замер unit + интеграционные партии, затем тесты по слабым
+   подсистемам.
 8. Добор `nurbs-intersect` (88,63 %) и `common/projection` (77 %).
 9. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
    ≥98 % объединённого покрытия библиотеки, зелёные default и codec-прогоны.
