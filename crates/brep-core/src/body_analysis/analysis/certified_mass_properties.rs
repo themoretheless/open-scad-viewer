@@ -639,7 +639,7 @@ pub(super) fn trim_intervals(
         .collect())
 }
 pub(super) fn flux(
-    surface: &Surface,
+    surface: &nurbs_core::surface::SurfaceRefSampler<'_>,
     u: f64,
     v: f64,
     origin: [f64; 3],
@@ -653,18 +653,13 @@ pub(super) fn flux(
         ));
     }
     budget.used += 1;
-    let [u, v] = if surface.periodic_u || surface.periodic_v {
-        nurbs_core::periodic_trim::wrapped_surface_parameters(surface, [u, v])?
+    let definition = surface.definition();
+    let [u, v] = if definition.periodic_u || definition.periodic_v {
+        nurbs_core::periodic_trim::wrapped_surface_parameters(definition, [u, v])?
     } else {
         [u, v]
     };
-    let e = surface.evaluate(u, v)?;
-    let (du, dv) = e.first_derivatives().ok_or_else(|| {
-        Error::new(
-            "BREP_ANALYSIS_INDETERMINATE",
-            "Undefined surface derivative in integration domain",
-        )
-    })?;
+    let (point, du, dv) = surface.evaluate_first(u, v)?;
     let normal = [
         du[1] * dv[2] - du[2] * dv[1],
         du[2] * dv[0] - du[0] * dv[2],
@@ -672,7 +667,7 @@ pub(super) fn flux(
     ];
     let area = normal.iter().map(|x| x * x).sum::<f64>().sqrt();
     let n = normal.map(|x| x * orientation);
-    let p: [f64; 3] = std::array::from_fn(|i| e.point[i] - origin[i]);
+    let p: [f64; 3] = std::array::from_fn(|i| point[i] - origin[i]);
     let mut result = [0.; 11];
     result[0] = area;
     result[1] = (0..3).map(|i| p[i] * n[i] / 3.).sum();

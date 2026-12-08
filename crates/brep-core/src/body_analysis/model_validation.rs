@@ -60,6 +60,10 @@ fn sample_pcurve_uv(
 struct PreparedEdge<'a> {
     sampler: CurveSampler<'a>,
     endpoints: [[f64; 3]; 2],
+    /// Nine forward samples at fractions 0, 1/8, ..., 1. A shared edge is
+    /// visited once per incident face use; evaluating the curve here once
+    /// replaces the repeated per-coedge `point_at_fraction3` calls.
+    samples: [[f64; 3]; 9],
 }
 
 struct CoedgeSampleCtx<'a> {
@@ -98,9 +102,8 @@ fn check_coedge_sampled_agreement(
         let t = i as f64 / 8.;
         let raw_uv = sample_pcurve_uv(ctx.pcurve, ctx.window, t)?;
         uv_ring.push(raw_uv);
-        let edge_t = if rev { 1. - t } else { t };
-        let q = ctx.prepared_edge.sampler.point_at_fraction3(edge_t)?;
-        check_pair(raw_uv, q)?;
+        let sample_index = if rev { 8 - i } else { i };
+        check_pair(raw_uv, ctx.prepared_edge.samples[sample_index])?;
     }
     check_pair(ctx.uv1, ctx.prepared_edge.endpoints[usize::from(!rev)])
 }
@@ -311,6 +314,10 @@ impl Model {
                     "Constant edge requires an explicit collapsed-boundary marker",
                 )?;
             }
+            let mut samples = [[0.; 3]; 9];
+            for (index, slot) in samples.iter_mut().enumerate() {
+                *slot = sampler.point_at_fraction3(index as f64 / 8.)?;
+            }
             let mut endpoints = [[0.; 3]; 2];
             for (i, &v) in e.vertices.iter().enumerate() {
                 let point = self
@@ -319,14 +326,18 @@ impl Model {
                     .ok_or_else(|| invalid("Edge references unknown vertex"))?
                     .point;
                 vertex_used[v] = true;
-                let ep = sampler.point_at_fraction3(i as f64)?;
+                let ep = samples[if i == 0 { 0 } else { 8 }];
                 require(
                     distance3(ep, point) <= tol,
                     "Edge endpoint does not match vertex",
                 )?;
                 endpoints[i] = ep;
             }
-            prepared.push(PreparedEdge { sampler, endpoints });
+            prepared.push(PreparedEdge {
+                sampler,
+                endpoints,
+                samples,
+            });
         }
         require(vertex_used.iter().all(|v| *v), "Unused vertex")?;
         Ok(prepared)

@@ -1,4 +1,6 @@
 use super::*;
+use nurbs_core::curve::CurveSampler;
+use nurbs_core::surface::SurfaceRefSampler;
 mod periodic_grid;
 
 pub(super) fn face_integral(
@@ -12,6 +14,10 @@ pub(super) fn face_integral(
 ) -> Result<[f64; 11]> {
     let face = &model.faces[use_.face];
     let surface = &face.surface;
+    // Validate both authored geometries once per face/coedge, not once per
+    // quadrature node. The public `Surface::evaluate` and `Curve::evaluate`
+    // entry points revalidate their full definition on every call.
+    let surface_sampler = SurfaceRefSampler::new(surface)?;
     // Constant homogeneous weights cancel to a polynomial patch; retain the
     // cheaper rule for these faces. Varying positive weights need the higher
     // order rational rule. Both routes use the same directional convergence
@@ -35,21 +41,19 @@ pub(super) fn face_integral(
     for &wire in std::iter::once(&face.outer).chain(&face.holes) {
         for (coedge_index, coedge) in model.loops[wire].coedges.iter().enumerate() {
             // Pcurves already follow their loop; coedge.reversed applies to the 3D carrier only.
-            let curve = &coedge.pcurve;
+            let curve = CurveSampler::new(&coedge.pcurve)?;
             for &[start, end] in &integration_spans[&wire][coedge_index] {
                 for part in 0..divisions[0] {
                     let a = start + (end - start) * part as f64 / divisions[0] as f64;
                     let b = start + (end - start) * (part + 1) as f64 / divisions[0] as f64;
                     for &(x, w) in quadrature {
-                        let evaluation =
-                            curve.evaluate(((a + b) / 2. + x * (b - a) / 2.).clamp(a, b))?;
-                        let dv = evaluation.d1.ok_or_else(|| {
-                            Error::new("BREP_ANALYSIS_INDETERMINATE", "Undefined trim derivative")
-                        })?[1];
+                        let (point, first) =
+                            curve.evaluate_first2(((a + b) / 2. + x * (b - a) / 2.).clamp(a, b))?;
+                        let dv = first[1];
                         if dv == 0. {
                             continue;
                         }
-                        let mut uv = [evaluation.point[0], evaluation.point[1]];
+                        let mut uv = point;
                         // A positive rational trim stays in its control hull.
                         // World-coordinate charts can round an endpoint one ULP
                         // outside the surface. Clamp only when the complete
@@ -65,6 +69,7 @@ pub(super) fn face_integral(
                             ],
                         ];
                         if curve
+                            .definition()
                             .control_points
                             .iter()
                             .all(|p| (0..2).all(|k| p[k] >= domains[k][0] && p[k] <= domains[k][1]))
@@ -81,7 +86,7 @@ pub(super) fn face_integral(
                                     low + (high - low) * (inner + 1) as f64 / divisions[1] as f64;
                                 for &(ix, iw) in quadrature {
                                     let values = flux(
-                                        surface,
+                                        &surface_sampler,
                                         // Every quadrature node lies in its admitted interval.
                                         // Rounding on a narrow world-coordinate span may
                                         // otherwise place it one ULP before the lower knot.
