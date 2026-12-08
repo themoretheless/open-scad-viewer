@@ -1,0 +1,93 @@
+{
+  "label": "after batch 2 (nurbs-intersect analytic + queries)",
+  "command": "cargo llvm-cov -p nurbs-numerics -p nurbs-geometry -p nurbs-foundation -p nurbs-intersect --tests --json",
+  "totals": {
+    "lines": {
+      "count": 34954,
+      "covered": 29133,
+      "percent": 83.3466842135378
+    },
+    "functions": {
+      "count": 3820,
+      "covered": 3175,
+      "percent": 83.1151832460733
+    },
+    "regions": {
+      "count": 54486,
+      "covered": 44188,
+      "notcovered": 10298,
+      "percent": 81.0997320412583
+    }
+  },
+  "perCrate": {
+    "nurbs-foundation": {
+      "lines": {
+        "covered": 13778,
+        "count": 17394,
+        "percent": 79.2112
+      },
+      "functions": {
+        "covered": 1568,
+        "count": 1989,
+        "percent": 78.8336
+      },
+      "files": 77
+    },
+    "nurbs-geometry": {
+      "lines": {
+        "covered": 5609,
+        "count": 6466,
+        "percent": 86.7461
+      },
+      "functions": {
+        "covered": 612,
+        "count": 763,
+        "percent": 80.2097
+      },
+      "files": 33
+    },
+    "nurbs-intersect": {
+      "lines": {
+        "covered": 6097,
+        "count": 7127,
+        "percent": 85.5479
+      },
+      "functions": {
+        "covered": 545,
+        "count": 594,
+        "percent": 91.7508
+      },
+      "files": 29
+    },
+    "nurbs-numerics": {
+      "lines": {
+        "covered": 3649,
+        "count": 3967,
+        "percent": 91.9839
+      },
+      "functions": {
+        "covered": 450,
+        "count": 474,
+        "percent": 94.9367
+      },
+      "files": 23
+    }
+  },
+  "zeroCoverageFiles": [
+    "nurbs-foundation/src/distance/curve_distance/clearance.rs",
+    "nurbs-foundation/src/distance/curve_distance/serialization.rs",
+    "nurbs-foundation/src/distance/homogeneous_net/restrict_net.rs",
+    "nurbs-foundation/src/distance/surface_distance/serialization.rs",
+    "nurbs-foundation/src/foundation/approximation/serialization.rs",
+    "nurbs-foundation/src/foundation/certificates/serialization.rs",
+    "nurbs-foundation/src/foundation/common/projection.rs",
+    "nurbs-foundation/src/foundation/curve_projection/serialization.rs",
+    "nurbs-foundation/src/foundation/exact_edits/serialization.rs",
+    "nurbs-foundation/src/foundation/fitting/cloud_surface.rs",
+    "nurbs-foundation/src/foundation/fitting/serialization.rs",
+    "nurbs-foundation/src/foundation/surface_projection.rs",
+    "nurbs-foundation/src/foundation/surface_projection/serialization.rs",
+    "nurbs-geometry/src/bounds/serialization.rs",
+    "nurbs-geometry/src/sweep_support/audit.rs"
+  ]
+}

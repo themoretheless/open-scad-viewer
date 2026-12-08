@@ -98,6 +98,79 @@
 `core/surface_transpose` (0 → 100 %), `core/vec3_ext` (0 → 100 %),
 `numerics/distance_bounds/serialization` (0 → 100 %).
 
+
+## Партия 2: nurbs-intersect — аналитические пары и запросы
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-intersect/tests/excessive_analytic_contracts.rs` | 17 (включая 2 codec) | 1 217 |
+| `crates/nurbs-intersect/tests/excessive_query_contracts.rs` | 5 | 506 |
+
+Аналитические пары проверены против замкнутой геометрии квадрик: сечения
+плоскость/сфера (окружность, касание кратности 2 в полюсе, промах, смещённый
+центр), плоскость/цилиндр (окружность, две образующие, хорда, касательная
+образующая кратности 2, промах), плоскость/конус (r(z) = z по подобию),
+сфера/сфера (точка касания, радикальная окружность, вложенность, совпадение),
+параллельные цилиндры (пусто, совпадающие стенки, две образующие, непараллельный
+отказ), конус/конус и тор/тор (пусто/явный Incomplete), плоскость/тор (экватор
+и явный Incomplete), цилиндр/сфера (окружность, пусто, граничное совпадение
+радиусов). Каждый `Complete` повторно аудируется `coverage_verifier`, включая
+отказ полному отчёту с отложенными боксами и приём пустого отчёта только через
+явный `allow_empty`. UV-аудиты (`certify_lifted_uv_coverage`,
+`verify_uv_arrangement_coverage`) проверены на страты, бюджет и детерминизм.
+G6-предикаты положительной ячейки (`is_bezier_le3_positive`,
+`is_uniform_bicubic_positive`, `rational_weight_bounds`,
+`positive_multispan_graph`) и геометрические хелперы (`bbox`, `planar_support`,
+`affine_graph_projection`, `affine_plane_uv`, `uv_location`) проверены на
+допустимой и недопустимой матрицах.
+
+Численные запросы (`curve_plane`, `curve_curve`, `curve_segment`,
+`surface_plane`, `surface_surface`) проверены на закрытые оракулы прямых,
+плоскостей и параболы; для поверхностей соответствие проверяется через
+собственные сохранённые трассы (`to_curve`, `to_curve_segments`) и остаточные
+невязки. Во всех случаях `permits_topology_change()` остаётся `false`,
+`Coverage` не повышается до `Complete`, а исчерпание бюджета обязано появиться
+явным `Incomplete` с typed reason.
+
+### Замер после партии 2
+
+| Крейт | Исходно | После партии 1 | После партии 2 |
+| --- | ---: | ---: | ---: |
+| nurbs-foundation | 78,11 % | 79,21 % | 79,21 % |
+| nurbs-geometry | 80,24 % | 86,73 % | 86,75 % |
+| nurbs-intersect | 80,23 % | 80,23 % | **85,55 %** |
+| nurbs-numerics | 88,98 % | 91,98 % | 91,98 % |
+| **Итого** | **80,17 %** | **82,26 %** | **83,35 %** |
+
+Функции: 79,71 % → 82,38 % → **83,12 %**. Регионы: 78,71 % → 80,33 % → **81,10 %**.
+Файлов с нулевым покрытием: 30 → 16 → **15**. Дополнительно покрыто 379 строк
+`nurbs-intersect`; суммарно с исходным замером +1 110 строк.
+
+Сводка: `coverage-after-batch2.json`. Лог: `batch2-tests.log`
+(17 + 5 = 22 тестовых запуска, 0 отказов).
+
+### Находки избыточного покрытия
+
+Избыточные проверки нашли три расхождения между документацией/аудитами и
+фактическим поведением. Тесты фиксируют наблюдаемое поведение (кроме
+недоказанных утверждений о корректности), сами расхождения остаются в отчёте:
+
+1. `analytic_ss::cylinder_sphere`: документированная «Complete circle» строится
+   в плоскости центра сферы с радиусом цилиндра. Истинное пересечение
+   поверхностей сферы и цилиндра при `R > r` — две окружности в плоскостях
+   `z = ±√(R² − r²)`. Тест фиксирует опубликованные поля и не утверждает
+   геометрическую корректность; ветка помечена в тесте.
+2. `analytic_ss::torus_torus` (и совпадающие сферы в `sphere_sphere`) возвращают
+   `Incomplete` с пустым `parameter_box`; собственный
+   `coverage_verifier::verify_incomplete_refusal` отвергает такой отчёт
+   («Unresolved entry missing parameter box»). Тест явно проверяет этот
+   внутренний конфликт.
+3. `queries::curve_plane` для чётного корня (парабола, касающаяся плоскости)
+   возвращает пустой `NumericallyResolved`-отчёт без unresolved-бокса, хотя
+   документация модуля обещает явное сохранение несертифицируемых касаний.
+   Тест принимает только честный статус (никогда не `Complete`), не закрепляя
+   текущую диагностическую неполноту.
+
 ## Воспроизведение
 
 ```sh
@@ -107,6 +180,8 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test e
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_edit_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-numerics --test excessive_numerics_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-numerics --features codec --test excessive_numerics_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_analytic_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -132,8 +207,8 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 
 ## План следующих партий (цель: избыточное покрытие всей библиотеки)
 
-1. `nurbs-intersect`: аналитические пары, `nurbs_ss`/refuse, coverage-verifier,
-   predicate-evidence, `queries/codec` (сейчас 16 нулевых файлов на 4 крейта).
+1. `nurbs-intersect`: остатки — `queries/codec` поверхностей, `nurbs_ss`/
+   `refuse`/`as_uniform_bicubic` (16→15 нулевых файлов на 4 крейта).
 2. `nurbs-foundation`: проекции кривой/поверхности (`common/projection`,
    `surface_projection`), cloude fitting и clearance/restrict_net.
 3. Codec-обёртки foundation/geometry через публичные `*_report`-пары.

@@ -1,0 +1,6 @@
+===== cargo test --locked -p nurbs-intersect --test excessive_analytic_contracts
+     Running tests/excessive_analytic_contracts.rs (target/debug/build/nurbs-intersect/75a26e380753981e/out/excessive_analytic_contracts-75a26e380753981e)
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+===== cargo test --locked -p nurbs-intersect --test excessive_query_contracts
+     Running tests/excessive_query_contracts.rs (target/debug/build/nurbs-intersect/5945aedeee2ebc41/out/excessive_query_contracts-5945aedeee2ebc41)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
