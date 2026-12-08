@@ -455,6 +455,66 @@ inherent `to_value`, не trait-вызов), `foundation/approximate_edits.rs` (
 `nurbs-core`: накопительно 139 тестовых функций, ~8 160 строк тестов в
 16 файлах.
 
+
+## Партия 7: конструкции поверхностей, bounds, UV-identity, алгебра Бернштейна
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-geometry/tests/excessive_construction_contracts.rs` | 7 | 468 |
+| `crates/nurbs-numerics/tests/excessive_bernstein_algebra_contracts.rs` | 6 | 250 |
+
+- **Конструкции поверхностей.** `loft`/`ruled_surface`/`Surface::ruled_surface`
+  проверены как билинейная интерполяция секций (V-концы — исходные кривые,
+  промежуточные значения — выпуклая комбинация), `loft_aligned` — на разных
+  доменах/степенях (нормировка в [0,1], точное повышение степени), `extrude` —
+  как точный перенос профиля, `revolve` — постоянный радиус профиля и
+  угловой сектор (полный и четверть оборота), `sweep` — сложение смещения
+  пути с профилем. Отказы: несовместимые секции, 2D-входы, нулевые
+  векторы/оси/углы.
+- **Bounds.** `bounds::union` — множество-операция над 2D/3D/точечными
+  боксами; отказы: пусто, разные размерности, NaN, обратный порядок, 2049
+  боксов.
+- **Точная UV-идентичность.** `curve_point_identity::verify` на равных
+  определениях (Equal), других параметрах, сдвинутой геометрии, рациональной
+  кривой, периодическом сторадже (None) и отказах (3D, NaN, превышение
+  MAX_WORK).
+- **Алгебра Бернштейна.** `choose`/`binomials` сверены с треугольником
+  Паскаля (точные до 48, outward после 50 с симметрией); `mul` — законы
+  произведения полиномов (t·t=t², константы, потолок степени 256);
+  `bernstein_tensor` — производные по обеим осям, произведение с единицей,
+  вычитание, потолок степени; `evaluate_line`/`evaluate` — замкнутые значения
+  и интервальная параметризация; `basis_on`/`reconstruct`/`reconstruct_tensor`
+  — точные коэффициенты квадратичного полинома, воспроизведение через
+  независимую оценку, outward-расширение при неопределённых сэмплах,
+  бюджеты работы и отказы (дубли/вне домена/несовпадение форм).
+
+### Замер после партии 7
+
+| Крейт | Исходно | П.5 | П.7 |
+| --- | ---: | ---: | ---: |
+| nurbs-foundation | 78,11 % | 91,45 % | 91,45 % |
+| nurbs-geometry | 80,24 % | 92,24 % | **93,92 %** |
+| nurbs-intersect | 80,23 % | 86,22 % | 86,22 % |
+| nurbs-numerics | 88,98 % | 92,01 % | **94,13 %** |
+| **Итого** | **80,17 %** | **90,59 %** | **91,14 %** |
+
+Функции: 91,73 % → **92,51 %**. Регионы: 87,81 % → **88,30 %**.
+Файлов с нулевым покрытием: **1** (тест-хелпер). Суммарно покрыто
+**+4 179 строк** к исходному замеру (партия 7: +193).
+
+`nurbs-core`: фоновый unit-замер продолжает выполняться (тяжёлые proof-тесты,
+4 потока); результат будет зафиксирован, как только прогон завершится.
+
+### Остаточные файлы (<80 %), следующая партия
+
+`reparameterization_residual` (63 %), `periodic_edits/serialization` (69 %),
+`queries/codec` (73 %), `curve_point_identity` (73 %), `bounded_rational`
+(73 %), `homogeneous_net` (74 %), `surface_projection/serialization` (75 %),
+`queries/surface_plane` (75 %), `common/projection` (76 %),
+`analytic_ss_component` (76 %), `reparameterization_retention` (78 %),
+`parameter_mapping` (78 %), `radial_bounds` (79 %), `curve_surface_distance`
+(79 %), `geometry` (80 %).
+
 ## Воспроизведение
 
 ```sh
@@ -469,6 +529,8 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test 
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_projection_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_public_kernel_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_construction_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-numerics --test excessive_bernstein_algebra_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -477,6 +539,8 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_public_kernel_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_construction_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-numerics --test excessive_bernstein_algebra_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -515,5 +579,8 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 6. `nurbs-core`: завершить фоновый unit-замер, подключить выбранные
    интеграционные таргеты через `--no-report`-накопление и продолжить партии
    избыточных тестов (editing, analysis, join, trim, sweeps).
-7. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
+7. Партия 8: остаточные файлы <80 % (parameter_mapping, radial_bounds,
+   queries/surface_plane, analytic_ss_component, homogeneous_net,
+   curve_surface_distance, reparameterization_*).
+8. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
    ≥98 % объединённого покрытия библиотеки, зелёные default и codec-прогоны.

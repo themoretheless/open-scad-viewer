@@ -1,0 +1,6 @@
+===== cargo test --locked -p nurbs-geometry --test excessive_construction_contracts
+     Running tests/excessive_construction_contracts.rs (target/debug/build/nurbs-geometry/8dcb94319ce558df/out/excessive_construction_contracts-8dcb94319ce558df)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+===== cargo test --locked -p nurbs-numerics --test excessive_bernstein_algebra_contracts
+     Running tests/excessive_bernstein_algebra_contracts.rs (target/debug/build/nurbs-numerics/f9cb6f475814ce38/out/excessive_bernstein_algebra_contracts-f9cb6f475814ce38)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
