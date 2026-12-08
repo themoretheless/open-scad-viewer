@@ -4409,6 +4409,23 @@ volume), `closed_frenet` (2), `rmf_transport::arc_clock_tests` (2),
 77,11 %, нулевых файлов 163
 (`coverage-nurbs-core-combined-inc177.json`).
 
+
+## Партия 178: `nurbs-core` — continuous G1 seam agreement
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_surface_g1_contracts.rs` | 2 | 180 |
+
+- `surface_g1::inspect` на shared U-edge копланарных плоскостей (в обе
+  ориентации): position_bounds/cells/decision типизированы; tilted и
+  separated соседи дают CorrespondenceExceedsTolerance/Unresolved, не
+  Within; invalid position/normal/cell limits — typed errors.
+- Покрывает `join/surface_g1.rs` и `analysis/surface_boundary.rs`.
+
+Накопленный замер после партии 178: **77,12 % строк** (+142), функции
+77,17 %, нулевых файлов 163 → **162**
+(`coverage-nurbs-core-combined-inc178.json`).
+
 ## Воспроизведение
 
 ```sh
@@ -4474,6 +4491,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_adaptive_basis_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_chart_alias_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_ss_intersection_dispatch_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_surface_g1_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_polyline_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_surface_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_boundary_contracts
@@ -4606,6 +4624,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_adaptive_basis_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_chart_alias_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_ss_intersection_dispatch_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_surface_g1_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -4653,6 +4672,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_adaptive_basis_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_chart_alias_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_ss_intersection_dispatch_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_surface_g1_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_polyline_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_surface_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_boundary_contracts
@@ -4785,6 +4805,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_adaptive_basis_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_chart_alias_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_ss_intersection_dispatch_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_surface_g1_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -4840,6 +4861,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_adaptive_basis_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_chart_alias_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_ss_intersection_dispatch_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_surface_g1_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_polyline_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_surface_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_boundary_contracts
@@ -4972,6 +4994,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_adaptive_basis_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_chart_alias_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_ss_intersection_dispatch_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_surface_g1_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
