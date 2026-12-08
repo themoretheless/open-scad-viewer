@@ -65,3 +65,5 @@ use brep_core::intersections::{CanonicalPlane, recognize_plane};
 
 #[cfg(test)]
 mod pole_chart_qualification;
+#[cfg(test)]
+mod redundant_contracts;
