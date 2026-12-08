@@ -1141,6 +1141,42 @@ unit-прогон без skip-листа (кроме известного пад
 теста) продолжается в фоне: ~349/2 056 тестов на момент отчёта (тяжёлые тесты
 идут параллельно, под инструментацией минутами).
 
+
+## Партия 21: `nurbs-core` — публичные конструкции
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_construct_public_contracts.rs` | 5 | 361 |
+
+- **Curve chain.** `curve_chain::assemble` на квадратной петле: directed
+  chain `[[0,1,2,3]]`, все пары с нулевым gap, `pair_tests=16`;
+  `close` с нулевым бюджетом двигает только последние контроли и даёт
+  точное замыкание; неоднозначная пара не угадывается; малый pair-budget
+  возвращает все кривые unresolved; gap сверх допуска и превышение
+  change-budget — explicit refusal; валидация (пусто/0/NaN/−1).
+- **Canal surface.** `characteristic_circle` прямой линии с постоянным
+  радиусом: центр сферы на пути, radius=1, circle radius=1, tangent ⟂
+  normal/binormal, точки окружности на расстоянии radius от центра;
+  `approximate` даёт непустые patches с sampled deviation и
+  `continuous_bound=false`; отказы: 2D-путь, неположительный радиус,
+  нормаль вдоль касательной, неверные Limits.
+- **Superellipsoid.** `approximate` — 8 октантов, cells≥8, patches валидны,
+  точки на единичной сфере ±0.2, analytic estimate конечен; отказы:
+  нулевые/отрицательные exponents, max_cells<8, NaN tolerance, нулевой
+  радиус.
+- **Rack.** `rack::profile(Default)`: degree 1, pitch=π·module, width=teeth·
+  pitch, tooth_centers=teeth, толщина зуба=pitch/2−backlash, граница точно
+  замкнута повтором первой точки; варианты и отказы (0/51 зуб, нулевой
+  module/pressure angle).
+- **Involute и radial cam.** Involute: curve валидна, домен [0,1], начало
+  `[2,0,0]`, конец совпадает с аналитической формулой P(1), spans≥1; отказы
+  на radius/angles/budget. Радиальный кулачок с полным 360° циклом:
+  curves/cells непусты, sampled-метрики конечны, контур в пределах
+  база..(база+ролик+подъём); отказы на пустые motions, Dwell с подъёмом,
+  неполный угол.
+
+Полный unit-прогон `nurbs-core` продолжается (~451/2 056; тяжёлые тесты).
+
 ## Воспроизведение
 
 ```sh
@@ -1176,6 +1212,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test 
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_offset_trim_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_boundary_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_construct_public_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -1193,6 +1230,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test 
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_offset_trim_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_boundary_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_construct_public_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -1218,6 +1256,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test 
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_offset_trim_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_boundary_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_construct_public_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -1256,10 +1295,10 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 6. `nurbs-core`: завершить фоновый unit-замер, подключить выбранные
    интеграционные таргеты через `--no-report`-накопление и продолжить партии
    избыточных тестов (editing, analysis, join, trim, sweeps).
-7. Партия 21: забрать полный unit-замер `nurbs-core`, комбинированный замер
-   unit + интеграционные партии 6/14/15/16/18/19/20, разбор per-file нулей.
+7. Партия 22: забрать полный unit-замер `nurbs-core`, комбинированный замер
+   unit + интеграционные партии, разбор per-file нулей.
 8. Следующая партия тестов `nurbs-core` по слабым подсистемам
-   (`construct`, `intersection`, `trim`); добор `common/projection`.
+   (`intersection`, `trim`, `analysis`); добор `common/projection`.
 8. Добор `nurbs-intersect` (88,63 %) и `common/projection` (77 %).
 9. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
    ≥98 % объединённого покрытия библиотеки, зелёные default и codec-прогоны.
