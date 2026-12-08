@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_assembly_balance_contracts
+     Running tests/excessive_assembly_balance_contracts.rs (target/debug/build/nurbs-core/ed5877d4b1f996db/out/excessive_assembly_balance_contracts-ed5877d4b1f996db)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
