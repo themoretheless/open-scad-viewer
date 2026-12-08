@@ -1,6 +1,7 @@
 //! Conforming rectangular refinement with continuous conservative error bounds.
 use crate::{
     Result, check,
+    distance::surface_distance::SpanEnclosureCache,
     distance_bounds::{Interval as I, box_distance},
     foundation::guards::{Budget, require_finite_f64},
     numerics::progress::Control,
@@ -59,7 +60,12 @@ fn corners(d: [[f64; 2]; 2]) -> [[f64; 2]; 4] {
         [d[0][0], d[1][1]],
     ]
 }
-fn measure(s: &Surface, span: [usize; 2], domain: [[f64; 2]; 2]) -> Result<Cell> {
+fn measure(
+    s: &Surface,
+    span: [usize; 2],
+    domain: [[f64; 2]; 2],
+    enclosures: &mut SpanEnclosureCache<'_>,
+) -> Result<Cell> {
     let mut points = [[0.; 3]; 4];
     for (i, p) in corners(domain).into_iter().enumerate() {
         points[i] = s.evaluate_validated(p[0], p[1])?.point;
@@ -74,7 +80,7 @@ fn measure(s: &Surface, span: [usize; 2], domain: [[f64; 2]; 2]) -> Result<Cell>
                 .fold(f64::NEG_INFINITY, f64::max),
         )?;
     }
-    let image = crate::surface_distance::enclosure(s, span, domain)?;
+    let image = enclosures.enclosure(span, domain)?;
     let error = box_distance(&image, &mesh)?.1;
     Ok(Cell {
         span,
@@ -112,6 +118,7 @@ pub fn tessellate_with(
         continuous_spans(&surface.knots_u, surface.degree_u, surface.control_points.len())?,
         continuous_spans(&surface.knots_v, surface.degree_v, surface.control_points[0].len())?,
     ];
+    let mut enclosures = SpanEnclosureCache::new(surface);
     if spans[0].len() * spans[1].len() > max_cells {
         return Err(resource(
             "Initial surface knot rectangles exceed the cell budget",
@@ -135,6 +142,7 @@ pub fn tessellate_with(
                     [surface.knots_u[u], surface.knots_u[u + 1]],
                     [surface.knots_v[v], surface.knots_v[v + 1]],
                 ],
+                &mut enclosures,
             )?);
         }
     }
@@ -192,7 +200,7 @@ pub fn tessellate_with(
                     ctl.step(measured, total)?;
                     let mut domain = c.domain;
                     domain[axis][1 - half] = midpoint;
-                    next.push(measure(surface, c.span, domain)?);
+                    next.push(measure(surface, c.span, domain, &mut enclosures)?);
                 }
             } else {
                 next.push(c);

@@ -77,6 +77,7 @@ pub fn interpolation_plan(degree: usize, knots: &[f64], span: usize, parameters:
     }
     Ok(plan)
 }
+#[inline]
 fn mul_blend_factor(a: Interval, b: Interval) -> Result<Interval> {
     if b.lo >= 0. {
         let (lo, hi) = if a.lo >= 0. {(a.lo*b.lo,a.hi*b.hi)}
@@ -761,3 +762,4 @@ mod blend_factor_regression;
 #[path = "surface_distance/restriction_query.rs"]
 mod restriction_query;
 use restriction_query::restricted_controls;
+pub use restriction_query::SpanEnclosureCache;

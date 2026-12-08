@@ -111,3 +111,181 @@ pub(super) fn restricted_controls(
     }
     Ok(restricted)
 }
+
+/// One-entry-per-span cache of the original homogeneous Bernstein net of a
+/// surface knot span. The active `p+1` (resp. `q+1`) original controls and
+/// weights ARE the Bernstein representation of that polynomial segment, so any
+/// sub-rectangle is enclosed by the two outward de Casteljau subdivisions
+/// below instead of re-deriving blossom coefficients from the B-spline basis
+/// for every rectangle. Allocation work is therefore one span net (built once)
+/// plus per-query restriction vectors, while every interval operation stays on
+/// original coefficients.
+pub struct SpanEnclosureCache<'a> {
+    surface: &'a Surface,
+    nets: std::collections::BTreeMap<[usize; 2], SpanNet>,
+}
+#[derive(Clone)]
+struct SpanNet {
+    controls: Vec<Vec<[Interval; 4]>>,
+    weights: [f64; 2],
+    hull: [[f64; 2]; 3],
+    origin: [f64; 3],
+}
+impl<'a> SpanEnclosureCache<'a> {
+    pub fn new(surface: &'a Surface) -> Self {
+        Self {
+            surface,
+            nets: std::collections::BTreeMap::new(),
+        }
+    }
+    fn net(&mut self, span: [usize; 2]) -> Result<&SpanNet> {
+        use std::collections::btree_map::Entry;
+        match self.nets.entry(span) {
+            Entry::Occupied(entry) => Ok(entry.into_mut()),
+            Entry::Vacant(entry) => {
+                let net = span_net(self.surface, span)?;
+                Ok(entry.insert(net))
+            }
+        }
+    }
+    pub fn enclosure(
+        &mut self,
+        span: [usize; 2],
+        domain: [[f64; 2]; 2],
+    ) -> Result<[Interval; 3]> {
+        let s = self.surface;
+        let [iu, iv] = span;
+        let net = self.net(span)?;
+        let rows = net
+            .controls
+            .iter()
+            .map(|row| {
+                bezier_restriction::restrict(
+                    row,
+                    [s.knots_v[iv], s.knots_v[iv + 1]],
+                    domain[1],
+                    net.weights,
+                )
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mut column = Vec::with_capacity(rows.len());
+        let mut bounds = [Interval::point(0.); 3];
+        let mut set = false;
+        for j in 0..rows[0].len() {
+            column.clear();
+            column.extend(rows.iter().map(|row| row[j]));
+            for h in bezier_restriction::restrict(
+                &column,
+                [s.knots_u[iu], s.knots_u[iu + 1]],
+                domain[0],
+                net.weights,
+            )? {
+                for axis in 0..3 {
+                    let value = h[axis]
+                        .div(h[3])?
+                        .add(Interval::point(net.origin[axis]))?
+                        .intersect(net.hull[axis][0], net.hull[axis][1])?;
+                    if set {
+                        bounds[axis] = Interval {
+                            lo: bounds[axis].lo.min(value.lo),
+                            hi: bounds[axis].hi.max(value.hi),
+                        };
+                    } else {
+                        bounds[axis] = value;
+                    }
+                }
+                set = true;
+            }
+        }
+        Ok(bounds)
+    }
+}
+fn span_net(s: &Surface, span: [usize; 2]) -> Result<SpanNet> {
+    let [iu, iv] = span;
+    let origin = &s.control_points[iu - s.degree_u][iv - s.degree_v];
+    let origin = [origin[0], origin[1], origin[2]];
+    let mut scale: f64 = 0.;
+    for i in iu - s.degree_u..=iu {
+        for j in iv - s.degree_v..=iv {
+            scale = scale.max(s.weights[i][j]);
+        }
+    }
+    let mut weights = [f64::INFINITY, 0_f64];
+    let mut controls = Vec::with_capacity(s.degree_u + 1);
+    let mut hull = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
+    for i in iu - s.degree_u..=iu {
+        let mut row = Vec::with_capacity(s.degree_v + 1);
+        for j in iv - s.degree_v..=iv {
+            let ratio = s.weights[i][j] / scale;
+            let w = if s.weights[i][j] == scale {
+                Interval::point(1.)
+            } else {
+                Interval::new(ratio.next_down().max(0.), ratio.next_up()).unwrap()
+            };
+            weights[0] = weights[0].min(w.lo);
+            weights[1] = weights[1].max(w.hi);
+            let mut p = [Interval::point(0.); 4];
+            for axis in 0..3 {
+                let x = s.control_points[i][j][axis];
+                hull[axis][0] = hull[axis][0].min(x);
+                hull[axis][1] = hull[axis][1].max(x);
+                p[axis] = Interval::point(x)
+                    .sub(Interval::point(origin[axis])).unwrap()
+                    .mul(w).unwrap();
+            }
+            p[3] = w;
+            row.push(p);
+        }
+        controls.push(row);
+    }
+    // Convert the original span polynomial to its homogeneous Bernstein net
+    // ONCE (blossom at the span endpoints), then subdivide that net per query.
+    // Active B-spline controls are not Bernstein coefficients unless the span
+    // is clamped at both ends, so this conversion is required for soundness.
+    let span_domain = [
+        [s.knots_u[iu], s.knots_u[iu + 1]],
+        [s.knots_v[iv], s.knots_v[iv + 1]],
+    ];
+    let parameters = |degree: usize, d: [f64; 2]| -> Vec<Vec<f64>> {
+        if d[0] == d[1] {
+            return vec![vec![d[0]; degree]];
+        }
+        (0..=degree)
+            .map(|k| {
+                (0..degree)
+                    .map(|j| if j < degree - k { d[0] } else { d[1] })
+                    .collect()
+            })
+            .collect()
+    };
+    let us = parameters(s.degree_u, span_domain[0]);
+    let vs = parameters(s.degree_v, span_domain[1]);
+    let u_plans = us
+        .iter()
+        .map(|u| interpolation_plan(s.degree_u, &s.knots_u, iu, u))
+        .collect::<Result<Vec<_>>>()?;
+    let mut rows = Vec::with_capacity(controls.len());
+    let mut net = Vec::with_capacity(us.len());
+    for v in vs {
+        let v_plan = interpolation_plan(s.degree_v, &s.knots_v, iv, &v)?;
+        rows.clear();
+        for row in &controls {
+            rows.push(interpolate_planned(row, s.degree_v, &v_plan, weights)?);
+        }
+        for u_plan in &u_plans {
+            net.push(interpolate_planned(&rows, s.degree_u, u_plan, weights)?);
+        }
+    }
+    // `net` is ordered v-major x u-minor; transpose to u-major rows.
+    let u_len = s.degree_u + 1;
+    let mut rows_major = vec![Vec::with_capacity(s.degree_v + 1); u_len];
+    for (index, h) in net.into_iter().enumerate() {
+        rows_major[index % u_len].push(h);
+    }
+    Ok(SpanNet {
+        controls: rows_major,
+        weights,
+        hull,
+        origin,
+    })
+}

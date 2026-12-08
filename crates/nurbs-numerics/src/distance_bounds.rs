@@ -18,11 +18,13 @@ pub struct Interval {
 }
 impl Interval {
     /// Degenerate interval containing exactly `x`.
+    #[inline]
     pub fn point(x: f64) -> Self {
         assert!(x.is_finite(), "Interval::point requires finite coordinate");
         Self { lo: x, hi: x }
     }
     /// Construct a validated interval; rejects non-finite or inverted bounds.
+    #[inline]
     pub fn new(lo: f64, hi: f64) -> Result<Self> {
         // Keep the successful path free of the generic Result<()> adapter.
         // These predicates, signed-zero bits and the rejection are unchanged.
@@ -33,14 +35,17 @@ impl Interval {
         }
     }
     /// Outward-rounded sum.
+    #[inline]
     pub fn add(self, b: Self) -> Result<Self> {
         Self::new((self.lo + b.lo).next_down(), (self.hi + b.hi).next_up())
     }
     /// Outward-rounded difference.
+    #[inline]
     pub fn sub(self, b: Self) -> Result<Self> {
         Self::new((self.lo - b.hi).next_down(), (self.hi - b.lo).next_up())
     }
     /// Outward-rounded product.
+    #[inline]
     pub fn mul(self, b: Self) -> Result<Self> {
         let p0 = self.lo * b.lo;
         let p1 = self.lo * b.hi;
@@ -57,6 +62,7 @@ impl Interval {
         )
     }
     /// Outward-rounded quotient; `b` must be separated above zero.
+    #[inline]
     pub fn div(self, b: Self) -> Result<Self> {
         if !(b.lo > 0.) {
             return Err(crate::numeric_err("Distance denominator is not separated from zero"));
@@ -64,6 +70,7 @@ impl Interval {
         self.mul(Self::new((1. / b.hi).next_down(), (1. / b.lo).next_up())?)
     }
     /// Outward-rounded quotient for a nonzero-signed denominator.
+    #[inline]
     pub fn div_signed(self, b: Self) -> Result<Self> {
         if b.hi < 0. {
             Self::new(-self.hi, -self.lo)?.div(Self::new(-b.hi, -b.lo)?)
@@ -72,10 +79,12 @@ impl Interval {
         }
     }
     /// Tighten against the plain scalar bounds `lo..=hi`.
+    #[inline]
     pub fn intersect(self, lo: f64, hi: f64) -> Result<Self> {
         Self::new(self.lo.max(lo), self.hi.min(hi))
     }
     /// Optional tightening against scalar bounds; returns `Ok(None)` if disjoint.
+    #[inline]
     pub fn try_intersect(self, lo: f64, hi: f64) -> Result<Option<Self>> {
         if !(lo.is_finite() && hi.is_finite() && lo <= hi) {
             return Err(crate::numeric_err("Scalar bounds exceeded numeric range"));
@@ -89,15 +98,18 @@ impl Interval {
         }
     }
     /// Width `hi - lo` (an upper bound on the enclosure uncertainty).
+    #[inline]
     pub fn width(self) -> f64 {
         self.hi - self.lo
     }
     /// Whether `x` lies inside the interval.
+    #[inline]
     pub fn contains(self, x: f64) -> bool {
         self.lo <= x && x <= self.hi
     }
 }
 
+#[inline]
 pub fn box_distance(a: &[Interval], b: &[Interval]) -> Result<(f64, f64)> {
     check(
         a.len() == b.len(),

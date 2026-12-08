@@ -116,3 +116,78 @@ max_cells=100000) время 1,40 s → 3,52 s при идентичном ре�
 (≈ 89–95 % бюджета tessellation). Сканы/перестройка сетки на этом фоне
 вторичны — оптимизировать нужно restriction/enclosure (interval blossom),
 а не порядок выбора. Заложено в основу следующих партий.
+
+## Партия 4: per-span Bernstein cache для enclosure (adaptive tessellation)
+
+### Диагноз (из партии 3)
+
+`measure` ячейки в `surface_tessellation` стоит ≈ 10,8 µs, из них
+`surface_distance::enclosure` ≈ 9,6–11,5 µs (≈ 89–95 %). Enclosure для каждой
+ячейки заново выводит blossom-коэффициенты из B-spline-базиса
+(`restricted_controls` → `interpolation_plan`/`interpolate_planned`,
+≈ 32 интерполяции на ячейку). Активные p+1 контролей span'а — **не**
+Bernstein-коэффициенты (это верно только для clamped-at-both-ends span'ов);
+попытка всегда использовать `bezier_restriction` напрямую оказалась
+неконсервативной (тест `partial_span_bezier_restriction...`: точка 0.0324 вне
+границ [0.03295, ...]) — эксперимент откатан, гейт `is_complete_span`
+сохранён.
+
+### Решение
+
+`nurbs_foundation::distance::surface_distance::SpanEnclosureCache`:
+
+- на каждый исходный span один раз строится **гомогенный Bernstein-нет**
+  (blossom по концам span'а, интервальная арифметика поверх исходных
+  коэффициентов);
+- любой под-прямоугольник затем получается двумя выпуклыми de Casteljau
+  подразбиениями этого кэша (`bezier_restriction::restrict`) вместо 32
+  интерполяций — примерно вдвое меньше интервальных операций на запрос;
+- область/веса/hull/origin хранятся рядом с нетом; повторный запрос того же
+  прямоугольника даёт побитово те же границы (тест на reuse).
+
+Корректность: Bernstein-нет строится с интервальным расширением (superset
+истинных коэффициентов), подразбиение монотонно по включению, дегомогенизация
+и `hull`-пересечение консервативны. Добавлен постоянный тест
+`crates/nurbs-foundation/tests/span_enclosure_cache.rs`: плотные сэмплы на
+каждом span'е (степени 1–3, clamped и non-clamped) обязаны лежать в границах;
+повторный запрос побитово стабилен; согласованность с reference enclosure на
+границах span'а.
+
+`surface_tessellation` создаёт один `SpanEnclosureCache` на вызов и использует
+его в `measure` (первичная сетка и все подразбиения).
+
+### Замер
+
+| Метрика | До | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| `enclosure` на запрос (paired microbench, span 3) | 10,40 µs | **5,42 µs** | **1,92×** |
+| `enclosure` на запрос (span 4) | 10,42 µs | **5,33 µs** | **1,96×** |
+| adaptive tessellation 1e-3 (kernel bench) | 1 165 468 µs | **735 786 µs** | **1,58×** (37 % меньше) |
+
+curve/curve, surface/surface и LOD-лестница в пределах шума (±15 %).
+Логи: `bench-kernels-span-cache.log`, `bench-kernels-baseline.log`.
+
+Также помечены `#[inline]` горячие операции `Interval` в
+`nurbs-numerics/src/distance_bounds.rs` (кросс-крейтовые вызовы `add/sub/mul/
+div/intersect/new`); на текущих фикстурах изолированного выигрыша не
+зафиксировано (шум ±20 %), изменение нейтрально и оставлено для потребителей
+интервальной арифметики.
+
+### Проверка
+
+- `cargo test -p nurbs-foundation --tests`: 12 наборов ok, 0 failed
+  (включая новый `span_enclosure_cache`).
+- `cargo test -p nurbs-core` для `surface_tessellation`, `tessellation_shading`,
+  `shared_tessellation`, `progress_cancellation`,
+  `excessive_public_kernel_contracts` — все passed; distance-наборы
+  (`curve_distance_law`, `curve_pair_distance`, `curve_surface_distance`,
+  `curve_tessellation`, `excessive_distance_trim_ray_contracts`,
+  `surface_distance_queries`) — все passed.
+- `cargo test -p nurbs-numerics --tests` — passed.
+
+### Воспроизведение
+
+```bash
+cargo bench --locked -p nurbs-core --bench kernels
+cargo test  --locked -p nurbs-foundation --test span_enclosure_cache
+```
