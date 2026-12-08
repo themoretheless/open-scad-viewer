@@ -323,11 +323,15 @@ pub fn tessellate_with(
             grid.iter().all(|g| g.windows(2).all(|p| p[0] < p[1])),
             "Shared grid reached precision limit",
         )?;
+        // Point-only validated sampling: bitwise equal to `evaluate(u, v).point`
+        // (covered by nurbs-geometry equivalence tests) without the derivative
+        // recurrences this shader-facing grid never reads.
+        let sampler = crate::surface::SurfaceRefSampler::new(s)?;
         for &u in &grid[0] {
             for &v in &grid[1] {
                 done += 1;
                 ctl.step(done, total)?;
-                points.push(s.evaluate(u, v)?.point.try_into().unwrap());
+                points.push(sampler.point(u, v)?.try_into().unwrap());
             }
         }
         grids.push(grid);

@@ -961,3 +961,36 @@ adaptive tessellation ≈90 700–91 000 µs. Лог:
   `-- jets`: 106 passed.
 - `shared_tessellation` (3), `tessellation_shading` (4), `viewer_lod` (4),
   `progress_cancellation` (5) — passed.
+
+## Партия 23: point-sampler для вершин shared-сетки + полная проверка серии
+
+### Изменение
+
+`shared_tessellation`: вершины регулярной сетки LOD вычисляются
+`SurfaceRefSampler::point` (валидированный point-path) вместо полного
+`evaluate(u, v)` — джет-рекуррентные производные здесь не читаются.
+Побитовая эквивалентность `point` и `evaluate(...).point` покрыта
+эквивалентными тестами nurbs-geometry из партий 1–2; тесты LOD/shared
+проходят без изменений.
+
+### Замеры
+
+| Метрика | Партия 22 | После |
+| --- | ---: | ---: |
+| kernels watertight LOD ladder (3 повторных) | 1,96–2,08 ms | **1,96–2,00 ms** |
+| остальные kernels | — | в пределах шума |
+
+### Полная проверка серии (20 раундов)
+
+- `cargo test -p nurbs-core --lib`: **2059 passed, 1 failed, 1 ignored**.
+  Единственный сбой — `sweeps::fibered_volume::tests::insufficient_height_control_order_is_unresolved_even_for_a_monotone_curve`
+  (`assertion !r.embedding_certified`). Проверено в отдельном worktree на
+  **baseline b558dc9d4**: тест падает там так же → дефект **предсуществующий**
+  и не связан с оптимизациями; к sweeps в этой серии изменений не было.
+- Целевые наборы всех партий (foundation 12 наборов, LOD/shared/adaptive
+  tessellation, SS/CC, budgets/progress, contract-наборы) — зелёные.
+- Новые постоянные регрессионные тесты серии: bit-identity split'а,
+  scatter-identity SS-сеток, axis-orientation SS, arena-подразбиения,
+  span-hull subdivision soundness, cache-scratch bitwise.
+
+Лог: `bench-kernels-lod-point-sampler.log`.
