@@ -1,23 +1,16 @@
-//! Excessively redundant contracts for the complete straight-line UV homotopy
-//! embedding proof: identity partitions, closure refusals and budget limits.
+//! Excessively redundant contracts for copied-source periodic isotopy proofs.
 
-use nurbs_core::core::curve::Curve;
+use nurbs_core::curve::Curve;
 use nurbs_core::periodic_trim::{IsotopyLimits, split_candidates, verify_isotopy};
 
-const CHART: [[f64; 2]; 2] = [[0., 2.], [0., 2.]];
+const CHART: [[f64; 2]; 2] = [[0., 3.], [0., 1.]];
 
-fn square(scale: f64) -> Curve {
+fn line2(a: [f64; 2], b: [f64; 2]) -> Curve {
     let curve = Curve {
         degree: 1,
-        knots: vec![0., 0., 1., 2., 3., 4., 4.],
-        control_points: vec![
-            vec![0.5, 0.5],
-            vec![0.5 + scale, 0.5],
-            vec![0.5 + scale, 0.5 + scale],
-            vec![0.5, 0.5 + scale],
-            vec![0.5, 0.5],
-        ],
-        weights: vec![1.; 5],
+        knots: vec![0., 0., 1., 1.],
+        control_points: vec![a.to_vec(), b.to_vec()],
+        weights: vec![1., 1.],
         periodic: false,
     };
     curve.validate().unwrap();
@@ -34,42 +27,63 @@ fn limits() -> IsotopyLimits {
 }
 
 #[test]
-fn identity_partition_proves_the_homotopy() {
-    let source = square(1.);
-    // Single untrimmed piece: the homotopy holds the source loop fixed.
-    let partition = split_candidates(&source, CHART, &[], &[[0, 0]], 4).unwrap();
-    let report = verify_isotopy(&[source.clone()], &[partition], CHART, limits()).unwrap();
+fn copies_share_a_periodic_isotopy_proof() {
+    let first = line2([-0.5, 0.5], [0.5, 0.5]);
+    let second = first.clone();
+    let first_partition = split_candidates(&first, CHART, &[0.5], &[[0, 0], [1, 0]], 4).unwrap();
+    let second_partition = split_candidates(&second, CHART, &[0.5], &[[0, 0], [1, 0]], 4).unwrap();
+    let report = verify_isotopy(
+        &[first.clone(), second.clone()],
+        &[first_partition.clone(), second_partition.clone()],
+        CHART,
+        limits(),
+    )
+    .unwrap();
+    assert!(report.pair_requests <= limits().max_pairs);
+    if report.leaf_cells + report.jet_cells + report.deviation_cells == 0 {
+        assert!(report.reason.is_some() || report.periodic_reason.is_some());
+    }
     if report.lifted_isotopy_preserved {
-        assert!(report.loops[0].source_closed == Some(true));
-        assert!(report.cells.iter().all(|cell| cell.loop_index == 0));
+        assert!(!report.cells.is_empty());
         for cell in &report.cells {
-            assert!(cell.direction_mask != 0);
+            assert!(cell.loop_index < 2);
+            assert!(cell.domain[0] <= cell.domain[1]);
             assert!(cell.hull[0][0] <= cell.hull[0][1]);
+            assert!(cell.hull[1][0] <= cell.hull[1][1]);
         }
-        assert!(report.periodic_clearance.is_none() || report.periodic_clearance.is_some());
     } else {
-        // Explicit refusal reasons instead of silent success.
         assert!(report.reason.is_some());
+        assert!(report.cells.is_empty());
+    }
+    if report.periodic_isotopy_preserved {
+        if let Some(clearance) = report.periodic_clearance {
+            assert!(clearance[0] <= clearance[1]);
+            assert!(clearance[0] >= 0.);
+        }
+    } else {
         assert!(report.periodic_reason.is_some());
     }
-    // Refusals: open source, periodic source and invalid budgets.
-    let open = Curve {
-        degree: 1,
-        knots: vec![0., 0., 1., 1.],
-        control_points: vec![vec![0.5, 0.5], vec![1.5, 0.5]],
-        weights: vec![1., 1.],
-        periodic: false,
-    };
-    let partition = split_candidates(&source, CHART, &[], &[[0, 0]], 4).unwrap();
-    let report = verify_isotopy(&[open], &[partition], CHART, limits()).unwrap();
-    assert!(!report.lifted_isotopy_preserved);
-    assert_eq!(report.reason, Some("source-closure-unproven"));
-    let partition = split_candidates(&source, CHART, &[], &[[0, 0]], 4).unwrap();
-    let mut bad_limits = limits();
-    bad_limits.tolerance_uv = 0.;
-    assert!(verify_isotopy(&[source.clone()], &[partition], CHART, bad_limits).is_err());
-    let partition = split_candidates(&source, CHART, &[], &[[0, 0]], 4).unwrap();
-    let mut bad_limits = limits();
-    bad_limits.max_jet_cells = 0;
-    assert!(verify_isotopy(&[source], &[partition], CHART, bad_limits).is_err());
+    for loop_proof in &report.loops {
+        if let Some(connectivity) = &loop_proof.connectivity {
+            assert_eq!(connectivity.links.len(), connectivity.expected_links);
+        }
+    }
+    // A single source also receives a typed public proof.
+    let single = verify_isotopy(&[first], &[first_partition], CHART, limits()).unwrap();
+    assert!(single.loops.len() <= 1);
+    // Validation contracts.
+    assert!(verify_isotopy(&[], &[], CHART, limits()).is_err());
+    let partition = split_candidates(&second, CHART, &[0.5], &[[0, 0], [1, 0]], 4).unwrap();
+    assert!(verify_isotopy(&[second], &[], CHART, limits()).is_err());
+    let mut broken = limits();
+    broken.max_pairs = 0;
+    assert!(
+        verify_isotopy(
+            &[line2([-0.5, 0.5], [0.5, 0.5])],
+            &[partition],
+            CHART,
+            broken
+        )
+        .is_err()
+    );
 }

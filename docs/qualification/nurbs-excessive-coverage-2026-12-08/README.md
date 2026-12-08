@@ -4786,6 +4786,24 @@ volume), `closed_frenet` (2), `rmf_transport::arc_clock_tests` (2),
 78,85 %, нулевых файлов 133
 (`coverage-nurbs-core-combined-inc197.json`).
 
+
+## Партия 198: `nurbs-core` — copied-source periodic isotopy
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_periodic_isotopy_contracts.rs` | 1 | 110 |
+
+- `verify_isotopy` для двух coherent копий и одиночного источника: typed
+  IsotopyReport (lifted/periodic preserved, loops/connectivity, cells,
+  pair_requests, periodic_clearance, reasons); invalid source/partition counts
+  и max_pairs=0 — typed errors.
+- **Находка:** +0 строк — fixture останавливается до построения клеток
+  (нужен успешный lifted-proof с реальными piece-loop); контракт закреплён.
+
+Накопленный замер после партии 198: **78,75 % строк** (+0), функции
+78,85 %, нулевых файлов 133
+(`coverage-nurbs-core-combined-inc198.json`).
+
 ## Воспроизведение
 
 ```sh
@@ -4871,6 +4889,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_projection_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_collar_frames_symmetric_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_weighted_chart_assembly_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_isotopy_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_polyline_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_surface_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_boundary_contracts
@@ -5023,6 +5042,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_projection_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_collar_frames_symmetric_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_weighted_chart_assembly_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_isotopy_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -5090,6 +5110,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_projection_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_collar_frames_symmetric_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_weighted_chart_assembly_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_isotopy_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_polyline_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_surface_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_boundary_contracts
@@ -5242,6 +5263,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_projection_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_collar_frames_symmetric_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_weighted_chart_assembly_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_isotopy_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -5317,6 +5339,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_projection_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_collar_frames_symmetric_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_weighted_chart_assembly_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_isotopy_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_polyline_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_surface_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_boundary_contracts
@@ -5469,6 +5492,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_projection_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_collar_frames_symmetric_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_weighted_chart_assembly_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_isotopy_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
