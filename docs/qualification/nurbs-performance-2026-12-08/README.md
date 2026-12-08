@@ -437,3 +437,46 @@ span-пары (9×9=81) для каждой пары делали `first.trim(ta
 - `cargo test -p nurbs-core --lib -- curve_curve`: 5 passed;
   `excessive_public_kernel_contracts` (8), `curve_self_intersection` (4) —
   passed.
+
+## Партия 11: кэш гомогенных hull'ов в SS-подразбиении
+
+### Диагноз (после партии 9)
+
+SS-ядро на kernels-fixture: 8192 боксов, ~4,1–4,4 ms. На бокс приходилось:
+`grids_excluded_ss` ≈130 нс × 8192 ≈ 1,1 ms (дегомогенизация всех точек каждой
+сетки), clone сетки ≈0,8 ms (`Vec<Vec<..>>` клонировался на каждого ребёнка
+для неразбиваемого операнда), плюс hull пересчитывался заново для обеих сеток
+на каждом посещении.
+
+### Решение
+
+`ss_intersection.rs`: введён `SsiGrid { points, lo, hi, diagonal }` — сетка
+гомогенных контролей вместе с однократно вычисленными outward-границами
+(дегомогенизация + `next_down/up`) и диагональю hull'а. Очередь хранит
+`Arc<SsiGrid>`:
+
+- при split разбиваются только сетки разбиваемого операнда (2 новых
+  `SsiGrid`), второй операнд передаётся детям через `Arc::clone` — без
+  копирования и без повторного hull;
+- `grids_excluded_ss` заменён на сравнение уже посчитанных `lo/hi`;
+- в floor-ветке `hull_diagonal` двух плоских `Vec` заменён на
+  `next_up(ha.diagonal + hb.diagonal)` (та же формула, без аллокаций).
+
+### Замеры
+
+| Метрика | До | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe surface/surface (4 прогона) | 4,05–4,39 ms | **3,30–3,67 ms** | ≈1,22× |
+| kernels surface/surface (3 повторных) | 4,11–4,36 ms | **3,20–3,59 ms** | ≈1,27× |
+
+Семантика идентична: `boxes=8192`, `excluded=3215`, `unresolved=1779` —
+ровно как до оптимизации. Накопленно к baseline: surface/surface
+**≈2,2×** (7,3 → 3,3 ms). Остальные kernels без изменений:
+curve/curve 1,11–1,16 ms, adaptive tessellation 654–661 ms,
+LOD 2,45–2,48 ms. Лог: `bench-kernels-ssi-cached-hulls.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-core --lib -- ss_intersection`: 58 passed.
+- `excessive_ss_intersection_dispatch_contracts` (1),
+  `excessive_public_kernel_contracts` (8) — passed.
