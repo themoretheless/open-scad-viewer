@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_curve_chain_merge_contracts
+     Running tests/excessive_curve_chain_merge_contracts.rs (target/debug/build/nurbs-core/f1462d0eb84d7572/out/excessive_curve_chain_merge_contracts-f1462d0eb84d7572)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
