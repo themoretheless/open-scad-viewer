@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_transport_geodesic_optical_mesh_contracts
+     Running tests/excessive_transport_geodesic_optical_mesh_contracts.rs (target/debug/build/nurbs-core/66f403931080bd2d/out/excessive_transport_geodesic_optical_mesh_contracts-66f403931080bd2d)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
