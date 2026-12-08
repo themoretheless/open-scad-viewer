@@ -1,0 +1,25 @@
+===== batch 116: selected slow unit tests included in accumulated coverage
+--- sweeps::scalar::tests::closed_rmf_seam_requires_matching_scale
+     Running unittests src/lib.rs (target/llvm-cov/llvm-cov-target/debug/build/nurbs-core/a57d156d87b81140/out/nurbs_core-a57d156d87b81140)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 2.91s
+--- tessellation::shared_tessellation::tests::deviation_bounds_converge_quadratically_and_stay_conservative
+     Running unittests src/lib.rs (target/llvm-cov/llvm-cov-target/debug/build/nurbs-core/a57d156d87b81140/out/nurbs_core-a57d156d87b81140)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 5.37s
+--- trim::trimmed_surface_distance::tests::rational_circular_hole_excludes_the_surface_center
+     Running unittests src/lib.rs (target/llvm-cov/llvm-cov-target/debug/build/nurbs-core/a57d156d87b81140/out/nurbs_core-a57d156d87b81140)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 14.52s
+--- analysis::normal_cone::tests::draft_enclosure_on_cylinder_and_cone
+     Running unittests src/lib.rs (target/llvm-cov/llvm-cov-target/debug/build/nurbs-core/a57d156d87b81140/out/nurbs_core-a57d156d87b81140)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 6.72s
+--- analysis::normal_cone::tests::offset_certificate_on_spherical_patch
+     Running unittests src/lib.rs (target/llvm-cov/llvm-cov-target/debug/build/nurbs-core/a57d156d87b81140/out/nurbs_core-a57d156d87b81140)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 5.98s
+--- construct::surfaces::worm_wheel::fit::axial_source_ownership_tests::physical_y_owners_replay_exposed_sources_instead_of_inner_cached_sources
+     Running unittests src/lib.rs (target/llvm-cov/llvm-cov-target/debug/build/nurbs-core/a57d156d87b81140/out/nurbs_core-a57d156d87b81140)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 17.66s
+--- analysis::surface_volume::tests::rational_sphere_volume_and_area_enclose_analytic_values
+     Running unittests src/lib.rs (target/llvm-cov/llvm-cov-target/debug/build/nurbs-core/a57d156d87b81140/out/nurbs_core-a57d156d87b81140)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 12.26s
+--- intersection::certified_curve_surface::quadric_graph::triangular::tests::every_degree_pair_retains_conditional_preimages_with_independent_tensor_sum
+     Running unittests src/lib.rs (target/llvm-cov/llvm-cov-target/debug/build/nurbs-core/a57d156d87b81140/out/nurbs_core-a57d156d87b81140)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 150.15s

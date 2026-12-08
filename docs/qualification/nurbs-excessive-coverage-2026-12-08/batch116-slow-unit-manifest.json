@@ -1,0 +1,14 @@
+{
+  "batch": "116",
+  "addedSlowUnitTests": [
+    "sweeps::scalar::tests::closed_rmf_seam_requires_matching_scale",
+    "tessellation::shared_tessellation::tests::deviation_bounds_converge_quadratically_and_stay_conservative",
+    "trim::trimmed_surface_distance::tests::rational_circular_hole_excludes_the_surface_center",
+    "analysis::normal_cone::tests::draft_enclosure_on_cylinder_and_cone",
+    "analysis::normal_cone::tests::offset_certificate_on_spherical_patch",
+    "construct::surfaces::worm_wheel::fit::axial_source_ownership_tests::physical_y_owners_replay_exposed_sources_instead_of_inner_cached_sources",
+    "analysis::surface_volume::tests::rational_sphere_volume_and_area_enclose_analytic_values",
+    "intersection::certified_curve_surface::quadric_graph::triangular::tests::every_degree_pair_retains_conditional_preimages_with_independent_tensor_sum"
+  ],
+  "note": "Each test was run individually under cargo-llvm-cov --no-clean --lib with --exact --test-threads=1, accumulating profraw into target/llvm-cov. All 8 passed."
+}

@@ -3184,6 +3184,36 @@ unit-прогон без skip-листа (кроме известного пад
 Накопленный замер после партии 115: **69,51 % строк** (+1), функции 69,15 %,
 нулевых файлов 297 (`coverage-nurbs-core-combined-inc115.json`).
 
+
+## Партия 116: `nurbs-core` — включение медленных unit-тестов в замер
+
+| Что | Значение |
+| --- | --- |
+| Добавленные slow unit-тесты | 8 (все passed) |
+| Прирост строк | **+1022** |
+| Строки | 69,51 % → **69,97 %** |
+| Функции | 69,15 % → 69,51 % |
+| Нулевые файлы | 297 → **294** |
+
+Ранее из combined-замера исключались 48 unit-тестов >5 с. Эксперимент
+показал, что каждый по отдельности дешёв (2.9–150 с), а вместе они покрывают
+целые подсистемы. В замер включены (индивидуальный прогон
+`cargo llvm-cov --no-clean --lib -- <test> --exact`, накопление profraw):
+
+- `sweeps::scalar::tests::closed_rmf_seam_requires_matching_scale`
+- `tessellation::shared_tessellation::tests::deviation_bounds_converge_quadratically_and_stay_conservative`
+- `trim::trimmed_surface_distance::tests::rational_circular_hole_excludes_the_surface_center`
+- `analysis::normal_cone::tests::{draft_enclosure_on_cylinder_and_cone, offset_certificate_on_spherical_patch}`
+- `construct::surfaces::worm_wheel::fit::axial_source_ownership_tests::physical_y_owners_replay_exposed_sources_instead_of_inner_cached_sources`
+- `analysis::surface_volume::tests::rational_sphere_volume_and_area_enclose_analytic_values`
+- `intersection::certified_curve_surface::quadric_graph::triangular::tests::every_degree_pair_retains_conditional_preimages_with_independent_tensor_sum`
+
+Наибольшие приросты: `worm_wheel/axial_stock.rs` +226, `worm_wheel/axial_tip.rs`
++188, `quadric_graph/triangular.rs` +102, `sweeps/scalar.rs` +102,
+`worm_wheel/chart.rs` +75. Манифест:
+`batch116-slow-unit-manifest.json`, лог: `batch116-slow-unit-tests.log`.
+Оставшиеся 39 slow-тестов будут добавляться партиями.
+
 ## Воспроизведение
 
 ```sh
