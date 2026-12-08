@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_periodic_seam_verification_contracts
+     Running tests/excessive_periodic_seam_verification_contracts.rs (target/debug/build/nurbs-core/4df7429dd2906f6d/out/excessive_periodic_seam_verification_contracts-4df7429dd2906f6d)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
