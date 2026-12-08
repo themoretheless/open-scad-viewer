@@ -1,0 +1,9 @@
+===== cargo test --locked -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
+     Running tests/excessive_foundation_conic_periodic_contracts.rs (target/debug/build/nurbs-foundation/9479974acbb4590c/out/excessive_foundation_conic_periodic_contracts-9479974acbb4590c)
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+===== cargo test --locked -p nurbs-geometry --test excessive_exact_segment_contracts
+     Running tests/excessive_exact_segment_contracts.rs (target/debug/build/nurbs-geometry/408ffb275fb712aa/out/excessive_exact_segment_contracts-408ffb275fb712aa)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+===== cargo test --locked -p nurbs-intersect --test excessive_intersect_codec_contracts
+     Running tests/excessive_intersect_codec_contracts.rs (target/debug/build/nurbs-intersect/5210a33afae5665a/out/excessive_intersect_codec_contracts-5210a33afae5665a)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

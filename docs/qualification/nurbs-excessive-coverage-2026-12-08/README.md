@@ -247,6 +247,84 @@ G6-предикаты положительной ячейки (`is_bezier_le3_po
 Сводка: `coverage-after-batch3.json`. Лог: `batch3-tests.log`
 (13 + 8 + 5 = 26 тестовых запусков, 0 отказов).
 
+
+## Партия 4: коники, периодические правки, точные сегменты, intersect-codec
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-foundation/tests/excessive_foundation_conic_periodic_contracts.rs` | 9 | 669 |
+| `crates/nurbs-geometry/tests/excessive_exact_segment_contracts.rs` | 7 | 361 |
+| `crates/nurbs-intersect/tests/excessive_intersect_codec_contracts.rs` | 6 | 303 |
+
+- **Коники.** Четыре квадранта окружности (цепочка/замыкание/постоянный
+  радиус/нулевой и отрицательный радиус) сверены с тригонометрическим
+  оракулом; `circle_arc` на косой нормали — с плоскостью, радиусом и обратным
+  обходом; `ellipse_arc` — с определяющим уравнением в собственном аффинном
+  репере (рациональный квадратичный параметр не аффинен по углу: проверяется
+  остаток `cos²+sin²−1`, касательная коллинеарность и точные концы/полуугол);
+  `parabola`/`hyperbola` — с явными локусами (`x²−y²=1`, cosh/sinh);
+  `conic_rho` — с интерполяцией плеча `(1−ρ)·chord/2 + ρ·intersection` для
+  эллипса/параболы/гиперболы; `conic_osculating` — с точкой, направлением
+  касательной и кривизной. Все invalid-пути (радиусы, sweeps, ρ, параллельные
+  касательные, нулевая кривизна) отклоняются типом.
+- **Периодические правки.** `split_periodic_curve_report` — точная плитка
+  фундаментального домена двумя циклическими кусками, геометрия совпадает,
+  seam-сертификат публикует конечные residual'ы; insert/remove/elevate/reduce
+  на равномерном периодическом фикстуре либо сертифицируют ошибку в бюджете,
+  либо откатывают к исходной кривой; нулевой бюджет — откат; выход за
+  полуоткрытый домен/невалидные степени/открытая кривая отклоняются.
+  `edit_periodic_surface_report` — 33 поперечные линии, сохраняет
+  периодичность оси U, бюджет покрывает плотную сетку, непериодическая ось V
+  отклоняется.
+- **Точные сегменты.** `exact_add/mul/div` проверены на представимые
+  (включая `0.1/0.2 = 0.5` и отказ для `0.1+0.2`) и переполняющиеся суммы;
+  `scaled_curve` — только точный сдвиг единиц; `translated_active_seam_closed`
+  — на точном периодическом фикстуре и с порчей контроля/веса/узла;
+  `inspect`/`inspect_with_cuts`/`copy_at_full_knots` — воспроизведение исходной
+  кривой на каждом куске, отказ при невыразимом отношении вставки (1/3),
+  унклампнутые B-сплайны и периодический случай; `coordinate_incidence`/
+  `plane_incidence` — точные предикаты с отказом (None) для невыразимых
+  промежуточных операций.
+- **Intersect codec.** Все достижимые component-типы сериализуются со своими
+  стабильными `kind`-дискриминаторами и числовыми полями: точка/перекрытие
+  `CurvePlaneComponent`, точка/перекрытие `CurveCurveComponent`,
+  вложенная корреспонденция `CurveSegmentComponent`/`CurveSurfaceComponent`,
+  overlap и процедурная трасса `SurfacePlaneComponent`,
+  Overlap/Curve/Point `SurfaceSurfaceComponent`. `SurfaceTrace` проверен полным
+  round-trip Serialize→Deserialize→Serialize с восстановлением геометрии и
+  типизированными отказами для malformed/unknown kind.
+
+### Замер после партии 4
+
+| Крейт | Исходно | П.1 | П.2 | П.3 | П.4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| nurbs-foundation | 78,11 % | 79,21 % | 79,21 % | 87,75 % | **89,62 %** |
+| nurbs-geometry | 80,24 % | 86,73 % | 86,75 % | 88,76 % | **92,24 %** |
+| nurbs-intersect | 80,23 % | 80,23 % | 85,55 % | 85,55 % | **86,22 %** |
+| nurbs-numerics | 88,98 % | 91,98 % | 91,98 % | 92,01 % | **92,01 %** |
+| **Итого** | **80,17 %** | **82,26 %** | **83,35 %** | **87,97 %** | **89,68 %** |
+
+Функции: 79,71 % → 82,38 % → 83,12 % → 88,80 % → **91,02 %**.
+Регионы: 78,71 % → 80,33 % → 81,10 % → 85,29 % → **87,04 %**.
+Файлов с нулевым покрытием: 30 → 16 → 15 → 1 → **1** (тот же `#[cfg(test)]`-
+хелпер). Суммарно покрыто **+3 548 строк** относительно исходного замера
+(партия 4: +598). Накопительно относительно исходного замера: 129 новых
+тестовых функций, 6 870 строк тестов в 12 файлах.
+
+### Остаточные слабые места и `nurbs-core`
+
+Файлы < 60 %: `distance/curve_distance/serialization.rs` (50 %, 6 строк),
+`distance/surface_distance/serialization.rs` (50 %, 6 строк — покрыт только
+inherent `to_value`, не trait-вызов), `foundation/approximate_edits.rs` (50 %),
+`foundation/certificates/serialization.rs` (55 %),
+`distance/homogeneous_net/exact.rs` (59 %). Они добиваются партией 5.
+
+Отдельный блок — `nurbs-core` (≈321 тыс. строк, ≈4,9 тыс. тестов): в текущий
+замер не входит. Инструментальный прогон его unit-тестов не уложился в
+разумное время (36+ CPU-минут без завершения из-за тяжёлых proof-тестов),
+поэтому замер будет строиться по выбранным интеграционным таргетам и/или по
+партиционированному прогону. Это осознанно отложено на следующую партию.
+
 ## Воспроизведение
 
 ```sh
@@ -261,6 +339,9 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test 
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_projection_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_intersect_codec_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -293,7 +374,9 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 3. Codec-обёртки foundation/geometry через публичные `*_report`-пары.
 4. `nurbs-core`: партии по крупным подсистемам (exact_geometry, editing,
    intersection, sweeps, trimming) + объединённый замер с сьютом `nurbs-core`.
-5. Партия 4: остаточные файлы (`periodic_edits`, `conics`,
-   `exact_curve_segments`, `queries/codec`) и первая партия `nurbs-core`.
-6. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
+5. Партия 5: остаточные файлы (<60 %), trait-вызовы сериализации расстояний,
+   `certificates/serialization`, `homogeneous_net/exact`.
+6. `nurbs-core`: замер по выбранным интеграционным таргетам и первая партия
+   избыточных тестов по крупным подсистемам.
+7. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
    ≥98 % объединённого покрытия библиотеки, зелёные default и codec-прогоны.
