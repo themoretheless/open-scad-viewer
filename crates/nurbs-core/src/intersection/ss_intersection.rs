@@ -575,13 +575,27 @@ pub fn intersect_surface_surface_report(
         "Surface span-pair resource exceeded",
     )?;
 
+    // Each initial cell is one complete original span. Materialize its
+    // homogeneous Bernstein hull once (`trim`) and share it across every
+    // cross-surface cell pair instead of re-trimming per pair on first visit.
+    let nets_a = cells_a
+        .iter()
+        .map(|&uv| Ok(std::sync::Arc::new(SsiGrid::from_surface(&first.trim(uv)?))))
+        .collect::<Result<Vec<_>>>()?;
+    let nets_b = cells_b
+        .iter()
+        .map(|&st| Ok(std::sync::Arc::new(SsiGrid::from_surface(&second.trim(st)?))))
+        .collect::<Result<Vec<_>>>()?;
     let mut pending: std::collections::VecDeque<SurfaceCellPending> = cells_a
-        .into_iter()
-        .flat_map(|a| {
+        .iter()
+        .copied()
+        .zip(&nets_a)
+        .flat_map(|(a, net_a)| {
             cells_b
                 .iter()
                 .copied()
-                .map(move |b| (a, b, None, None, 0_usize))
+                .zip(&nets_b)
+                .map(move |(b, net_b)| (a, b, Some(net_a.clone()), Some(net_b.clone()), 0_usize))
         })
         .collect();
 

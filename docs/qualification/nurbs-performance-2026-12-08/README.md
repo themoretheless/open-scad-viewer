@@ -1035,3 +1035,36 @@ adaptive tessellation ≈90 550–91 480 µs. Лог:
   `progress_cancellation` (5) — passed, включая
   `deviation_bounds_converge_quadratically_and_stay_conservative` и
   `cells_across_knots_keep_a_conservative_bound`.
+
+## Партия 25: общие span-неты для стартовых клеток SS (×1,22)
+
+### Диагноз
+
+Инструментовка SS-цикла: `trim` стартовых клеток = **0,6 ms** из ≈1,75 ms
+(32 вызова `Surface::trim` ≈19 µs каждый), split = ≈0,7–1,0 ms (с накладными
+таймеров), exclusion ≈0,13 ms, guard ≈0,15 ms. Каждая из `cells_a × cells_b`
+стартовых пар заново строила `trim(uv)`/`trim(st)` для тех же 4+4 span-клеток.
+
+### Решение
+
+Стартовые span-клетки материализуются по одному разу на поверхность:
+`nets_a: Vec<Arc<SsiGrid>>`, `nets_b` (4+4 `trim` вместо 32), и все пары
+получают `Some(net)` сразу при постановке в очередь. Дети по-прежнему
+получают неты из split. Семантика не меняется: те же trim'ы, те же границы.
+
+### Замеры
+
+| Метрика | Партия 24 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe surface/surface (5 прогонов) | 1,75–1,85 ms | **1,42–1,50 ms** | ≈1,22× |
+| kernels surface/surface (3 повторных) | 1,75–1,81 ms | **1,42–1,48 ms** | ≈1,22× |
+| Накопленно к baseline ~7,3 ms | — | ~1,45 ms | **≈5,0×** |
+
+Отчёт идентичен: `boxes=8192`, `excluded=3417`, `unresolved=1375`.
+Остальные kernels: cc ≈0,47–0,51 ms, adaptive tessellation ≈89–91 ms,
+LOD ≈1,55–1,66 ms. Лог: `bench-kernels-ssi-span-nets.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-core --lib -- ss_intersection`: 60 passed.
+- `excessive_ss_intersection_dispatch_contracts` (1) — passed.
