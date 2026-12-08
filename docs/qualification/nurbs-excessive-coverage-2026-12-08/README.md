@@ -1565,6 +1565,32 @@ unit-прогон без skip-листа (кроме известного пад
 регионы 60,27 %, нулевых файлов 384 → **380**; `transport` 26,12 % → 27,19 %,
 `construct` 68,69 % → 68,98 % (`coverage-nurbs-core-combined-inc35.json`).
 
+
+## Партия 36: `nurbs-core` — transport-запросы (join/контакты/дистанции)
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_transport_queries_contracts.rs` | 3 | 245 |
+
+- **Join/контакты/дифференциал.** `curve_join_continuity` G0-стыка двух
+  коллинеарных линий; `curve_self_contacts` прямой — `absent`, cells
+  опубликованы; `curve_curvature_torsion` кубики — статус/непрерывность и
+  опциональные curvature/torsion/tangent; `surface_span_regularity`
+  плоскости — boolean-поля; `surface_principal_curvatures` плоскости —
+  нулевые principal/gaussian с явным статусом (null-поля для неопределённых
+  величин допустимы).
+- **Nearest/distance.** `curve_nearest_point` (расстояние 1 по Y),
+  `surface_nearest_point` (2 по Z), `curve_surface_distance` (1),
+  `surface_distance` параллельных пластин (1) — интервалы содержат точные
+  значения.
+- **Ошибки sweep.** `sweep_error_upper_compose`: add/multiply/sqrt-two
+  консервативны (≥0.3, ≥0.02, ≥2√2), отсутствующий операнд — явный null
+  (не сфабрикованное значение), неизвестный kind — отказ.
+
+Накопленный замер после партии 36: **60,89 % строк** (+54), функции 60,44 %,
+регионы 60,33 %; `transport` 27,19 % → **27,87 %**
+(`coverage-nurbs-core-combined-inc36.json`).
+
 ## Воспроизведение
 
 ```sh
@@ -1615,6 +1641,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_bounded_deform_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_morph_extend_merge_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_ops_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_queries_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -1647,6 +1674,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_bounded_deform_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_morph_extend_merge_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_ops_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_queries_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -1687,6 +1715,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_bounded_deform_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_morph_extend_merge_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_ops_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_queries_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
