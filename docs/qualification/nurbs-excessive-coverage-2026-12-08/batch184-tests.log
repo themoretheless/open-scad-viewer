@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_constructed_primitives_contracts
+     Running tests/excessive_constructed_primitives_contracts.rs (target/debug/build/nurbs-core/95b4e304d2328dc2/out/excessive_constructed_primitives_contracts-95b4e304d2328dc2)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
