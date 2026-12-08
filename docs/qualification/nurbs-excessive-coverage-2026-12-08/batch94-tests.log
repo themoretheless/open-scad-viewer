@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_contour_fill_contracts
+     Running tests/excessive_contour_fill_contracts.rs (target/debug/build/nurbs-core/68eb5870297053d4/out/excessive_contour_fill_contracts-68eb5870297053d4)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
