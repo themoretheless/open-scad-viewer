@@ -1615,6 +1615,30 @@ unit-прогон без skip-листа (кроме известного пад
 нулевых файлов 380 → **379**; `exact_geometry` 24,37 % → **27,14 %**
 (`coverage-nurbs-core-combined-inc37.json`).
 
+
+## Партия 38: `nurbs-core` — контуры curvature-gap
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_curvature_gap_contour_contracts.rs` | 3 | 235 |
+
+- **Refinement.** `refine_curvature_gap` нулевого разрыва (плоскость/склон):
+  один лист `unit_domain=[[0,1],[0,1]]`, `comparison=AtMost`, work>0;
+  отказы level≤0/NaN, depth>8, work 0. Параболоид — явные регионы-листья в
+  пределах unit square.
+- **Склоны и вторая производная.** `curvature_gap_graph_slope` и
+  `curvature_gap_graph_second_derivative` для плоскости: `graph=NoContour`,
+  bounds `None`, refusal `None`; для параболоида bounds есть **iff**
+  graph=Unique; невалидные active-span индексы и NaN level — Err.
+- **Сечения и дистанция.** `section_curvature_gap_contour` плоскости:
+  `NoContour`, events `None` (нет контура → нет plane-событий); нулевая
+  нормаль — Err. `distance_to_curvature_gap_contour`: при отсутствии контура
+  bounds/upper_segment `None`; NaN-точка — Err. Transverse-разбиение [0,1]
+  обязательно (2..256 узлов).
+
+Накопленный замер после партии 38: **61,13 % строк** (+307), функции 60,72 %,
+нулевых файлов 379 → **371** (`coverage-nurbs-core-combined-inc38.json`).
+
 ## Воспроизведение
 
 ```sh
@@ -1667,6 +1691,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_ops_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_queries_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_planar_integral_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_contour_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -1701,6 +1726,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_ops_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_queries_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_planar_integral_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_contour_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -1743,6 +1769,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_ops_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_queries_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_planar_integral_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_contour_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
