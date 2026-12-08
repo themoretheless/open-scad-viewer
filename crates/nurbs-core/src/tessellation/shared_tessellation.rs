@@ -93,6 +93,7 @@ fn index(patch: usize, side: Side, k: usize, n: usize) -> usize {
 fn append_cell_triangles(
     s: &Surface,
     enclosures: &mut surface_distance::SpanEnclosureCache<'_>,
+    span_cache: &mut crate::analysis::surface_measure::jets::SpanNetCache,
     domain: [[f64; 2]; 2],
     patch: usize,
     ids: [usize; 4],
@@ -101,7 +102,7 @@ fn append_cell_triangles(
 ) -> Result<f64> {
     let mut cell_error = 0_f64;
     let image = enclosures.rectangle_enclosure(domain)?;
-    let taylor = taylor_cell(s, domain, ids.map(|v| compact[v]));
+    let taylor = taylor_cell(s, span_cache, domain, ids.map(|v| compact[v]));
     for corners in [[0, 1, 2], [0, 2, 3]] {
         let vertices = corners.map(|corner| ids[corner]);
         let represented = (0..3)
@@ -172,7 +173,12 @@ fn root(parent: &[usize], mut i: usize) -> usize {
 /// `(i,j), (i+1,j), (i+1,j+1), (i,j+1)`) is added by the caller. The bound
 /// shrinks with the square of the grid step. `None` when the cell crosses a
 /// knot or the jets fail; the box bound then stands alone.
-fn taylor_cell(s: &Surface, domain: [[f64; 2]; 2], vertices: [[f64; 3]; 4]) -> Option<(f64, [f64; 4])> {
+fn taylor_cell(
+    s: &Surface,
+    span_cache: &mut crate::analysis::surface_measure::jets::SpanNetCache,
+    domain: [[f64; 2]; 2],
+    vertices: [[f64; 3]; 4],
+) -> Option<(f64, [f64; 4])> {
     use crate::analysis::surface_measure::jets;
     use crate::numerics::interval_vec3::norm;
     let find = |knots: &[f64], degree: usize, count: usize, [a, b]: [f64; 2]| {
@@ -185,7 +191,7 @@ fn taylor_cell(s: &Surface, domain: [[f64; 2]; 2], vertices: [[f64; 3]; 4]) -> O
     // One original span net yields both the interior curvature bound and the
     // four exact corner images (Bernstein endpoint coefficients); previously
     // five separate jet constructions repeated the same net and differences.
-    let (j, images) = jets::calculate_with_corner_images(s, span, domain).ok()?;
+    let (j, images) = span_cache.calculate_with_corner_images(s, span, domain).ok()?;
     let m = |v| norm(v).ok().map(|n| n.hi);
     let curvature = ((m(j[2][0])? + 2. * m(j[1][1])? + m(j[0][2])?) / 2.).next_up();
     let mut displacement = [0.; 4];
@@ -353,6 +359,7 @@ pub fn tessellate_with(
     let mut triangles = ctl.memory.vec(cells_total * 2, "shared-tessellation.triangles")?;
     for (patch, s) in surfaces.iter().enumerate() {
         let mut enclosures = surface_distance::SpanEnclosureCache::new(s);
+        let mut span_cache = crate::analysis::surface_measure::jets::SpanNetCache::new();
         for i in 0..n {
             for j in 0..n {
                 done += 1;
@@ -366,6 +373,7 @@ pub fn tessellate_with(
                 let error = append_cell_triangles(
                     s,
                     &mut enclosures,
+                    &mut span_cache,
                     domain,
                     patch,
                     ids,

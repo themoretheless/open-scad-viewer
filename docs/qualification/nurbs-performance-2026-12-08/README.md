@@ -994,3 +994,44 @@ adaptive tessellation ≈90 700–91 000 µs. Лог:
   span-hull subdivision soundness, cache-scratch bitwise.
 
 Лог: `bench-kernels-lod-point-sampler.log`.
+
+## Партия 24: кэш span-нетов для taylor-джетов (LOD ×1,22)
+
+### Диагноз
+
+Микробенч `jets::calculate_with_corner_images` на клетке 4×4: всего
+**15,1 µs**, из них `original_span_net` (blossom-конверсия span в Bernstein-нет
+для конкретного cell-domain) — **9,54 µs**, дифференцирование — 5,6 µs.
+Конверсия повторялась для каждой клетки, хотя клетки одного span'а делят
+дорогую span-конверсию.
+
+### Решение
+
+`jets::SpanNetCache` (per-surface): full-span Bernstein-нет конвертируется
+**один раз на span**, затем клетка получает нет дешёвым двухосевым
+ограничением (`restrict_net`, de Casteljau по интервалам) и дифференцируется.
+`shared_tessellation` создаёт кэш на патч и передаёт его в `taylor_cell`
+(сигнатуры `taylor_cell`/`append_cell_triangles` расширены). Ограничение
+интервального span-нета консервативно, поэтому taylor-оболочки остаются
+верхними оценками; тесты сходимости/консервативности shared tessellation
+проходят.
+
+### Замеры
+
+| Метрика | Партия 23 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| kernels watertight LOD ladder (3 повторных) | 1,96–2,00 ms | **1,57–1,67 ms** | ≈1,22× |
+| Накопленно к baseline 9 514 µs | — | ~1 630 µs | **≈5,8×** |
+
+Остальные kernels без изменений: cc ≈0,49–0,51 ms, ss ≈1,75–1,81 ms,
+adaptive tessellation ≈90 550–91 480 µs. Лог:
+`bench-kernels-span-cached-jets.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-core --lib -- surface_measure`: 10 passed;
+  `-- jets`: 106 passed.
+- `shared_tessellation` (3), `tessellation_shading` (4), `viewer_lod` (4),
+  `progress_cancellation` (5) — passed, включая
+  `deviation_bounds_converge_quadratically_and_stay_conservative` и
+  `cells_across_knots_keep_a_conservative_bound`.

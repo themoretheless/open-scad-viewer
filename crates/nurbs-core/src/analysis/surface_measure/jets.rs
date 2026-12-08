@@ -147,6 +147,121 @@ fn quotient(h: [[[I; 4]; 4]; 4], max_order: usize) -> Result<Jets> {
 /// Interior curvature bound plus the four exact corner image enclosures from
 /// ONE original span net. Corner images are Bernstein endpoint coefficients, so
 /// no additional derivative/jet construction is needed for vertex displacement.
+#[inline]
+fn mul_blend_factor(a: I, b: I) -> Result<I> {
+    if b.lo >= 0. {
+        let (lo, hi) = if a.lo >= 0. {
+            (a.lo * b.lo, a.hi * b.hi)
+        } else if a.hi <= 0. {
+            (a.lo * b.hi, a.hi * b.lo)
+        } else {
+            (a.lo * b.hi, a.hi * b.hi)
+        };
+        if lo != 0. && hi != 0. && lo.is_finite() && hi.is_finite() {
+            return I::new(lo.next_down(), hi.next_up());
+        }
+    }
+    a.mul(b)
+}
+/// Split one homogeneous interval row at `alpha` in the unit domain.
+fn split_row(controls: &[[I; 4]], alpha: I) -> Result<(Vec<[I; 4]>, Vec<[I; 4]>)> {
+    let beta = I::point(1.).sub(alpha)?.intersect(0., 1.)?;
+    let len = controls.len();
+    let mut d = [[I::point(0.); 4]; 33];
+    d[..len].copy_from_slice(controls);
+    let mut left = Vec::with_capacity(len);
+    let mut right = Vec::with_capacity(len);
+    left.push(d[0]);
+    right.push(d[len - 1]);
+    for remaining in (1..len).rev() {
+        for j in 0..remaining {
+            let a = d[j];
+            let b = d[j + 1];
+            for k in 0..4 {
+                d[j][k] = mul_blend_factor(a[k], beta)?
+                    .add(mul_blend_factor(b[k], alpha)?)?
+                    .intersect(a[k].lo.min(b[k].lo), a[k].hi.max(b[k].hi))?;
+            }
+        }
+        left.push(d[0]);
+        right.push(d[remaining - 1]);
+    }
+    right.reverse();
+    Ok((left, right))
+}
+/// Restrict one homogeneous interval net from a full span to a sub-rectangle,
+/// conservatively, with a de Casteljau pass per axis.
+fn restrict_net(net: &Net, span: [[f64; 2]; 2], domain: [[f64; 2]; 2]) -> Result<Net> {
+    let restrict_1d = |values: &[[I; 4]], span: [f64; 2], dom: [f64; 2]| -> Result<Vec<[I; 4]>> {
+        if dom == span {
+            return Ok(values.to_vec());
+        }
+        let width = span[1] - span[0];
+        let hi = I::point(dom[1] - span[0]).div(I::point(width))?;
+        let (left, _) = split_row(values, hi)?;
+        if dom[0] == span[0] {
+            return Ok(left);
+        }
+        let lo = I::point(dom[0] - span[0]).div(I::point(dom[1] - span[0]))?;
+        Ok(split_row(&left, lo)?.1)
+    };
+    let rows = net
+        .iter()
+        .map(|row| restrict_1d(row, span[1], domain[1]))
+        .collect::<Result<Vec<_>>>()?;
+    let cols = rows[0].len();
+    let mut columns = Vec::with_capacity(cols);
+    for j in 0..cols {
+        let column: Vec<[I; 4]> = rows.iter().map(|row| row[j]).collect();
+        columns.push(restrict_1d(&column, span[0], domain[0])?);
+    }
+    let out_rows = columns[0].len();
+    Ok((0..out_rows)
+        .map(|i| (0..cols).map(|j| columns[j][i]).collect())
+        .collect())
+}
+
+/// Per-surface cache of full-span Bernstein nets for cell-local jets. Cells of
+/// one span share the expensive span conversion; only the cheap two-axis
+/// restriction and the differentiation run per cell.
+pub(crate) struct SpanNetCache {
+    nets: std::collections::HashMap<[usize; 2], Net>,
+}
+impl SpanNetCache {
+    pub(crate) fn new() -> Self {
+        Self {
+            nets: std::collections::HashMap::new(),
+        }
+    }
+    pub(crate) fn calculate_with_corner_images(
+        &mut self,
+        s: &Surface,
+        span: [usize; 2],
+        domain: [[f64; 2]; 2],
+    ) -> Result<(Jets, [[I; 3]; 4])> {
+        let span_domain = [
+            [s.knots_u[span[0]], s.knots_u[span[0] + 1]],
+            [s.knots_v[span[1]], s.knots_v[span[1] + 1]],
+        ];
+        if !self.nets.contains_key(&span) {
+            let net = original_span_net(s, span, span_domain)?;
+            self.nets.insert(span, net);
+        }
+        let net = restrict_net(self.nets.get(&span).unwrap(), span_domain, domain)?;
+        let origin = &s.control_points[span[0] - s.degree_u][span[1] - s.degree_v];
+        let (nu, nv) = (net.len() - 1, net[0].len() - 1);
+        let mut images = [[I::point(0.); 3]; 4];
+        for (slot, (iu, iv)) in [(0usize, 0usize), (1, 0), (1, 1), (0, 1)].into_iter().enumerate() {
+            let h = net[iu * nu][iv * nv];
+            for axis in 0..3 {
+                images[slot][axis] = h[axis].div(h[3])?;
+            }
+        }
+        let jets = jets_from_net(net, origin, [None, None], 2)?;
+        Ok((jets, images))
+    }
+}
+
 pub(crate) fn calculate_with_corner_images(
     s: &Surface,
     span: [usize; 2],
@@ -703,3 +818,4 @@ pub(crate) fn evaluate_homogeneous_jets(net:&[Vec<[I;4]>],parameter:[I;2],order:
     }}
     quotient(h,order)
 }
+
