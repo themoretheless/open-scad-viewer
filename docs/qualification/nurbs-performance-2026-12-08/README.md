@@ -191,3 +191,50 @@ div/intersect/new`); на текущих фикстурах изолирован
 cargo bench --locked -p nurbs-core --bench kernels
 cargo test  --locked -p nurbs-foundation --test span_enclosure_cache
 ```
+
+## Партия 5: point-only corners в adaptive tessellation
+
+### Что изменено
+
+`surface_tessellation::measure` раньше вычислял 4 угла ячейки через
+`Surface::evaluate_validated` — полный jet (производные, нормаль, кривизны)
+плюс повторная валидация поверхности на каждый угол. Углам нужна только
+позиция. Теперь тесселляция один раз создаёт
+`SurfaceRefSampler` (валидация один раз, домен/scale кэшированы) и берёт
+`sampler.point(u, v)` — point-only fast path, побитово совпадающий с
+`evaluate(...).point` (это гарантируют bit-exact тесты `nurbs-geometry`).
+
+### Замер (`cargo bench --locked -p nurbs-core --bench kernels`)
+
+| Метрика | Baseline | После партии 4 (span cache) | После партии 5 |
+| --- | ---: | ---: | ---: |
+| adaptive tessellation 1e-3 | 1 165 468 µs | 735 786 µs | **702 509 µs** |
+| Итого к baseline | — | 1,58× | **1,66×** |
+| Накопленный шаг партии 5 | — | — | 1,05× |
+
+Лог: `bench-kernels-point-corners.log`.
+
+### Проверка
+
+- `surface_tessellation` (4), `tessellation_shading` (4),
+  `shared_tessellation` (3), `viewer_lod` (8), `progress_cancellation` (5),
+  `excessive_public_kernel_contracts` — все passed.
+
+### Профиль LOD-лестницы (диагностика)
+
+`tessellate_lods` на fixture kernels: суммарно 9,46 ms, из которых
+`tessellate(tol=0.5)` ≈ 0,21 ms (28 ячеек), `tessellate(tol=0.1)` ≈ 6,02 ms
+(1148 ячеек); остаток ≈ 3,2 ms — сборка/сшивка уровней
+(`tessellation/watertight.rs`), а не сами поверхности. Это оценка
+следующих партий: оптимизировать stitching между уровнями, а не tessellate.
+
+### Следующее (план)
+
+1. Per-cell гомогенные Bernstein-неты для refine-шагов: при split полосы
+   дочерние ячейки получать подразбиением нета родителя (одна ось, ~4 split'а
+   вместо ~8 restrict-эквивалентов) — ожидаемо ≈1,3–1,4× на tessellation;
+   память ограничить через `Control::memory` и fallback на текущий путь при
+   превышении бюджета.
+2. Stitching LOD (~3,2 ms) — профилировать `watertight.rs`.
+3. curve/curve (1,5–2,7 ms) и surface/surface (6,3–9,3 ms) — профилировать
+   Bernstein-исключение/rectilinear reduction.
