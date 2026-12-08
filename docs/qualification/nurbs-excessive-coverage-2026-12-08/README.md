@@ -3954,6 +3954,26 @@ volume), `closed_frenet` (2), `rmf_transport::arc_clock_tests` (2),
 73,99 %, нулевых файлов 209 → **206**
 (`coverage-nurbs-core-combined-inc154.json`).
 
+
+## Партия 155: `nurbs-core` — periodic winding, exact partition, contacts
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_periodic_winding_partition_contracts.rs` | 2 | 195 |
+
+- **Periodic winding.** `inspect_periodic_winding`: полная UV-решётка, winding=1
+  внутри квадратной петли и 0 снаружи, required_images/images-записи; пустые
+  loops, инвертированный чарт и нулевые tolerance/budgets — typed errors.
+- **Exact partition/contact.** `verify_exact_partition_identity` (+reverify),
+  `inspect_contact_ownership` для замкнутой/открытой цепи (complete/
+  successors/ports/reason); port budget 0 — typed error.
+- **Находка:** +0 строк — эти ветки уже были достигнуты транспортными
+  партиями (winding 103/119, contact 244/268, exact_partition 141/156);
+  тест закрепляет контракт как избыточный.
+
+Накопленный замер после партии 155: **74,22 % строк** (+0), функции
+73,99 %, нулевых файлов 206 (`coverage-nurbs-core-combined-inc155.json`).
+
 ## Воспроизведение
 
 ```sh
@@ -4116,6 +4136,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_planar_storage_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_contour_regions_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_chart_admission_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_winding_partition_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -4260,6 +4281,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_planar_storage_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_contour_regions_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_chart_admission_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_winding_partition_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -4412,6 +4434,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_planar_storage_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_contour_regions_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_chart_admission_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_winding_partition_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
