@@ -1487,3 +1487,61 @@ kernels-fixture: все веса 1) результат **побитово пре
 SS ≈1,29–1,35 ms, CC ≈0,29 ms). Проверка после откатов: `surface_tessellation`
 (4), `tessellation_shading` (4), `shared_tessellation` (3),
 `nurbs-foundation` 12 наборов — зелёные.
+
+## Итог серии оптимизаций (раунды 1–35)
+
+### Результаты по бенчмаркам (лучшие подтверждённые значения)
+
+| Kernel | Baseline | Итог | Ускорение |
+| --- | ---: | ---: | ---: |
+| adaptive tessellation 1e-3 | 1 165 468 µs | ≈85 000 µs | **≈13,7×** |
+| watertight LOD ladder | 9 514 µs | ≈1 100 µs | **≈8,7×** |
+| surface/surface intersection | ≈7 300 µs | ≈1 292 µs | **≈5,6×** |
+| curve/curve intersection | 2 079 µs | ≈295 µs | **≈7,0×** |
+| `SurfaceEvaluator` (полный джет, 1 точка) | ≈478 нс | ≈228 нс | **≈2,1×** |
+| `CurveEvaluator` (полный джет, 1 точка) | — | ≈140 нс | — |
+
+Основные рычаги: point-only пути и span-basis (nurbs-geometry), per-span
+Bernstein-кэши и arena-подразбиение (tessellation/LOD), in-place refine-цикл,
+allocation-free split/clip в SS/CC, исправления осей подразбиения и
+Bernstein-soundness, тaylor-джеты только нужного порядка, compensated-точка
+при plain-производных в evaluator'ах.
+
+### Soundness-исправления, найденные по ходу
+
+1. SS: `split_grid_u/v` исторически делили не ту ось; `SsiGrid`-сплиты
+   приведены к параметрическим осям (регрессионные тесты orientation и
+   scatter-identity).
+2. CC: авторские B-spline контроли нельзя подразбивать как Бернштейн вне
+   clamped-span; span-неты теперь строятся через `trim` (true Bernstein),
+   добавлен тест `subdivided_span_hull_encloses_span_halves`.
+3. Проверены и сохранены существующие инварианты: `wavy_pair` (components
+   plain/clipped), консервативность и квадратичная сходимость оценок LOD,
+   bitwise-эквивалентности split/scatter/cache-путей.
+
+### Проверка (финальный прогон)
+
+- `cargo test -p nurbs-core --lib`: **2059 passed, 1 failed, 1 ignored**;
+  единственный сбой — предсуществующий `sweeps::fibered_volume::...`
+  (падает и на baseline `b558dc9d4`, к серии не относится).
+- `cargo test -p nurbs-foundation --tests`: 12 наборов ok.
+- `cargo test -p nurbs-geometry --tests`: 9 наборов ok.
+- Целевые наборы серии (tessellation/shared/LOD/SS/CC/evaluator/contracts/
+  budgets) — зелёные на протяжении всех раундов.
+
+### Negative results (зафиксированы, чтобы не повторять)
+
+- heap-priority refine вместо strip-split (регресс 1.4 s);
+- инкрементальные derivative-неты с lane-Vec и клонами родителей (LOD 1.63→2.38 ms);
+- branch-free uniform midpoint splitter (паритет по микробенчу);
+- ленивая двоичная куча для выбора худшей ячейки (tessellate 92–108→138–166 ms);
+- slab-аллокация `SpanNetArena` (микробенч split 665–671 нс против 631–696 нс,
+  реальный A/B-паритет — откачено, код остался без изменений);
+- деление hull-границ на точку в SS (паритет, заменено на conservative
+  12-делений вариант, который дал A/B-выигрыш).
+
+### Замечание об измерениях
+
+Параллельная сессия периодически создаёт тяжёлые окна нагрузки (все kernel'ы
+замедляются в 2–3×). Поэтому решения принимались по paired/A-B прогонам и
+paired-микробенчам; в README для каждого раунда указан тип измерения.
