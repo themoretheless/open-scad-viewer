@@ -392,3 +392,48 @@ tessellation 656–665 ms, LOD 2,40–2,49 ms. Лог:
 - `excessive_ss_intersection_dispatch_contracts` (1),
   `excessive_public_kernel_contracts` (8), `contact_classification` (3) —
   все passed.
+
+## Партия 10: span-hull вместо trim для начальных боксов curve/curve
+
+### Диагноз
+
+`intersect_curve_curve_report` на kernels-fixture (две degree-3 волны,
+8 внутренних узлов): 91 бокс, 1,52–1,68 ms → **17 µs/бокс**. Стартовые
+span-пары (9×9=81) для каждой пары делали `first.trim(ta)` и
+`second.trim(tb)` + `homogeneous4` — измеренный curve `trim` = **2,87 µs**,
+т.е. 162 × 2,87 ≈ 0,46 ms из 1,55 ms. Trim выполняет вставку узлов, хотя для
+**целого** исходного span'а гомогенная оболочка — это просто активные p+1
+авторские контроли.
+
+### Решение
+
+`curve_curve.rs`: helper `span_hull(curve, interval)` находит исходный span по
+точному интервалу и возвращает гомогенные активные контроли
+(`[p*w, w]`) без knot insertion. В основном цикле для боксов без
+унаследованных оболочек сначала пробуется span-hull обоих кривых; если
+интервал не совпадает с исходным span'ом (например, clip-shrunk бокс), как
+раньше вызывается `trim` + `homogeneous4`. Оболочка авторских контролей
+содержит TRIM-оболочку (проверено новым тестом), поэтому Bernstein-исключение
+остаётся консервативным.
+
+### Замеры
+
+| Метрика | До | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe curve/curve (4 прогона) | 1,52–1,68 ms | **1,07–1,20 ms** | ≈1,42× |
+| kernels curve/curve (3 повторных) | 1,53–1,55 ms | **1,04–1,14 ms** | ≈1,43× |
+
+Семантика не изменилась: `boxes=91`, `excluded=74`, `clipped=7`,
+`components=2`, `unresolved=0` — как до оптимизации. Лог:
+`bench-kernels-curve-span-hull.log`.
+
+### Проверка
+
+- Новый постоянный тест
+  `span_hull_ranges_contain_trimmed_span_hulls_for_random_curves`:
+  случайные рациональные кривые степеней 1–4, все исходные span'ы —
+  `hull_ranges(span_hull)` обязан содержать `hull_ranges(trim span)` по трём
+  осям.
+- `cargo test -p nurbs-core --lib -- curve_curve`: 5 passed;
+  `excessive_public_kernel_contracts` (8), `curve_self_intersection` (4) —
+  passed.

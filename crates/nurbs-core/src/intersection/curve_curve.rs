@@ -573,6 +573,28 @@ pub fn intersect_curve_curve_bounded_report(
 /// Per-box fat-line clip round budget for the production entry point.
 const CLIP_ROUNDS_PER_BOX: usize = 16;
 
+/// Homogeneous control hull of one complete original knot span. The active
+/// `p+1` authored B-spline controls enclose the whole span segment, so no knot
+/// insertion/trim is needed for the untouched initial span-pair boxes.
+fn span_hull(curve: &Curve, interval: [f64; 2]) -> Option<Vec<[f64; 4]>> {
+    let p = curve.degree;
+    let n = curve.control_points.len();
+    let span = (p..n).find(|&i| {
+        curve.knots[i] < curve.knots[i + 1]
+            && curve.knots[i] == interval[0]
+            && curve.knots[i + 1] == interval[1]
+    })?;
+    Some(
+        (span - p..=span)
+            .map(|i| {
+                let w = curve.weights[i];
+                let q = &curve.control_points[i];
+                [q[0] * w, q[1] * w, q[2] * w, w]
+            })
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 /// Test/diagnostic entry: `clip_budget == 0` disables the fat-line pre-filter
 /// so the unclipped subdivision path can be A/B compared against the fast one.
@@ -586,7 +608,7 @@ pub(crate) fn intersect_curve_curve_report_with_clip(
     intersect_curve_curve_report_with_clip_bounded(first,second,tolerance,clip_budget,MAX_BOXES)
 }
 
-pub(crate) fn intersect_curve_curve_report_with_clip_bounded(
+fn intersect_curve_curve_report_with_clip_bounded(
     first: &Curve,
     second: &Curve,
     tolerance: Option<ToleranceContext>,
@@ -640,11 +662,14 @@ pub(crate) fn intersect_curve_curve_report_with_clip_bounded(
         report.boxes_visited += 1;
         let (untouched, ha, hb) = match (ha, hb) {
             (Some(ha), Some(hb)) => (false, ha, hb),
-            _ => {
-                let pa = first_open.trim(ta[0], ta[1])?;
-                let pb = second_open.trim(tb[0], tb[1])?;
-                (true, homogeneous4(&pa)?, homogeneous4(&pb)?)
-            }
+            _ => match (span_hull(&first_open, ta), span_hull(&second_open, tb)) {
+                (Some(ha), Some(hb)) => (true, ha, hb),
+                _ => {
+                    let pa = first_open.trim(ta[0], ta[1])?;
+                    let pb = second_open.trim(tb[0], tb[1])?;
+                    (true, homogeneous4(&pa)?, homogeneous4(&pb)?)
+                }
+            },
         };
         let box_input = CurveIntersectionBox {
             first: &first_open,

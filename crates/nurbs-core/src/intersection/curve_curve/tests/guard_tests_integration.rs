@@ -44,3 +44,59 @@
         assert_eq!(err.code, crate::RESOURCE_LIMIT, "{err:?}");
         assert!(err.contains("cc_krawczyk_newton"));
     }
+
+    #[test]
+    fn span_hull_ranges_contain_trimmed_span_hulls_for_random_curves() {
+        // The untouched initial span-pair boxes use authored span controls
+        // instead of a knot-insertion trim; that hull must contain the trimmed
+        // curve's control hull, so Bernstein exclusion stays conservative.
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for degree in 1..=4usize {
+            for n in (degree + 1..=degree + 8).step_by(2) {
+                let mut knots = vec![0.; degree + 1];
+                knots.extend((1..(n - degree)).map(|i| i as f64 / (n - degree) as f64));
+                knots.extend(std::iter::repeat_n(1., degree + 1));
+                let control_points: Vec<Vec<f64>> = (0..n)
+                    .map(|_| (0..3).map(|_| next() * 4. - 2.).collect())
+                    .collect();
+                let weights: Vec<f64> = (0..n).map(|_| 0.4 + next() * 2.).collect();
+                let curve = Curve {
+                    degree,
+                    knots,
+                    control_points,
+                    weights,
+                    periodic: false,
+                };
+                curve.validate().unwrap();
+                let open = curve.clone();
+                for span in degree..n {
+                    let (a, b) = (open.knots[span], open.knots[span + 1]);
+                    if a >= b {
+                        continue;
+                    }
+                    let Some(hull) = span_hull(&open, [a, b]) else {
+                        panic!("span interval must match one original span");
+                    };
+                    let trimmed = open.trim(a, b).unwrap();
+                    let exact = homogeneous4(&trimmed).unwrap();
+                    let authored = hull_ranges(&hull);
+                    let trimmed_ranges = hull_ranges(&exact);
+                    for axis in 0..3 {
+                        assert!(
+                            authored[axis][0] <= trimmed_ranges[axis][0]
+                                && trimmed_ranges[axis][1] <= authored[axis][1],
+                            "degree={degree} n={n} span={span} axis={axis}: authored {:?} must contain trimmed {:?}",
+                            authored[axis],
+                            trimmed_ranges[axis]
+                        );
+                    }
+                }
+            }
+        }
+    }
