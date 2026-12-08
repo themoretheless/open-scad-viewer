@@ -99,43 +99,49 @@ const MAX_BRANCHES: usize = 256;
 /// row-major together with its outward dehomogenized hull bounds and diagonal.
 /// The flat layout makes both axis splits a pair of contiguous writes and lets
 /// the hull be inherited by the children that do not split this operand.
+#[derive(Clone)]
 struct SsiGrid {
     points: Vec<[f64; 4]>,
     rows: usize,
     cols: usize,
     lo: [f64; 3],
     hi: [f64; 3],
-    diagonal: f64,
 }
 impl SsiGrid {
-    fn new(points: Vec<[f64; 4]>, rows: usize, cols: usize) -> Self {
-        debug_assert_eq!(points.len(), rows * cols);
+    fn compute_bounds(points: &[[f64; 4]]) -> ([f64; 3], [f64; 3]) {
         let mut lo = [f64::INFINITY; 3];
         let mut hi = [f64::NEG_INFINITY; 3];
-        for p in &points {
+        for p in points {
             for axis in 0..3 {
                 let x = p[axis] / p[3];
                 lo[axis] = lo[axis].min(next_down(x));
                 hi[axis] = hi[axis].max(next_up(x));
             }
         }
-        let diagonal = next_up(
-            (0..3)
-                .map(|axis| {
-                    let w = hi[axis] - lo[axis];
-                    w * w
-                })
-                .sum::<f64>()
-                .sqrt(),
-        );
+        (lo, hi)
+    }
+    fn new(points: Vec<[f64; 4]>, rows: usize, cols: usize) -> Self {
+        debug_assert_eq!(points.len(), rows * cols);
+        let (lo, hi) = Self::compute_bounds(&points);
         Self {
             points,
             rows,
             cols,
             lo,
             hi,
-            diagonal,
         }
+    }
+    /// Hull diagonal, computed only on the rare floor-resolution boxes.
+    fn diagonal(&self) -> f64 {
+        next_up(
+            (0..3)
+                .map(|axis| {
+                    let w = self.hi[axis] - self.lo[axis];
+                    w * w
+                })
+                .sum::<f64>()
+                .sqrt(),
+        )
     }
     fn from_surface(surface: &Surface) -> Self {
         let rows = surface.control_points.len();
@@ -148,11 +154,11 @@ impl SsiGrid {
         }
         Self::new(points, rows, cols)
     }
-    fn split_u(&self) -> (SsiGrid, SsiGrid) {
-        // Direct scatter: each column is subdivided in a bounded stack buffer
-        // and its coefficients are written straight into the flat child grids.
+    fn split_u(mut self) -> (SsiGrid, SsiGrid) {
+        // Direct scatter into flat child grids. The left child reuses the
+        // parent's point buffer: each column is read into a stack buffer before
+        // its slot is overwritten, so only the right child allocates.
         let (n, m) = (self.rows, self.cols);
-        let mut left = vec![[0.; 4]; n * m];
         let mut right = vec![[0.; 4]; n * m];
         let mut d = [[0.; 4]; 33];
         for col in 0..m {
@@ -160,7 +166,7 @@ impl SsiGrid {
                 d[row] = self.points[row * m + col];
             }
             let mut len = n;
-            left[col] = d[0];
+            self.points[col] = d[0];
             right[(n - 1) * m + col] = d[n - 1];
             let mut level = 0usize;
             while len > 1 {
@@ -171,25 +177,21 @@ impl SsiGrid {
                 }
                 len -= 1;
                 level += 1;
-                left[level * m + col] = d[0];
+                self.points[level * m + col] = d[0];
                 right[(n - 1 - level) * m + col] = d[len - 1];
             }
         }
-        (
-            SsiGrid::new(left, self.rows, self.cols),
-            SsiGrid::new(right, self.rows, self.cols),
-        )
+        (SsiGrid::new(self.points, n, m), SsiGrid::new(right, n, m))
     }
-    fn split_v(&self) -> (SsiGrid, SsiGrid) {
+    fn split_v(mut self) -> (SsiGrid, SsiGrid) {
         let (n, m) = (self.rows, self.cols);
-        let mut left = vec![[0.; 4]; n * m];
         let mut right = vec![[0.; 4]; n * m];
         let mut d = [[0.; 4]; 33];
         for row in 0..n {
             let base = row * m;
             d[..m].copy_from_slice(&self.points[base..base + m]);
             let mut len = m;
-            left[base] = d[0];
+            self.points[base] = d[0];
             right[base + m - 1] = d[m - 1];
             let mut level = 0usize;
             while len > 1 {
@@ -200,15 +202,17 @@ impl SsiGrid {
                 }
                 len -= 1;
                 level += 1;
-                left[base + level] = d[0];
+                self.points[base + level] = d[0];
                 right[base + m - 1 - level] = d[len - 1];
             }
         }
-        (
-            SsiGrid::new(left, self.rows, self.cols),
-            SsiGrid::new(right, self.rows, self.cols),
-        )
+        (SsiGrid::new(self.points, n, m), SsiGrid::new(right, n, m))
     }
+}
+/// Own the grid under an `Arc`, cloning only if it is shared by another queued
+/// pair (the operand being split is normally uniquely owned).
+fn into_grid(grid: std::sync::Arc<SsiGrid>) -> SsiGrid {
+    std::sync::Arc::try_unwrap(grid).unwrap_or_else(|arc| (*arc).clone())
 }
 fn hulls_excluded(a: &SsiGrid, b: &SsiGrid) -> bool {
     (0..3).any(|axis| a.hi[axis] < b.lo[axis] || b.hi[axis] < a.lo[axis])
@@ -642,7 +646,7 @@ pub fn intersect_surface_surface_report(
             let pa = point3(&first.evaluate(seed_uv[0], seed_uv[1])?.point)?;
             let pb = point3(&second.evaluate(seed_st[0], seed_st[1])?.point)?;
             let residual = distance(&pa, &pb);
-            let diag = next_up(ha.diagonal + hb.diagonal);
+            let diag = next_up(ha.diagonal() + hb.diagonal());
             if residual - diag > dist_floor {
                 continue;
             }
@@ -742,8 +746,8 @@ pub fn intersect_surface_surface_report(
         match axis {
             0 => {
                 let mid = (uv[0] + uv[1]) * 0.5;
-                let (l, r) = ha.split_u();
                 let other = std::sync::Arc::clone(&hb);
+                let (l, r) = into_grid(ha).split_u();
                 pending.push_back((
                     [uv[0], mid, uv[2], uv[3]],
                     st,
@@ -761,8 +765,8 @@ pub fn intersect_surface_surface_report(
             }
             1 => {
                 let mid = (uv[2] + uv[3]) * 0.5;
-                let (l, r) = ha.split_v();
                 let other = std::sync::Arc::clone(&hb);
+                let (l, r) = into_grid(ha).split_v();
                 pending.push_back((
                     [uv[0], uv[1], uv[2], mid],
                     st,
@@ -780,8 +784,8 @@ pub fn intersect_surface_surface_report(
             }
             2 => {
                 let mid = (st[0] + st[1]) * 0.5;
-                let (l, r) = hb.split_u();
                 let other = std::sync::Arc::clone(&ha);
+                let (l, r) = into_grid(hb).split_u();
                 pending.push_back((
                     uv,
                     [st[0], mid, st[2], st[3]],
@@ -799,8 +803,8 @@ pub fn intersect_surface_surface_report(
             }
             _ => {
                 let mid = (st[2] + st[3]) * 0.5;
-                let (l, r) = hb.split_v();
                 let other = std::sync::Arc::clone(&ha);
+                let (l, r) = into_grid(hb).split_v();
                 pending.push_back((
                     uv,
                     [st[0], st[1], st[2], mid],
@@ -982,9 +986,8 @@ mod ss_split_scatter_tests {
                 let points: Vec<[f64; 4]> = (0..rows * cols)
                     .map(|_| [next(), next(), next(), 0.2 + next().abs()])
                     .collect();
-                let grid = SsiGrid::new(points.clone(), rows, cols);
-                let (lu, ru) = grid.split_u();
-                let (lv, rv) = grid.split_v();
+                let (lu, ru) = SsiGrid::new(points.clone(), rows, cols).split_u();
+                let (lv, rv) = SsiGrid::new(points.clone(), rows, cols).split_v();
                 let (rlu, rru, rlv, rrv) = reference(&points, rows, cols);
                 let bits = |v: &[[f64; 4]]| {
                     v.iter()
@@ -1052,7 +1055,7 @@ mod split_axis_orientation_tests {
         let s = surface();
         let trimmed = s.trim([0.25, 0.5, 0.25, 0.5]).unwrap();
         let grid = SsiGrid::from_surface(&trimmed);
-        let (left_u, right_u) = grid.split_u();
+        let (left_u, right_u) = grid.clone().split_u();
         assert!(
             bounds_contain(&left_u, &trimmed, [0.25, 0.375], [0.25, 0.5]),
             "split_u left child must enclose the U-half"
@@ -1084,3 +1087,4 @@ mod split_axis_orientation_tests {
         ));
     }
 }
+

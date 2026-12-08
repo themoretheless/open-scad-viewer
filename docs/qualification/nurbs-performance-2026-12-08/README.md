@@ -1112,3 +1112,38 @@ adaptive ≈89,5 ms, LOD ≈1,65–1,69 ms. Лог: `bench-kernels-cc-hull-clip.
 - `-- jets`: 106 passed; `-- surface_measure`: 10 passed.
 - `excessive_planar_curve_curve_contracts` (4), `curve_self_intersection` (2),
   `excessive_public_kernel_contracts` (8) — passed.
+
+## Партия 27: consuming split и ленивая диагональ SS-сеток (×1,06)
+
+### Что изменено
+
+- `SsiGrid::split_u/split_v` теперь **потребляют** сетку (`self`): левый
+  ребёнок получает буфер `points` родителя (столбцы/строки перезаписываются
+  только после чтения в стековый de Casteljau-буфер), правый — новая
+  аллокация. В цикле используется `into_grid(Arc)` = `Arc::try_unwrap` с
+  fallback-клоном (разбиваемый операнд обычно уникален).
+- `diagonal` больше не хранится: считается лениво `SsiGrid::diagonal()` только
+  в floor-ветке (десятки боксов), а не на ~100 тыс. детей (убраны sqrt/умно-
+  жения из горячего пути `SsiGrid::new`).
+- Границы hull'а по-прежнему считаются при создании ребёнка
+  (`compute_bounds`), поэтому exclusion-семантика не менялась.
+
+### Замеры
+
+| Метрика | Партия 26 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| kernels surface/surface (3 повторных) | 1,42–1,48 ms | **1,325–1,372 ms** | ≈1,06× |
+| Накопленно к baseline ~7,3 ms | — | ≈1,35 ms | **≈5,4×** |
+
+Микробенч: `split + построение родителя` = 0,265 µs; сам split ≈0,15–0,20 µs —
+почти без изменений, выигрыш дала ленивая диагональ и меньше аллокаций.
+Семантика: `boxes=8192`, `excluded=3417`, `unresolved=1375` без изменений.
+Остальные kernels: cc ≈0,287–0,290 ms, adaptive ≈90,9–91,9 ms,
+LOD ≈1,64–1,67 ms. Лог: `bench-kernels-ssi-consuming-split.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-core --lib -- ss_intersection`: 60 passed (включая
+  scatter-identity и axis-orientation тесты, обновлённые под consuming API).
+- `excessive_ss_intersection_dispatch_contracts` (1),
+  `excessive_public_kernel_contracts` (8) — passed.
