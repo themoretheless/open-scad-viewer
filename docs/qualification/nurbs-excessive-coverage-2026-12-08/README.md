@@ -394,6 +394,67 @@ inherent `to_value`, не trait-вызов), `foundation/approximate_edits.rs` (
 он запланирован как отдельная задача следующей партии, а до тех пор
 избыточные интеграционные тесты `nurbs-core` добавляются параллельно.
 
+
+## Партия 6: первый блок `nurbs-core`
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_public_kernel_contracts.rs` | 8 | 655 |
+
+Первая партия избыточных тестов самого крупного крейта библиотеки. Все
+контракты проверяются второй независимой формулировкой поверх существующего
+сьюта:
+
+- **Примитивы и пути.** `line`/`polyline` (точные параметризации, вершины на
+  равномерных параметрах, закрытая ломаная, отказы), `bezier` с оракулом
+  Бернштейна для полиномиального и рационального случаев, `compose` (равные
+  подынтервалы, воспроизведение каждого источника, отказы), `quadratic_patch`.
+- **Коники через `nurbs_core::primitives`.** Окружность/дуги/квадранты,
+  аффинный эллипс через определяющее уравнение в собственном репере,
+  парабола/гипербола по локусам, `conic_rho` (интерполяция плеча,
+  ρ=1/2 → ожидаемая точка), `conic_osculating` (точка/касательная/кривизна
+  через d1×d2).
+- **Поверхности вращения.** Цилиндр (постоянный радиус + высота), конусный
+  фрустум (линейный закон радиуса), сфера (расстояние до центра), эллипсоид
+  (нормированное неявное уравнение), эллиптический тор (неявное уравнение по
+  большой/малой полуосям); все сетки берут домены из knot-векторов, а не из
+  предположений о параметризации.
+- **Длины и их обращение.** `curve_measure::length` для прямой/полилинии/
+  рациональной окружности (замкнутая граница содержит аналитическую длину),
+  `point_at_length` (остаток, границы префикса), `divide_by_length`
+  (монотонные параметры, последний параметр на конце домена), плюс отказы по
+  бюджету/толерансу/цели.
+- **Инверсия точки.** Для точек на кривой параметр восстанавливается на
+  нескольких участках, фиксируются критерии расстояния/ортогональности и
+  причины остановки; отдельно граничная точка, внешняя точка и отказы.
+- **Тесселяция.** Кривая: непрерывное покрытие домена сегментами, невязка и
+  явный `WorkLimit` при малом бюджете. Поверхность: индексы треугольников в
+  диапазоне, параметры соответствуют точкам, явный `WorkLimit` при малом
+  бюджете.
+- **Расстояние кривых.** Интервал содержит точное смещение, параметры лежат в
+  доменах, пересекающиеся отрезки дают нулевой интервал; отказы по
+  толерансу/бюджету/размерности.
+
+### Замер `nurbs-core`
+
+Проверен способ накопления: инструментированный lib уже собран в
+`target/llvm-cov`, а прогон одного интеграционного таргета
+(`kernel_invariants`) даёт всего **0.30 %** исходников `nurbs-core`
+(651/220 374 строк) — ожидаемо, потому что сьют раздроблен на ~1 130 тестовых
+файлов. Поэтому в фоне запущен полный unit-прогон
+`cargo llvm-cov -p nurbs-core --lib -- --test-threads=4` (job сохраняет
+`/tmp/nurbs-core-cov-full.json`); он выполняется как межраундовая задача.
+Промежуточный вывод: покрытие `nurbs-core` нельзя получить дешёвым частичным
+прогоном — нужен полный (unit + выбранные интеграционные таргеты), что и
+запланировано на следующие партии.
+
+### Замер после партии 6
+
+Младшие крейты не менялись с партии 5 (итого **90,59 %** строк, **91,73 %**
+функций, **87,81 %** регионов, 1 нулевой файл). Добавлена первая партия
+`nurbs-core`: накопительно 139 тестовых функций, ~8 160 строк тестов в
+16 файлах.
+
 ## Воспроизведение
 
 ```sh
@@ -407,6 +468,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test 
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_projection_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_public_kernel_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -414,6 +476,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test 
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_public_kernel_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -449,7 +512,8 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 5. Партия 6: файлы 60–80 % (`surface/construction`, `bounds`,
    `parameter_mapping`, `radial_bounds`, `queries/surface_plane`,
    `analytic_ss_component`, `bernstein_*`).
-6. `nurbs-core`: длинный партиционированный инструментальный замер в фоне +
-   первая партия избыточных интеграционных тестов.
+6. `nurbs-core`: завершить фоновый unit-замер, подключить выбранные
+   интеграционные таргеты через `--no-report`-накопление и продолжить партии
+   избыточных тестов (editing, analysis, join, trim, sweeps).
 7. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
    ≥98 % объединённого покрытия библиотеки, зелёные default и codec-прогоны.

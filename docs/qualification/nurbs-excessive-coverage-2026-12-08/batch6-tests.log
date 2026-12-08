@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_public_kernel_contracts
+     Running tests/excessive_public_kernel_contracts.rs (target/debug/build/nurbs-core/fdf5b362092f9135/out/excessive_public_kernel_contracts-fdf5b362092f9135)
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
