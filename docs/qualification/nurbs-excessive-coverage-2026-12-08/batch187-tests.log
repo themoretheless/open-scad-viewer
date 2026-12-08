@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_box_containment_compression_contracts
+     Running tests/excessive_box_containment_compression_contracts.rs (target/debug/build/nurbs-core/b47f478d118c6358/out/excessive_box_containment_compression_contracts-b47f478d118c6358)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
