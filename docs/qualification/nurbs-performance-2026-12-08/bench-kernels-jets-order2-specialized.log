@@ -1,0 +1,15 @@
+curve/curve intersection                327.5 us
+surface/surface intersection           2521.7 us
+adaptive tessellation 1e-3           103569.8 us
+watertight LOD ladder                  1429.4 us
+---
+curve/curve intersection                347.8 us
+surface/surface intersection           1516.6 us
+adaptive tessellation 1e-3            94540.9 us
+watertight LOD ladder                  1322.6 us
+---
+curve/curve intersection                285.9 us
+surface/surface intersection           1388.0 us
+adaptive tessellation 1e-3            87212.6 us
+watertight LOD ladder                  1349.1 us
+---

@@ -1183,3 +1183,41 @@ LOD 1,63 → 2,38 ms (taylor 963 → 1241 µs) из-за клонировани�
 - `cargo test -p nurbs-foundation --tests`: 12 наборов ok, 0 failed.
 - `span_enclosure_cache` (4), `shared_tessellation` (3), `viewer_lod` (4) —
   passed.
+
+## Партия 29: специализированные джеты 2-го порядка (LOD ×1,22)
+
+### Диагноз
+
+После партии 24 taylor в LOD ≈1,0 ms из ≈1,63 ms; внутри — `jets_from_net`
+(заказ 2) строит derivative-неты с **шестью клонами** и **восемью difference-
+проходами**, из которых для порядка 2 нужны только 6 коэффициентов `h[a][b]`
+(a+b≤2).
+
+### Решение
+
+`jets::jets_second_order`: derivative-неты строятся от родителя по одному
+`difference` (du, dv; затем duu/duv от du, dvv от dv) — **два** небольших клона
+и **пять** difference-проходов; `accumulate_ranges` считает min/max в том же
+порядке обхода, что и прежде (значения `h` побитово прежние), затем тот же
+`quotient(h, 2)`. `SpanNetCache` использует эту функцию вместо generic
+`jets_from_net(..., 2)`. Предыдущий negative result (lane-Vec с клонами
+родителей) не повторяется: клонов всего два, без `Vec<Vec<Option<Net>>>`.
+
+### Замеры
+
+| Метрика | Партия 25 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe watertight LOD (4 прогона) | 1,60–1,66 ms | **1,32–1,49 ms** | ≈1,2× |
+| kernels watertight LOD (3 повторных) | 1,60–1,66 ms | **1,32–1,43 ms** | ≈1,22× |
+| Накопленно к baseline 9 514 µs | — | ~1 350 µs | **≈7,0×** |
+
+Остальные kernels: cc ≈0,286–0,348 ms, ss ≈1,39–1,52 ms, adaptive ≈87–104 ms
+(шум параллельной нагрузки). Лог:
+`bench-kernels-jets-order2-specialized.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-core --lib -- jets`: 106 passed.
+- `shared_tessellation` (3), `viewer_lod` (4), `tessellation_shading` (4),
+  `progress_cancellation` (5) — passed, включая консервативность и
+  квадратичную сходимость оценок.

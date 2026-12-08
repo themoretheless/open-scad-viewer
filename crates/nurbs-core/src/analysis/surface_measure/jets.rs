@@ -118,6 +118,54 @@ fn jets_from_net(
     }
     quotient(h, max_order)
 }
+/// Min/max homogeneous coefficients of one derivative net, filtered to the
+/// requested corners.
+fn accumulate_ranges(d: &Net, corner: [Option<usize>; 2]) -> [I; 4] {
+    let mut out = [I::point(0.); 4];
+    for k in 0..4 {
+        let rows = d.len();
+        let mut lo = f64::INFINITY;
+        let mut hi = f64::NEG_INFINITY;
+        for (u, row) in d.iter().enumerate() {
+            if corner[0].is_some_and(|c| u != c * (rows - 1)) {
+                continue;
+            }
+            for (v, p) in row.iter().enumerate() {
+                if corner[1].is_some_and(|c| v != c * (row.len() - 1)) {
+                    continue;
+                }
+                lo = lo.min(p[k].lo);
+                hi = hi.max(p[k].hi);
+            }
+        }
+        out[k] = I::new(lo, hi).expect("nonempty filtered jet range");
+    }
+    out
+}
+
+/// Second-order jets only: each derivative net is produced from its parent with
+/// a single `difference` and two small net clones, instead of the generic
+/// order-3 routine's six clones and eight difference passes.
+fn jets_second_order(mut net: Net, origin: &[f64], corner: [Option<usize>; 2]) -> Result<Jets> {
+    for row in &mut net {
+        for h in row {
+            for k in 0..3 {
+                h[k] = h[k].sub(I::point(origin[k]).mul(h[3])?)?;
+            }
+        }
+    }
+    let mut h = [[[I::point(0.); 4]; 4]; 4];
+    h[0][0] = accumulate_ranges(&net, corner);
+    let du = difference(net.clone(), 0)?;
+    h[1][0] = accumulate_ranges(&du, corner);
+    h[2][0] = accumulate_ranges(&difference(du.clone(), 0)?, corner);
+    h[1][1] = accumulate_ranges(&difference(du, 1)?, corner);
+    let dv = difference(net, 1)?;
+    h[0][1] = accumulate_ranges(&dv, corner);
+    h[0][2] = accumulate_ranges(&difference(dv, 1)?, corner);
+    quotient(h, 2)
+}
+
 fn quotient(h: [[[I; 4]; 4]; 4], max_order: usize) -> Result<Jets> {
     let mut jets = [[[I::point(0.); 3]; 4]; 4];
     for order in 0..=max_order {
@@ -257,7 +305,7 @@ impl SpanNetCache {
                 images[slot][axis] = h[axis].div(h[3])?;
             }
         }
-        let jets = jets_from_net(net, origin, [None, None], 2)?;
+        let jets = jets_second_order(net, origin, [None, None])?;
         Ok((jets, images))
     }
 }
