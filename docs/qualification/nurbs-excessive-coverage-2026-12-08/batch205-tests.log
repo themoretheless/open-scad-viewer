@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_edge_span_seam_collar_contracts
+     Running tests/excessive_edge_span_seam_collar_contracts.rs (target/debug/build/nurbs-core/ef065078a782ffcf/out/excessive_edge_span_seam_collar_contracts-ef065078a782ffcf)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
