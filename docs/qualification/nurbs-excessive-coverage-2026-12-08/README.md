@@ -515,6 +515,74 @@ inherent `to_value`, не trait-вызов), `foundation/approximate_edits.rs` (
 `parameter_mapping` (78 %), `radial_bounds` (79 %), `curve_surface_distance`
 (79 %), `geometry` (80 %).
 
+
+## Партия 8: параметрические карты, retention, радиальные и дистанционные сертификаты
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-foundation/tests/excessive_parameter_mapping_contracts.rs` | 8 (5 native + 3 codec) | 620 |
+| `crates/nurbs-foundation/tests/excessive_distance_radial_contracts.rs` | 5 | 376 |
+
+- **Карты параметров.** Кусочно-монотонные карты сертифицируются только при
+  положительной производной, непрерывных домене/образе и согласованных
+ composition-факторах; рациональная карта проверена против независимого
+  рационального Bézier-оракула (`source_parameter`), материализация — против
+  `source(map(u))` на плотной сетке, композиция — по дереву
+  `MappingTree::Composition`. Отказы: разрывы, убывание, пустые куски,
+  неверные веса/концы, range вне домена кривой.
+- **Möbius-репараметризация.** Идентичность и масштаб `t = 2s` проверены по
+  закрытому закону `t = (a·s+b)/(c·s+d)` и сертифицированному `deviation`;
+  отказы: нулевой определитель, полюс знаменателя в домене, убывающая карта,
+  NaN.
+- **Нормализация концевых весов.** После отчёта первый вес равен 1, последний
+  совпадает с ним с точностью 1e-12, образ совпадает с источником по закону
+  Möbius; периодический сторадж отклоняется.
+- **Retention (codec).** Принятие точного degree-elevated образа, явный
+  `mismatch` при искажённой середине, исчерпание бюджета без принятия,
+  отказы по бюджету/толерансу/периодичности/выходу range; surface-section
+  retention проверен на точной изо-кривой и 2D-отказе.
+- **Радиальные сертификаты.** `radius_bounds`/`axis_radius_bounds`/
+  `piecewise_axis_radius_bounds` сверены с плотно выборочными радиусами
+  (плоский патч, полная кратность внутреннего узла, ограничение по патчам),
+  `axis_separation_lower` — на z-разнесённых пластинах (консервативная, но
+  положительная нижняя граница), `curve_radius_error` — на рациональной
+  четверть-окружности с номинальным окном радиуса, с `None` для
+  мультиспановой окружности и контрактом отказов.
+- **Дистанция кривая–поверхность.** Интервал содержит аналитическое
+  расстояние 3 для линии над плоскостью и ноль для пересечения; параметры в
+  доменах, точки конечны; отказы по толерансу/бюджету/размерности.
+- **Однородные сети.** `surface_net`/`surface_net_on_bernstein`/
+  `surface_net_on` воспроизводят контрольные данные плоского патча,
+  `restrict_hull` содержит все углы запрошенного прямоугольника; ограничение
+  вне спана отклоняется.
+
+### Замер после партии 8
+
+| Крейт | Исходно | П.7 | **П.8** |
+| --- | ---: | ---: | ---: |
+| nurbs-foundation | 78,11 % | 91,45 % | **93,21 %** |
+| nurbs-geometry | 80,24 % | 93,92 % | 93,92 % |
+| nurbs-intersect | 80,23 % | 86,22 % | 86,22 % |
+| nurbs-numerics | 88,98 % | 94,13 % | 94,13 % |
+| **Итого** | **80,17 %** | **91,14 %** | **92,02 %** |
+
+Функции: 92,51 % → **93,40 %**. Регионы: 88,30 % → **89,06 %**.
+Файлов с нулевым покрытием: **1** (тест-хелпер). Суммарно покрыто
+**+4 486 строк** к исходному замеру (партия 8: +307).
+Накопительно: 165 тестовых функций, 10 060 строк тестов.
+
+`nurbs-core`: фоновый unit-замер продолжается (уже >30 CPU-минут;
+тяжёлые proof-тесты ядра). Он будет завершён как межраундовая задача, после
+чего per-file покрытие `nurbs-core` попадёт в следующую партию.
+
+### Остаточные файлы (<80 %)
+
+`periodic_edits/serialization` (69 %), `queries/codec` (73 %),
+`curve_point_identity` (73 %), `bounded_rational` (73 %),
+`surface_projection/serialization` (75 %), `queries/surface_plane` (75 %),
+`common/projection` (76 %), `analytic_ss_component` (76 %),
+`curve_surface_distance` (79 %), `geometry` (80 %).
+
 ## Воспроизведение
 
 ```sh
@@ -531,6 +599,9 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --feat
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_public_kernel_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_construction_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-numerics --test excessive_bernstein_algebra_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_parameter_mapping_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_parameter_mapping_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_distance_radial_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -541,6 +612,9 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --feat
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_public_kernel_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_construction_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-numerics --test excessive_bernstein_algebra_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_parameter_mapping_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_parameter_mapping_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_distance_radial_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -579,8 +653,8 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 6. `nurbs-core`: завершить фоновый unit-замер, подключить выбранные
    интеграционные таргеты через `--no-report`-накопление и продолжить партии
    избыточных тестов (editing, analysis, join, trim, sweeps).
-7. Партия 8: остаточные файлы <80 % (parameter_mapping, radial_bounds,
-   queries/surface_plane, analytic_ss_component, homogeneous_net,
-   curve_surface_distance, reparameterization_*).
+7. Партия 9: остаточные файлы <80 % (`queries/surface_plane`,
+   `analytic_ss_component`, `periodic_edits/serialization`, `queries/codec`,
+   `curve_point_identity`, `bounded_rational`, `common/projection`).
 8. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
    ≥98 % объединённого покрытия библиотеки, зелёные default и codec-прогоны.

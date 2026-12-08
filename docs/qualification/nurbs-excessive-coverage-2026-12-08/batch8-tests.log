@@ -1,0 +1,9 @@
+===== cargo test --locked -p nurbs-foundation --test excessive_parameter_mapping_contracts
+     Running tests/excessive_parameter_mapping_contracts.rs (target/debug/build/nurbs-foundation/84fba9af6d7436a2/out/excessive_parameter_mapping_contracts-84fba9af6d7436a2)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+===== cargo test --locked -p nurbs-foundation --features codec --test excessive_parameter_mapping_contracts
+     Running tests/excessive_parameter_mapping_contracts.rs (target/debug/build/nurbs-foundation/5136f396a1f47588/out/excessive_parameter_mapping_contracts-5136f396a1f47588)
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+===== cargo test --locked -p nurbs-foundation --test excessive_distance_radial_contracts
+     Running tests/excessive_distance_radial_contracts.rs (target/debug/build/nurbs-foundation/3c9f1f0aea1a39ac/out/excessive_distance_radial_contracts-3c9f1f0aea1a39ac)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
