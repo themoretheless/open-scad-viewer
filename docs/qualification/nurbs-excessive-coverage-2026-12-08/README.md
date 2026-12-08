@@ -3350,6 +3350,25 @@ volume), `closed_frenet` (2), `rmf_transport::arc_clock_tests` (2),
 известный падающий `sweeps::fibered_volume::...`, остаётся исключённым).
 Манифест: `batch123-slow-unit-manifest.json`.
 
+
+## Партия 124: `nurbs-core` — thread trim coverage certificate
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_thread_trim_coverage_contracts.rs` | 1 | 90 |
+
+- `certify_trim_candidates` default spec: широкий слэб [-1,1] — census
+  20 = 14 retained + 6 excluded, `exact_affine_partition` и
+  `stored_uv_isotopy_certified` true, ошибки affine/UV/axial ≥0; узкий слэб
+  [-0.05,0.05] — 1 retained/19 excluded; [0,0.001] сертифицируется.
+- Отказы: unresolved-окно [-0.5,0.5], нулевые tolerances, max_patches 10 <
+  20, tampered census (removed excluded). **Находка:** для turns=2 широкий
+  слэб оставляет 1 unresolved — полный certificate отказывает атомарно.
+
+Накопленный замер после партии 124: **70,48 % строк** (+281, из них
+`thread/coverage.rs` +244), функции 69,96 %, нулевых файлов 291
+(`coverage-nurbs-core-combined-inc124.json`).
+
 ## Воспроизведение
 
 ```sh
@@ -3481,6 +3500,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_trimmed_agreement_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_thread_pcurve_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_surface_derivative_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_thread_trim_coverage_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -3594,6 +3614,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_trimmed_agreement_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_thread_pcurve_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_surface_derivative_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_thread_trim_coverage_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -3715,6 +3736,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_trimmed_agreement_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_thread_pcurve_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_surface_derivative_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_thread_trim_coverage_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
