@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_transport_airfoil_wing_seam_contracts
+     Running tests/excessive_transport_airfoil_wing_seam_contracts.rs (target/debug/build/nurbs-core/f1dd0d52923f3836/out/excessive_transport_airfoil_wing_seam_contracts-f1dd0d52923f3836)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
