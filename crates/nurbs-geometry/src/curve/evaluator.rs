@@ -132,32 +132,33 @@ impl<'a> CurveEvaluator<'a> {
             .position(|v| *v > 0.)
             .ok_or_else(|| numeric_err("Empty basis support"))?;
         let origin = &self.curve.control_points[local.base + first];
+        // Only the point and its homogeneous weight feed the public rounding
+        // bound, so they keep compensated accumulation; derivative sums use
+        // plain f64 (same as the validated fast path).
         let mut weight = CompensatedSum::new();
-        let mut w1 = CompensatedSum::new();
-        let mut w2 = CompensatedSum::new();
         let mut point: [CompensatedSum; 3] = std::array::from_fn(|_| CompensatedSum::new());
-        let mut d1: [CompensatedSum; 3] = std::array::from_fn(|_| CompensatedSum::new());
-        let mut d2: [CompensatedSum; 3] = std::array::from_fn(|_| CompensatedSum::new());
+        let mut w1 = 0_f64;
+        let mut w2 = 0_f64;
+        let mut d1 = [0_f64; 3];
+        let mut d2 = [0_f64; 3];
         for j in 0..local.len {
             let i = local.base + j;
             let w = self.curve.weights[i] / self.scale;
             weight.add(local.basis[j] * w);
-            w1.add(local.d1[j] * w);
-            w2.add(local.d2[j] * w);
+            w1 += local.d1[j] * w;
+            w2 += local.d2[j] * w;
             for axis in 0..dim {
                 let coordinate = self.curve.control_points[i][axis] - origin[axis];
                 point[axis].add(local.basis[j] * w * coordinate);
-                d1[axis].add(local.d1[j] * w * coordinate);
-                d2[axis].add(local.d2[j] * w * coordinate);
+                d1[axis] += local.d1[j] * w * coordinate;
+                d2[axis] += local.d2[j] * w * coordinate;
             }
         }
         let weight = weight.value();
-        let w1 = w1.value();
-        let w2 = w2.value();
         let rounding = rounding_bound(&point[..dim], weight);
         let mut point: Vec<f64> = point[..dim].iter().map(|a| a.value()).collect();
-        let mut d1: Vec<f64> = d1[..dim].iter().map(|a| a.value()).collect();
-        let mut d2: Vec<f64> = d2[..dim].iter().map(|a| a.value()).collect();
+        let mut d1: Vec<f64> = d1[..dim].to_vec();
+        let mut d2: Vec<f64> = d2[..dim].to_vec();
         numeric(
             weight > 0. && weight.is_finite(),
             "Rational denominator lost its positive finite value",

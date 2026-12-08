@@ -1395,3 +1395,36 @@ derivative-аккумуляторов) и **18 вычитаний** `control - o
 
 - `cargo test -p nurbs-geometry --lib`: 62 passed; `--tests`: все наборы ok.
 - `cargo test -p nurbs-core --test surface_evaluator`: passed.
+
+## Партия 35: смешанные аккумуляторы CurveEvaluator (кривая ×1,09)
+
+### Диагноз
+
+`CurveEvaluator::evaluate` использовал CompensatedSum для **12** аккумуляторов
+(weight, w1, w2, point[dim], d1[dim], d2[dim]), тогда как публичный
+`rounding_bound` строится только из точки и гомогенного веса. Стоимость —
+603–626 µs на 4096 точек.
+
+### Решение
+
+- `weight` и `point[dim]` остаются CompensatedSum — значения точки и
+  `rounding_bound` **побитово прежние**.
+- `w1`, `w2`, `d1[dim]`, `d2[dim]` аккумулируются обычными f64-суммами
+  (порядок сложения сохранён; для производных API не даёт гарантии
+  округления).
+
+### Замеры (`bench evaluation`, 5 прогонов после стабилизации)
+
+| Метрика | Партия 34 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| cached CurveEvaluator, 4096 точек | 603–626 µs | **517–600 µs** (медиана ≈571) | ≈1,09× |
+| full-jet sampler для сравнения | 655–694 µs | 655–694 µs | — (теперь evaluator быстрее) |
+| cached SurfaceEvaluator | 919–993 µs | 924–993 µs | без изменений |
+
+Первый прогон бенча после правки попал в окно параллельной нагрузки
+поверхность-числа скакали до 1387–1888 µs; после стабилизации — прежние
+919–993 µs. Лог: `bench-evaluation-curve-mixed.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-geometry --lib`: 62 passed; `--tests` — ok, 0 failed.
