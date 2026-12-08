@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_quadric_carrier_roots_contracts
+     Running tests/excessive_quadric_carrier_roots_contracts.rs (target/debug/build/nurbs-core/94594ae71d55590b/out/excessive_quadric_carrier_roots_contracts-94594ae71d55590b)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
