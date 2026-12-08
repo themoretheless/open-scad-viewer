@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-foundation --test excessive_distance_subdivision_contracts
+     Running tests/excessive_distance_subdivision_contracts.rs (target/debug/build/nurbs-foundation/c2b3dfa59f5aedcc/out/excessive_distance_subdivision_contracts-c2b3dfa59f5aedcc)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
