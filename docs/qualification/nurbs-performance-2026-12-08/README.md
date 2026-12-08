@@ -268,3 +268,44 @@ cargo test  --locked -p nurbs-foundation --test span_enclosure_cache
 - `cargo test -p nurbs-geometry --tests --features codec`: 9 наборов ok
   (62+22+7+5+7+5+16+3+25), 0 failed.
 - `cargo check -p nurbs-core -p nurbs-foundation`: без ошибок.
+
+## Партия 7: один span-net для Taylor-оценки ячейки (watertight LOD)
+
+### Диагноз
+
+`shared_tessellation::taylor_cell` на каждую ячейку вызывал
+`surface_measure::jets::calculate` **пять раз**: interior-jet (кривизна) и
+четыре вызова с `Some(corner)` для точных угловых образов. Каждый вызов
+заново строил `original_span_net` и десять производных сетей (клонирование +
+`difference`). Это доминировало в LOD: `tessellate_lods` 9,46 ms, из них
+уровень tolerance=0,1 (shared grid segments=8, 128 ячеек) ≈ 7 ms.
+
+### Решение
+
+- `analysis/surface_measure/jets.rs`: `calculate_partial_up_to` разделён на
+  построение сети и `jets_from_net`; добавлен
+  `calculate_with_corner_images(s, span, domain)` — из **одной** исходной
+  span-сети возвращает interior jets и 4 точных угловых образа. Угловой образ
+  — это просто гомогенный коэффициент в конце сети по каждой оси
+  (Bernstein-эндпойнт), дегомогенизация без origin-сдвига (сеть абсолютная;
+  поймано тестом: patch со сдвигом по x давал displacement=2).
+- `tessellation/shared_tessellation.rs`: `taylor_cell` использует новый
+  helper; пять построений сети → одно. Семантика выпуклых оценок не менялась
+  (та же min(box-bound, curvature+displacement)).
+
+### Замер (`cargo bench --locked -p nurbs-core --bench kernels`)
+
+| Метрика | До | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| watertight LOD ladder | 9 514 µs | **3 148 µs** | **3,02×** |
+| adaptive tessellation 1e-3 | 702 509 µs | 659 983 µs | 1,06× (шум/побочный) |
+
+Лог: `bench-kernels-taylor-one-net.log`.
+
+### Проверка
+
+- `shared_tessellation` (3), `viewer_lod` (8), `surface_tessellation` (4),
+  `tessellation_shading` (4), `progress_cancellation` (5) — все passed,
+  включая flat-parallelogram точность (`error_upper <= 1e-12`) и twisted
+  saddle refusal.
+- `cargo test -p nurbs-core --lib -- surface_measure`: 10 passed.

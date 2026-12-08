@@ -185,20 +185,20 @@ fn taylor_cell(s: &Surface, domain: [[f64; 2]; 2], vertices: [[f64; 3]; 4]) -> O
         find(&s.knots_u, s.degree_u, s.control_points.len(), domain[0])?,
         find(&s.knots_v, s.degree_v, s.control_points[0].len(), domain[1])?,
     ];
-    let j = jets::calculate(s, span, domain, None).ok()?;
+    // One original span net yields both the interior curvature bound and the
+    // four exact corner images (Bernstein endpoint coefficients); previously
+    // five separate jet constructions repeated the same net and differences.
+    let (j, images) = jets::calculate_with_corner_images(s, span, domain).ok()?;
     let m = |v| norm(v).ok().map(|n| n.hi);
     let curvature = ((m(j[2][0])? + 2. * m(j[1][1])? + m(j[0][2])?) / 2.).next_up();
-    let origin = &s.control_points[span[0] - s.degree_u][span[1] - s.degree_v];
     let mut displacement = [0.; 4];
-    for (k, corner) in [[0, 0], [1, 0], [1, 1], [0, 1]].into_iter().enumerate() {
-        let c = jets::calculate(s, span, domain, Some(corner)).ok()?;
-        let exact: Vec<I> = (0..3).map(|a| c[0][0][a].add(I::point(origin[a]))).collect::<Result<_>>().ok()?;
-        let vertex: Vec<I> = vertices[k].iter().map(|&x| I::point(x)).collect();
+    for (k, vertex) in vertices.into_iter().enumerate() {
+        let exact: Vec<I> = images[k].to_vec();
+        let vertex: Vec<I> = vertex.iter().map(|&x| I::point(x)).collect();
         displacement[k] = box_distance(&exact, &vertex).ok()?.1;
     }
     (curvature.is_finite() && displacement.iter().all(|d| d.is_finite())).then_some((curvature, displacement))
 }
-
 /// Uniform common normalized strips guarantee no T-junction on declared seams.
 /// Seams use explicit affine/reversed chart correspondence. Full original
 /// edge/lift agreement precedes any welding. Every output triangle gets a

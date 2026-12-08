@@ -1,0 +1,6 @@
+    Finished `bench` profile [optimized] target(s) in 3m 15s
+     Running benches/kernels.rs (target/release/build/nurbs-core/e278fd822dc38be8/out/kernels-e278fd822dc38be8)
+curve/curve intersection               2142.0 us
+surface/surface intersection           8561.8 us
+adaptive tessellation 1e-3           659983.1 us
+watertight LOD ladder                  3148.3 us

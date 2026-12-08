@@ -65,8 +65,16 @@ fn calculate_partial_up_to(
     s: &Surface, span: [usize; 2], domain: [[f64; 2]; 2],
     corner: [Option<usize>; 2], max_order: usize,
 ) -> Result<Jets> {
-    let mut net = original_span_net(s, span, domain)?;
+    let net = original_span_net(s, span, domain)?;
     let origin = &s.control_points[span[0] - s.degree_u][span[1] - s.degree_v];
+    jets_from_net(net, origin, corner, max_order)
+}
+fn jets_from_net(
+    mut net: Net,
+    origin: &[f64],
+    corner: [Option<usize>; 2],
+    max_order: usize,
+) -> Result<Jets> {
     for row in &mut net {
         for h in row {
             for k in 0..3 {
@@ -136,6 +144,30 @@ fn quotient(h: [[[I; 4]; 4]; 4], max_order: usize) -> Result<Jets> {
     Ok(jets)
 }
 
+/// Interior curvature bound plus the four exact corner image enclosures from
+/// ONE original span net. Corner images are Bernstein endpoint coefficients, so
+/// no additional derivative/jet construction is needed for vertex displacement.
+pub(crate) fn calculate_with_corner_images(
+    s: &Surface,
+    span: [usize; 2],
+    domain: [[f64; 2]; 2],
+) -> Result<(Jets, [[I; 3]; 4])> {
+    let net = original_span_net(s, span, domain)?;
+    let origin = &s.control_points[span[0] - s.degree_u][span[1] - s.degree_v];
+    let (nu, nv) = (net.len() - 1, net[0].len() - 1);
+    let mut images = [[I::point(0.); 3]; 4];
+    for (slot, (iu, iv)) in [(0usize, 0usize), (1, 0), (1, 1), (0, 1)].into_iter().enumerate() {
+        let h = net[iu * nu][iv * nv];
+        // `original_span_net` returns absolute homogeneous coefficients, so the
+        // corner image is the plain homogeneous quotient (no origin shift).
+        for axis in 0..3 {
+            images[slot][axis] = h[axis].div(h[3])?;
+        }
+        let _ = origin;
+    }
+    let jets = jets_from_net(net, origin, [None, None], 3)?;
+    Ok((jets, images))
+}
 fn evaluate_bernstein(mut points: Vec<[I; 4]>, t: I) -> Result<[I; 4]> {
     crate::check(!points.is_empty() && t.lo >= 0. && t.hi <= 1.,
         "Bernstein jet evaluation needs nonempty coefficients and a unit fraction")?;
