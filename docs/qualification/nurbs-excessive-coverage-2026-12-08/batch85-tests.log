@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_graph_transition_contracts
+     Running tests/excessive_graph_transition_contracts.rs (target/debug/build/nurbs-core/1e1b92ca7976f8a2/out/excessive_graph_transition_contracts-1e1b92ca7976f8a2)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
