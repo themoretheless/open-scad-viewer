@@ -1,0 +1,15 @@
+===== cargo test --locked -p nurbs-geometry --test excessive_basis_span_contracts
+     Running tests/excessive_basis_span_contracts.rs (target/debug/build/nurbs-geometry/4803c2c83d03b9d2/out/excessive_basis_span_contracts-4803c2c83d03b9d2)
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+===== cargo test --locked -p nurbs-geometry --test excessive_geometry_edits_contracts
+     Running tests/excessive_geometry_edits_contracts.rs (target/debug/build/nurbs-geometry/1eb4dce0b4ec44d6/out/excessive_geometry_edits_contracts-1eb4dce0b4ec44d6)
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+===== cargo test --locked -p nurbs-foundation --test excessive_foundation_edit_contracts
+     Running tests/excessive_foundation_edit_contracts.rs (target/debug/build/nurbs-foundation/a09a7b7c53d3cefc/out/excessive_foundation_edit_contracts-a09a7b7c53d3cefc)
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+===== cargo test --locked -p nurbs-numerics --test excessive_numerics_contracts
+     Running tests/excessive_numerics_contracts.rs (target/debug/build/nurbs-numerics/790c126b56c32f0f/out/excessive_numerics_contracts-790c126b56c32f0f)
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+===== cargo test --locked -p nurbs-numerics --features codec --test excessive_numerics_contracts
+     Running tests/excessive_numerics_contracts.rs (target/debug/build/nurbs-numerics/b06051d295eb8f1e/out/excessive_numerics_contracts-b06051d295eb8f1e)
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
