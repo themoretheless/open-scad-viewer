@@ -1848,6 +1848,31 @@ unit-прогон без skip-листа (кроме известного пад
 Накопленный замер после партии 48: **62,29 % строк** (+225), функции 61,90 %,
 нулевых файлов 359 → **358** (`coverage-nurbs-core-combined-inc48.json`).
 
+
+## Партия 49: `nurbs-core` — длины и точные оценки trim-входов периодической поверхности
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_periodic_trim_lengths_contracts.rs` | 1 | 100 |
+
+- **Построение trim-входов.** `build_exact_periodic_surface_trim_input_edges`
+  на периодическом листе с осевым UV-контуром: patches непусты, sources
+  согласованы, refusal None, work>0.
+- **Длины.** `measure_input_contour_length`/`measure_input_segment_length`/
+  `measure_input_segment_range_length` ([0,0.5]) — интервалы заключают
+  опубликованное значение, error_upper≥0, cells>0; длина диапазона не
+  превышает полную сегментную.
+- **Точные оценки.** `evaluate_input_point`/`evaluate_input_tangents` в
+  середине сегмента дают рациональные point/tangents без отказа;
+  `classify_input_tangent_join` и `audit_input_contour_joins` дают
+  join/refusal-структуры; неизвестный контур — пустое заключение, budget 0 —
+  Err. **Находка:** неосевые контуры (0.5..1.2) дают
+  `Lift(Geometry(NotRepresentable))` — осевой целочисленный контур работает.
+
+Накопленный замер после партии 49: **62,57 % строк** (+613 — крупнейший
+прирост), функции 62,18 %, нулевых файлов 358 → **356**
+(`coverage-nurbs-core-combined-inc49.json`).
+
 ## Воспроизведение
 
 ```sh
@@ -1911,6 +1936,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_region_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_assembly_paths_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_simplify_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_lengths_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -1956,6 +1982,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_region_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_assembly_paths_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_simplify_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_lengths_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -2009,6 +2036,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_region_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_assembly_paths_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_simplify_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_lengths_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
