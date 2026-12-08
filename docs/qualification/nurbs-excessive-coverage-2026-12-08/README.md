@@ -806,6 +806,54 @@ triangular::tests::every_degree_pair_retains_conditional_preimages_with_independ
 `sweeps::fibered_volume::tests::insufficient_height_control_order_is_unresolved_even_for_a_monotone_curve`
 падает в обычном прогоне; зафиксировано как состояние репозитория.
 
+
+## Партия 13: ветки запросов (тангенции, трассы, ruled-overlaps)
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-intersect/tests/excessive_query_branch_contracts.rs` | 5 | 471 |
+
+- **Тангенции curve/plane.** Внутренний двойной корень в dyadic 0.5
+  (контакт с кратностью ≥2 или явный отказ), двойной корень в неделимом
+  значении 0.3 (typed refusal/точка на плоскости), C0-излом, пересекающий
+  плоскость, кривая строго с одной стороны — пустой отчёт; каждый отчёт
+  проходит собственный аудит (Complete без unresolved / Incomplete с
+  причиной).
+- **`SurfaceTrace` все варианты.** Line: параметры концов, середина,
+  residual=0, отказы за пределами [0,1], `to_curve`/`to_curve_segments`;
+  Ruled: поперечная секущая плоскость даёт finite uv/point/residual и
+  параметрическую кривую; плоскость, параллельная линейчатым образующим, —
+  типизированная сингулярность (`BREP_INTERSECTION_INVALID_INPUT`) вместо
+  вырожденной кривой; RuledU: секущая плоскость через U-домен, residual=0.
+- **`curve_ruled_surface`.** Директриса v=0 и правило v=0.5 — Overlap с
+  корреспонденцией из трёх exact-сэмплов; поперечная кривая — Point с
+  нулевой невязкой на поверхности; проверены UV-пути и интервалы.
+- **`curve_surface`/`curve_segment`.** Кривая в плоскости патча — Overlap,
+  трансверсальная кривая — Point с `surfaceResidual≈0` и точкой на
+  поверхности, граничная кривая — непустой отчёт; сегмент-подотрезок —
+  Overlap, касание концом — непустой отчёт, разнесённый сегмент — пустой;
+  отказы по budget-опциям для всех трёх запросов.
+
+### Замер после партии 13
+
+| Крейт | Исходно | П.12 | **П.13** |
+| --- | ---: | ---: | ---: |
+| nurbs-foundation | 78,11 % | 93,68 % | 93,68 % |
+| nurbs-geometry | 80,24 % | 94,94 % | 94,94 % |
+| nurbs-intersect | 80,23 % | 88,28 % | **88,63 %** |
+| nurbs-numerics | 88,98 % | 94,13 % | 94,13 % |
+| **Итого** | **80,17 %** | **92,86 %** | **92,94 %** |
+
+Функции: 94,08 %. Регионы: 89,96 % → **90,03 %**. Суммарно покрыто
+**+4 806 строк** к исходному замеру (партия 13: +25).
+Накопительно: 207 тестовых функций, 13 319 строк тестов.
+
+`nurbs-core`: инструментированный прогон со skip-листом >2 с продолжается;
+часть тестов с plain-временем 1–2 с под инструментацией идёт >60 с, поэтому
+прогон длится дольше ожидаемого, но прогрессирует (на момент отчёта ~1600 из
+1 984 тестов и 3 теста-долгожителя). Результат и per-file покрытие — в
+следующей партии.
+
 ## Воспроизведение
 
 ```sh
@@ -833,6 +881,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --feat
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_identity_fraction_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_projection_boundary_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_distance_subdivision_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_branch_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -842,6 +891,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --feat
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_identity_fraction_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_projection_boundary_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_distance_subdivision_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_branch_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -859,6 +909,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --feat
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_identity_fraction_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_projection_boundary_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_distance_subdivision_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_branch_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -897,8 +948,8 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 6. `nurbs-core`: завершить фоновый unit-замер, подключить выбранные
    интеграционные таргеты через `--no-report`-накопление и продолжить партии
    избыточных тестов (editing, analysis, join, trim, sweeps).
-7. Партия 13: per-file покрытие `nurbs-core` из инструментального прогона
-   со skip-листом + первая крупная партия избыточных тестов по его подсистемам.
-8. Добор `common/projection` (77 %) и пересечений/редукций до целевых 95 %.
+7. Партия 14: per-file покрытие `nurbs-core` из прогона со skip-листом,
+   затем крупные партии избыточных тестов по слабым подсистемам.
+8. Добор `nurbs-intersect` (88,63 %) и `common/projection` (77 %).
 9. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
    ≥98 % объединённого покрытия библиотеки, зелёные default и codec-прогоны.
