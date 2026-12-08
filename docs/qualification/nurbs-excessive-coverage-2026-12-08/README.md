@@ -1518,6 +1518,30 @@ unit-прогон без skip-листа (кроме известного пад
 файлов 389 → **386**; `editing` 28,86 % → **30,91 %**. Артефакт
 `coverage-nurbs-core-combined-inc33.json`.
 
+
+## Партия 34: `nurbs-core` — morph, surface extension, exact merges
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_morph_extend_merge_contracts.rs` | 3 | 232 |
+
+- **Morph.** `morph_curves_report` двух линий: 2 промежуточные кривые с
+  точным линейным блендом (y=t), `max_deviation≤1e-9`, endpoint-exact;
+  feature-соответствие (0.5→0.25) даёт 3 кривые с ограниченной девиацией;
+  отказы: steps 0/65, разная размерность, соответствия на границе/немонотонные.
+- **Surface extension.** `extend_surface` пластины по U: домен расширен,
+  `stable`, конечный `max_extrapolation_growth`, continuity эхо; по V —
+  Start; отказы: отрицательная/NaN длина, периодическая ось.
+- **Exact merges.** `exact_curve_merge::merge` двух соседних линий —
+  домен [0,2], геометрия x=u на объединении; отказы
+  `NonAdjacentDomain`/`DegreeMismatch`. `exact_surface_merge::merge` полос по
+  U сохраняет абсолютные UV-законы (x=u, y=v на [0,2]×[0,1]); отказы
+  `NonAdjacentDomain` и `SeamMismatch{row}`.
+
+Накопленный замер после партии 34: **60,79 % строк** (+97 строк),
+функции 60,33 %, регионы 60,19 %, нулевых файлов 386 → **384**
+(`coverage-nurbs-core-combined-inc34.json`).
+
 ## Воспроизведение
 
 ```sh
@@ -1566,6 +1590,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_analytic_recognition_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_parametric_curves_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_bounded_deform_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_morph_extend_merge_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -1596,6 +1621,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_analytic_recognition_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_parametric_curves_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_bounded_deform_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_morph_extend_merge_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -1634,6 +1660,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_analytic_recognition_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_parametric_curves_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_bounded_deform_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_morph_extend_merge_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
