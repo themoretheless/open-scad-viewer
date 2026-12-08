@@ -350,3 +350,45 @@ microbench. Логи: `bench-kernels-lod-span-cache.log`,
   границ; bit-stable reuse; отказ вне natural domain).
 - `shared_tessellation` (3), `viewer_lod` (8), `surface_tessellation` (4),
   `tessellation_shading` (4) — все passed.
+
+## Партия 9: allocation-free split в SS-подразбиении
+
+### Диагноз
+
+Профиль `intersect_surface_surface_report` на kernels-fixture (два 5×5
+бикубических листа, boxes_visited=8192): hot-costs одной итерации
+подразбиения — `split_grid_u/v` 711 нс, `grids_excluded_ss` 130 нс,
+`clone` сетки 79 нс, `trim` 32 мкс (только начальные 16 пар). Внутри
+`split_homogeneous` на **каждый уровень** de Casteljau выделялся новый `Vec`
+(`windows(2).map(..).collect()`), т.е. ~6 аллокаций на строку сетки.
+
+### Решение
+
+`intersection/context.rs::split_homogeneous`: de Casteljau выполняется
+**in-place** в ограниченном стековом буфере `[[f64;4]; 27]`; остаются только
+две выходные аллокации на строку. Арифметика (попарные средние, порядок
+обхода, обращение right) сохранена **побитово** — постоянный тест
+`in_place_split_is_bit_identical_to_level_rebuild` (длины 2..=27, случайные
+гомогенные строки). Первая версия содержала ошибку индекса right
+(`d[len]` вместо `d[len-1]`) — тест поймал до коммита; исправлено.
+
+### Замеры
+
+| Метрика | До | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| `split_grid_u` (4×4 сетка) | 711 нс | **219 нс** | 3,25× |
+| `surface/surface intersection` (probe, 4 прогона) | 6,2–7,0 ms | **4,06–4,39 ms** | ≈1,6× |
+| kernels `surface/surface intersection` (3 повторных) | 6,68–6,88 ms | **4,11–4,36 ms** | ≈1,6× |
+
+Семантика подразбиения не изменилась: `excluded=3215`,
+`unresolved=1779`, `boxes=8192` — те же, что до оптимизации.
+Остальные kernels без изменений: curve/curve 1,53–1,55 ms, adaptive
+tessellation 656–665 ms, LOD 2,40–2,49 ms. Лог:
+`bench-kernels-ss-split.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-core --lib -- split_bit`: bit-identity тест passed.
+- `excessive_ss_intersection_dispatch_contracts` (1),
+  `excessive_public_kernel_contracts` (8), `contact_classification` (3) —
+  все passed.

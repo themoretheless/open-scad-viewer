@@ -107,16 +107,26 @@ pub(super) fn curves_excluded(first: &Curve, second: &Curve, ta: [f64; 2], tb: [
     Ok(a.iter().zip(&b).any(|(a, b)| a.hi < b.lo || b.hi < a.lo))
 }
 pub(super) fn split_homogeneous(h: &[[f64; 4]]) -> (Vec<[f64; 4]>, Vec<[f64; 4]>) {
-    let mut row = h.to_vec();
-    let mut left = vec![row[0]];
-    let mut right = vec![*row.last().unwrap()];
-    while row.len() > 1 {
-        row = row
-            .windows(2)
-            .map(|p| std::array::from_fn(|i| (p[0][i] + p[1][i]) * 0.5))
-            .collect();
-        left.push(row[0]);
-        right.push(*row.last().unwrap());
+    // In-place de Casteljau on a bounded stack buffer: same pairwise midpoints
+    // in the same order as the previous per-level `Vec` rebuild, but without
+    // one allocation per level (hot in the SS subdivision loop).
+    let n = h.len();
+    let mut d = [[0.; 4]; 27];
+    d[..n].copy_from_slice(h);
+    let mut left = Vec::with_capacity(n);
+    let mut right = Vec::with_capacity(n);
+    left.push(d[0]);
+    right.push(d[n - 1]);
+    let mut len = n;
+    while len > 1 {
+        for i in 0..len - 1 {
+            let a = d[i];
+            let b = d[i + 1];
+            d[i] = std::array::from_fn(|k| (a[k] + b[k]) * 0.5);
+        }
+        len -= 1;
+        left.push(d[0]);
+        right.push(d[len - 1]);
     }
     right.reverse();
     (left, right)
@@ -343,5 +353,51 @@ pub(super) fn cs_contact(
         Ok(ContactClass::EvenTangency)
     } else {
         Ok(ContactClass::OddTangency)
+    }
+}
+
+#[cfg(test)]
+mod split_bit_identity_tests {
+    use super::split_homogeneous;
+    fn reference(h: &[[f64; 4]]) -> (Vec<[f64; 4]>, Vec<[f64; 4]>) {
+        let mut row = h.to_vec();
+        let mut left = vec![row[0]];
+        let mut right = vec![*row.last().unwrap()];
+        while row.len() > 1 {
+            row = row
+                .windows(2)
+                .map(|p| std::array::from_fn(|i| (p[0][i] + p[1][i]) * 0.5))
+                .collect();
+            left.push(row[0]);
+            right.push(*row.last().unwrap());
+        }
+        right.reverse();
+        (left, right)
+    }
+    #[test]
+    fn in_place_split_is_bit_identical_to_level_rebuild() {
+        let mut seed = 0x1234_5678_9abc_def0_u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for len in 2..=27usize {
+            for _ in 0..16 {
+                let h: Vec<[f64; 4]> = (0..len)
+                    .map(|_| [next() * 8. - 4., next() * 3. - 1., next() - 0.5, 0.1 + next()])
+                    .collect();
+                let (a, b) = split_homogeneous(&h);
+                let (ra, rb) = reference(&h);
+                let bits = |v: &Vec<[f64; 4]>| {
+                    v.iter()
+                        .flat_map(|p| p.iter().map(|x| x.to_bits()))
+                        .collect::<Vec<u64>>()
+                };
+                assert_eq!(bits(&a), bits(&ra), "len={len}");
+                assert_eq!(bits(&b), bits(&rb), "len={len}");
+            }
+        }
     }
 }
