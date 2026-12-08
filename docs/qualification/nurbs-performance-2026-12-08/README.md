@@ -1466,3 +1466,24 @@ kernels-fixture: все веса 1) результат **побитово пре
 
 - `cargo test -p nurbs-core --lib -- ss_intersection`: 60 passed.
 - `excessive_ss_intersection_dispatch_contracts` (1) — passed.
+
+## Партия 37: negative results по adaptive tessellation (изменений в коде нет)
+
+Цель раунда — уменьшить `SpanNetArena::split` (≈37–40 ms из ≈85–90 ms в
+`tessellate`, ~50 тыс. split'ов) и скан выбора худшей ячейки (~10 ms).
+Обе попытки измерены и **откачены**:
+
+1. **Branch-free uniform midpoint splitter** (non-rational путь: 3 компоненты
+   вместо 4, без clamp веса, выбор функции один раз на split). Микробенч
+   `SpanNetArena::split`: 626–696 нс против 631 нс у прежнего варианта —
+   выигрыша нет: стоимость определяется scatter/аллокацией правого ребёнка и
+   интервальной арифметикой по 3 компонентам, а не 4-й компонентой веса.
+2. **Лениво-инвалидируемая двоичная куча** для выбора максимальной ошибки
+   вместо линейного `max_by`. A/B в одном окне: probe `tessellate`
+   **138–166 ms** против **92–108 ms** у `max_by` — регресс ≈1,5× из-за ~100
+   тыс. push'ей и протухших записей. Откачено.
+
+Состояние лучших результатов не изменилось (adaptive ≈85–90 ms, LOD ≈1,1 ms,
+SS ≈1,29–1,35 ms, CC ≈0,29 ms). Проверка после откатов: `surface_tessellation`
+(4), `tessellation_shading` (4), `shared_tessellation` (3),
+`nurbs-foundation` 12 наборов — зелёные.
