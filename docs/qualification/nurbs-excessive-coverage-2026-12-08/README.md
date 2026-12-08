@@ -2100,6 +2100,29 @@ unit-прогон без skip-листа (кроме известного пад
 Накопленный замер после партии 60: **63,94 % строк** (+418), функции 63,51 %,
 нулевых файлов 342 → **339** (`coverage-nurbs-core-combined-inc60.json`).
 
+
+## Партия 61: `nurbs-core` — fitting/simplification/repair
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_fit_repair_contracts.rs` | 3 | 175 |
+
+- **Ограниченный fit.** `fit_curve_least_squares_constrained` и
+  `fit_rational_curve_fixed_weights` параболы (20 сэмплов, degree 2, 3
+  контроля) — residual ≤1e-9, точные концы; отказы: controls=2, degree=0,
+  несовпадающие веса.
+- **Simplification/reduction.** `simplify_curve_bounded` прямой
+  трёхспановой полилинии — ≤control count, residual ≤1e-9;
+  `reduce_curve_degree_bounded` параболы до degree 1 — residual ∈ (0.2,0.3),
+  при tolerance 0.05 — Err, degree-1 исходник/отрицательный tolerance —
+  Err.
+- **Knot repair.** `repair_curve_knot_spacing_bounded` degree-2 линии с
+  почти совпадающими узлами: changed_knots≥1, knots изменились, отклонение
+  ≤1e-6; отказы: epsilon 0, отрицательный tolerance.
+
+Накопленный замер после партии 61: **64,09 % строк** (+318), функции 63,63 %,
+нулевых файлов 339 (`coverage-nurbs-core-combined-inc61.json`).
+
 ## Воспроизведение
 
 ```sh
@@ -2175,6 +2198,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_thread_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_gear_parameters_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curve_plane_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_fit_repair_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -2232,6 +2256,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_thread_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_gear_parameters_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curve_plane_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_fit_repair_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -2297,6 +2322,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_thread_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_gear_parameters_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curve_plane_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_fit_repair_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \

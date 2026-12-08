@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_fit_repair_contracts
+     Running tests/excessive_fit_repair_contracts.rs (target/debug/build/nurbs-core/dbb1e7a5e030e047/out/excessive_fit_repair_contracts-dbb1e7a5e030e047)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
