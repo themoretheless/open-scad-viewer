@@ -133,6 +133,9 @@ pub struct SpanEnclosureCache<'a> {
     spans_u: Vec<usize>,
     spans_v: Vec<usize>,
     natural: [[f64; 2]; 2],
+    /// v-restricted control rows keyed by (span, v-domain bits). Uniform LOD
+    /// grids revisit the same v-band for every u-column of a row.
+    rows_cache: std::collections::HashMap<([usize; 2], [u64; 2]), (Vec<[Interval; 4]>, usize)>,
 }
 #[derive(Clone)]
 struct SpanNet {
@@ -161,6 +164,7 @@ impl<'a> SpanEnclosureCache<'a> {
             column: Vec::new(),
             restricted: Vec::new(),
             validated: false,
+            rows_cache: std::collections::HashMap::new(),
             spans_u: super::spans(surface.degree_u, &surface.knots_u, surface.control_points.len()),
             spans_v: super::spans(
                 surface.degree_v,
@@ -223,7 +227,7 @@ impl<'a> SpanEnclosureCache<'a> {
                     if rect.iter().any(|d| d[0] > d[1]) {
                         continue;
                     }
-                    let bounds = self.enclosure([u, v], rect)?;
+                    let bounds = self.enclosed_rect_with_rows_cache([u, v], rect)?;
                     for axis in 0..3 {
                         if set {
                             union[axis] = Interval {
@@ -242,6 +246,77 @@ impl<'a> SpanEnclosureCache<'a> {
         self.spans_u = spans_u;
         self.spans_v = spans_v;
         result
+    }
+    /// `rectangle_enclosure` variant that memoizes the v-restricted control
+    /// rows of a span. Uniform grids query many cells of the same v-band, and
+    /// the memoized rows are bitwise identical to recomputation.
+    fn enclosed_rect_with_rows_cache(
+        &mut self,
+        span: [usize; 2],
+        domain: [[f64; 2]; 2],
+    ) -> Result<[Interval; 3]> {
+        let s = self.surface;
+        let [iu, iv] = span;
+        self.net(span)?;
+        let net = self.nets.get(&span).unwrap();
+        let span_u = [s.knots_u[iu], s.knots_u[iu + 1]];
+        let span_v = [s.knots_v[iv], s.knots_v[iv + 1]];
+        let key = ([iu, iv], [domain[1][0].to_bits(), domain[1][1].to_bits()]);
+        let (rows, row_len) = if let Some((rows, len)) = self.rows_cache.get(&key) {
+            (rows.clone(), *len)
+        } else {
+            self.row_controls.clear();
+            let mut row_len = 0;
+            for row in &net.controls {
+                bezier_restriction::restrict_into(
+                    row,
+                    span_v,
+                    domain[1],
+                    net.weights,
+                    &mut self.restricted,
+                    &mut self.scratch,
+                )?;
+                row_len = self.restricted.len();
+                self.row_controls.extend_from_slice(&self.restricted);
+            }
+            let rows = self.row_controls.clone();
+            self.rows_cache.insert(key, (rows.clone(), row_len));
+            (rows, row_len)
+        };
+        let mut bounds = [Interval::point(0.); 3];
+        let mut set = false;
+        for j in 0..row_len {
+            self.column.clear();
+            for u in 0..net.controls.len() {
+                self.column.push(rows[u * row_len + j]);
+            }
+            bezier_restriction::restrict_into(
+                &self.column,
+                span_u,
+                domain[0],
+                net.weights,
+                &mut self.restricted,
+                &mut self.scratch,
+            )?;
+            for h in &self.restricted {
+                for axis in 0..3 {
+                    let value = h[axis]
+                        .div(h[3])?
+                        .add(Interval::point(net.origin[axis]))?
+                        .intersect(net.hull[axis][0], net.hull[axis][1])?;
+                    if set {
+                        bounds[axis] = Interval {
+                            lo: bounds[axis].lo.min(value.lo),
+                            hi: bounds[axis].hi.max(value.hi),
+                        };
+                    } else {
+                        bounds[axis] = value;
+                    }
+                }
+                set = true;
+            }
+        }
+        Ok(bounds)
     }
     pub fn enclosure(
         &mut self,

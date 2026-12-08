@@ -1221,3 +1221,38 @@ LOD 1,63 → 2,38 ms (taylor 963 → 1241 µs) из-за клонировани�
 - `shared_tessellation` (3), `viewer_lod` (4), `tessellation_shading` (4),
   `progress_cancellation` (5) — passed, включая консервативность и
   квадратичную сходимость оценок.
+
+## Партия 30: кэш v-полос в rectangle_enclosure (LOD ×1,10)
+
+### Диагноз
+
+После партии 29 LOD ≈1,32–1,43 ms; enclosure ≈0,55 ms. В uniform-сетке LOD
+цикл идёт `i` (u) внешним, `j` (v) внутренним, поэтому каждая v-полоса (и её
+`SpanEnclosureCache`-ограничение строк по v) пересчитывается для каждой
+u-колонки — до 8 раз на одну и ту же полосу.
+
+### Решение
+
+`SpanEnclosureCache`: приватный `enclosed_rect_with_rows_cache` — v-ограниченные
+строки span-нета кэшируются по ключу `(span, v-domain bits)`; `rectangle_enclosure`
+использует этот вариант. Значения строк **побитово те же**, что при
+пересчёте, поэтому enclosure и отчёт LOD не меняются. Кэш живёт в пределах
+одного `tessellate_with`-вызова (≤128 полос на патч, ≈1 KB каждая).
+
+### Замеры
+
+| Метрика | Партия 29 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe watertight LOD (5 прогонов) | 1,32–1,49 ms | **1,22–1,25 ms** | ≈1,1× |
+| kernels watertight LOD (3 повторных) | 1,32–1,43 ms | **1,19–1,24 ms** | ≈1,10× |
+| Накопленно к baseline 9 514 µs | — | ~1 220 µs | **≈7,8×** |
+
+Остальные kernels: cc ≈0,283–0,298 ms, ss ≈1,356–1,391 ms,
+adaptive ≈87–92 ms. Лог: `bench-kernels-enclosure-rows-cache.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-foundation --tests`: 12 наборов ok, 0 failed
+  (`span_enclosure_cache` 4).
+- `shared_tessellation` (3), `viewer_lod` (4), `tessellation_shading` (4),
+  `progress_cancellation` (5) — passed.
