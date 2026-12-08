@@ -1914,6 +1914,30 @@ unit-прогон без skip-листа (кроме известного пад
 Накопленный замер после партии 51: **62,73 % строк** (+348), функции 62,40 %,
 нулевых файлов 356 → **355** (`coverage-nurbs-core-combined-inc51.json`).
 
+
+## Партия 52: `nurbs-core` — localized-правки, мосты и секторы
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_localized_sector_contracts.rs` | 3 | 236 |
+
+- **Локализованные правки.** `localized_curve_displacement` на квадратике:
+  центральный Greville-контрол получает полное смещение (1.0), концевые — 0,
+  середина даёт 0.5; `localized_surface_displacement` на квадратичном патче:
+  центральный контрол 1.0, границы 0, центр >0.1; отказы: центр вне домена,
+  radius≤0.
+- **Flatten/мосты/зеркала.** `flatten_surface_toward_plane` не увеличивает
+  расстояние до плоскости и уменьшает максимум при strength=1; strength=0
+  неизменен. `bridge_curve_chain_cubic` — 3 кривые с кубическим мостом между
+  (1,0,0) и (2,0,0); `bridge_surface_row_ruled` — 3 валидных поверхности;
+  `mirror_surface_about_plane` z→−z.
+- **Ориентированные секторы.** `oriented_cylinder_sector` — радиус 2 и z∈[0,3]
+  на дуге; `oriented_cone_frustum_sector` — радиусы 2→1, середина 1.5;
+  отказы: r≤0, height=0, нулевые радиусы.
+
+Накопленный замер после партии 52: **62,87 % строк** (+311), функции 62,50 %,
+нулевых файлов 355 (`coverage-nurbs-core-combined-inc52.json`).
+
 ## Воспроизведение
 
 ```sh
@@ -1980,6 +2004,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_lengths_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_patch_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_practical_operations_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_localized_sector_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -2028,6 +2053,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_lengths_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_patch_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_practical_operations_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_localized_sector_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -2084,6 +2110,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_lengths_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_patch_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_practical_operations_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_localized_sector_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
