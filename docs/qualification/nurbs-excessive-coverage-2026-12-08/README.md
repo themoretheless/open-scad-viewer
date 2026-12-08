@@ -325,6 +325,75 @@ inherent `to_value`, не trait-вызов), `foundation/approximate_edits.rs` (
 поэтому замер будет строиться по выбранным интеграционным таргетам и/или по
 партиционированному прогону. Это осознанно отложено на следующую партию.
 
+
+## Партия 5: сертификаты, точные тождества, остаточные правки
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-foundation/tests/excessive_foundation_certificate_residual_contracts.rs` | 7 (6 native + 1 codec) | 600 |
+| дополнение `excessive_foundation_codec_contracts.rs` | +1 | +39 |
+
+- **Сертификаты кривых.** Проверены все достижимые классы регулярности:
+  `certified_regular` (Bounds, отделённая производная), `singular`
+  (тождественно нулевая производная постоянной кривой), `unresolved`
+  (симметричное складывание, чётный корень в середине), и
+  `Subdivision`-ветка: конструкция с нулями x′(3/4) и y′(1/4), где ни одна
+  компонента не отделена на всём спане, но обе половины сертифицируются
+  (сериализуется `method`, `subdivisionDepth`, `children`). Периодический
+  сертификат публикует период.
+- **Сертификаты поверхностей.** `certified_planar_regular` (плоский патч с
+  выровненными угловыми нормалями), `certified_regular` (бикубический график),
+  `singular_or_unresolved` (патч с вырожденным ребром), и полностью вырожденная
+  поверхность: угловые нормали недоступны, локализация вырождается в
+  изолированные особые точки (`isolated_singular_point` с parameterBox/point/
+  normalNumeratorBounds) или явный unresolved-остаток.
+- **Точные интервальные тождества** (`ExactIdentities`): нулевые слагаемые,
+  нулевые/единичные множители, равные константы, нулевые числители и
+  единичные знаменатели дают точные границы; невыразимые/нулевые знаменатели
+  возвращают типизированную ошибку.
+- **Остаточные approximate-edit отчёты:** пакетное удаление узлов кривой
+  (greedy, удалённый узел, откат при нулевом бюджете), осевое и двумерное
+  greedy-удаление узлов поверхности, удаление явного набора узлов, понижение
+  степени поверхности, rebuild-отчёты и их rebuild-evidence, а также
+  отказы: периодический источник, NaN/отрицательный бюджет, недопустимые
+  степени/счётчики, отсутствующий узел.
+- **Trait-маршрут сериализации расстояний:** `value_codec::Serialize`-вызовы
+  для `CurveDistance`/`SurfaceDistance` дают ровно тот же `Value`, что и
+  inherent `to_value`, закрывая вторую половину обоих serialization-файлов.
+
+### Замер после партии 5
+
+| Крейт | Исходно | П.1 | П.2 | П.3 | П.4 | П.5 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| nurbs-foundation | 78,11 % | 79,21 % | 79,21 % | 87,75 % | 89,62 % | **91,45 %** |
+| nurbs-geometry | 80,24 % | 86,73 % | 86,75 % | 88,76 % | 92,24 % | 92,24 % |
+| nurbs-intersect | 80,23 % | 80,23 % | 85,55 % | 85,55 % | 86,22 % | 86,22 % |
+| nurbs-numerics | 88,98 % | 91,98 % | 91,98 % | 92,01 % | 92,01 % | 92,01 % |
+| **Итого** | **80,17 %** | **82,26 %** | **83,35 %** | **87,97 %** | **89,68 %** | **90,59 %** |
+
+Функции: 79,71 % → 82,38 % → 83,12 % → 88,80 % → 91,02 % → **91,73 %**.
+Регионы: 78,71 % → 80,33 % → 81,10 % → 85,29 % → 87,04 % → **87,81 %**.
+Файлов с нулевым покрытием: **1** (тот же `#[cfg(test)]`-хелпер).
+Суммарно покрыто **+3 865 строк** относительно исходного замера
+(партия 5: +317). Накопительно: 131 тестовая функция, 7 509 строк тестов.
+
+### Что дальше (крупные остатки)
+
+Файлы 60–80 % (`geometry/bounds`, `geometry/surface/construction`,
+`reparameterization_residual`, `numerics/bernstein_*`,
+`periodic_edits/serialization`, `curve_point_identity`, `bounded_rational`,
+`homogeneous_net`, `surface_projection/serialization`, `queries/surface_plane`,
+`analytic_ss_component`, `parameter_mapping`, `radial_bounds`,
+`curve_surface_distance`) — цели партии 6.
+
+**`nurbs-core`** (≈321 тыс. строк, ≈4,9 тыс. тестов) по-прежнему вне замера.
+Два инструментальных прогона (`--lib`, затем с `--skip` тяжёлых модулей)
+не завершились за разумное время: существующие proof-тесты даже в
+отфильтрованном unit-сьюте занимают десятки CPU-минут. Нужен отдельный
+длинный партиционированный прогон (как CI serial-partition) в фоне;
+он запланирован как отдельная задача следующей партии, а до тех пор
+избыточные интеграционные тесты `nurbs-core` добавляются параллельно.
+
 ## Воспроизведение
 
 ```sh
@@ -342,6 +411,9 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --featur
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_intersect_codec_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -374,9 +446,10 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 3. Codec-обёртки foundation/geometry через публичные `*_report`-пары.
 4. `nurbs-core`: партии по крупным подсистемам (exact_geometry, editing,
    intersection, sweeps, trimming) + объединённый замер с сьютом `nurbs-core`.
-5. Партия 5: остаточные файлы (<60 %), trait-вызовы сериализации расстояний,
-   `certificates/serialization`, `homogeneous_net/exact`.
-6. `nurbs-core`: замер по выбранным интеграционным таргетам и первая партия
-   избыточных тестов по крупным подсистемам.
+5. Партия 6: файлы 60–80 % (`surface/construction`, `bounds`,
+   `parameter_mapping`, `radial_bounds`, `queries/surface_plane`,
+   `analytic_ss_component`, `bernstein_*`).
+6. `nurbs-core`: длинный партиционированный инструментальный замер в фоне +
+   первая партия избыточных интеграционных тестов.
 7. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
    ≥98 % объединённого покрытия библиотеки, зелёные default и codec-прогоны.

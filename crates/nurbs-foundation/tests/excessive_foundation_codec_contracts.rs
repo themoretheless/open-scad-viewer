@@ -494,3 +494,41 @@ fn geometry_bounds_codec_encodes_min_and_max() {
     assert_eq!(value["min"][0].as_f64(), Some(-1.));
     assert_eq!(value["max"][1].as_f64(), Some(3.));
 }
+
+#[test]
+fn distance_reports_are_reachable_through_the_serialize_trait() {
+    // The inherent `to_value` methods are separate from the codec trait impls;
+    // both routes must encode the same documented fields.
+    let first = line_curve([0., 0., 0.], [1., 0., 0.]);
+    let second = line_curve([0., 2., 0.], [1., 2., 0.]);
+    let report = curve_distance::distance(&first, &second, 1e-6, 10_000).unwrap();
+    let value = value_codec::Serialize::to_value(&report);
+    assert_eq!(
+        value["method"].as_str(),
+        Some("interval-de-boor-pair-subdivision")
+    );
+    assert_eq!(value["distanceIntervalMm"].as_array().unwrap().len(), 2);
+    assert_eq!(value["maxCells"].as_u64(), Some(10_000));
+    let inherent = report.to_value();
+    assert_eq!(inherent, value);
+
+    let plane = plane_patch();
+    let raised = Surface {
+        control_points: plane
+            .control_points
+            .iter()
+            .map(|row| row.iter().map(|p| vec![p[0], p[1], p[2] + 3.]).collect())
+            .collect(),
+        ..plane.clone()
+    };
+    raised.validate().unwrap();
+    let report = surface_distance::distance(&plane, &raised, 1e-6, 10_000).unwrap();
+    let value = value_codec::Serialize::to_value(&report);
+    assert_eq!(
+        value["method"].as_str(),
+        Some("interval-tensor-de-boor-pair-subdivision")
+    );
+    assert_eq!(value["scope"].as_str(), Some("untrimmed-surfaces"));
+    let inherent = report.to_value();
+    assert_eq!(inherent, value);
+}

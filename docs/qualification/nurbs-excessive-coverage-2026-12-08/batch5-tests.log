@@ -1,0 +1,9 @@
+===== cargo test --locked -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
+     Running tests/excessive_foundation_certificate_residual_contracts.rs (target/debug/build/nurbs-foundation/7404616600f51b8b/out/excessive_foundation_certificate_residual_contracts-7404616600f51b8b)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+===== cargo test --locked -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
+     Running tests/excessive_foundation_certificate_residual_contracts.rs (target/debug/build/nurbs-foundation/38aa7584021051a3/out/excessive_foundation_certificate_residual_contracts-38aa7584021051a3)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+===== cargo test --locked -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
+     Running tests/excessive_foundation_codec_contracts.rs (target/debug/build/nurbs-foundation/0fac6f63548bf425/out/excessive_foundation_codec_contracts-0fac6f63548bf425)
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
