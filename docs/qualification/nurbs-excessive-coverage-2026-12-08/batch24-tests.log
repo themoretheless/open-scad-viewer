@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_self_intersection_sections_contracts
+     Running tests/excessive_self_intersection_sections_contracts.rs (target/debug/build/nurbs-core/4a1b5c674d7321a4/out/excessive_self_intersection_sections_contracts-4a1b5c674d7321a4)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.84s
