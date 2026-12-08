@@ -61,14 +61,17 @@ fn corners(d: [[f64; 2]; 2]) -> [[f64; 2]; 4] {
     ]
 }
 fn measure(
-    s: &Surface,
+    sampler: &crate::surface::SurfaceRefSampler<'_>,
     span: [usize; 2],
     domain: [[f64; 2]; 2],
     enclosures: &mut SpanEnclosureCache<'_>,
 ) -> Result<Cell> {
+    // Corners are positions only: the validated point path skips derivative
+    // recurrences and per-call surface validation that `evaluate_validated`
+    // would repeat for every corner of every refined cell.
     let mut points = [[0.; 3]; 4];
     for (i, p) in corners(domain).into_iter().enumerate() {
-        points[i] = s.evaluate_validated(p[0], p[1])?.point;
+        points[i] = sampler.point(p[0], p[1])?;
     }
     let mut mesh = [I::point(0.); 3];
     for k in 0..3 {
@@ -119,6 +122,7 @@ pub fn tessellate_with(
         continuous_spans(&surface.knots_v, surface.degree_v, surface.control_points[0].len())?,
     ];
     let mut enclosures = SpanEnclosureCache::new(surface);
+    let sampler = crate::surface::SurfaceRefSampler::new(surface)?;
     if spans[0].len() * spans[1].len() > max_cells {
         return Err(resource(
             "Initial surface knot rectangles exceed the cell budget",
@@ -136,7 +140,7 @@ pub fn tessellate_with(
         for &v in &spans[1] {
             ctl.step(grid.len() as u64 + 1, total)?;
             grid.push(measure(
-                surface,
+                &sampler,
                 [u, v],
                 [
                     [surface.knots_u[u], surface.knots_u[u + 1]],
@@ -200,7 +204,7 @@ pub fn tessellate_with(
                     ctl.step(measured, total)?;
                     let mut domain = c.domain;
                     domain[axis][1 - half] = midpoint;
-                    next.push(measure(surface, c.span, domain, &mut enclosures)?);
+                    next.push(measure(&sampler, c.span, domain, &mut enclosures)?);
                 }
             } else {
                 next.push(c);
