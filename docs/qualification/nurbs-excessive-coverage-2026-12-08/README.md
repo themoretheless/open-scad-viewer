@@ -2972,6 +2972,23 @@ unit-прогон без skip-листа (кроме известного пад
 Накопленный замер после партии 104: **68,57 % строк** (+321), функции 68,16 %,
 нулевых файлов 309 → **308** (`coverage-nurbs-core-combined-inc104.json`).
 
+
+## Партия 105: `nurbs-core` — unknown-UV guides
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_unparameterized_guide_contracts.rs` | 1 | 120 |
+
+- `constrained_surface::unparameterized::solve` с гайдом, лежащим на
+  плоскости-сиде, и hard `Constraint::Point`: допущенная поверхность
+  (rounds≥1, inversions>0, work, network), `original` сохранён.
+- Отказы: пустая сцена гайдов (NURBS_CONSTRAINT_REFUSED), пересекающий
+  плоскость гайд (constraint refusal), max_rounds/max_segments/
+  inversion_iterations = 0, периодический seed.
+
+Накопленный замер после партии 105: **68,72 % строк** (+331), функции 68,31 %,
+нулевых файлов 308 → **307** (`coverage-nurbs-core-combined-inc105.json`).
+
 ## Воспроизведение
 
 ```sh
@@ -3091,6 +3108,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_freeform_blend_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_assembly_moment_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_isotopy_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_unparameterized_guide_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -3192,6 +3210,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_freeform_blend_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_assembly_moment_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_isotopy_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_unparameterized_guide_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -3301,6 +3320,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_freeform_blend_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_assembly_moment_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_isotopy_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_unparameterized_guide_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
