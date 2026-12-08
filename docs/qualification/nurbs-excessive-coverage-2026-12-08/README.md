@@ -697,6 +697,62 @@ inherent `to_value`, не trait-вызов), `foundation/approximate_edits.rs` (
 `nurbs-core`: фоновый unit-замер продолжается (>54 CPU-минут); до завершения
 он остаётся межраундовой задачей.
 
+
+## Партия 11: дробная UV-идентичность и границы проекций
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-geometry/tests/excessive_identity_fraction_contracts.rs` | 3 | 250 |
+| `crates/nurbs-foundation/tests/excessive_projection_boundary_contracts.rs` | 5 (codec) | 340 |
+
+- **`verify_fraction`.** Рациональные параметры-дроби (`[числитель, знаменатель]`):
+  Equal на равных определениях и на эквивалентных дробях (`6/2`, `9/3`),
+  Equal на общем положительном масштабе весов (та же рациональная кривая),
+  Different на сдвинутой геометрии; отказы на NaN/нулевом/отрицательном
+  знаменателе, превышении `MAX_WORK`, 3D-кривых; `None` для мультиспановой и
+  периодической памяти; типизированный Err для несвязных piecewise-источников.
+  Дополнительно проверены ветка `verify` с параметром вне домена
+  (Indeterminate/Different) и нулевой бюджет (Indeterminate).
+- **Границы проекций.** Точечный запрос вне пластины даёт непустые
+  `boundaryReductions` с сертификатами рёбер (`u-max` и др.), проверены и
+  нативный, и codec-вид; грубый `ToleranceSpec` (`param_floor=0.05`) доводит
+  проекцию до локального Krawczyk/отделяющего доказательства, сериализуемого
+  в `uniquenessProof.method`; проверены отказы `ToleranceContext::new` (NaN,
+  отрицательный допуск, нулевой param floor, on_tol ≥ clear_tol), форма
+  `evidence` (parametricFloor, maxEntityErrorMm). Для кривой — редукции
+  концов и codec-форма кандидатов; `curve_surface_distance` с крошечным
+  бюджетом даёт явный `DistanceStopReason::WorkLimit`, с достаточным —
+  сходящийся интервал, невалидная поверхность — Err.
+
+### Замер после партии 11
+
+| Крейт | Исходно | П.10 | **П.11** |
+| --- | ---: | ---: | ---: |
+| nurbs-foundation | 78,11 % | 93,36 % | **93,45 %** |
+| nurbs-geometry | 80,24 % | 94,42 % | **94,94 %** |
+| nurbs-intersect | 80,23 % | 88,28 % | 88,28 % |
+| nurbs-numerics | 88,98 % | 94,13 % | 94,13 % |
+| **Итого** | **80,17 %** | **92,61 %** | **92,75 %** |
+
+Функции: 93,69 % → **93,95 %**. Регионы: 89,66 % → **89,83 %**.
+Файлов с нулевым покрытием: **1** (тест-хелпер). Суммарно покрыто
+**+4 741 строка** к исходному замеру (партия 11: +50).
+Накопительно: 198 тестовых функций, 12 418 строк тестов.
+
+Файлов <80 % осталось два (плюс тест-хелпер): `common/projection` (77,3 %),
+`curve_surface_distance` (79,3 %).
+
+### Кампания замера `nurbs-core`
+
+Полный unit-прогон под инструментацией (4 потока) набрал 59+ CPU-минут и не
+завершился: узкое место — отдельные path-тесты `sweeps`, которые под
+инструментацией замедляются на порядок. Попытка партиционировать по именам
+модулей провалилась: фильтр `transport::` подхватывает тяжёлые
+`sweeps::progressive_sweep::rmf_transport::tests::*`. Следующий шаг:
+обычный (неинструментированный) прогон с `-Z unstable-options --report-time`
+для списка длительностей, затем инструментированный прогон с `--skip`
+тяжёлых тестов и документированием того, что именно исключено.
+
 ## Воспроизведение
 
 ```sh
@@ -721,12 +777,16 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test 
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_intersect_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_identity_geometry_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_periodic_codec_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_identity_fraction_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_projection_boundary_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_intersect_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_identity_geometry_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_periodic_codec_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_identity_fraction_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_projection_boundary_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -741,6 +801,8 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test 
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_intersect_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_identity_geometry_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_periodic_codec_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_identity_fraction_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_projection_boundary_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -779,10 +841,9 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 6. `nurbs-core`: завершить фоновый unit-замер, подключить выбранные
    интеграционные таргеты через `--no-report`-накопление и продолжить партии
    избыточных тестов (editing, analysis, join, trim, sweeps).
-7. Партия 11: последние четыре файла <80 % (`curve_point_identity`,
-   `common/projection`, `surface_projection/serialization`,
-   `curve_surface_distance`) и добор пересечений/редукций.
-8. `nurbs-core`: завершить/заменить фоновый замер и первая крупная партия
-   тестов по подсистемам.
+7. Партия 12: два последних файла <80 % (`common/projection`,
+   `curve_surface_distance`) + добор пересечений/редукций.
+8. `nurbs-core`: duration-профиль, инструментальный прогон со skip-листом,
+   per-file покрытие и первая крупная партия избыточных тестов.
 9. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
    ≥98 % объединённого покрытия библиотеки, зелёные default и codec-прогоны.

@@ -1,0 +1,9 @@
+===== cargo test --locked -p nurbs-geometry --test excessive_identity_fraction_contracts
+     Running tests/excessive_identity_fraction_contracts.rs (target/debug/build/nurbs-geometry/5c15a0467ed39214/out/excessive_identity_fraction_contracts-5c15a0467ed39214)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+===== cargo test --locked -p nurbs-foundation --test excessive_projection_boundary_contracts
+     Running tests/excessive_projection_boundary_contracts.rs (target/debug/build/nurbs-foundation/ac1d2ed1101aa93f/out/excessive_projection_boundary_contracts-ac1d2ed1101aa93f)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+===== cargo test --locked -p nurbs-foundation --features codec --test excessive_projection_boundary_contracts
+     Running tests/excessive_projection_boundary_contracts.rs (target/debug/build/nurbs-foundation/43ccc1ae981565c9/out/excessive_projection_boundary_contracts-43ccc1ae981565c9)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.41s
