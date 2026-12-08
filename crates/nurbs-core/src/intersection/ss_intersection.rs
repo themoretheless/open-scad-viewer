@@ -10,7 +10,7 @@ use crate::numerics::guards::{Budget, require_finite_point};
 use crate::intersection::{
     ContactClass, MAX_BOXES, MAX_SPANS, UnresolvedReason, admit_surface, coedge_trim, context,
     cross3, distance, dot3, enclosure_of, homogeneous_grid, next_down, next_up,
-    norm3, point3, split_homogeneous, surface_spans,
+    norm3, point3, surface_spans,
 };
 use crate::{Result, check, surface::Surface};
 use cad_predicates::ToleranceContext;
@@ -149,13 +149,31 @@ impl SsiGrid {
         Self::new(points, rows, cols)
     }
     fn split_u(&self) -> (SsiGrid, SsiGrid) {
-        let mut left = Vec::with_capacity(self.rows * self.cols);
-        let mut right = Vec::with_capacity(self.rows * self.cols);
-        for row in 0..self.rows {
-            let start = row * self.cols;
-            let (l, r) = split_homogeneous(&self.points[start..start + self.cols]);
-            left.extend_from_slice(&l);
-            right.extend_from_slice(&r);
+        // Direct scatter: each column is subdivided in a bounded stack buffer
+        // and its coefficients are written straight into the flat child grids.
+        let (n, m) = (self.rows, self.cols);
+        let mut left = vec![[0.; 4]; n * m];
+        let mut right = vec![[0.; 4]; n * m];
+        let mut d = [[0.; 4]; 33];
+        for col in 0..m {
+            for row in 0..n {
+                d[row] = self.points[row * m + col];
+            }
+            let mut len = n;
+            left[col] = d[0];
+            right[(n - 1) * m + col] = d[n - 1];
+            let mut level = 0usize;
+            while len > 1 {
+                for j in 0..len - 1 {
+                    let a = d[j];
+                    let b = d[j + 1];
+                    d[j] = std::array::from_fn(|k| (a[k] + b[k]) * 0.5);
+                }
+                len -= 1;
+                level += 1;
+                left[level * m + col] = d[0];
+                right[(n - 1 - level) * m + col] = d[len - 1];
+            }
         }
         (
             SsiGrid::new(left, self.rows, self.cols),
@@ -163,17 +181,27 @@ impl SsiGrid {
         )
     }
     fn split_v(&self) -> (SsiGrid, SsiGrid) {
-        let mut left = vec![[0.; 4]; self.rows * self.cols];
-        let mut right = vec![[0.; 4]; self.rows * self.cols];
-        let mut column = [[0.; 4]; 27];
-        for col in 0..self.cols {
-            for row in 0..self.rows {
-                column[row] = self.points[row * self.cols + col];
-            }
-            let (l, r) = split_homogeneous(&column[..self.rows]);
-            for row in 0..self.rows {
-                left[row * self.cols + col] = l[row];
-                right[row * self.cols + col] = r[row];
+        let (n, m) = (self.rows, self.cols);
+        let mut left = vec![[0.; 4]; n * m];
+        let mut right = vec![[0.; 4]; n * m];
+        let mut d = [[0.; 4]; 33];
+        for row in 0..n {
+            let base = row * m;
+            d[..m].copy_from_slice(&self.points[base..base + m]);
+            let mut len = m;
+            left[base] = d[0];
+            right[base + m - 1] = d[m - 1];
+            let mut level = 0usize;
+            while len > 1 {
+                for j in 0..len - 1 {
+                    let a = d[j];
+                    let b = d[j + 1];
+                    d[j] = std::array::from_fn(|k| (a[k] + b[k]) * 0.5);
+                }
+                len -= 1;
+                level += 1;
+                left[base + level] = d[0];
+                right[base + m - 1 - level] = d[len - 1];
             }
         }
         (
@@ -892,3 +920,153 @@ pub use algebraic::{QualifiedSsRootNode,QualifiedSsBlowupChart,QualifiedSsBlowup
 pub use root_curve::{OriginalSsPathLimits,QualifiedOriginalSsPathParity,qualify_original_ss_path_parity};
 pub use algebraic::{SsRankStrataLimits,ExactSsRankLocation,QualifiedSsRankStrata,qualify_ss_rank_strata};
 pub(crate) use algebraic::original_polynomial_flux;
+
+
+#[cfg(test)]
+mod ss_split_scatter_tests {
+    use super::*;
+    use crate::intersection::split_homogeneous;
+
+    fn reference(points: &[[f64; 4]], rows: usize, cols: usize) -> (Vec<[f64; 4]>, Vec<[f64; 4]>, Vec<[f64; 4]>, Vec<[f64; 4]>) {
+        // Parameter axes: row index is U, column index is V. split_u subdivides
+        // each U-column; split_v subdivides each V-row.
+        let mut left_u = vec![[0.; 4]; rows * cols];
+        let mut right_u = vec![[0.; 4]; rows * cols];
+        let mut column = [[0.; 4]; 27];
+        for col in 0..cols {
+            for row in 0..rows {
+                column[row] = points[row * cols + col];
+            }
+            let (l, r) = split_homogeneous(&column[..rows]);
+            for row in 0..rows {
+                left_u[row * cols + col] = l[row];
+                right_u[row * cols + col] = r[row];
+            }
+        }
+        let mut left_v = Vec::with_capacity(rows * cols);
+        let mut right_v = Vec::with_capacity(rows * cols);
+        for row in 0..rows {
+            let start = row * cols;
+            let (l, r) = split_homogeneous(&points[start..start + cols]);
+            left_v.extend_from_slice(&l);
+            right_v.extend_from_slice(&r);
+        }
+        (left_u, right_u, left_v, right_v)
+    }
+
+    #[test]
+    fn direct_scatter_matches_reference_bits() {
+        let mut seed = 0x51ed_270b_9a3c_8f17_u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1u64 << 53) as f64 * 4. - 2.
+        };
+        for rows in 2..=27usize {
+            for cols in 2..=27usize {
+                let points: Vec<[f64; 4]> = (0..rows * cols)
+                    .map(|_| [next(), next(), next(), 0.2 + next().abs()])
+                    .collect();
+                let grid = SsiGrid::new(points.clone(), rows, cols);
+                let (lu, ru) = grid.split_u();
+                let (lv, rv) = grid.split_v();
+                let (rlu, rru, rlv, rrv) = reference(&points, rows, cols);
+                let bits = |v: &[[f64; 4]]| {
+                    v.iter()
+                        .flat_map(|p| p.iter().map(|x| x.to_bits()))
+                        .collect::<Vec<u64>>()
+                };
+                assert_eq!(bits(&lu.points), bits(&rlu), "u-left rows={rows} cols={cols}");
+                assert_eq!(bits(&ru.points), bits(&rru), "u-right rows={rows} cols={cols}");
+                assert_eq!(bits(&lv.points), bits(&rlv), "v-left rows={rows} cols={cols}");
+                assert_eq!(bits(&rv.points), bits(&rrv), "v-right rows={rows} cols={cols}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod split_axis_orientation_tests {
+    use super::*;
+
+    fn surface() -> Surface {
+        let control_points = (0..5)
+            .map(|i| {
+                (0..5)
+                    .map(|j| {
+                        let (x, y) = (i as f64 / 4., j as f64 / 4.);
+                        vec![x, y, 0.2 * (3. * x).sin() * (2. * y).cos()]
+                    })
+                    .collect()
+            })
+            .collect();
+        let knots = vec![0., 0., 0., 0., 0.5, 1., 1., 1., 1.];
+        Surface {
+            degree_u: 3,
+            degree_v: 3,
+            knots_u: knots.clone(),
+            knots_v: knots,
+            control_points,
+            weights: vec![vec![1.; 5]; 5],
+            periodic_u: false,
+            periodic_v: false,
+        }
+    }
+    fn bounds_contain(grid: &SsiGrid, trimmed: &Surface, u: [f64; 2], v: [f64; 2]) -> bool {
+        for i in 0..=8 {
+            for j in 0..=8 {
+                let uu = u[0] + (u[1] - u[0]) * i as f64 / 8.;
+                let vv = v[0] + (v[1] - v[0]) * j as f64 / 8.;
+                let point = trimmed.evaluate(uu, vv).unwrap().point;
+                for axis in 0..3 {
+                    if !(grid.lo[axis] <= point[axis] + 1e-12
+                        && point[axis] - 1e-12 <= grid.hi[axis])
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+    /// Regression for the pre-existing axis swap: `split_grid_u` (the legacy
+    /// `Vec<Vec>` helper) actually subdivides V, and the SS loop used it for U.
+    /// `SsiGrid` splits must subdivide the parameter axis they name.
+    #[test]
+    fn ssi_grid_splits_follow_parameter_axes() {
+        let s = surface();
+        let trimmed = s.trim([0.25, 0.5, 0.25, 0.5]).unwrap();
+        let grid = SsiGrid::from_surface(&trimmed);
+        let (left_u, right_u) = grid.split_u();
+        assert!(
+            bounds_contain(&left_u, &trimmed, [0.25, 0.375], [0.25, 0.5]),
+            "split_u left child must enclose the U-half"
+        );
+        assert!(
+            !bounds_contain(&left_u, &trimmed, [0.25, 0.5], [0.25, 0.375]),
+            "split_u left child must not enclose a V-half"
+        );
+        assert!(bounds_contain(
+            &right_u,
+            &trimmed,
+            [0.375, 0.5],
+            [0.25, 0.5]
+        ));
+        let (left_v, right_v) = grid.split_v();
+        assert!(
+            bounds_contain(&left_v, &trimmed, [0.25, 0.5], [0.25, 0.375]),
+            "split_v left child must enclose the V-half"
+        );
+        assert!(
+            !bounds_contain(&left_v, &trimmed, [0.25, 0.375], [0.25, 0.5]),
+            "split_v left child must not enclose a U-half"
+        );
+        assert!(bounds_contain(
+            &right_v,
+            &trimmed,
+            [0.25, 0.5],
+            [0.375, 0.5]
+        ));
+    }
+}

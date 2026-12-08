@@ -825,3 +825,47 @@ kernels-fixture это ≈73 ms из ~250 ms. Внутри: аллокации `
 - `surface_tessellation` (4), `tessellation_shading` (4),
   `shared_tessellation` (3), `progress_cancellation` (5),
   `excessive_public_kernel_contracts` (8) — passed.
+
+## Партия 20: правильные оси SS-подразбиения + прямой scatter (×1,5, soundness-фикс)
+
+### Найдено
+
+`SsiGrid::split_u/split_v` (и исторические `split_grid_u/split_v`) делили
+**не ту ось**: эмпирический тест на trimmed-патче показал, что
+`split_grid_u`-левый ребёнок заключает **V-половину**, а не U; при этом
+SS-цикл применял его к U-интервалу. То есть интервалы и гомогенные неты
+после первого разбиения рассинхронизировались по осям — exclusion-границы
+описывали другой подпрямоугольник (потенциально неконсервативно) и
+subdivision шёл «зигзагом».
+
+### Решение
+
+`SsiGrid::split_u` теперь подразбивает **U** (каждый U-столбец), `split_v` —
+**V** (каждую V-строку), с прямым scatter коэффициентов из стекового
+de Casteljau-буфера в плоские дочерние сетки (без промежуточных `Vec` на
+строку). Арифметика средних точек побитово совпадает с прежним
+`split_homogeneous` (доказано тестом
+`ss_split_scatter_tests::direct_scatter_matches_reference_bits`, размеры
+2..=27 по обеим осям). Новый регрессионный тест
+`split_axis_orientation_tests::ssi_grid_splits_follow_parameter_axes`
+фиксирует соответствие осей.
+
+### Замеры
+
+| Метрика | Партия 19 (SS) | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe surface/surface (4 прогона) | 2,63–2,73 ms | **1,76–2,03 ms** | ≈1,45× |
+| kernels surface/surface (3 повторных) | 2,63–2,73 ms | **1,75–1,85 ms** | ≈1,5× |
+| Накопленно к baseline ~7,3 ms | — | ~1,8 ms | **≈4,0×** |
+
+Семантика исключения изменилась (это **исправление**): на kernels-fixture
+`excluded=3215 → 3417`, `unresolved=1779 → 1375` при том же
+`boxes=8192`; отсекается больше боксов, «неразрешённых» меньше. Лог:
+`bench-kernels-ssi-axis-fix.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-core --lib -- ss_intersection`: **60 passed**
+  (включая новые scatter-identity и axis-orientation тесты).
+- `excessive_ss_intersection_dispatch_contracts` (1),
+  `excessive_public_kernel_contracts` (8) — passed.
