@@ -1,0 +1,12 @@
+surface point sampling:    299.2 us for 4096 points (13.7 Msample/s), full jet:    766.3 us (5.3 Msample/s), speedup 2.56x
+curve point sampling:      213.0 us for 4096 points (19.2 Msample/s), full jet:    684.5 us (6.0 Msample/s), speedup 3.21x
+cached evaluators:      surface   1621.6 us (2.5 Msample/s), curve    628.5 us (6.5 Msample/s)
+---
+surface point sampling:    304.5 us for 4096 points (13.5 Msample/s), full jet:    781.2 us (5.2 Msample/s), speedup 2.57x
+curve point sampling:      210.6 us for 4096 points (19.5 Msample/s), full jet:    655.2 us (6.3 Msample/s), speedup 3.11x
+cached evaluators:      surface   1614.3 us (2.5 Msample/s), curve    651.6 us (6.3 Msample/s)
+---
+surface point sampling:    303.9 us for 4096 points (13.5 Msample/s), full jet:    776.0 us (5.3 Msample/s), speedup 2.55x
+curve point sampling:      207.3 us for 4096 points (19.8 Msample/s), full jet:    663.0 us (6.2 Msample/s), speedup 3.20x
+cached evaluators:      surface   1592.2 us (2.6 Msample/s), curve    603.8 us (6.8 Msample/s)
+---

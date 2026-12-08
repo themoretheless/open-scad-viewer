@@ -1320,3 +1320,40 @@ adaptive ≈85,1–86,0 ms. Лог: `bench-kernels-jets-rows-cache.log`.
 - `cargo test -p nurbs-foundation --tests`: 12 наборов ok, 0 failed.
 - `ss_intersection` (60), `excessive_ss_intersection_dispatch_contracts` (1),
   `excessive_public_kernel_contracts` (8) — passed.
+
+## Партия 33: hot-loop раскладка SurfaceEvaluator (оценка ×1,21)
+
+### Диагноз
+
+`SurfaceEvaluator::evaluate` (полные джеты до 2-го порядка) на 4096 точках
+занимал 1956 µs (≈478 нс/точку), тогда как point-only sampler — 305 µs
+(≈74 нс/точку). В hot-loop на каждый член суммы (16 членов) приходилось
+**96 делений** `weights[iu][iv] / scale` (по одному на каждый из 6
+derivative-аккумуляторов) и **18 вычитаний** `control - origin`.
+
+### Решение
+
+- Вес `w/scale` вынесен из цикла по derivative-аккумуляторам: считается
+  один раз на контрольную точку (16 делений вместо 96); для поверхностей с
+  одинаковыми весами (`uniform_weights`, вычислено в конструкторе) —
+  множитель равен ровно `1.0` и деление не выполняется вовсе.
+- `control - origin` вынесено в общий `delta[3]` (3 вычитания на точку вместо
+  18), умножения `coefficient * delta[d]` — как раньше.
+- Порядок накопления по каждому аккумулятору (row-major по (j,k)) сохранён,
+  поэтому **compensated-суммы и все поля `Evaluation` побитово прежние**
+  (перестановка только предвычисленных множителей, арифметика та же).
+
+### Замеры (`cargo bench -p nurbs-geometry --bench evaluation`, 3 прогона)
+
+| Метрика | До (лучшее в серии) | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| cached SurfaceEvaluator, 4096 точек | 1956 µs (478 нс/точку) | **1592–1622 µs (389–396 нс)** | **≈1,21×** |
+| curve evaluator | 603,5 µs | 603,8–651,6 µs | без изменений |
+| point-only sampler / jet sampler | 305 / 782 µs | 299–305 / 766–781 µs | без изменений |
+
+Лог: `bench-evaluation-layout.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-geometry --lib`: 62 passed;
+  `--tests`: все наборы ok, 0 failed.

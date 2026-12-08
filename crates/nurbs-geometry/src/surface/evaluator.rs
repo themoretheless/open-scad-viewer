@@ -13,6 +13,9 @@ pub struct SurfaceEvaluator<'a> {
     scale: f64,
     span_u: usize,
     span_v: usize,
+    /// All authored weights are equal, so the per-term `weight / scale` factor
+    /// is exactly one and can skip the division in the hot accumulation loop.
+    uniform_weights: bool,
 }
 impl<'a> SurfaceEvaluator<'a> {
     pub fn new(surface: &'a Surface) -> Result<Self> {
@@ -30,6 +33,14 @@ impl<'a> SurfaceEvaluator<'a> {
             scale: surface.weights.iter().flatten().copied().fold(0., f64::max),
             span_u: surface.degree_u,
             span_v: surface.degree_v,
+            uniform_weights: {
+                let first = surface.weights[0][0];
+                surface
+                    .weights
+                    .iter()
+                    .flatten()
+                    .all(|weight| *weight == first)
+            },
         })
     }
     pub fn definition(&self) -> &Surface {
@@ -79,21 +90,35 @@ impl<'a> SurfaceEvaluator<'a> {
         let derivatives = [(0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)];
         let mut homogeneous: [[CompensatedSum; 4]; 6] =
             std::array::from_fn(|_| std::array::from_fn(|_| CompensatedSum::new()));
-        for (out, (ou, ov)) in homogeneous.iter_mut().zip(derivatives) {
-            for (j, basis_u) in uj[ou].iter().enumerate() {
-                let iu = bu.base + j;
-                for (k, basis_v) in vj[ov].iter().enumerate() {
-                    let iv = bv.base + k;
-                    let coefficient =
-                        basis_u * basis_v * (self.surface.weights[iu][iv] / self.scale);
+        // Hoist the weight ratio out of the per-derivative loop: it depends only
+        // on the control index, not on which derivative is accumulated. The
+        // per-output accumulation order stays row-major, so the compensated
+        // sums are bitwise unchanged.
+        for (j, _) in bu.basis[..bu.len].iter().enumerate() {
+            let iu = bu.base + j;
+            for (k, _) in bv.basis[..bv.len].iter().enumerate() {
+                let iv = bv.base + k;
+                let weight = if self.uniform_weights {
+                    1.
+                } else {
+                    self.surface.weights[iu][iv] / self.scale
+                };
+                // The origin-relative control offset is shared by all six
+                // derivative accumulators; precompute it once per term.
+                let control = &self.surface.control_points[iu][iv];
+                let delta = [
+                    control[0] - origin[0],
+                    control[1] - origin[1],
+                    control[2] - origin[2],
+                ];
+                for (out, (ou, ov)) in homogeneous.iter_mut().zip(derivatives) {
+                    let coefficient = uj[ou][j] * vj[ov][k] * weight;
                     if coefficient == 0. {
                         continue;
                     }
                     out[3].add(coefficient);
                     for d in 0..3 {
-                        out[d].add(
-                            coefficient * (self.surface.control_points[iu][iv][d] - origin[d]),
-                        );
+                        out[d].add(coefficient * delta[d]);
                     }
                 }
             }
