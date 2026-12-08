@@ -1891,6 +1891,29 @@ unit-прогон без skip-листа (кроме известного пад
 семейства), функции 62,18 %, нулевых файлов 356
 (`coverage-nurbs-core-combined-inc50.json`).
 
+
+## Партия 51: `nurbs-core` — practical operations
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_practical_operations_contracts.rs` | 3 | 240 |
+
+- **Домены/сплиты.** `reverse_curve_to_domain` меняет образы концов (≤1e-9);
+  `split_curve_at_many([0.25,0.5,0.75])` — 4 валидных куска с абсолютными
+  доменами, середина каждого воспроизводит исходную кривую; вырожденные
+  резы — Err; `split_surface_grid` — 4 валидных квадранта с точным углом.
+- **Совместимость/конструкции.** `make_curves_compatible` и
+  `make_surface_axes_compatible` приводят к общей базе;
+  `ruled_surface_best_orientation` даёт линейную интерполяцию по V (z=1 в
+  середине); `bilinear_coons_patch` точно воспроизводит 4 угла.
+- **Hermite/проекции/зеркала.** `interpolate_curve_with_end_tangents` через
+  3 коллинеарные точки; `project_curve_to_plane` обнуляет Z;
+  `mirror_curve_about_plane` отрицает Z (≤1e-12); отказы: нулевая нормаль и
+  2D-кривая для плоскостных операций.
+
+Накопленный замер после партии 51: **62,73 % строк** (+348), функции 62,40 %,
+нулевых файлов 356 → **355** (`coverage-nurbs-core-combined-inc51.json`).
+
 ## Воспроизведение
 
 ```sh
@@ -1956,6 +1979,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_simplify_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_lengths_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_patch_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_practical_operations_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -2003,6 +2027,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_simplify_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_lengths_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_patch_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_practical_operations_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -2058,6 +2083,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_simplify_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_lengths_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_periodic_trim_patch_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_practical_operations_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \

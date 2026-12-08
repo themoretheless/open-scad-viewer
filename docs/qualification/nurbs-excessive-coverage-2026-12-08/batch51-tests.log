@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_practical_operations_contracts
+     Running tests/excessive_practical_operations_contracts.rs (target/debug/build/nurbs-core/4bef8320036af4d0/out/excessive_practical_operations_contracts-4bef8320036af4d0)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
