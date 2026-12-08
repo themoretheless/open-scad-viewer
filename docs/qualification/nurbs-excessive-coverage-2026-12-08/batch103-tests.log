@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_assembly_moment_contracts
+     Running tests/excessive_assembly_moment_contracts.rs (target/debug/build/nurbs-core/24212d208f2c824e/out/excessive_assembly_moment_contracts-24212d208f2c824e)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
