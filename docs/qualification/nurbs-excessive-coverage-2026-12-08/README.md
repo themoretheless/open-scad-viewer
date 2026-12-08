@@ -1347,6 +1347,31 @@ unit-прогон без skip-листа (кроме известного пад
 
 Полный unit-прогон `nurbs-core` продолжается (~1 582/2 056).
 
+
+## Партия 28: `nurbs-core` — certify-меры поверхностей
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_surface_measure_contracts.rs` | 3 | 232 |
+
+- **Площадь без trim.** `surface_measure::area`: пластина — 1, наклонный
+  патч — √2 (замкнутые формы), параболоид — сверка с плотной квадратурой
+  |Su×Sv| (аналитическая форма `sqrt(1+4u²+4v²)`), `within_tolerance`,
+  `StopReason::Tolerance`, cells>0; отказы на tolerance/budget/невалидную
+  поверхность.
+- **Trimmed-меры.** `trimmed_surface_area/centroid`: единичный квадрат —
+  площадь 1, центроид (0.5,0.5,0); `trimmed_surface_area_inertia` вокруг
+  начала: Ixx=Iyy=1/3, Izz=2/3, Ixy=−1/4 (конвенция тензора);
+  `trimmed_surface_central_inertia`: 1/12,1/12,1/6; `bound_principal_moments`
+  — возрастающие моменты [1/12,1/12,1/6]; окно половины квадрата — 0.5.
+- **Сборка масс-свойств.** `combine_surface_mass_properties` двух пластин:
+  площадь 2, центроид (1,0.5,0), центральные моменты с параллельной осью
+  Ixx=1/6, Iyy=2/3, Izz=5/6; `combine_surface_mass_properties_with_density`
+  плотности 2 — масса 4 при том же центроиде; нулевая площадь и пустая
+  сборка — Err.
+
+Полный unit-прогон `nurbs-core` продолжается (~1 644/2 056).
+
 ## Воспроизведение
 
 ```sh
@@ -1389,6 +1414,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_nurbs_ss_helpers_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_analysis_bound_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_join_public_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_surface_measure_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -1413,6 +1439,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_nurbs_ss_helpers_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_analysis_bound_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_join_public_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_surface_measure_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -1445,6 +1472,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_nurbs_ss_helpers_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_analysis_bound_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_join_public_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_surface_measure_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
