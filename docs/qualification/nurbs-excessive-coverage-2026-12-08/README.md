@@ -1490,6 +1490,34 @@ unit-прогон без skip-листа (кроме известного пад
 исключённые тяжёлые тесты (>5 с) и полный интеграционный сьют из ~1 130
 файлов, который вне объёма избыточных партий.
 
+
+## Партия 33: `nurbs-core` — bounded differentials и FFD/Barr-деформации
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_bounded_deform_contracts.rs` | 3 | 262 |
+
+- **Bounded differentials.** `bounded_differential::curve`: поле d1
+  параболы и squared-speed прямой публикуются с непрерывной ошибкой,
+  сверенной с числовыми производными; рациональная окружность — atomic
+  accept-с-ошибкой≤1e-3 или refusal; отказы на tolerance/work.
+  `bounded_surface_differential::surface`: partial U, area-normal, metric
+  плоской пластины сверены с аналитикой; Mixed([0,0]) и tolerance 0 — Err.
+- **FFD.** `FfdLattice::new` (identity над unit cube): counts/degrees/bounds,
+  control_index/control, parameterize/deform_point identity, apply_to_points/
+  apply_to_curve; сдвиг углового контрола смещает угол; отказы (вырожденный
+  box, degree 8, bad slot).
+- **Barr.** `barr_twist` вокруг Z с band [0,1] и углом π/2 поворачивает
+  точку z=1 на 90°; `barr_taper` масштабирует (x,y) от 1 до 2 по z, возвращая
+  скорректированные нормали; отказы на axis 3/нулевой scale.
+
+### Инкрементальный замер
+
+Накопленный прогон (`--no-clean`) после партии 33: **60,74 % строк**
+(+362 строки к combined 60,58 %), функции 60,28 %, регионы 60,15 %, нулевых
+файлов 389 → **386**; `editing` 28,86 % → **30,91 %**. Артефакт
+`coverage-nurbs-core-combined-inc33.json`.
+
 ## Воспроизведение
 
 ```sh
@@ -1537,6 +1565,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_loft_certificate_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_analytic_recognition_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_parametric_curves_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_bounded_deform_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -1566,6 +1595,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_loft_certificate_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_analytic_recognition_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_parametric_curves_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_bounded_deform_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -1603,6 +1633,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_loft_certificate_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_analytic_recognition_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_parametric_curves_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_bounded_deform_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
