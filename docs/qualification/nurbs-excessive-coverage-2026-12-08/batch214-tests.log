@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_surface_offset_candidates_contracts
+     Running tests/excessive_surface_offset_candidates_contracts.rs (target/debug/build/nurbs-core/4d7079768c28ebf8/out/excessive_surface_offset_candidates_contracts-4d7079768c28ebf8)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
