@@ -938,6 +938,41 @@ plain-прогона), поэтому 56,85 % — нижняя оценка unit
 прогон с включением тестов 1–5 с (только >5 с исключены), затем отдельный
 прогон самых тяжёлых тестов, и объединение с интеграционными партиями.
 
+
+## Партия 15: `nurbs-core` — публичные правки (extension, drag, упрощение, веса, fairing)
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_editing_public_contracts.rs` | 5 | 359 |
+
+- **Extension.** `extend_curve` прямой (Stop/Start) сохраняет точку и
+  производную в стыке, продолжение остаётся на прямой, `stable=true`,
+  growth ≤ `STABILITY_GROWTH_LIMIT`; G2-продление четверти окружности
+  сохраняет радиус ≤1e-6; отказы: периодическая кривая, length≤0/NaN.
+- **Direct edit.** `drag_curve_points_report`: 1 и 2 ограничения
+  удовлетворяются (residual ≤1e-9), `max_control_displacement>0`,
+  `min_singular_value>0`; отказы: пусто, параметр вне домена, 2D-кривая.
+- **Exact linear simplification.** Средняя коллинеарная в
+  (параметр, координата) точка удаляется (`removed=[1]`), параметрический
+  закон сохраняется на 17 точках; «изломанная» кривая не упрощается;
+  отказы: degree>1, нулевой бюджет.
+- **Weight edits.** Изменяются только веса; алиасы периодического стораджа
+  (индексы 0 и 4) обновляются вместе; отказы: индекс, дубликат, нулевой вес,
+  пустой список; surface-вариант аналогично.
+- **Fairing.** `curvature_comb_samples` на окружности R=2 даёт κ=0.5 и зубцы
+  0.5, нулевые/NaN запросы — пустой список; `curve_torsion_at` для планарной
+  кривой ≈0; `measure_fairness_report` даёт energy_before==energy_after,
+  конечный max curvature, 16 comb-сэмплов; `fair_curve_report` не увеличивает
+  энергию и пинит концевые/касательные control points; периодическая — Err.
+
+### Статус замеров
+
+`nurbs-core`: базовый unit-замер 56,85 % строк (см. выше). Запущен
+дополнительный инструментированный прогон, включающий тесты 1–5 с (исключены
+только >5 с); он выполняется в фоне и завершится в следующей партии. После
+него — отдельный прогон самых тяжёлых тестов и комбинированный замер
+(unit + интеграционные партии 6/14/15).
+
 ## Воспроизведение
 
 ```sh
@@ -967,6 +1002,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --feat
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_distance_subdivision_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_branch_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_edits_join_trim_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_editing_public_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -978,6 +1014,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --feat
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_distance_subdivision_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_branch_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_edits_join_trim_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_editing_public_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -997,6 +1034,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --feat
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_distance_subdivision_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_branch_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_edits_join_trim_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_editing_public_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -1035,9 +1073,9 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 6. `nurbs-core`: завершить фоновый unit-замер, подключить выбранные
    интеграционные таргеты через `--no-report`-накопление и продолжить партии
    избыточных тестов (editing, analysis, join, trim, sweeps).
-7. Партия 15: добить unit-покрытие `nurbs-core` прогоном с тестами 1–5 с и
-   отдельным прогоном тяжёлых тестов; выбрать слабые подсистемы по per-file
-   данным и писать партии тестов.
+7. Партия 16: комбинированный замер `nurbs-core` (unit + интеграционные
+   партии), прогон тяжёлых тестов, выбор слабых подсистем по per-file данным.
+8. Добор `nurbs-intersect` (88,63 %) и `common/projection` (77 %).
 8. Добор `nurbs-intersect` (88,63 %) и `common/projection` (77 %).
 9. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
    ≥98 % объединённого покрытия библиотеки, зелёные default и codec-прогоны.
