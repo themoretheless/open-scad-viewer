@@ -5175,6 +5175,23 @@ volume), `closed_frenet` (2), `rmf_transport::arc_clock_tests` (2),
 81,82 %, нулевых файлов 61 → **56**
 (`coverage-nurbs-core-combined-inc218.json`).
 
+
+## Партия 219: `nurbs-core` — complete clock census, equality и algebraic ports
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_algebraic_clock_census_contracts.rs` | 1 | 190 |
+
+- `QualifiedSsAlgebraicRootCensus::isolate` (x²−1 на [-2,2]): polynomial/
+  domain/roots/work/cells; `equals_clock`/`equals_affine`/`equals_rational`
+  и reverify для каждого клока; zero polynomial/reversed domain — typed errors.
+- `QualifiedSsAlgebraicPort::bind` от algebraic point: phase/parameter bounds/
+  point/target/reverify на ring-band-root curve.
+
+Накопленный замер после партии 219: **81,45 % строк** (+200), функции
+81,94 %, нулевых файлов 56 → **53**
+(`coverage-nurbs-core-combined-inc219.json`).
+
 ## Воспроизведение
 
 ```sh
@@ -5281,6 +5298,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_quotient_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_quotient_coverage_discovery_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_edges_wire_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_algebraic_clock_census_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_polyline_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_surface_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_boundary_contracts
@@ -5367,6 +5385,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_quotient_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_quotient_coverage_discovery_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_edges_wire_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_algebraic_clock_census_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_unparameterized_guide_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_corner_blend_traces_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_endpoint_chain_contracts
@@ -5474,6 +5493,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_quotient_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_quotient_coverage_discovery_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_edges_wire_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_algebraic_clock_census_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -5562,6 +5582,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_quotient_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_quotient_coverage_discovery_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_edges_wire_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_algebraic_clock_census_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_polyline_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_surface_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_boundary_contracts
@@ -5648,6 +5669,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_quotient_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_quotient_coverage_discovery_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_edges_wire_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_algebraic_clock_census_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_unparameterized_guide_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_corner_blend_traces_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_endpoint_chain_contracts
@@ -5755,6 +5777,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_quotient_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_quotient_coverage_discovery_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_edges_wire_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_algebraic_clock_census_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -5851,6 +5874,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_quotient_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_quotient_coverage_discovery_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_edges_wire_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_algebraic_clock_census_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_polyline_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_surface_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_constrained_boundary_contracts
@@ -5937,6 +5961,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_quotient_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_quotient_coverage_discovery_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_edges_wire_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_algebraic_clock_census_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_unparameterized_guide_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_corner_blend_traces_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_endpoint_chain_contracts
@@ -6044,6 +6069,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_quotient_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_quotient_coverage_discovery_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_root_curve_edges_wire_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_algebraic_clock_census_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
