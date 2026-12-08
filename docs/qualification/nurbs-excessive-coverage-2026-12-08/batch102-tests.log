@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_freeform_blend_contracts
+     Running tests/excessive_freeform_blend_contracts.rs (target/debug/build/nurbs-core/d58f04ce4513bb5b/out/excessive_freeform_blend_contracts-d58f04ce4513bb5b)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
