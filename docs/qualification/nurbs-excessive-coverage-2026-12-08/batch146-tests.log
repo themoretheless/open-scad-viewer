@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_seam_partition_contracts
+     Running tests/excessive_seam_partition_contracts.rs (target/debug/build/nurbs-core/6b4aeca5e685cf0f/out/excessive_seam_partition_contracts-6b4aeca5e685cf0f)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
