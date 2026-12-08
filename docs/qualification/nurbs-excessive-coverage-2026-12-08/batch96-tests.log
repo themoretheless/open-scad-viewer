@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_convex_workspace_profiles_contracts
+     Running tests/excessive_convex_workspace_profiles_contracts.rs (target/debug/build/nurbs-core/ed987107586e7e5a/out/excessive_convex_workspace_profiles_contracts-ed987107586e7e5a)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
