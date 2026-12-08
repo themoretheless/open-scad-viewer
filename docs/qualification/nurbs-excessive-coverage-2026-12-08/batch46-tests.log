@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_periodic_trim_region_contracts
+     Running tests/excessive_periodic_trim_region_contracts.rs (target/debug/build/nurbs-core/70e9e92d38b0c91b/out/excessive_periodic_trim_region_contracts-70e9e92d38b0c91b)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
