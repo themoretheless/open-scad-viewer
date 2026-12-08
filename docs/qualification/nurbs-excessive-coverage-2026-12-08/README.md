@@ -637,6 +637,66 @@ inherent `to_value`, не trait-вызов), `foundation/approximate_edits.rs` (
 `bounded_rational` (73 %), `surface_projection/serialization` (75 %),
 `common/projection` (76 %), `curve_surface_distance` (79 %), `geometry` (80 %).
 
+
+## Партия 10: точная UV-идентичность, bounded-арифметика, примитивы, periodic codec
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-geometry/tests/excessive_exact_identity_geometry_contracts.rs` | 5 | 360 |
+| `crates/nurbs-foundation/tests/excessive_periodic_codec_contracts.rs` | 5 (codec) | 415 |
+
+- **Точная UV-идентичность (piecewise/rational).** `curve_point_identity::verify`
+  на двухспановой 2D-кривой (piecewise-арена с копированием узлов), на
+  внутреннем узле 0.5, на разных представлениях одной линии (не утверждает
+  Equal), на rational/elevated паре (стабильное решение без паник);
+  нулевая степень отклоняется самим контрактом кривой; невалидные веса — Err.
+- **Bounded-арифметика.** `Work::lift`/`float` round-trip всех dyadic f64
+  (0.1, -3.25, 1e300), `NotRepresentable` для 1/3 и NaN/±inf, ledger-отказы
+  `ResourceLimit`, 4096-битный guard при повторном возведении в квадрат,
+  `Work::int` (сложение/умножение, нулевой бюджет, >4096 бит).
+- **Примитивы геометрии.** `Point3`/`Vector3`/`HomogeneousPoint3`
+  (new/try_from_slice/translated/weighted/project/lerp), точные
+  homogeneous-законы, `de_casteljau` против Бернштейна (концы, середина,
+  интерьер), `de_casteljau_homogeneous` с рациональным делением и отказом при
+  нулевом весе.
+- **Periodic-edit codec.** `edit_periodic_curve` (insert/remove/elevate/reduce:
+  operation/accepted/rolledBack/wrappedStorage/budget/seam, геометрия в
+  пределах certified Hausdorff, rollback при нулевом бюджете), `split_periodic_curve`
+  (operation periodic-seam-split, orientationPreserved, coverage из двух
+  интервалов, стыковка кривых), `edit_periodic_surface` (axis u, representative
+  seam, conditioning.sampledTransverseLines, wrapped surface, rollback,
+  elevation), плюс типизированные отказы (malformed operation/parameter/budget,
+  открытые кривые).
+- **Projection/distance evidence.** `project_surface` для аффинной пластины
+  (classification `certified_unique_affine_projection`, proof
+  `strict-convex-affine-Gram`, coverage.complete, evidence.maxEntityErrorMm) и
+  для квадратичного патча (неаффинная классификация/Krawczyk-метод,
+  globalDistanceUpper ≥ 0.5), отказы на NaN-точке и невалидной поверхности;
+  `curve_surface_distance` на касательной и двухспановой кривой, консервативный
+  non-converged отчёт при малом бюджете, отказы.
+
+### Замер после партии 10
+
+| Крейт | Исходно | П.9 | **П.10** |
+| --- | ---: | ---: | ---: |
+| nurbs-foundation | 78,11 % | 93,21 % | **93,36 %** |
+| nurbs-geometry | 80,24 % | 93,92 % | **94,42 %** |
+| nurbs-intersect | 80,23 % | 88,28 % | 88,28 % |
+| nurbs-numerics | 88,98 % | 94,13 % | 94,13 % |
+| **Итого** | **80,17 %** | **92,44 %** | **92,61 %** |
+
+Функции: 93,51 % → **93,69 %**. Регионы: 89,45 % → **89,66 %**.
+Файлов с нулевым покрытием: **1** (тест-хелпер). Суммарно покрыто
+**+4 691 строка** к исходному замеру (партия 10: +58).
+Накопительно: 190 тестовых функций, 11 828 строк тестов.
+
+Остаточных файлов <80 % осталось четыре (плюс тест-хелпер):
+`curve_point_identity` (75 %), `common/projection` (76 %),
+`surface_projection/serialization` (79 %), `curve_surface_distance` (79 %).
+
+`nurbs-core`: фоновый unit-замер продолжается (>54 CPU-минут); до завершения
+он остаётся межраундовой задачей.
+
 ## Воспроизведение
 
 ```sh
@@ -659,10 +719,14 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_surface_section_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_analytic_matrix_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_intersect_codec_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_identity_geometry_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_periodic_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_intersect_codec_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_identity_geometry_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_periodic_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -675,6 +739,8 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_surface_section_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_analytic_matrix_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_intersect_codec_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_identity_geometry_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_periodic_codec_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -713,10 +779,9 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 6. `nurbs-core`: завершить фоновый unit-замер, подключить выбранные
    интеграционные таргеты через `--no-report`-накопление и продолжить партии
    избыточных тестов (editing, analysis, join, trim, sweeps).
-7. Партия 10: остаточные файлы <80 % (`periodic_edits/serialization`,
-   `curve_point_identity`, `bounded_rational`,
-   `surface_projection/serialization`, `common/projection`,
-   `curve_surface_distance`).
+7. Партия 11: последние четыре файла <80 % (`curve_point_identity`,
+   `common/projection`, `surface_projection/serialization`,
+   `curve_surface_distance`) и добор пересечений/редукций.
 8. `nurbs-core`: завершить/заменить фоновый замер и первая крупная партия
    тестов по подсистемам.
 9. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
