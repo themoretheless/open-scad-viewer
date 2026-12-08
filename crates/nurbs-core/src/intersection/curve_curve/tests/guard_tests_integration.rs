@@ -45,11 +45,26 @@
         assert!(err.contains("cc_krawczyk_newton"));
     }
 
+    fn hulls_of(points: &[[f64; 4]]) -> [[f64; 2]; 3] {
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for p in points {
+            for axis in 0..3 {
+                let x = p[axis] / p[3];
+                lo[axis] = lo[axis].min(x.next_down());
+                hi[axis] = hi[axis].max(x.next_up());
+            }
+        }
+        [[lo[0], hi[0]], [lo[1], hi[1]], [lo[2], hi[2]]]
+    }
+
     #[test]
-    fn span_hull_ranges_contain_trimmed_span_hulls_for_random_curves() {
-        // The untouched initial span-pair boxes use authored span controls
-        // instead of a knot-insertion trim; that hull must contain the trimmed
-        // curve's control hull, so Bernstein exclusion stays conservative.
+    fn subdivided_span_hull_encloses_span_halves() {
+        // Regression for the unsound round-7 shortcut: authored B-spline
+        // controls are not Bernstein coefficients of a non-clamped span, so
+        // their de Casteljau halves do not enclose the span halves. The
+        // trim-based span hull is a true Bernstein net and must enclose every
+        // half after `split_homogeneous`.
         let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
         let mut next = || {
             seed ^= seed << 13;
@@ -74,27 +89,30 @@
                     periodic: false,
                 };
                 curve.validate().unwrap();
-                let open = curve.clone();
                 for span in degree..n {
-                    let (a, b) = (open.knots[span], open.knots[span + 1]);
+                    let (a, b) = (curve.knots[span], curve.knots[span + 1]);
                     if a >= b {
                         continue;
                     }
-                    let Some(hull) = span_hull(&open, [a, b]) else {
-                        panic!("span interval must match one original span");
-                    };
-                    let trimmed = open.trim(a, b).unwrap();
-                    let exact = homogeneous4(&trimmed).unwrap();
-                    let authored = hull_ranges(&hull);
-                    let trimmed_ranges = hull_ranges(&exact);
-                    for axis in 0..3 {
-                        assert!(
-                            authored[axis][0] <= trimmed_ranges[axis][0]
-                                && trimmed_ranges[axis][1] <= authored[axis][1],
-                            "degree={degree} n={n} span={span} axis={axis}: authored {:?} must contain trimmed {:?}",
-                            authored[axis],
-                            trimmed_ranges[axis]
-                        );
+                    let net = span_hull(&curve, [a, b]).unwrap();
+                    let (left, right) = crate::intersection::split_homogeneous(&net);
+                    let left_hull = hulls_of(&left);
+                    let right_hull = hulls_of(&right);
+                    let mid = a + (b - a) * 0.5;
+                    for ((lo, hi), hull) in [((a, mid), left_hull), ((mid, b), right_hull)] {
+                        for k in 0..=8 {
+                            let t = lo + (hi - lo) * k as f64 / 8.;
+                            let point = curve.evaluate(t).unwrap().point;
+                            for axis in 0..3 {
+                                assert!(
+                                    hull[axis][0] <= point[axis] + 1e-12
+                                        && point[axis] - 1e-12 <= hull[axis][1],
+                                    "degree={degree} n={n} span={span} t={t} axis={axis}: {} not in {:?}",
+                                    point[axis],
+                                    hull[axis]
+                                );
+                            }
+                        }
                     }
                 }
             }

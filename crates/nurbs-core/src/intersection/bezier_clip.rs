@@ -252,6 +252,12 @@ pub(crate) fn clip_pair(
     require_finite_point(&tb, "clip range b")?;
     let mut cur_a = ta;
     let mut cur_b = tb;
+    // Bézier pieces are derived from the current ranges and only recomputed
+    // when a clip actually shrinks that range: each round needs at most two
+    // trims instead of four, and the pieces are reused across the alternating
+    // directions. Arithmetic and order of `clip_one_direction` are unchanged.
+    let (mut ca, mut wa) = euclidean_controls(a, cur_a)?;
+    let (mut cb, mut wb) = euclidean_controls(b, cur_b)?;
     // Unified guard backing MAX_ROUNDS on the alternating clip loop (1065).
     let mut guard = Budget::with_iterations(MAX_ROUNDS)?.guard("bezier_clip_rounds");
     for _ in 0..MAX_ROUNDS {
@@ -262,20 +268,22 @@ pub(crate) fn clip_pair(
         *budget -= 1;
         let start_a = cur_a;
         let start_b = cur_b;
-        let (ca, _wa) = euclidean_controls(a, cur_a)?;
-        let (cb, wb) = euclidean_controls(b, cur_b)?;
         match clip_one_direction(&ca, &cb, &wb, cur_b) {
             ClipOutcome::Separated => return Ok(None),
             ClipOutcome::Indeterminate => {}
             ClipOutcome::Clipped(range) => cur_b = range,
         }
+        if cur_b != start_b {
+            (cb, wb) = euclidean_controls(b, cur_b)?;
+        }
         // Re-clip in the opposite direction against the (possibly shrunk) box.
-        let (ca, wa) = euclidean_controls(a, cur_a)?;
-        let (cb, _wb) = euclidean_controls(b, cur_b)?;
         match clip_one_direction(&cb, &ca, &wa, cur_a) {
             ClipOutcome::Separated => return Ok(None),
             ClipOutcome::Indeterminate => {}
             ClipOutcome::Clipped(range) => cur_a = range,
+        }
+        if cur_a != start_a {
+            (ca, wa) = euclidean_controls(a, cur_a)?;
         }
         let width_a = (start_a[1] - start_a[0]).max(f64::from_bits(1));
         let width_b = (start_b[1] - start_b[0]).max(f64::from_bits(1));

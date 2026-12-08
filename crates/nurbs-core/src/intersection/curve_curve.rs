@@ -573,9 +573,6 @@ pub fn intersect_curve_curve_bounded_report(
 /// Per-box fat-line clip round budget for the production entry point.
 const CLIP_ROUNDS_PER_BOX: usize = 16;
 
-/// Homogeneous control hull of one complete original knot span. The active
-/// `p+1` authored B-spline controls enclose the whole span segment, so no knot
-/// insertion/trim is needed for the untouched initial span-pair boxes.
 /// Cheap conservative separation test on authored homogeneous control hulls.
 /// The precise interval enclosure is a subset of this hull, so a disjoint hull
 /// result implies the precise `curves_excluded` result; callers only run the
@@ -598,23 +595,15 @@ fn hulls_disjoint(a: &[[f64; 4]], b: &[[f64; 4]]) -> bool {
     (0..3).any(|axis| ra[1][axis] < rb[0][axis] || rb[1][axis] < ra[0][axis])
 }
 
-fn span_hull(curve: &Curve, interval: [f64; 2]) -> Option<Vec<[f64; 4]>> {
-    let p = curve.degree;
-    let n = curve.control_points.len();
-    let span = (p..n).find(|&i| {
-        curve.knots[i] < curve.knots[i + 1]
-            && curve.knots[i] == interval[0]
-            && curve.knots[i + 1] == interval[1]
-    })?;
-    Some(
-        (span - p..=span)
-            .map(|i| {
-                let w = curve.weights[i];
-                let q = &curve.control_points[i];
-                [q[0] * w, q[1] * w, q[2] * w, w]
-            })
-            .collect(),
-    )
+/// Homogeneous Bernstein control hull of one complete original knot span.
+/// `Curve::trim` materializes the span as a clamped Bézier piece, whose control
+/// points are Bernstein coefficients; subdividing those with de Casteljau is a
+/// valid enclosure of both halves. Active B-spline controls are NOT Bernstein
+/// coefficients unless the span is clamped at both ends, so they cannot be
+/// subdivided directly. The trim happens once per span, never per span pair.
+fn span_hull(curve: &Curve, interval: [f64; 2]) -> Result<Vec<[f64; 4]>> {
+    let piece = curve.trim(interval[0], interval[1])?;
+    homogeneous4(&piece)
 }
 
 #[cfg(test)]
@@ -652,13 +641,28 @@ fn intersect_curve_curve_report_with_clip_bounded(
         krawczyk_isolated: 0,
         bezier_clipped: 0,
     };
-    let mut pending: std::collections::VecDeque<CurveSpanPending> = spans(&first_open)?
-        .into_iter()
-        .flat_map(|ta| {
-            spans(&second_open)
-                .unwrap_or_default()
-                .into_iter()
-                .map(move |tb| (ta, tb, None, None, 0))
+    // `spans` decomposes the curve into Bezier pieces; compute each list and
+    // each span's Bernstein hull once, then share them across every span pair.
+    let first_spans = spans(&first_open)?;
+    let second_spans = spans(&second_open)?;
+    let first_nets = first_spans
+        .iter()
+        .map(|&ta| span_hull(&first_open, ta))
+        .collect::<Result<Vec<_>>>()?;
+    let second_nets = second_spans
+        .iter()
+        .map(|&tb| span_hull(&second_open, tb))
+        .collect::<Result<Vec<_>>>()?;
+    let mut pending: std::collections::VecDeque<CurveSpanPending> = first_spans
+        .iter()
+        .copied()
+        .zip(&first_nets)
+        .flat_map(|(ta, net_a)| {
+            second_spans
+                .iter()
+                .copied()
+                .zip(&second_nets)
+                .map(move |(tb, net_b)| (ta, tb, Some(net_a.clone()), Some(net_b.clone()), 0))
         })
         .collect();
     check(
@@ -682,16 +686,16 @@ fn intersect_curve_curve_report_with_clip_bounded(
             continue;
         }
         report.boxes_visited += 1;
-        let (untouched, ha, hb) = match (ha, hb) {
-            (Some(ha), Some(hb)) => (false, ha, hb),
-            _ => match (span_hull(&first_open, ta), span_hull(&second_open, tb)) {
-                (Some(ha), Some(hb)) => (true, ha, hb),
-                _ => {
-                    let pa = first_open.trim(ta[0], ta[1])?;
-                    let pb = second_open.trim(tb[0], tb[1])?;
-                    (true, homogeneous4(&pa)?, homogeneous4(&pb)?)
-                }
-            },
+        // Initial span pairs carry precomputed Bernstein hulls; only
+        // clip-shrunk boxes (depth >= 1, re-trimmed on this visit) lack them.
+        let untouched = depth == 0;
+        let (ha, hb) = match (ha, hb) {
+            (Some(ha), Some(hb)) => (ha, hb),
+            _ => {
+                let pa = first_open.trim(ta[0], ta[1])?;
+                let pb = second_open.trim(tb[0], tb[1])?;
+                (homogeneous4(&pa)?, homogeneous4(&pb)?)
+            }
         };
         let box_input = CurveIntersectionBox {
             first: &first_open,

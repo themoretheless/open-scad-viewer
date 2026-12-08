@@ -869,3 +869,57 @@ de Casteljau-буфера в плоские дочерние сетки (без 
   (включая новые scatter-identity и axis-orientation тесты).
 - `excessive_ss_intersection_dispatch_contracts` (1),
   `excessive_public_kernel_contracts` (8) — passed.
+
+## Партия 21: soundness-фикс span-hull (партия 10 отменена) + clip reuse (cc ×1,9)
+
+### Найдено: партия 10 была неконсервативной
+
+`guard_tests_integration::span_hull_ranges_contain_trimmed_span_hulls_for_random_curves`
+проверял только полный span, но `span_hull` (партия 10) брала **авторские
+B-spline контроли** и далее они подразбивались `split_homogeneous`. Для
+non-clamped span активные контроли — **не** коэффициенты Бернштейна, поэтому
+de Casteljau-половины не обязаны заключать половины сегмента. Симптом:
+тест `wavy_pair_box_count_does_not_increase_with_clipping` (существовал до
+нашей серии) начал падать с партии 9: clipped-путь находил 5 компонент,
+plain — 1, т.е. exclusion выкидывал реальные пересечения.
+
+### Решение
+
+1. `span_hull` теперь строит **истинный Bernstein-нет** через
+   `Curve::trim(span)` + гомогенизацию (trim материализует clamped Bézier-
+   сегмент) и вычисляется **один раз на span**, а не на пару span'ов:
+   18 тримов вместо 162 на kernels-fixture.
+2. Очередь initial-боксов сразу получает `Some(net)`; `untouched`
+   определяется по `depth == 0` (clip-shrunk боксы re-trim'ятся как раньше).
+3. `hulls_disjoint` pre-test сохранён — теперь на корректных Бернштейн-нет.
+4. `bezier_clip::clip_pair`: Bézier-куски пересчитываются только при реальном
+   сужении интервала (2 трима/раунд вместо 4); значения и порядок
+   `clip_one_direction` не менялись.
+5. `spans()` больше не пересчитывается для второй кривой на каждый span
+   первой (было 10 `decompose()` на 2 кривые).
+6. Новый регрессионный тест
+   `subdivided_span_hull_encloses_span_halves`: случайные рациональные кривые
+   степеней 1–4, все span'ы — обе половины после `split_homogeneous` обязаны
+   содержать плотные сэмплы.
+
+### Замеры
+
+| Метрика | Партия 17 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| `wavy_pair` plain/clipped components | 1 vs 5 (сломано) | **равны (5 vs 5)** | soundness |
+| probe curve/curve (5 прогонов) | 0,86–1,07 ms | **0,48–0,61 ms** | ≈1,9× |
+| kernels curve/curve (3 повторных) | 0,86–1,04 ms | **0,48–0,52 ms** | ≈2,0× |
+| Накопленно к baseline 2 079 µs | — | ~500 µs | **≈4,2×** |
+
+Семантика на kernels-fixture: `boxes=91, excluded=74, clipped=7,
+components=2, unresolved=0` — как и до партии 18. Лог:
+`bench-kernels-cc-soundness.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-core --lib -- curve_curve bezier_clip`: 14 passed
+  (включая `wavy_pair_box_count_does_not_increase_with_clipping` и новый
+  `subdivided_span_hull_encloses_span_halves`).
+- `excessive_planar_curve_curve_contracts` (4),
+  `curve_self_intersection` (2), `excessive_public_kernel_contracts` (8) —
+  passed.
