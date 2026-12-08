@@ -193,9 +193,8 @@ pub fn tessellate_with(
     // Worst case: max_cells live rectangles and their output triangles.
     ctl.memory.admit::<Cell>(max_cells, "surface-tessellation.grid")?;
     ctl.memory.admit::<Triangle>(max_cells * 2, "surface-tessellation.triangles")?;
-    let mut grid = ctl
-        .memory
-        .vec::<Cell>(spans[0].len() * spans[1].len(), "surface-tessellation.grid")?;
+    let mut grid = ctl.memory.vec::<Cell>(max_cells, "surface-tessellation.grid")?;
+    let mut tail: Vec<Cell> = ctl.memory.vec::<Cell>(max_cells, "surface-tessellation.spare")?;
     for &u in &spans[0] {
         for &v in &spans[1] {
             ctl.step(grid.len() as u64 + 1, total)?;
@@ -251,27 +250,38 @@ pub fn tessellate_with(
                 StopReason::PrecisionLimit
             };
         };
-        let mut next = ctl
-            .memory
-            .vec::<Cell>(grid.len() + strip, "surface-tessellation.refinement")?;
+        // Replace the strip in place and append its second halves: unchanged
+        // cells are never copied, and the grid only grows by `strip` per
+        // refinement instead of being rebuilt from scratch.
+        tail.clear();
         let mut measured = work as u64;
-        for c in grid {
-            if c.domain[axis] == d[axis] {
-                let (left, right) = arena.split(c.net, axis)?;
-                for half in 0..2 {
-                    measured += 1;
-                    ctl.step(measured, total)?;
-                    let mut domain = c.domain;
-                    domain[axis][1 - half] = midpoint;
-                    let net = if half == 0 { left } else { right };
-                    next.push(measure_net(&sampler, &arena, &mut corners_cache, c.span, domain, net)?);
-                }
-            } else {
-                next.push(c);
+        for c in grid.iter_mut() {
+            if c.domain[axis] != d[axis] {
+                continue;
             }
+            let span = c.span;
+            let parent_domain = c.domain;
+            let (left, right) = arena.split(c.net, axis)?;
+            let mut first = parent_domain;
+            first[axis][1] = midpoint;
+            let mut second = parent_domain;
+            second[axis][0] = midpoint;
+            measured += 1;
+            ctl.step(measured, total)?;
+            *c = measure_net(&sampler, &arena, &mut corners_cache, span, first, left)?;
+            measured += 1;
+            ctl.step(measured, total)?;
+            tail.push(measure_net(
+                &sampler,
+                &arena,
+                &mut corners_cache,
+                span,
+                second,
+                right,
+            )?);
         }
+        grid.append(&mut tail);
         work += 2 * strip;
-        grid = next;
     };
     let mut out = Report {
         points: ctl.memory.vec(grid.len() + 1, "surface-tessellation.points")?,

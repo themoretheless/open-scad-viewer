@@ -744,3 +744,41 @@ kernels-fixture это ≈73 ms из ~250 ms. Внутри: аллокации `
 - `cargo test -p nurbs-foundation --tests`: 12 наборов ok, 0 failed.
 - `surface_tessellation` (4), `tessellation_shading` (4),
   `progress_cancellation` (5) — passed.
+
+## Партия 18: in-place замена полосы в refine-цикле (tessellation ×1,4)
+
+### Диагноз
+
+Инструментовка refine-цикла (kernels-fixture, 448 итераций): время в
+`max_by` = 13–15 ms, в подсчёте strip = 4,7–4,9 ms, а в **rebuild-цикле** —
+162–206 ms из 193–246 ms суммарных. Rebuild копировал все живые ячейки
+(`Cell` 160 B, суммарно 7,2 млн копий ≈1,2 GB) на каждое разбиение полосы.
+
+### Решение
+
+Полоса заменяется **на месте**: для ячеек полосы вычисляются два ребёнка,
+левый записывается в слот родителя (`*c = ...`), правый — в переиспользуемый
+хвостовой буфер `tail`, после чего `grid.append(&mut tail)`. Неизменённые
+ячейки больше не копируются; сетка растёт только на `strip` за итерацию.
+`grid` и `tail` заранее резервируются на `max_cells` (admission-guard уже
+покрывает этот объём). `work`/`max_cells` семантика прежняя (счётчик
+оценённых прямоугольников), порядок ячеек в отчёте может отличаться — отчёт
+строится по параметрическим ключам, не по порядку.
+
+### Замеры
+
+| Метрика | Партия 17 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe adaptive tessellation (steady state, 5 прогонов) | 171–174 ms | **120–125 ms** | ≈1,4× |
+| kernels adaptive tessellation (3 повторных) | 177–183 ms | **127–129 ms** | ≈1,4× |
+| Накопленно к baseline 1 165 ms | — | ~128 ms | **≈9,1×** |
+
+Отчёт идентичен по числам: `cells=99836`, `triangles=99840`,
+`error=0.009438854918099137`, `reason=WorkLimit`. Лог:
+`bench-kernels-inplace-refine.log`.
+
+### Проверка
+
+- `surface_tessellation` (4), `tessellation_shading` (4),
+  `shared_tessellation` (3), `progress_cancellation` (5),
+  `excessive_public_kernel_contracts` (8), `curve_tessellation` — passed.
