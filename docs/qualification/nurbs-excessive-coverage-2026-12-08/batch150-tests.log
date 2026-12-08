@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_transport_edit_sculpt_contracts
+     Running tests/excessive_transport_edit_sculpt_contracts.rs (target/debug/build/nurbs-core/2dcad4ff28a09f5b/out/excessive_transport_edit_sculpt_contracts-2dcad4ff28a09f5b)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
