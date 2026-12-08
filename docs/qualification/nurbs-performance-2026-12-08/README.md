@@ -782,3 +782,46 @@ kernels-fixture это ≈73 ms из ~250 ms. Внутри: аллокации `
 - `surface_tessellation` (4), `tessellation_shading` (4),
   `shared_tessellation` (3), `progress_cancellation` (5),
   `excessive_public_kernel_contracts` (8), `curve_tessellation` — passed.
+
+## Партия 19: специализированный midpoint-split арены (tessellation ×1,4)
+
+### Диагноз
+
+Секционные таймеры refine-цикла (kernels-fixture): `max_by` 10,7 ms,
+подсчёт strip 5 ms, measure 20–21 ms, append <1 ms, а **split арены** —
+~65–70 ms из 122–130 ms. Микробенч: `SpanNetArena::split` = 1,4 µs; внутри —
+4 де Casteljau-прохода по 4-точечным строкам/столбцам, каждый через общий
+`split_into` с `mul_blend_factor`/`add`/`intersect` на компоненту.
+
+### Решение
+
+`restriction_query::split_midpoint_into`: для **точного** параметра 0,5
+каждый дочерний коэффициент — поточечное среднее двух родительских, поэтому
+консервативный интервал считается напрямую:
+`[next_down((lo_a+lo_b)/2), next_up((hi_a+hi_b)/2)]` (вес дополнительно
+пересекается с диапазоном весов span'а, как и раньше). Никаких interval-
+произведений и лишних пересечений. Функция используется только ареной
+(общий `restrict` для span-кэша не тронут). Аргумент: для любых α∈a, β∈b
+точка (α+β)/2 лежит в вычисленном интервале, т.е. подразбиение остаётся
+консервативным.
+
+### Замеры
+
+| Метрика | Партия 18 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe adaptive tessellation (steady state, 4 прогона) | 120–125 ms | **85–89 ms** | ≈1,45× |
+| kernels adaptive tessellation (3 повторных) | 127–129 ms | **89,6–89,9 ms** | ≈1,43× |
+| Накопленно к baseline 1 165 ms | — | ~90 ms | **≈13×** |
+
+`cells=99836`, `triangles=99840`, `reason=WorkLimit` без изменений;
+`error_upper` чуть теснее (0.009438854918098738) при той же консервативности.
+Лог: `bench-kernels-midpoint-split.log`.
+
+### Проверка
+
+- `span_net_arena_subdivision_bounds_enclosure_dense_samples` — passed
+  (BFS до глубины 3, степени 1–3, clamped/non-clamped).
+- `cargo test -p nurbs-foundation --tests`: 12 наборов ok, 0 failed.
+- `surface_tessellation` (4), `tessellation_shading` (4),
+  `shared_tessellation` (3), `progress_cancellation` (5),
+  `excessive_public_kernel_contracts` (8) — passed.

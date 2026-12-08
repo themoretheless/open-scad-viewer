@@ -392,6 +392,45 @@ struct FlatNet {
     /// exact point interval 1 and bounds need no division.
     non_rational: bool,
 }
+
+/// Exact-midpoint subdivision of a homogeneous interval net. For the exact
+/// parameter 0.5 each child coefficient is the pointwise average of the two
+/// parent coefficients, so the conservative interval is directly
+/// `[next_down((lo_a + lo_b)/2), next_up((hi_a + hi_b)/2)]`; this avoids the
+/// general blend-factor path's extra interval products and intersections.
+fn split_midpoint_into(
+    controls: &[[Interval; 4]],
+    weights: [f64; 2],
+    left: &mut Vec<[Interval; 4]>,
+    right: &mut Vec<[Interval; 4]>,
+) -> Result<()> {
+    let len = controls.len();
+    let mut d = [[Interval::point(0.); 4]; 33];
+    d[..len].copy_from_slice(controls);
+    left.clear();
+    right.clear();
+    left.reserve(len);
+    right.reserve(len);
+    left.push(d[0]);
+    right.push(d[len - 1]);
+    for remaining in (1..len).rev() {
+        for j in 0..remaining {
+            let a = d[j];
+            let b = d[j + 1];
+            for k in 0..4 {
+                let lo = ((a[k].lo + b[k].lo) * 0.5).next_down();
+                let hi = ((a[k].hi + b[k].hi) * 0.5).next_up();
+                d[j][k] = Interval::new(lo, hi)?;
+            }
+            d[j][3] = d[j][3].intersect(weights[0], weights[1])?;
+        }
+        left.push(d[0]);
+        right.push(d[remaining - 1]);
+    }
+    right.reverse();
+    Ok(())
+}
+
 impl<'a> SpanNetArena<'a> {
     pub fn new(surface: &'a Surface) -> Self {
         Self {
@@ -494,7 +533,6 @@ impl<'a> SpanNetArena<'a> {
             (net.rows, net.cols, net.weights, net.origin, net.non_rational)
         };
         let parent = self.nets[id].take().expect("live span net id");
-        let mid = Interval::point(0.5);
         // Reuse the parent's point buffer for the left child; only the right
         // child needs a fresh allocation.
         let mut left_points = parent.points;
@@ -506,9 +544,8 @@ impl<'a> SpanNetArena<'a> {
                 for row in 0..rows {
                     self.column.push(left_points[row * cols + col]);
                 }
-                bezier_restriction::split_into(
+                split_midpoint_into(
                     &self.column,
-                    mid,
                     weights,
                     &mut self.left_col,
                     &mut self.right_col,
@@ -523,9 +560,8 @@ impl<'a> SpanNetArena<'a> {
                 self.column.clear();
                 let start = row * cols;
                 self.column.extend_from_slice(&left_points[start..start + cols]);
-                bezier_restriction::split_into(
+                split_midpoint_into(
                     &self.column,
-                    mid,
                     weights,
                     &mut self.left_col,
                     &mut self.right_col,
