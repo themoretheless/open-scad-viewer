@@ -1,0 +1,13 @@
+===== batch 118: slow unit tests added to accumulated coverage
+--- sweeps::progressive_sweep::ideal_volume::intrinsic::affine_tests::original_tilted_affine_tube_keeps_positive_rational_laws_g2_and_global_topology
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 7.39s
+--- sweeps::progressive_sweep::ideal_volume::intrinsic::general_tests::tilted_authored_spatial_arc_body_has_original_global_and_frame_g2_certificates
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 7.90s
+--- sweeps::progressive_sweep::original_classified_volume::tests::closed_rational_g1_joins_do_not_acquire_g2_or_ignore_broken_motion
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 15.68s
+--- sweeps::progressive_sweep::ideal_volume::cap_identity::closed_tests::exact_normalized_caps_keep_the_authored_g2_closed_original_quotient
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 30.03s
+--- sweeps::progressive_sweep::ideal_volume::cap_identity::closed_tests::different_original_tensor_partitions_keep_the_spatial_g2_frame_and_complete_closed_body
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 23.57s
+--- sweeps::progressive_sweep::original_classified_volume::tests::guided::whole_original_guided_affine_spatial_carrier_uses_actual_uv_charts
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 17.03s

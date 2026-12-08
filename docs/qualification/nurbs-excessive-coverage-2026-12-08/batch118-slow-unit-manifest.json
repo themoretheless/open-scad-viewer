@@ -1,0 +1,12 @@
+{
+  "batch": "118",
+  "addedSlowUnitTests": [
+    "sweeps::progressive_sweep::ideal_volume::intrinsic::affine_tests::original_tilted_affine_tube_keeps_positive_rational_laws_g2_and_global_topology",
+    "sweeps::progressive_sweep::ideal_volume::intrinsic::general_tests::tilted_authored_spatial_arc_body_has_original_global_and_frame_g2_certificates",
+    "sweeps::progressive_sweep::original_classified_volume::tests::closed_rational_g1_joins_do_not_acquire_g2_or_ignore_broken_motion",
+    "sweeps::progressive_sweep::ideal_volume::cap_identity::closed_tests::exact_normalized_caps_keep_the_authored_g2_closed_original_quotient",
+    "sweeps::progressive_sweep::ideal_volume::cap_identity::closed_tests::different_original_tensor_partitions_keep_the_spatial_g2_frame_and_complete_closed_body",
+    "sweeps::progressive_sweep::original_classified_volume::tests::guided::whole_original_guided_affine_spatial_carrier_uses_actual_uv_charts"
+  ],
+  "note": "Each test ran individually under cargo-llvm-cov --no-clean --lib -- <test> --exact --test-threads=1. All 6 passed."
+}

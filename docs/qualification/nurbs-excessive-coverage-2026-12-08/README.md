@@ -3229,6 +3229,21 @@ unit-прогон без skip-листа (кроме известного пад
 Манифест: `batch117-slow-unit-manifest.json`, лог: `batch117-slow-unit-tests.log`.
 Осталось 33 slow-теста (включая известный падающий sweeps fibered_volume).
 
+
+## Партия 118: `nurbs-core` — slow unit-тесты, часть 3 (progressive_sweep)
+
+| Что | Значение |
+| --- | --- |
+| Добавленные slow unit-тесты | 6 (все passed) |
+| Прирост строк | **+130** |
+| Строки | 70,08 % → **70,14 %** |
+| Функции | 69,67 % → 69,68 % |
+| Нулевые файлы | 293 → **292** |
+
+Добавлены: `progressive_sweep::ideal_volume::intrinsic::{affine,general}_tests`, `cap_identity::closed_tests` (2), `original_classified_volume::tests` и `guided`-вариант. Наибольшие приросты: `original_classified_volume.rs` +65, `original_profile_boundary.rs` +26, `original_smooth_volume.rs` +18.
+Манифест: `batch118-slow-unit-manifest.json`, лог: `batch118-slow-unit-tests.log`.
+Осталось 27 slow-тестов (включая известный падающий sweeps fibered_volume).
+
 ## Воспроизведение
 
 ```sh
