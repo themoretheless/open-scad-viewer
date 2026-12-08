@@ -145,3 +145,66 @@ fn cached_rectangle_enclosure_covers_cells_across_knot_spans() {
     // A rectangle outside the natural domain is refused like `rectangle_bounds`.
     assert!(cache.rectangle_enclosure([[-0.1, 0.5], [0., 1.]]).is_err());
 }
+
+#[test]
+fn span_net_arena_subdivision_bounds_enclosure_dense_samples() {
+    use nurbs_foundation::distance::surface_distance::SpanNetArena;
+    for degree in 1..=3usize {
+        for clamped in [false, true] {
+            let s = surface(degree, clamped);
+            s.validate().unwrap();
+            let mut arena = SpanNetArena::new(&s);
+            let n = s.control_points.len();
+            for span in degree..n {
+                let (a, b) = (s.knots_u[span], s.knots_u[span + 1]);
+                if a >= b {
+                    continue;
+                }
+                // Breadth-first half splits along alternating axes, up to depth 3.
+                let mut level = vec![(arena.root([span, span]).unwrap(), [a, b], [a, b])];
+                for depth in 0..3 {
+                    let mut next = Vec::new();
+                    for (id, du, dv) in level {
+                        let bounds = arena.bounds(id);
+                        for axis in 0..3 {
+                            assert!(bounds[axis][0] <= bounds[axis][1]);
+                            assert!(bounds[axis][0].is_finite() && bounds[axis][1].is_finite());
+                        }
+                        for i in 0..=4 {
+                            for j in 0..=4 {
+                                let u = du[0] + (du[1] - du[0]) * i as f64 / 4.;
+                                let v = dv[0] + (dv[1] - dv[0]) * j as f64 / 4.;
+                                let point = s.evaluate(u, v).unwrap().point;
+                                for axis in 0..3 {
+                                    let slack = 1e-12 * point[axis].abs().max(1.);
+                                    assert!(
+                                        bounds[axis][0] <= point[axis] + slack
+                                            && point[axis] - slack <= bounds[axis][1],
+                                        "degree={degree} clamped={clamped} span={span} depth={depth} sample=({u},{v}) axis={axis}: {} not in {:?}",
+                                        point[axis],
+                                        bounds[axis]
+                                    );
+                                }
+                            }
+                        }
+                        let axis = depth % 2;
+                        let (left, right) = arena.split(id, axis).unwrap();
+                        if axis == 0 {
+                            let mid = du[0] * 0.5 + du[1] * 0.5;
+                            next.push((left, [du[0], mid], dv));
+                            next.push((right, [mid, du[1]], dv));
+                        } else {
+                            let mid = dv[0] * 0.5 + dv[1] * 0.5;
+                            next.push((left, du, [dv[0], mid]));
+                            next.push((right, du, [mid, dv[1]]));
+                        }
+                    }
+                    level = next;
+                }
+                for (id, _, _) in level {
+                    arena.release(id);
+                }
+            }
+        }
+    }
+}

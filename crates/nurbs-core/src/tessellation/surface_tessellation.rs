@@ -1,7 +1,7 @@
 //! Conforming rectangular refinement with continuous conservative error bounds.
 use crate::{
     Result, check,
-    distance::surface_distance::SpanEnclosureCache,
+    distance::surface_distance::SpanNetArena,
     distance_bounds::{Interval as I, box_distance},
     foundation::guards::{Budget, require_finite_f64},
     numerics::progress::Control,
@@ -36,6 +36,8 @@ struct Cell {
     domain: [[f64; 2]; 2],
     points: [[f64; 3]; 4],
     error: f64,
+    /// Live homogeneous Bernstein net of this rectangle in the arena.
+    net: usize,
 }
 // Surface validation has already established a nondecreasing knot vector.
 fn continuous_spans(knots: &[f64], degree: usize, count: usize) -> Result<Vec<usize>> {
@@ -60,15 +62,15 @@ fn corners(d: [[f64; 2]; 2]) -> [[f64; 2]; 4] {
         [d[0][0], d[1][1]],
     ]
 }
-fn measure(
+fn measure_net(
     sampler: &crate::surface::SurfaceRefSampler<'_>,
+    arena: &SpanNetArena<'_>,
     span: [usize; 2],
     domain: [[f64; 2]; 2],
-    enclosures: &mut SpanEnclosureCache<'_>,
+    net: usize,
 ) -> Result<Cell> {
     // Corners are positions only: the validated point path skips derivative
-    // recurrences and per-call surface validation that `evaluate_validated`
-    // would repeat for every corner of every refined cell.
+    // recurrences and per-call surface validation.
     let mut points = [[0.; 3]; 4];
     for (i, p) in corners(domain).into_iter().enumerate() {
         points[i] = sampler.point(p[0], p[1])?;
@@ -83,13 +85,21 @@ fn measure(
                 .fold(f64::NEG_INFINITY, f64::max),
         )?;
     }
-    let image = enclosures.enclosure(span, domain)?;
+    // The arena bounds are the outward hull of this rectangle's own Bernstein
+    // net, inherited from exact midpoint de Casteljau splits.
+    let bounds = arena.bounds(net);
+    let image = [
+        I::new(bounds[0][0], bounds[0][1])?,
+        I::new(bounds[1][0], bounds[1][1])?,
+        I::new(bounds[2][0], bounds[2][1])?,
+    ];
     let error = box_distance(&image, &mesh)?.1;
     Ok(Cell {
         span,
         domain,
         points,
         error,
+        net,
     })
 }
 /// Covers every active knot rectangle. Refining an entire grid strip preserves
@@ -121,7 +131,11 @@ pub fn tessellate_with(
         continuous_spans(&surface.knots_u, surface.degree_u, surface.control_points.len())?,
         continuous_spans(&surface.knots_v, surface.degree_v, surface.control_points[0].len())?,
     ];
-    let mut enclosures = SpanEnclosureCache::new(surface);
+    ctl.memory.admit::<u8>(
+        SpanNetArena::required_bytes(surface.degree_u, surface.degree_v, max_cells),
+        "surface-tessellation.nets",
+    )?;
+    let mut arena = SpanNetArena::new(surface);
     let sampler = crate::surface::SurfaceRefSampler::new(surface)?;
     if spans[0].len() * spans[1].len() > max_cells {
         return Err(resource(
@@ -139,15 +153,13 @@ pub fn tessellate_with(
     for &u in &spans[0] {
         for &v in &spans[1] {
             ctl.step(grid.len() as u64 + 1, total)?;
-            grid.push(measure(
-                &sampler,
-                [u, v],
-                [
-                    [surface.knots_u[u], surface.knots_u[u + 1]],
-                    [surface.knots_v[v], surface.knots_v[v + 1]],
-                ],
-                &mut enclosures,
-            )?);
+            let span = [u, v];
+            let domain = [
+                [surface.knots_u[u], surface.knots_u[u + 1]],
+                [surface.knots_v[v], surface.knots_v[v + 1]],
+            ];
+            let net = arena.root(span)?;
+            grid.push(measure_net(&sampler, &arena, span, domain, net)?);
         }
     }
     let mut work = grid.len();
@@ -199,12 +211,14 @@ pub fn tessellate_with(
         let mut measured = work as u64;
         for c in grid {
             if c.domain[axis] == d[axis] {
+                let (left, right) = arena.split(c.net, axis)?;
                 for half in 0..2 {
                     measured += 1;
                     ctl.step(measured, total)?;
                     let mut domain = c.domain;
                     domain[axis][1 - half] = midpoint;
-                    next.push(measure(&sampler, c.span, domain, &mut enclosures)?);
+                    let net = if half == 0 { left } else { right };
+                    next.push(measure_net(&sampler, &arena, c.span, domain, net)?);
                 }
             } else {
                 next.push(c);

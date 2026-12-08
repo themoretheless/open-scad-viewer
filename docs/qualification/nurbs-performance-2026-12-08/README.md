@@ -574,3 +574,55 @@ LOD 2,45–2,48 ms. Лог: `bench-kernels-ssi-cached-hulls.log`.
 - `cargo test -p nurbs-foundation --tests`: 12 наборов ok, 0 failed.
 - `surface_tessellation` (4), `shared_tessellation` (3), `viewer_lod` (8),
   `tessellation_shading` (4) — passed.
+
+## Партия 14: per-cell Bernstein-неты в adaptive tessellation (2,3×)
+
+### Диагноз
+
+После партии 13 `tessellate` на kernels-fixture (tolerance 1e-3, 100 000
+ячеек) стоил ~660 ms; стоимость ячейки ≈6,6 µs, из них enclosure ≈5 µs —
+оба реstrикта (по U и по V) от span-нета считались заново для каждого
+прямоугольника.
+
+### Решение
+
+- `nurbs-foundation`: `SpanNetArena` — арена гомогенных интервальных
+  Bernstein-нетов для одного прямоугольника. Корень — span-нет; `split(id,
+  axis)` делит прямоугольник ровно пополам одним de Casteljau-проходом по
+  одной оси (точный параметр 0,5), освобождая родителя; `bounds(id)` — уже
+  посчитанный outward convex hull этого нета (интервальные `div`/`add` с
+  origin). `required_bytes(du, dv, max_cells)` даёт оценку памяти для
+  allocation-guard'а.
+- `nurbs-core` `surface_tessellation`: `Cell` хранит id нета; первичные
+  ячейки получают `arena.root(span)`, при split полосы каждый ребёнок
+  получает `arena.split(parent, axis)` (одна ось вместо двух restrict-этапов),
+  углы считаются тем же validated point sampler'ом. Перед стартом память под
+  арену допускается через `ctl.memory.admit` (typed resource error при
+  превышении 1 GiB).
+- Soundness: `SpanNetArena::bounds` использует интервальные `div`/`add` и
+  origin-перенос (первая версия с ручным делением была неконсервативной для
+  отрицательных координат — поймано тестом; исправлено). Новый постоянный
+  тест `span_net_arena_subdivision_bounds_enclosure_dense_samples`:
+  BFS-подразбиение по осям до глубины 3 для степеней 1–3, clamped/non-clamped,
+  всех span'ов — плотные сэмплы обязаны лежать в границах каждого узла.
+
+### Замеры
+
+| Метрика | До | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe adaptive tessellation (3 прогона) | ~660 ms | **283–291 ms** | **2,3×** |
+| kernels adaptive tessellation (3 повторных) | 655–663 ms | **293–298 ms** | **≈2,25×** |
+| Накопленно к baseline 1 165 ms | — | 293 ms | **≈4,0×** |
+
+Семантика: `cells=99836`, `triangles=99840`, `reason=WorkLimit` — как раньше;
+`error_upper` отличается в последних разрядах (0.009438854918099362 против
+0.009438854918099835) из-за другой (столь же консервативной) композиции
+интервальных подразбиений. Лог: `bench-kernels-per-cell-nets.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-foundation --tests`: 12 наборов ok, 0 failed
+  (включая новый arena-тест).
+- `surface_tessellation` (4), `tessellation_shading` (4),
+  `shared_tessellation` (3), `viewer_lod` (8/4), `progress_cancellation` (5),
+  `excessive_public_kernel_contracts` (8), `curve_tessellation` (4) — passed.

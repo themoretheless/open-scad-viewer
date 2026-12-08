@@ -762,4 +762,4 @@ mod blend_factor_regression;
 #[path = "surface_distance/restriction_query.rs"]
 mod restriction_query;
 use restriction_query::restricted_controls;
-pub use restriction_query::SpanEnclosureCache;
+pub use restriction_query::{SpanEnclosureCache, SpanNetArena};

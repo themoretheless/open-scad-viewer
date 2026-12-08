@@ -22,7 +22,7 @@ impl RestrictScratch {
         }
     }
 }
-fn split_into(
+pub(super) fn split_into(
     controls: &[[I; 4]],
     alpha: I,
     weights: [f64; 2],
