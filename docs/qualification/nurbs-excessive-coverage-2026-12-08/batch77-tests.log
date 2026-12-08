@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_toolpath_partition_contracts
+     Running tests/excessive_toolpath_partition_contracts.rs (target/debug/build/nurbs-core/78e4b5ecb6e82902/out/excessive_toolpath_partition_contracts-78e4b5ecb6e82902)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
