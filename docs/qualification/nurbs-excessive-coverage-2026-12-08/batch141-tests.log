@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_transport_plane_branch_contracts
+     Running tests/excessive_transport_plane_branch_contracts.rs (target/debug/build/nurbs-core/92658683c8b284f9/out/excessive_transport_plane_branch_contracts-92658683c8b284f9)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
