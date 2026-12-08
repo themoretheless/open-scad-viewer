@@ -1357,3 +1357,41 @@ derivative-аккумуляторов) и **18 вычитаний** `control - o
 
 - `cargo test -p nurbs-geometry --lib`: 62 passed;
   `--tests`: все наборы ok, 0 failed.
+
+## Партия 34: смешанные аккумуляторы SurfaceEvaluator (оценка ×1,7)
+
+### Диагноз
+
+После партии 33 `SurfaceEvaluator::evaluate` стоил 1592–1622 µs на 4096
+точек (389–396 нс). Быстрый validated-путь `Surface::evaluate_validated_with`
+даёт ~190 нс, но не заполняет `rounding_bound`. Основная разница —
+**24 CompensatedSum-аккумулятора** (6 derivative-компонент × 4), при том что
+публичная гарантия округления (`rounding_bound`) строится только из
+гомогенных координат точки.
+
+### Решение
+
+- Точка (x, y, z) и её гомогенный вес аккумулируются прежними
+  CompensatedSum — значения точки и `rounding_bound` **побитово прежние**.
+- Пять derivative-векторов (`hu, hv, huu, huv, hvv`) аккумулируются обычными
+  f64-суммами (как в быстром validated-пути); `Evaluation` не даёт для них
+  гарантии округления, только конечность/непрерывность. Порядок сложения
+  сохранён (row-major по (j,k)).
+- `delta[3]` и вес по-прежнему выносятся из цикла (партия 33).
+
+### Замеры
+
+| Метрика | Партия 33 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| `bench evaluation` cached SurfaceEvaluator, 4096 точек (3 прогона) | 1592–1622 µs (389–396 нс) | **919–950 µs (224–232 нс)** | ≈1,7× |
+| накопленно от 1956 µs (начало серии) | — | ~930 µs | **≈2,1×** |
+| `bench surface_evaluation`: evaluator/sampler | ~2,4× (начало серии) | **0,85×** (226–230 нс против 193–195 нс у sampler) | — |
+| curve evaluator | 603–651 µs | 620–626 µs | без изменений |
+
+Лог: `bench-evaluation-mixed-accumulators.log` (включая
+`bench surface_evaluation` из nurbs-core).
+
+### Проверка
+
+- `cargo test -p nurbs-geometry --lib`: 62 passed; `--tests`: все наборы ok.
+- `cargo test -p nurbs-core --test surface_evaluator`: passed.

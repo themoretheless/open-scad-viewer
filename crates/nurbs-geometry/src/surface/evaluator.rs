@@ -88,8 +88,12 @@ impl<'a> SurfaceEvaluator<'a> {
         let uj = [&bu.basis[..bu.len], &bu.d1[..bu.len], &bu.d2[..bu.len]];
         let vj = [&bv.basis[..bv.len], &bv.d1[..bv.len], &bv.d2[..bv.len]];
         let derivatives = [(0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)];
-        let mut homogeneous: [[CompensatedSum; 4]; 6] =
-            std::array::from_fn(|_| std::array::from_fn(|_| CompensatedSum::new()));
+        // Only the point (and its homogeneous weight) feeds the public rounding
+        // bound, so it keeps compensated accumulation; the five derivative
+        // accumulators use plain f64 sums (the fast validated path does the
+        // same for every accumulator).
+        let mut point_h: [CompensatedSum; 4] = std::array::from_fn(|_| CompensatedSum::new());
+        let mut derivative_h = [[0.; 4]; 5];
         // Hoist the weight ratio out of the per-derivative loop: it depends only
         // on the control index, not on which derivative is accumulated. The
         // per-output accumulation order stays row-major, so the compensated
@@ -111,26 +115,40 @@ impl<'a> SurfaceEvaluator<'a> {
                     control[1] - origin[1],
                     control[2] - origin[2],
                 ];
-                for (out, (ou, ov)) in homogeneous.iter_mut().zip(derivatives) {
-                    let coefficient = uj[ou][j] * vj[ov][k] * weight;
+                for (slot, (ou, ov)) in derivatives.iter().enumerate() {
+                    let coefficient = uj[*ou][j] * vj[*ov][k] * weight;
                     if coefficient == 0. {
                         continue;
                     }
-                    out[3].add(coefficient);
-                    for d in 0..3 {
-                        out[d].add(coefficient * delta[d]);
+                    if slot == 0 {
+                        point_h[3].add(coefficient);
+                        for d in 0..3 {
+                            point_h[d].add(coefficient * delta[d]);
+                        }
+                    } else {
+                        let out = &mut derivative_h[slot - 1];
+                        out[3] += coefficient;
+                        for d in 0..3 {
+                            out[d] += coefficient * delta[d];
+                        }
                     }
                 }
             }
         }
-        let h: [[f64; 4]; 6] =
-            std::array::from_fn(|i| std::array::from_fn(|j| homogeneous[i][j].value()));
+        let h: [[f64; 4]; 6] = [
+            std::array::from_fn(|i| point_h[i].value()),
+            derivative_h[0],
+            derivative_h[1],
+            derivative_h[2],
+            derivative_h[3],
+            derivative_h[4],
+        ];
         let [h, hu, hv, huu, huv, hvv] = h;
         numeric(
             h[3].is_finite() && h[3] > 0.,
             "NURBS surface has an invalid rational denominator.",
         )?;
-        let rounding = rounding_bound(&homogeneous[0][..3], h[3]);
+        let rounding = rounding_bound(&point_h[..3], h[3]);
         let relative: [f64; 3] = std::array::from_fn(|i| h[i] / h[3]);
         let point = std::array::from_fn(|i| relative[i] + origin[i]);
         let du: [f64; 3] = std::array::from_fn(|i| (hu[i] - hu[3] * relative[i]) / h[3]);

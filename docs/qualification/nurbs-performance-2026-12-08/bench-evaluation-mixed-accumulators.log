@@ -1,0 +1,5 @@
+cached evaluators:      surface    919.2 us (4.5 Msample/s), curve    622.3 us (6.6 Msample/s)
+cached evaluators:      surface    950.2 us (4.3 Msample/s), curve    620.2 us (6.6 Msample/s)
+cached evaluators:      surface    925.8 us (4.4 Msample/s), curve    625.5 us (6.5 Msample/s)
+order=monotone evaluations=4096 direct_with_validate_ns=441.0 sampler_steady_ns=192.5 evaluator_steady_ns=225.7 evaluator_vs_sampler=0.85x
+order=scattered evaluations=4096 direct_with_validate_ns=443.4 sampler_steady_ns=195.3 evaluator_steady_ns=230.1 evaluator_vs_sampler=0.85x
