@@ -1291,3 +1291,32 @@ adaptive ≈85,1–86,0 ms. Лог: `bench-kernels-jets-rows-cache.log`.
 - `cargo test -p nurbs-core --lib -- jets`: 106 passed.
 - `shared_tessellation` (3), `viewer_lod` (4), `tessellation_shading` (4),
   `progress_cancellation` (5) — passed.
+
+## Партия 32: Rc вместо Arc для SS-сеток + полная проверка после раундов 20–28
+
+### Изменение
+
+`ss_intersection`: SS-сетки в очереди подразбиения хранятся в `std::rc::Rc`
+вместо `std::sync::Arc` (обход однопоточный, атомарные счётчики не нужны).
+Семантика не менялась.
+
+### Замеры (A/B в одном окружении)
+
+| Вариант | surface/surface, 4 прогона |
+| --- | ---: |
+| `Arc` | 1,40–1,75 ms (шум параллельной нагрузки) |
+| `Rc` | **1,341–1,373 ms** |
+| kernels (3 повторных, потом) | **1,341–1,351 ms** |
+
+Выигрыш в пределах шума окружения; `Rc` оставлен как корректно более дешёвый
+(неатомарные refcount). Лог: `bench-kernels-rc-grids-verify.log`.
+
+### Полная проверка (после раундов 21–28)
+
+- `cargo test -p nurbs-core --lib`: **2059 passed, 1 failed, 1 ignored**.
+  Единственный сбой — предсуществующий
+  `sweeps::fibered_volume::tests::insufficient_height_control_order_is_unresolved_even_for_a_monotone_curve`
+  (падает и на baseline `b558dc9d4`, к оптимизациям не относится).
+- `cargo test -p nurbs-foundation --tests`: 12 наборов ok, 0 failed.
+- `ss_intersection` (60), `excessive_ss_intersection_dispatch_contracts` (1),
+  `excessive_public_kernel_contracts` (8) — passed.

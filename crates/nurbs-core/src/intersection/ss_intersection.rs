@@ -211,8 +211,8 @@ impl SsiGrid {
 }
 /// Own the grid under an `Arc`, cloning only if it is shared by another queued
 /// pair (the operand being split is normally uniquely owned).
-fn into_grid(grid: std::sync::Arc<SsiGrid>) -> SsiGrid {
-    std::sync::Arc::try_unwrap(grid).unwrap_or_else(|arc| (*arc).clone())
+fn into_grid(grid: std::rc::Rc<SsiGrid>) -> SsiGrid {
+    std::rc::Rc::try_unwrap(grid).unwrap_or_else(|arc| (*arc).clone())
 }
 fn hulls_excluded(a: &SsiGrid, b: &SsiGrid) -> bool {
     (0..3).any(|axis| a.hi[axis] < b.lo[axis] || b.hi[axis] < a.lo[axis])
@@ -223,8 +223,8 @@ type SeedRefinement = ([f64; 2], [f64; 2], [f64; 3], ContactClass);
 type SurfaceCellPending = (
     [f64; 4],
     [f64; 4],
-    Option<std::sync::Arc<SsiGrid>>,
-    Option<std::sync::Arc<SsiGrid>>,
+    Option<std::rc::Rc<SsiGrid>>,
+    Option<std::rc::Rc<SsiGrid>>,
     usize,
 );
 
@@ -584,11 +584,11 @@ pub fn intersect_surface_surface_report(
     // cross-surface cell pair instead of re-trimming per pair on first visit.
     let nets_a = cells_a
         .iter()
-        .map(|&uv| Ok(std::sync::Arc::new(SsiGrid::from_surface(&first.trim(uv)?))))
+        .map(|&uv| Ok(std::rc::Rc::new(SsiGrid::from_surface(&first.trim(uv)?))))
         .collect::<Result<Vec<_>>>()?;
     let nets_b = cells_b
         .iter()
-        .map(|&st| Ok(std::sync::Arc::new(SsiGrid::from_surface(&second.trim(st)?))))
+        .map(|&st| Ok(std::rc::Rc::new(SsiGrid::from_surface(&second.trim(st)?))))
         .collect::<Result<Vec<_>>>()?;
     let mut pending: std::collections::VecDeque<SurfaceCellPending> = cells_a
         .iter()
@@ -627,8 +627,8 @@ pub fn intersect_surface_surface_report(
                 let pa = first.trim(uv)?;
                 let pb = second.trim(st)?;
                 (
-                    std::sync::Arc::new(SsiGrid::from_surface(&pa)),
-                    std::sync::Arc::new(SsiGrid::from_surface(&pb)),
+                    std::rc::Rc::new(SsiGrid::from_surface(&pa)),
+                    std::rc::Rc::new(SsiGrid::from_surface(&pb)),
                 )
             }
         };
@@ -746,77 +746,77 @@ pub fn intersect_surface_surface_report(
         match axis {
             0 => {
                 let mid = (uv[0] + uv[1]) * 0.5;
-                let other = std::sync::Arc::clone(&hb);
+                let other = std::rc::Rc::clone(&hb);
                 let (l, r) = into_grid(ha).split_u();
                 pending.push_back((
                     [uv[0], mid, uv[2], uv[3]],
                     st,
-                    Some(std::sync::Arc::new(l)),
+                    Some(std::rc::Rc::new(l)),
                     Some(other),
                     depth + 1,
                 ));
                 pending.push_back((
                     [mid, uv[1], uv[2], uv[3]],
                     st,
-                    Some(std::sync::Arc::new(r)),
+                    Some(std::rc::Rc::new(r)),
                     Some(hb),
                     depth + 1,
                 ));
             }
             1 => {
                 let mid = (uv[2] + uv[3]) * 0.5;
-                let other = std::sync::Arc::clone(&hb);
+                let other = std::rc::Rc::clone(&hb);
                 let (l, r) = into_grid(ha).split_v();
                 pending.push_back((
                     [uv[0], uv[1], uv[2], mid],
                     st,
-                    Some(std::sync::Arc::new(l)),
+                    Some(std::rc::Rc::new(l)),
                     Some(other),
                     depth + 1,
                 ));
                 pending.push_back((
                     [uv[0], uv[1], mid, uv[3]],
                     st,
-                    Some(std::sync::Arc::new(r)),
+                    Some(std::rc::Rc::new(r)),
                     Some(hb),
                     depth + 1,
                 ));
             }
             2 => {
                 let mid = (st[0] + st[1]) * 0.5;
-                let other = std::sync::Arc::clone(&ha);
+                let other = std::rc::Rc::clone(&ha);
                 let (l, r) = into_grid(hb).split_u();
                 pending.push_back((
                     uv,
                     [st[0], mid, st[2], st[3]],
                     Some(other),
-                    Some(std::sync::Arc::new(l)),
+                    Some(std::rc::Rc::new(l)),
                     depth + 1,
                 ));
                 pending.push_back((
                     uv,
                     [mid, st[1], st[2], st[3]],
                     Some(ha),
-                    Some(std::sync::Arc::new(r)),
+                    Some(std::rc::Rc::new(r)),
                     depth + 1,
                 ));
             }
             _ => {
                 let mid = (st[2] + st[3]) * 0.5;
-                let other = std::sync::Arc::clone(&ha);
+                let other = std::rc::Rc::clone(&ha);
                 let (l, r) = into_grid(hb).split_v();
                 pending.push_back((
                     uv,
                     [st[0], st[1], st[2], mid],
                     Some(other),
-                    Some(std::sync::Arc::new(l)),
+                    Some(std::rc::Rc::new(l)),
                     depth + 1,
                 ));
                 pending.push_back((
                     uv,
                     [st[0], st[1], mid, st[3]],
                     Some(ha),
-                    Some(std::sync::Arc::new(r)),
+                    Some(std::rc::Rc::new(r)),
                     depth + 1,
                 ));
             }
