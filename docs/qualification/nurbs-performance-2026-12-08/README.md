@@ -238,3 +238,33 @@ cargo test  --locked -p nurbs-foundation --test span_enclosure_cache
 2. Stitching LOD (~3,2 ms) — профилировать `watertight.rs`.
 3. curve/curve (1,5–2,7 ms) и surface/surface (6,3–9,3 ms) — профилировать
    Bernstein-исключение/rectilinear reduction.
+
+## Партия 6: span-located basis для `CurveEvaluator`
+
+### Что изменено
+
+`CurveEvaluator::evaluate` (mutable, с кэшем span-подсказки) использовал
+`basis_funs_ders`: полная 26×26 матрица de Boor (`~5.4 KB` обнуления) и три
+`Vec`-аллокации на каждый вызов. Заменено на `stack_basis_at_span_validated`
+(активное окно p+1: basis/d1/d2 + continuity-метаданные из того же
+результата); арифметика накопления (`CompensatedSum`, origin-subtraction)
+сохранена, подсказки span по-прежнему работают.
+
+### Замер (`cargo bench --locked -p nurbs-geometry --bench evaluation`)
+
+| Метрика (4096 вызовов) | До | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| `CurveEvaluator::evaluate` | 1089,4 µs (266 нс/вызов) | **603,5 µs (147 нс/вызов)** | **1,80×** |
+| `SurfaceEvaluator::evaluate` (контроль) | 2106,9 µs | 1956,4 µs | шум |
+
+Логи: `bench-evaluation-evaluators-before.log`,
+`bench-evaluation-evaluators-after.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-geometry --lib`: **62 passed** (включая
+  `evaluator_matches_evaluate` — точки/производные/continuity/status
+  сравниваются с `Curve::evaluate`; допуски 1e-9/1e-6/1e-4 не менялись).
+- `cargo test -p nurbs-geometry --tests --features codec`: 9 наборов ok
+  (62+22+7+5+7+5+16+3+25), 0 failed.
+- `cargo check -p nurbs-core -p nurbs-foundation`: без ошибок.

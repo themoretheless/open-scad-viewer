@@ -1,0 +1,5 @@
+    Finished `bench` profile [optimized] target(s) in 6.09s
+     Running benches/evaluation.rs (target/release/build/nurbs-geometry/f8fe46af080262d0/out/evaluation-f8fe46af080262d0)
+surface point sampling:    307.7 us for 4096 points (13.3 Msample/s), full jet:    799.1 us (5.1 Msample/s), speedup 2.60x
+curve point sampling:      213.0 us for 4096 points (19.2 Msample/s), full jet:    671.3 us (6.1 Msample/s), speedup 3.15x
+cached evaluators:      surface   2106.9 us (1.9 Msample/s), curve   1089.4 us (3.8 Msample/s)

@@ -1,6 +1,6 @@
 //! Validate-once evaluation and immutable sampling. Public paths remain in `curve`.
 use super::{
-    CompensatedSum, Curve, Evaluation, basis_funs_ders, continuity_meta, find_span, rounding_bound,
+    CompensatedSum, Curve, Evaluation, find_span, rounding_bound, stack_basis_at_span_validated,
 };
 use crate::{Result, check, numeric, numeric_err};
 
@@ -119,30 +119,34 @@ impl<'a> CurveEvaluator<'a> {
             "Parameter is outside the active knot domain",
         )?;
         let span = self.locate(u)?;
-        let p = self.curve.degree;
-        let local = basis_funs_ders(p, &self.curve.knots, span, u, 2)?;
+        let local = stack_basis_at_span_validated(
+            self.curve.degree,
+            &self.curve.knots,
+            span,
+            u,
+            self.curve.periodic,
+        )?;
         let dim = self.curve.control_points[0].len();
-        let first = local
-            .values
+        let first = local.basis[..local.len]
             .iter()
             .position(|v| *v > 0.)
             .ok_or_else(|| numeric_err("Empty basis support"))?;
-        let origin = &self.curve.control_points[span - p + first];
+        let origin = &self.curve.control_points[local.base + first];
         let mut weight = CompensatedSum::new();
         let mut w1 = CompensatedSum::new();
         let mut w2 = CompensatedSum::new();
         let mut point: [CompensatedSum; 3] = std::array::from_fn(|_| CompensatedSum::new());
         let mut d1: [CompensatedSum; 3] = std::array::from_fn(|_| CompensatedSum::new());
         let mut d2: [CompensatedSum; 3] = std::array::from_fn(|_| CompensatedSum::new());
-        for j in 0..=p {
-            let i = span - p + j;
+        for j in 0..local.len {
+            let i = local.base + j;
             let w = self.curve.weights[i] / self.scale;
-            weight.add(local.values[j] * w);
+            weight.add(local.basis[j] * w);
             w1.add(local.d1[j] * w);
             w2.add(local.d2[j] * w);
             for axis in 0..dim {
                 let coordinate = self.curve.control_points[i][axis] - origin[axis];
-                point[axis].add(local.values[j] * w * coordinate);
+                point[axis].add(local.basis[j] * w * coordinate);
                 d1[axis].add(local.d1[j] * w * coordinate);
                 d2[axis].add(local.d2[j] * w * coordinate);
             }
@@ -168,8 +172,9 @@ impl<'a> CurveEvaluator<'a> {
             point.iter().chain(&d1).chain(&d2).all(|v| v.is_finite()),
             "Rational evaluation exhausted finite precision",
         )?;
-        let (continuity, status, side) =
-            continuity_meta(p, &self.curve.knots, self.domain, u, self.curve.periodic);
+        let continuity = local.continuity;
+        let status = local.derivative_status;
+        let side = local.derivative_side;
         Ok(Evaluation {
             point,
             d1: (continuity.unwrap_or(2) >= 1).then_some(d1),

@@ -3,7 +3,7 @@
 //! Median wall time of point-only sampling versus full jet evaluation on fixed
 //! fixtures. Plain `std::time` like the `nurbs-core` benches: `criterion` is
 //! not in the shared lock file.
-use nurbs_geometry::curve::{Curve, CurveSampler};
+use nurbs_geometry::curve::{Curve, CurveEvaluator, CurveSampler};
 use nurbs_geometry::surface::{Surface, SurfaceRefSampler};
 use std::{hint::black_box, time::Instant};
 
@@ -128,6 +128,31 @@ fn main() {
     });
     assert!((curve_point_digest - curve_jet_digest).abs() < 1e-6);
 
+    let (surface_evaluator_us, _) = {
+        let mut evaluator = nurbs_geometry::surface::SurfaceEvaluator::new(&surface).unwrap();
+        median(|| {
+            let mut sum = 0.;
+            for [u, v] in &uv {
+                let evaluation = evaluator.evaluate(*u, *v).unwrap();
+                let p = evaluation.point;
+                sum += p[0] + 2. * p[1] + 3. * p[2];
+            }
+            sum
+        })
+    };
+    let (curve_evaluator_us, curve_evaluator_digest) = {
+        let mut evaluator = CurveEvaluator::new(&curve).unwrap();
+        median(|| {
+            let mut sum = 0.;
+            for u in &settings {
+                let evaluation = evaluator.evaluate(*u).unwrap();
+                let p = &evaluation.point;
+                sum += p[0] + 2. * p[1] + 3. * p[2];
+            }
+            sum
+        })
+    };
+    assert!((curve_evaluator_digest - curve_jet_digest).abs() < 1e-6);
     println!(
         "surface point sampling: {point_us:8.1} us for {SAMPLES} points ({:.1} Msample/s), full jet: {jet_us:8.1} us ({:.1} Msample/s), speedup {:.2}x",
         SAMPLES as f64 / point_us,
@@ -139,5 +164,10 @@ fn main() {
         SAMPLES as f64 / curve_point_us,
         SAMPLES as f64 / curve_jet_us,
         curve_jet_us / curve_point_us
+    );
+    println!(
+        "cached evaluators:      surface {surface_evaluator_us:8.1} us ({:.1} Msample/s), curve {curve_evaluator_us:8.1} us ({:.1} Msample/s)",
+        SAMPLES as f64 / surface_evaluator_us,
+        SAMPLES as f64 / curve_evaluator_us
     );
 }
