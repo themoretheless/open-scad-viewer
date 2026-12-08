@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_constrained_surface_contracts
+     Running tests/excessive_constrained_surface_contracts.rs (target/debug/build/nurbs-core/c2cb057e19fc4075/out/excessive_constrained_surface_contracts-c2cb057e19fc4075)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
