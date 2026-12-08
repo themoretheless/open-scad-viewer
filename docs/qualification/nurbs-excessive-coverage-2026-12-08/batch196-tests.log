@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_collar_frames_symmetric_contracts
+     Running tests/excessive_collar_frames_symmetric_contracts.rs (target/debug/build/nurbs-core/b543af9e6cd31ee4/out/excessive_collar_frames_symmetric_contracts-b543af9e6cd31ee4)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
