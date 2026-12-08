@@ -1,0 +1,13 @@
+===== batch 119: slow unit tests added to accumulated coverage
+--- sweeps::progressive_sweep::original_smoothness::guided_arc::tests::guided_arc_wall_error_owns_exact_phase_relative_values_and_original_chords
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 8.76s
+--- sweeps::progressive_sweep::original_smoothness::guided_arc::tests::geometric_guided_arc_transport_recomputes_source_jets_and_preserves_frame_only_scope
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 13.85s
+--- sweeps::progressive_sweep::original_smoothness::guided_arc::tests::original_guided_arc_joint_cover_can_replace_a_failed_cartesian_product
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 12.60s
+--- sweeps::progressive_sweep::original_smoothness::guided_arc::tests::original_arc_guided_closed_body_has_global_embedding_and_g2_differentials
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 30.00s
+--- sweeps::progressive_sweep::original_smoothness::guided_arc::tests::original_arc_guided_seam_keeps_geometric_jets_when_raw_speeds_differ
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 27.61s
+--- sweeps::progressive_sweep::original_smoothness::guided_arc::tests::original_arc_guided_cover_owns_independent_source_domains
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 29.31s

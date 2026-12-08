@@ -1,0 +1,12 @@
+{
+  "batch": "119",
+  "addedSlowUnitTests": [
+    "sweeps::progressive_sweep::original_smoothness::guided_arc::tests::guided_arc_wall_error_owns_exact_phase_relative_values_and_original_chords",
+    "sweeps::progressive_sweep::original_smoothness::guided_arc::tests::geometric_guided_arc_transport_recomputes_source_jets_and_preserves_frame_only_scope",
+    "sweeps::progressive_sweep::original_smoothness::guided_arc::tests::original_guided_arc_joint_cover_can_replace_a_failed_cartesian_product",
+    "sweeps::progressive_sweep::original_smoothness::guided_arc::tests::original_arc_guided_closed_body_has_global_embedding_and_g2_differentials",
+    "sweeps::progressive_sweep::original_smoothness::guided_arc::tests::original_arc_guided_seam_keeps_geometric_jets_when_raw_speeds_differ",
+    "sweeps::progressive_sweep::original_smoothness::guided_arc::tests::original_arc_guided_cover_owns_independent_source_domains"
+  ],
+  "finding": "guided_arc slow tests add only +15 lines: that lane was already covered by the fast unit set."
+}

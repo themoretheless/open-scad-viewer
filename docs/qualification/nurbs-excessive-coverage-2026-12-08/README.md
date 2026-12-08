@@ -3244,6 +3244,42 @@ unit-прогон без skip-листа (кроме известного пад
 Манифест: `batch118-slow-unit-manifest.json`, лог: `batch118-slow-unit-tests.log`.
 Осталось 27 slow-тестов (включая известный падающий sweeps fibered_volume).
 
+
+## Партия 119: `nurbs-core` — slow unit-тесты, часть 4 (guided_arc)
+
+| Что | Значение |
+| --- | --- |
+| Добавленные slow unit-тесты | 6 (все passed) |
+| Прирост строк | +15 |
+| Строки | 70,14 % → **70,15 %** |
+| Нулевые файлы | 292 |
+
+guided_arc-тесты дали всего +11 строк (`guided_arc.rs`) — lane уже покрыт
+fast-set'ом; остальные 4 строки — `approximate.rs`, `intrinsic.rs`,
+`progressive_miter/phase.rs`. Манифест: `batch119-slow-unit-manifest.json`.
+**Находка:** приоритет дальнейших усилий — большие непокрытые модули
+(`offset/surface_offset` 4207 строк, `exact_geometry/exact_surface_derivative`
+3235, `exact_projective` 2394, `analysis/exact_plane_intersection` 1521), а не
+оставшиеся slow-тесты sweeps.
+
+
+## Партия 119: `nurbs-core` — slow unit-тесты, часть 4 (guided_arc)
+
+| Что | Значение |
+| --- | --- |
+| Добавленные slow unit-тесты | 6 (все passed) |
+| Прирост строк | +15 |
+| Строки | 70,14 % → **70,15 %** |
+| Нулевые файлы | 292 |
+
+guided_arc-тесты дали всего +11 строк (`guided_arc.rs`) — lane уже покрыт
+fast-set'ом; остальные 4 строки — `approximate.rs`, `intrinsic.rs`,
+`progressive_miter/phase.rs`. Манифест: `batch119-slow-unit-manifest.json`.
+**Находка:** приоритет дальнейших усилий — большие непокрытые модули
+(`offset/surface_offset` 4207 строк, `exact_geometry/exact_surface_derivative`
+3235, `exact_projective` 2394, `analysis/exact_plane_intersection` 1521), а не
+оставшиеся slow-тесты sweeps.
+
 ## Воспроизведение
 
 ```sh
