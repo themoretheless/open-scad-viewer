@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_analysis_bound_contracts
+     Running tests/excessive_analysis_bound_contracts.rs (target/debug/build/nurbs-core/9b93fef8b58ed315/out/excessive_analysis_bound_contracts-9b93fef8b58ed315)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
