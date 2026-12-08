@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_curvature_gap_polyline_contracts
+     Running tests/excessive_curvature_gap_polyline_contracts.rs (target/debug/build/nurbs-core/8f7f56e132e12c77/out/excessive_curvature_gap_polyline_contracts-8f7f56e132e12c77)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s

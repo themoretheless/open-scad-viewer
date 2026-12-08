@@ -1639,6 +1639,30 @@ unit-прогон без skip-листа (кроме известного пад
 Накопленный замер после партии 38: **61,13 % строк** (+307), функции 60,72 %,
 нулевых файлов 379 → **371** (`coverage-nurbs-core-combined-inc38.json`).
 
+
+## Партия 39: `nurbs-core` — полилинии и дистанции curvature-gap
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_curvature_gap_polyline_contracts.rs` | 3 | 212 |
+
+- **UV/мир-полилинии.** При уровне выше максимального squared-gap
+  (плоскость и параболоид, level 0.5): `certify_curvature_gap_polyline` —
+  `NoContour`, samples/segment_error `None`, work>0, домен [0,1]²;
+  `certify_curvature_gap_world_polyline` — points/errors `None`;
+  `measure_curvature_gap_contour` и `bound_curvature_gap_contour` — без
+  bounds; transverse-разбиение обязано содержать концы спана и возрастать;
+  depth 17 — Err.
+- **Адаптивное уточнение.** `adapt_curvature_gap_polyline` и
+  `..._second_order`: пустой контур, `stop` ∈ {ToleranceMet, VertexLimit,
+  ParameterPrecision}; невалидные options (max_error 0/vertices 0) — Err.
+- **Пара контуров.** `distance_between_curvature_gap_contours` двух пустых
+  контуров: distance_bounds/upper_segments `None`, compared_pairs=0,
+  work>0, refusal None.
+
+Накопленный замер после партии 39: **61,20 % строк** (+138), функции 60,76 %,
+нулевых файлов 371 → **370** (`coverage-nurbs-core-combined-inc39.json`).
+
 ## Воспроизведение
 
 ```sh
@@ -1692,6 +1716,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_queries_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_planar_integral_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_contour_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_polyline_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -1727,6 +1752,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_queries_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_planar_integral_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_contour_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_polyline_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -1770,6 +1796,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_queries_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_planar_integral_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_contour_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_polyline_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
