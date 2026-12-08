@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_adaptive_basis_contracts
+     Running tests/excessive_adaptive_basis_contracts.rs (target/debug/build/nurbs-core/7abd4e44dabfd699/out/excessive_adaptive_basis_contracts-7abd4e44dabfd699)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
