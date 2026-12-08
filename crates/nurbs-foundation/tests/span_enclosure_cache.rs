@@ -104,3 +104,44 @@ fn cached_span_bounds_stay_consistent_with_reference_enclosure_on_span_bounds() 
         assert!((cached[axis].hi - reference[axis].hi).abs() <= 0.5 * scale);
     }
 }
+
+#[test]
+fn cached_rectangle_enclosure_covers_cells_across_knot_spans() {
+    let s = surface(3, false);
+    s.validate().unwrap();
+    let mut cache = SpanEnclosureCache::new(&s);
+    // Grid cells straddle the interior knot at 0.3 or 0.7 for several offsets.
+    for offset in [0.0_f64, 0.05, 0.15, 0.25, 0.31, 0.45] {
+        for segments in [4usize, 8] {
+            let width = 1.0 / segments as f64;
+            let lo = offset.min(1.0 - width);
+            let domain = [[lo, lo + width], [lo, lo + width]];
+            let bounds = cache.rectangle_enclosure(domain).unwrap();
+            for i in 0..=8 {
+                for j in 0..=8 {
+                    let u = domain[0][0] + (domain[0][1] - domain[0][0]) * i as f64 / 8.;
+                    let v = domain[1][0] + (domain[1][1] - domain[1][0]) * j as f64 / 8.;
+                    let point = s.evaluate(u, v).unwrap().point;
+                    for axis in 0..3 {
+                        let slack = 1e-12 * point[axis].abs().max(1.);
+                        assert!(
+                            bounds[axis].lo <= point[axis] + slack
+                                && point[axis] - slack <= bounds[axis].hi,
+                            "offset={offset} segments={segments} sample=({u},{v}) axis={axis}: {} not in {:?}",
+                            point[axis],
+                            bounds[axis]
+                        );
+                    }
+                }
+            }
+            // Reuse keeps the exact interval bits.
+            let again = cache.rectangle_enclosure(domain).unwrap();
+            for axis in 0..3 {
+                assert_eq!(bounds[axis].lo.to_bits(), again[axis].lo.to_bits());
+                assert_eq!(bounds[axis].hi.to_bits(), again[axis].hi.to_bits());
+            }
+        }
+    }
+    // A rectangle outside the natural domain is refused like `rectangle_bounds`.
+    assert!(cache.rectangle_enclosure([[-0.1, 0.5], [0., 1.]]).is_err());
+}

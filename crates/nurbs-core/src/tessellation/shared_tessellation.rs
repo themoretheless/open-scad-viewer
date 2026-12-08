@@ -92,6 +92,7 @@ fn index(patch: usize, side: Side, k: usize, n: usize) -> usize {
 }
 fn append_cell_triangles(
     s: &Surface,
+    enclosures: &mut surface_distance::SpanEnclosureCache<'_>,
     domain: [[f64; 2]; 2],
     patch: usize,
     ids: [usize; 4],
@@ -99,11 +100,7 @@ fn append_cell_triangles(
     triangles: &mut Vec<Triangle>,
 ) -> Result<f64> {
     let mut cell_error = 0_f64;
-    let bounds = surface_distance::rectangle_bounds(s, domain)?;
-    let image = bounds
-        .iter()
-        .map(|b| I::new(b[0], b[1]))
-        .collect::<Result<Vec<_>>>()?;
+    let image = enclosures.rectangle_enclosure(domain)?;
     let taylor = taylor_cell(s, domain, ids.map(|v| compact[v]));
     for corners in [[0, 1, 2], [0, 2, 3]] {
         let vertices = corners.map(|corner| ids[corner]);
@@ -351,6 +348,7 @@ pub fn tessellate_with(
     }
     let mut triangles = ctl.memory.vec(cells_total * 2, "shared-tessellation.triangles")?;
     for (patch, s) in surfaces.iter().enumerate() {
+        let mut enclosures = surface_distance::SpanEnclosureCache::new(s);
         for i in 0..n {
             for j in 0..n {
                 done += 1;
@@ -361,7 +359,15 @@ pub fn tessellate_with(
                     [grids[patch][0][i], grids[patch][0][i + 1]],
                     [grids[patch][1][j], grids[patch][1][j + 1]],
                 ];
-                let error = append_cell_triangles(s, domain, patch, ids, &compact, &mut triangles)?;
+                let error = append_cell_triangles(
+                    s,
+                    &mut enclosures,
+                    domain,
+                    patch,
+                    ids,
+                    &compact,
+                    &mut triangles,
+                )?;
                 report.error_upper = report.error_upper.max(error);
                 report.cells += 1;
             }

@@ -309,3 +309,44 @@ cargo test  --locked -p nurbs-foundation --test span_enclosure_cache
   включая flat-parallelogram точность (`error_upper <= 1e-12`) и twisted
   saddle refusal.
 - `cargo test -p nurbs-core --lib -- surface_measure`: 10 passed.
+
+## Партия 8: per-span кэш границ в shared tessellation (LOD)
+
+### Что изменено
+
+- `nurbs-foundation`: `SpanEnclosureCache::rectangle_enclosure(domain)` —
+  те же контракты, что у публичного `rectangle_bounds` (валидация домена,
+  union по всем перекрывающимся исходным span'ам), но конверсия каждого span'а
+  в Bernstein-нет переиспользуется из кэша.
+- `tessellation/shared_tessellation.rs`: на каждый патч создаётся один
+  `SpanEnclosureCache`; `append_cell_triangles` берёт границы ячейки через
+  кэш вместо `surface_distance::rectangle_bounds` (это убирает повторную
+  валидацию поверхности и повторный blossom на каждую из
+  `segments²` ячеек каждого LOD-уровня).
+
+### Замеры (paired microbench, 64 ячейки 8×8, 5 раундов)
+
+| Метрика | До (`rectangle_bounds`) | После (`rectangle_enclosure`) | Ускорение |
+| --- | ---: | ---: | ---: |
+| границы ячейки | 13,2–13,6 µs | **5,1–5,6 µs** | **2,36–2,57×** |
+
+End-to-end kernels (3 повторных прогона, медиана):
+
+| Метрика | Значение |
+| --- | ---: |
+| adaptive tessellation 1e-3 | 661 049 µs (655 772–675 894) |
+| watertight LOD ladder | 2 621 µs (2 397–2 621) |
+
+Абсолютные значения kernels заметно шумят из-за параллельных сборок/бенчей
+соседней сессии (±20–40 % между прогонами); для решения использован paired
+microbench. Логи: `bench-kernels-lod-span-cache.log`,
+`bench-kernels-repeat-post-round5.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-foundation --tests`: 12 наборов ok, 0 failed; в
+  `span_enclosure_cache` добавлен тест `cached_rectangle_enclosure_covers_cells_across_knot_spans`
+  (ячейки, пересекающие внутренние узлы 0.3/0.7; плотные сэмплы внутри
+  границ; bit-stable reuse; отказ вне natural domain).
+- `shared_tessellation` (3), `viewer_lod` (8), `surface_tessellation` (4),
+  `tessellation_shading` (4) — все passed.

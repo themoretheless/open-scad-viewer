@@ -148,6 +148,62 @@ impl<'a> SpanEnclosureCache<'a> {
             }
         }
     }
+    /// Outward image bounds of an arbitrary UV rectangle, unioned over every
+    /// overlapping original span. The same enclosure primitive as the public
+    /// `rectangle_bounds`, but spans are converted to Bernstein nets once.
+    pub fn rectangle_enclosure(&mut self, domain: [[f64; 2]; 2]) -> Result<[Interval; 3]> {
+        let s = self.surface;
+        s.validate()?;
+        crate::numerics::guards::require_finite_point(&domain[0], "rectangle u")?;
+        crate::numerics::guards::require_finite_point(&domain[1], "rectangle v")?;
+        let natural = [
+            [s.knots_u[s.degree_u], s.knots_u[s.control_points.len()]],
+            [s.knots_v[s.degree_v], s.knots_v[s.control_points[0].len()]],
+        ];
+        crate::check(
+            (0..2).all(|k| {
+                domain[k].iter().all(|x| x.is_finite())
+                    && domain[k][0] >= natural[k][0]
+                    && domain[k][1] <= natural[k][1]
+                    && domain[k][0] <= domain[k][1]
+            }),
+            "Distance rectangle must lie in the surface domain",
+        )?;
+        let u_spans = super::spans(s.degree_u, &s.knots_u, s.control_points.len());
+        let v_spans = super::spans(s.degree_v, &s.knots_v, s.control_points[0].len());
+        let mut union = [Interval::point(0.); 3];
+        let mut set = false;
+        for u in u_spans {
+            for &v in &v_spans {
+                let rect = [
+                    [
+                        domain[0][0].max(s.knots_u[u]),
+                        domain[0][1].min(s.knots_u[u + 1]),
+                    ],
+                    [
+                        domain[1][0].max(s.knots_v[v]),
+                        domain[1][1].min(s.knots_v[v + 1]),
+                    ],
+                ];
+                if rect.iter().any(|d| d[0] > d[1]) {
+                    continue;
+                }
+                let bounds = self.enclosure([u, v], rect)?;
+                for axis in 0..3 {
+                    if set {
+                        union[axis] = Interval {
+                            lo: union[axis].lo.min(bounds[axis].lo),
+                            hi: union[axis].hi.max(bounds[axis].hi),
+                        };
+                    } else {
+                        union[axis] = bounds[axis];
+                    }
+                }
+                set = true;
+            }
+        }
+        Ok(union)
+    }
     pub fn enclosure(
         &mut self,
         span: [usize; 2],
