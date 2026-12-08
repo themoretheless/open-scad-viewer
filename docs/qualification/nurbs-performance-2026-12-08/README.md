@@ -923,3 +923,41 @@ components=2, unresolved=0` — как и до партии 18. Лог:
 - `excessive_planar_curve_curve_contracts` (4),
   `curve_self_intersection` (2), `excessive_public_kernel_contracts` (8) —
   passed.
+
+## Партия 22: taylor-джеты только до 2-го порядка (LOD ×1,19)
+
+### Диагноз
+
+LOD-проба: `tessellate_lods` = 2,4–2,5 ms, из них `shared_tessellation` =
+2,37–2,49 ms, normals+closed ≈70 µs. Внутри shared (инструментовка
+`append_cell_triangles`): `taylor_cell` = **1,75 ms** (75 %), enclosure = 0,6 ms,
+box_distance = 10 µs. `taylor_cell` вызывает
+`jets::calculate_with_corner_images`, который строил джеты **до 3-го порядка**,
+хотя для связанной оценки используются только вторые производные
+(`j[2][0]`, `j[1][1]`, `j[0][2]`) и угловые образы.
+
+### Решение
+
+`calculate_with_corner_images` строит джеты до 2-го порядка: 6 difference-
+сетей вместо 20 и 6 клонированных сетей вместо 10. Значения читаемых
+коэффициентов не меняются (каждый `(a,b)`-джет считается независимо от
+`max_order`), поэтому отчёт LOD идентичен.
+
+### Замеры
+
+| Метрика | Партия 21 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| kernels watertight LOD ladder (3 повторных) | 2,40–2,52 ms | **1,96–2,08 ms** | ≈1,19× |
+| Накопленно к baseline 9 514 µs | — | ~2 030 µs | **≈4,7×** |
+
+`tessellate_lods` отдаёт те же уровни (segments 2 и 8 на kernels-fixture).
+Остальные kernels без изменений: cc ≈0,49–0,53 ms, ss ≈1,71–1,86 ms,
+adaptive tessellation ≈90 700–91 000 µs. Лог:
+`bench-kernels-taylor-order2.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-core --lib -- surface_measure`: 10 passed;
+  `-- jets`: 106 passed.
+- `shared_tessellation` (3), `tessellation_shading` (4), `viewer_lod` (4),
+  `progress_cancellation` (5) — passed.

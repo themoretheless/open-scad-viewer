@@ -165,7 +165,9 @@ pub(crate) fn calculate_with_corner_images(
         }
         let _ = origin;
     }
-    let jets = jets_from_net(net, origin, [None, None], 3)?;
+    // `taylor_cell` only reads the second-order partials (plus the endpoint
+    // images), so building the order-three jet would be dead work.
+    let jets = jets_from_net(net, origin, [None, None], 2)?;
     Ok((jets, images))
 }
 fn evaluate_bernstein(mut points: Vec<[I; 4]>, t: I) -> Result<[I; 4]> {
