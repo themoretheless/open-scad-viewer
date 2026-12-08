@@ -1256,3 +1256,38 @@ adaptive ≈87–92 ms. Лог: `bench-kernels-enclosure-rows-cache.log`.
   (`span_enclosure_cache` 4).
 - `shared_tessellation` (3), `viewer_lod` (4), `tessellation_shading` (4),
   `progress_cancellation` (5) — passed.
+
+## Партия 31: кэш v-полос в taylor-ограничении (LOD ×1,13)
+
+### Диагноз
+
+После партии 30 LOD ≈1,19–1,24 ms; доминирует taylor. `SpanNetCache`
+ограничивал полный span-нет до клетки (v-строки, затем u-столбцы) заново для
+каждой клетки, хотя в uniform-сетке одна и та же v-полоса повторяется для
+всех u-колонок строки.
+
+### Решение
+
+`jets::SpanNetCache`: v-ограниченные строки span-нета кэшируются по ключу
+`(span, v-domain bits)` (`RowsBand { flat, rows, row_len }`); при промахе они
+считаются один раз, при попадании копируются и разворачиваются u-ограничением
+в клеточный нет. Арифметика и порядок те же (restrict_piece), значения
+битово идентичны прежнему `restrict_net`, поэтому taylor-оценки и отчёт LOD
+не меняются. Кэш ограничен одним `tessellate_with` (≤128 полос).
+
+### Замеры
+
+| Метрика | Партия 30 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe watertight LOD (5 прогонов) | 1,19–1,24 ms | **1,06–1,13 ms** | ≈1,13× |
+| kernels watertight LOD (3 повторных) | 1,19–1,24 ms | **1,09–1,12 ms** | ≈1,13× |
+| Накопленно к baseline 9 514 µs | — | ~1 100 µs | **≈8,7×** |
+
+Остальные kernels: cc ≈0,280–0,309 ms, ss ≈1,345–1,364 ms,
+adaptive ≈85,1–86,0 ms. Лог: `bench-kernels-jets-rows-cache.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-core --lib -- jets`: 106 passed.
+- `shared_tessellation` (3), `viewer_lod` (4), `tessellation_shading` (4),
+  `progress_cancellation` (5) — passed.
