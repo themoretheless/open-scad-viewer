@@ -3302,6 +3302,20 @@ fast-set'ом; остальные 4 строки — `approximate.rs`, `intrinsi
 Накопленный замер после партии 120: **70,15 % строк** (+0), функции 69,68 %,
 нулевых файлов 292 (`coverage-nurbs-core-combined-inc120.json`).
 
+
+## Партия 121: `nurbs-core` — slow unit-тесты, часть 5 (quadric_graph + authored_error)
+
+| Что | Значение |
+| --- | --- |
+| Добавленные slow unit-тесты | 7 (все passed) |
+| Прирост строк | **+199** |
+| Строки | 70,15 % → **70,24 %** |
+| Функции | 69,68 % → 69,79 % |
+| Нулевые файлы | 292 → **291** |
+
+Добавлены: quadric_graph `coupled` (+78), `triangular/bspline` (+110, 3 теста), `progressive_sweep::authored_error` (3 регрессии). Манифест: `batch121-slow-unit-manifest.json`.
+Осталось 14 slow-тестов.
+
 ## Воспроизведение
 
 ```sh

@@ -1,0 +1,13 @@
+{
+  "batch": "121",
+  "addedSlowUnitTests": [
+    "intersection::certified_curve_surface::quadric_graph::coupled::tests::joint_inverse_and_rectangle_cover_independent_rational_forward_map",
+    "intersection::certified_curve_surface::quadric_graph::triangular::bspline::tests::positive_row_mixture_hulls_cover_rectangles_across_all_original_spans",
+    "intersection::certified_curve_surface::quadric_graph::triangular::bspline::tests::multispan_cross_identity_census_and_bounded_refusal_cover_all_degrees",
+    "intersection::certified_curve_surface::quadric_graph::triangular::bspline::tests::all_degree_pairs_keep_original_cox_preimages_under_joint_positive_weights",
+    "sweeps::progressive_sweep::authored_error::extended_regressions::closed_nonplanar_corrected_regular_arc_matches_independent_length_oracle",
+    "sweeps::progressive_sweep::authored_error::extended_regressions::closed_spatial_rmf_arc_error_owns_source_transport_laws_and_retained_poles",
+    "sweeps::progressive_sweep::authored_error::extended_regressions::periodic_corrected_regular_arc_owns_inverse_length_and_original_seam"
+  ],
+  "note": "Each test ran individually under cargo-llvm-cov --no-clean --lib -- <test> --exact --test-threads=1. All 7 passed."
+}

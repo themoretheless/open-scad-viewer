@@ -1,0 +1,15 @@
+===== batch 121: slow unit tests added to accumulated coverage
+--- intersection::certified_curve_surface::quadric_graph::coupled::tests::joint_inverse_and_rectangle_cover_independent_rational_forward_map
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 4.34s
+--- intersection::certified_curve_surface::quadric_graph::triangular::bspline::tests::positive_row_mixture_hulls_cover_rectangles_across_all_original_spans
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 3.33s
+--- intersection::certified_curve_surface::quadric_graph::triangular::bspline::tests::multispan_cross_identity_census_and_bounded_refusal_cover_all_degrees
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 8.87s
+--- intersection::certified_curve_surface::quadric_graph::triangular::bspline::tests::all_degree_pairs_keep_original_cox_preimages_under_joint_positive_weights
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 22.08s
+--- sweeps::progressive_sweep::authored_error::extended_regressions::closed_nonplanar_corrected_regular_arc_matches_independent_length_oracle
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 7.12s
+--- sweeps::progressive_sweep::authored_error::extended_regressions::closed_spatial_rmf_arc_error_owns_source_transport_laws_and_retained_poles
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 5.61s
+--- sweeps::progressive_sweep::authored_error::extended_regressions::periodic_corrected_regular_arc_owns_inverse_length_and_original_seam
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 6.68s
