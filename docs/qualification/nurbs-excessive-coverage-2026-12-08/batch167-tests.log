@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_offset_uv_regions_contracts
+     Running tests/excessive_offset_uv_regions_contracts.rs (target/debug/build/nurbs-core/8a101b799072e53a/out/excessive_offset_uv_regions_contracts-8a101b799072e53a)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
