@@ -1,0 +1,13 @@
+===== batch 117: slow unit tests added to accumulated coverage
+--- intersection::certified_curve_surface::quadric_graph::homogeneous_affine::bspline::tests::multispan_original_basis_certificate_covers_all_degree_pairs_and_bounded_refusal
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 15.87s
+--- intersection::certified_curve_surface::quadric_graph::homogeneous_separable::bspline::tests::original_multispan_tensor_clock_certificate_covers_all_degrees_and_independent_cox_inverse
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 25.91s
+--- intersection::certified_curve_surface::quadric_graph::coupled_bernstein::tests::all_degree_pairs_retain_independent_original_bernstein_preimages
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 111.31s
+--- sweeps::affine_volume::capped::tests::actual_field::actual_hollow_quarter_turn_complete_field_has_a_global_certificate
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 12.38s
+--- sweeps::affine_volume::capped::tests::actual_field::actual_hollow_quarter_turn_keeps_the_same_field_across_exact_c1_motion_pieces
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 12.51s
+--- sweeps::progressive_sweep::authored_error::extended_regressions::closed_corrected_arc_multi_profile_shares_original_length_inside_default_work
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2056 filtered out; finished in 8.68s

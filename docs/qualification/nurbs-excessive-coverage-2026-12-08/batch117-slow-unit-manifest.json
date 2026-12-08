@@ -1,0 +1,12 @@
+{
+  "batch": "117",
+  "addedSlowUnitTests": [
+    "intersection::certified_curve_surface::quadric_graph::homogeneous_affine::bspline::tests::multispan_original_basis_certificate_covers_all_degree_pairs_and_bounded_refusal",
+    "intersection::certified_curve_surface::quadric_graph::homogeneous_separable::bspline::tests::original_multispan_tensor_clock_certificate_covers_all_degrees_and_independent_cox_inverse",
+    "intersection::certified_curve_surface::quadric_graph::coupled_bernstein::tests::all_degree_pairs_retain_independent_original_bernstein_preimages",
+    "sweeps::affine_volume::capped::tests::actual_field::actual_hollow_quarter_turn_complete_field_has_a_global_certificate",
+    "sweeps::affine_volume::capped::tests::actual_field::actual_hollow_quarter_turn_keeps_the_same_field_across_exact_c1_motion_pieces",
+    "sweeps::progressive_sweep::authored_error::extended_regressions::closed_corrected_arc_multi_profile_shares_original_length_inside_default_work"
+  ],
+  "note": "Each test ran individually under cargo-llvm-cov --no-clean --lib -- <test> --exact --test-threads=1. All 6 passed."
+}

@@ -3214,6 +3214,21 @@ unit-прогон без skip-листа (кроме известного пад
 `batch116-slow-unit-manifest.json`, лог: `batch116-slow-unit-tests.log`.
 Оставшиеся 39 slow-тестов будут добавляться партиями.
 
+
+## Партия 117: `nurbs-core` — slow unit-тесты, часть 2
+
+| Что | Значение |
+| --- | --- |
+| Добавленные slow unit-тесты | 6 (все passed) |
+| Прирост строк | **+239** |
+| Строки | 69,97 % → **70,08 %** |
+| Функции | 69,51 % → 69,67 % |
+| Нулевые файлы | 294 → **293** |
+
+Добавлены: quadric_graph `homogeneous_affine/bspline` (+93), `homogeneous_separable/bspline` (+123), `coupled_bernstein` (+16), два теста `sweeps::affine_volume::capped` и `progressive_sweep::authored_error`.
+Манифест: `batch117-slow-unit-manifest.json`, лог: `batch117-slow-unit-tests.log`.
+Осталось 33 slow-теста (включая известный падающий sweeps fibered_volume).
+
 ## Воспроизведение
 
 ```sh
