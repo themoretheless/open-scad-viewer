@@ -1068,6 +1068,44 @@ unit + интеграционные партии.
 
 `nurbs-core` unit-прогон: ~1 551 из 2 009 тестов, продолжается в фоне.
 
+
+## Партия 19: `nurbs-core` — аудит щели главных кривизн
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_curvature_gap_contracts.rs` | 3 | 266 |
+
+- **Нулевая щель (плоскость/наклон).** `curvature_gap_ranges` даёт одну
+  ячейку с bounds `[0,0]`; `audit_umbilics` — `EverywhereUmbilic`;
+  `compare_curvature_gap(level=1)` — `AtMost`; отказы на нулевой work/level.
+- **Certified graph.** Плоскость/наклон: level=1 → `NoContour`,
+  `sample_curvature_gap_graph` возвращает статус графа без сэмплов;
+  refusals на неактивный span, NaN-уровень, depth>16, пустой/вне-домена
+  transverse; `curvature_gap_edge_roots` на рёбрах — roots без refusal.
+- **Кривой график z=x²+y².** Точный числитель здесь представим: ranges
+  заключает `[0, 0.8533]` (аналитический угловой gap² = 256/729 ≈ 0,351;
+  верхняя граница консервативна), umbilic-статус
+  `ContainsNonUmbilicPoint`, level=1 → `AtMost`, level=0.3 →
+  `CornerStraddle/Unresolved` (щель 0 в нуле и 0,351 в углу); graph-audit
+  для level=1 — `NoContour/Unresolved` без отказа; неверный span — Err.
+
+### Вторичный замер `nurbs-core` (включены тесты 1–5 с)
+
+Артефакт `coverage-nurbs-core-unit-secondary.json`: 2 008 тестов
+(48 исключено: 47 тестов >5 с + известный падающий), 18,8 мин прогона.
+
+| Метрика | Baseline (>1 с skip) | **Secondary (>5 с skip)** |
+| --- | ---: | ---: |
+| Строки | 56,85 % | **58,30 %** |
+| Функции | 56,40 % | **57,53 %** |
+| Регионы | 56,71 % | **58,07 %** |
+
+Прирост дают `sweeps` (+2,9 пп), `intersection` (+3,5 пп), `join` (+1,5 пп),
+`offset` (+1,4 пп), `analysis` (+1,2 пп); 440 файлов всё ещё 0 % — их
+покрывают оставшиеся 47 тяжёлых тестов (>5 с plain-времени). Запущен полный
+unit-прогон без skip-листа (кроме известного падающего теста); он выполняется
+в фоне и завершится в следующей партии.
+
 ## Воспроизведение
 
 ```sh
@@ -1101,6 +1139,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_geometry_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_refusal_branch_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_offset_trim_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -1116,6 +1155,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_geometry_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_refusal_branch_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_offset_trim_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -1139,6 +1179,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_geometry_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_refusal_branch_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_offset_trim_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_curvature_gap_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -1177,9 +1218,8 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 6. `nurbs-core`: завершить фоновый unit-замер, подключить выбранные
    интеграционные таргеты через `--no-report`-накопление и продолжить партии
    избыточных тестов (editing, analysis, join, trim, sweeps).
-7. Партия 19: дождаться расширенного unit-прогона, комбинированный замер
-   `nurbs-core` (unit + интеграционные партии 6/14/15/16/18), разбор per-file
-   нулей.
+7. Партия 20: забрать полный unit-замер `nurbs-core`, комбинированный замер
+   unit + интеграционные партии, разбор per-file нулей.
 8. Следующая партия тестов `nurbs-core` по слабым подсистемам
    (`transport`, `intersection`, `trim`); добор `common/projection`.
 8. Добор `nurbs-intersect` (88,63 %) и `common/projection` (77 %).
