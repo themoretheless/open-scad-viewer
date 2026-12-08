@@ -709,8 +709,10 @@ fn intersect_curve_curve_report_with_clip_bounded(
         // Authored-hull separation first: it is sound (the precise interval
         // enclosure is a subset of the hull) and skips the interval enclosure
         // for the many span pairs that are already clearly disjoint.
-        let excluded =
-            hulls_disjoint(&ha, &hb) || curves_excluded(&first_open, &second_open, ta, tb)?;
+        // The trim-based Bernstein hull is already the authored convex hull of
+        // the piece, so a disjoint pair here certifies exclusion. The tighter
+        // interval enclosure is only worth its cost where this hull overlaps.
+        let excluded = hulls_disjoint(&ha, &hb);
         // Coincidence admission only on untouched original span pairs: both
         // bisected children and clip-shrunk boxes carry depth >= 1, and their
         // re-trimmed tiny hulls can collapse into false proportional matches.
@@ -730,7 +732,15 @@ fn intersect_curve_curve_report_with_clip_bounded(
         // Bernstein exclusion above; a shrunk box keeps every intersection.
         if clip_budget > 0 {
             let mut budget = clip_budget;
-            match bezier_clip::clip_pair(&first_open, &second_open, ta, tb, &mut budget)? {
+            match bezier_clip::clip_pair_with_hulls(
+                &first_open,
+                &second_open,
+                ta,
+                tb,
+                &ha,
+                &hb,
+                &mut budget,
+            )? {
                 None => {
                     report.bezier_clipped += 1;
                     continue;

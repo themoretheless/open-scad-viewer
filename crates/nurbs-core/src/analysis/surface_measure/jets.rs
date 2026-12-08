@@ -262,29 +262,6 @@ impl SpanNetCache {
     }
 }
 
-pub(crate) fn calculate_with_corner_images(
-    s: &Surface,
-    span: [usize; 2],
-    domain: [[f64; 2]; 2],
-) -> Result<(Jets, [[I; 3]; 4])> {
-    let net = original_span_net(s, span, domain)?;
-    let origin = &s.control_points[span[0] - s.degree_u][span[1] - s.degree_v];
-    let (nu, nv) = (net.len() - 1, net[0].len() - 1);
-    let mut images = [[I::point(0.); 3]; 4];
-    for (slot, (iu, iv)) in [(0usize, 0usize), (1, 0), (1, 1), (0, 1)].into_iter().enumerate() {
-        let h = net[iu * nu][iv * nv];
-        // `original_span_net` returns absolute homogeneous coefficients, so the
-        // corner image is the plain homogeneous quotient (no origin shift).
-        for axis in 0..3 {
-            images[slot][axis] = h[axis].div(h[3])?;
-        }
-        let _ = origin;
-    }
-    // `taylor_cell` only reads the second-order partials (plus the endpoint
-    // images), so building the order-three jet would be dead work.
-    let jets = jets_from_net(net, origin, [None, None], 2)?;
-    Ok((jets, images))
-}
 fn evaluate_bernstein(mut points: Vec<[I; 4]>, t: I) -> Result<[I; 4]> {
     crate::check(!points.is_empty() && t.lo >= 0. && t.hi <= 1.,
         "Bernstein jet evaluation needs nonempty coefficients and a unit fraction")?;

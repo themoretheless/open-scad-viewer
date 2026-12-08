@@ -240,11 +240,52 @@ fn clip_one_direction(
 /// bounded independently of the caller's subdivision loop. A coincident or
 /// collinear-overlapping pair never returns `None`: its band contains the
 /// whole hull, so the full (or an honest partial) box comes back.
+/// Euclidean control points and weights of authored homogeneous Bernstein
+/// coefficients, exactly what `euclidean_controls` would recompute via a
+/// knot-insertion `trim` for the same range.
+fn euclidean_from_hull(hull: &[[f64; 4]]) -> Result<(Vec<[f64; 3]>, Vec<f64>)> {
+    let mut points = Vec::with_capacity(hull.len());
+    let mut weights = Vec::with_capacity(hull.len());
+    for p in hull {
+        check(p[3] > 0. && p[3].is_finite(), "Bezier clip requires positive weights")?;
+        check(p[..3].iter().all(|x| x.is_finite()), "Bezier clip requires finite controls")?;
+        points.push([p[0] / p[3], p[1] / p[3], p[2] / p[3]]);
+        weights.push(p[3]);
+    }
+    Ok((points, weights))
+}
+
+/// [`clip_pair`] with precomputed authored span/cell Bernstein hulls for the
+/// initial ranges, avoiding the two initial knot-insertion trims.
+pub(crate) fn clip_pair_with_hulls(
+    a: &Curve,
+    b: &Curve,
+    ta: [f64; 2],
+    tb: [f64; 2],
+    ha: &[[f64; 4]],
+    hb: &[[f64; 4]],
+    budget: &mut usize,
+) -> Result<Option<[f64; 4]>> {
+    clip_pair_inner(a, b, ta, tb, Some((ha, hb)), budget)
+}
+
+#[cfg_attr(not(test), allow(dead_code, reason = "called only by tests"))]
 pub(crate) fn clip_pair(
     a: &Curve,
     b: &Curve,
     ta: [f64; 2],
     tb: [f64; 2],
+    budget: &mut usize,
+) -> Result<Option<[f64; 4]>> {
+    clip_pair_inner(a, b, ta, tb, None, budget)
+}
+
+fn clip_pair_inner(
+    a: &Curve,
+    b: &Curve,
+    ta: [f64; 2],
+    tb: [f64; 2],
+    initial: Option<(&[[f64; 4]], &[[f64; 4]])>,
     budget: &mut usize,
 ) -> Result<Option<[f64; 4]>> {
     // Boundary validation of the parameter intervals (item 1093).
@@ -256,8 +297,14 @@ pub(crate) fn clip_pair(
     // when a clip actually shrinks that range: each round needs at most two
     // trims instead of four, and the pieces are reused across the alternating
     // directions. Arithmetic and order of `clip_one_direction` are unchanged.
-    let (mut ca, mut wa) = euclidean_controls(a, cur_a)?;
-    let (mut cb, mut wb) = euclidean_controls(b, cur_b)?;
+    let (mut ca, mut wa) = match initial {
+        Some((ha, _)) => euclidean_from_hull(ha)?,
+        None => euclidean_controls(a, cur_a)?,
+    };
+    let (mut cb, mut wb) = match initial {
+        Some((_, hb)) => euclidean_from_hull(hb)?,
+        None => euclidean_controls(b, cur_b)?,
+    };
     // Unified guard backing MAX_ROUNDS on the alternating clip loop (1065).
     let mut guard = Budget::with_iterations(MAX_ROUNDS)?.guard("bezier_clip_rounds");
     for _ in 0..MAX_ROUNDS {

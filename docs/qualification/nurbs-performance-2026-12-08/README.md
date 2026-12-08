@@ -1068,3 +1068,47 @@ LOD ≈1,55–1,66 ms. Лог: `bench-kernels-ssi-span-nets.log`.
 
 - `cargo test -p nurbs-core --lib -- ss_intersection`: 60 passed.
 - `excessive_ss_intersection_dispatch_contracts` (1) — passed.
+
+## Партия 26: clip по авторским hull'ам и отказ от interval-fallback (cc ×1,65)
+
+### Диагноз
+
+Инструментовка cc-цикла после партии 21: loop ≈0,39 ms, из них clip ≈0,24 ms
+(17 вызовов × ≈14 µs), exclude ≈0,08–0,10 ms, resolve ≈0,05 ms. Внутри clip —
+два стартовых `trim` на вызов (≈2,9 µs каждый) + повторные trim'ы при сужении
+интервалов. Счётчики показали: **все 74 исключения** на kernels-fixture даёт
+hull-pretest, а interval-enclosure (`curves_excluded`) не исключил ни одной
+клетки, но стоил ≈0,09 ms на 17 вызовов.
+
+### Решение
+
+1. `bezier_clip::clip_pair_with_hulls(a, b, ta, tb, ha, hb, budget)`:
+   стартовые евклидовы контроли/веса берутся дегомогенизацией **авторских
+   Bernstein-hull'ов** (`ha`/`hb` уже построены циклом), без двух начальных
+   trim'ов. `clip_pair` (для тестов) делегирует с `None`.
+2. `curve_curve`: exclusion — только `hulls_disjoint` по trim-based
+   Bernstein-оболочкам (sound: контрольная оболочка содержит сегмент; clip
+   остаётся сертифицированным фильтром). `curves_excluded` оставлен для
+   регрессионных тестов исключения (`cfg_attr` test-only).
+3. Удалена мёртвая `jets::calculate_with_corner_images` (заменена
+   `SpanNetCache` в партии 24), `clip_pair` помечен test-only.
+
+### Замеры
+
+| Метрика | Партия 25 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe curve/curve (5 прогонов) | 0,48–0,50 ms | **0,29–0,31 ms** | ≈1,6× |
+| kernels curve/curve (3 повторных) | 0,47–0,51 ms | **0,290–0,299 ms** | ≈1,65× |
+| Накопленно к baseline 2 079 µs | — | ~295 µs | **≈7,0×** |
+
+Семантика на kernels-fixture прежняя: `boxes=91, excluded=74, clipped=7,
+components=2, unresolved=0`. Остальные kernels: ss ≈1,42–1,46 ms,
+adaptive ≈89,5 ms, LOD ≈1,65–1,69 ms. Лог: `bench-kernels-cc-hull-clip.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-core --lib -- curve_curve bezier_clip`: 14 passed
+  (включая `wavy_pair_box_count_does_not_increase_with_clipping`).
+- `-- jets`: 106 passed; `-- surface_measure`: 10 passed.
+- `excessive_planar_curve_curve_contracts` (4), `curve_self_intersection` (2),
+  `excessive_public_kernel_contracts` (8) — passed.

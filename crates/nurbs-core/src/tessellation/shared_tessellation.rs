@@ -179,7 +179,6 @@ fn taylor_cell(
     domain: [[f64; 2]; 2],
     vertices: [[f64; 3]; 4],
 ) -> Option<(f64, [f64; 4])> {
-    use crate::analysis::surface_measure::jets;
     use crate::numerics::interval_vec3::norm;
     let find = |knots: &[f64], degree: usize, count: usize, [a, b]: [f64; 2]| {
         (degree..count).find(|&k| knots[k] < knots[k + 1] && knots[k] <= a && b <= knots[k + 1])

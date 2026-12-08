@@ -101,6 +101,7 @@ pub(super) fn curve_box(curve: &Curve, range: [f64; 2]) -> Result<Vec<crate::dis
         crate::distance_bounds::Interval::new(range[0], range[1])?,
     )
 }
+#[cfg_attr(not(test), allow(dead_code, reason = "kept for the exclusion regression tests"))]
 pub(super) fn curves_excluded(first: &Curve, second: &Curve, ta: [f64; 2], tb: [f64; 2]) -> Result<bool> {
     let a = curve_box(first, ta)?;
     let b = curve_box(second, tb)?;
