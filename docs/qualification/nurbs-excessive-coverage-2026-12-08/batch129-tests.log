@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_transport_clock_chart_merge_contracts
+     Running tests/excessive_transport_clock_chart_merge_contracts.rs (target/debug/build/nurbs-core/95e933cae04ae4e5/out/excessive_transport_clock_chart_merge_contracts-95e933cae04ae4e5)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
