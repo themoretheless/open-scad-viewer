@@ -1,0 +1,13 @@
+{
+  "batch": "123",
+  "addedSlowUnitTests": [
+    "sweeps::progressive_sweep::original_smoothness::closed_frenet::tests::opposing_span_clocks_preserve_closed_frenet_material_and_seam",
+    "sweeps::progressive_sweep::original_classified_volume::tests::spatial_closed_volume_covers_all_profile_rings_without_material_credit",
+    "sweeps::progressive_sweep::original_classified_volume::tests::spatial_closed_volume_retains_declared_sharp_corners_and_g2_split",
+    "sweeps::progressive_sweep::rmf_transport::arc_clock_tests::geometric_arc_repeated_original_loop_has_no_global_embedding_credit",
+    "sweeps::progressive_sweep::original_smoothness::closed_frenet::tests::closed_original_frenet_geometric_c2_seam_does_not_require_equal_raw_speed",
+    "sweeps::progressive_sweep::original_smooth_volume::tests::contact::closed_contact_original_c2_owns_periodic_fit_and_geometric_arc_clock",
+    "sweeps::progressive_sweep::rmf_transport::arc_clock_tests::geometric_arc_original_global_filled_volume_atlas"
+  ],
+  "note": "Final slow-unit batch: all 47 passing entries of the former >5s skip list are now included in the accumulated measurement. All 7 passed."
+}

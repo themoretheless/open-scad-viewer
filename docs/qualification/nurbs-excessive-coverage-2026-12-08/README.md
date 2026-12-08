@@ -3332,6 +3332,24 @@ fast-set'ом; остальные 4 строки — `approximate.rs`, `intrinsi
 тесты (4) и periodic arc aggregate. Манифест: `batch122-slow-unit-manifest.json`.
 Осталось 8 slow-тестов.
 
+
+## Партия 123: `nurbs-core` — slow unit-тесты, финальная часть
+
+| Что | Значение |
+| --- | --- |
+| Добавленные slow unit-тесты | 7 (все passed) |
+| Прирост строк | **+109** |
+| Строки | 70,30 % → **70,35 %** |
+| Функции | 69,85 % → 69,89 % |
+| Нулевые файлы | 291 |
+
+Добавлены последние slow-тесты: `original_classified_volume` (2 spatial closed
+volume), `closed_frenet` (2), `rmf_transport::arc_clock_tests` (2),
+`original_smooth_volume::contact`. **Все 47 проходящих тестов бывшего
+>5-секундного skip-list теперь входят в накопительный замер** (48-й —
+известный падающий `sweeps::fibered_volume::...`, остаётся исключённым).
+Манифест: `batch123-slow-unit-manifest.json`.
+
 ## Воспроизведение
 
 ```sh
