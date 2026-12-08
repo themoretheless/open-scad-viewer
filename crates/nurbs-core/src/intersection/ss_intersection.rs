@@ -109,13 +109,46 @@ struct SsiGrid {
 }
 impl SsiGrid {
     fn compute_bounds(points: &[[f64; 4]]) -> ([f64; 3], [f64; 3]) {
+        // Conservative Cartesian hull without dehomogenizing every point: the
+        // quotient extrema over the whole control set are attained at one of
+        // the four combinations of component range and shared weight range, so
+        // 12 divisions replace 3 per point. For uniform weights (the common
+        // non-rational case) this is bitwise identical to the per-point hull.
+        let mut w_lo = f64::INFINITY;
+        let mut w_hi = f64::NEG_INFINITY;
+        let mut p_lo = [f64::INFINITY; 3];
+        let mut p_hi = [f64::NEG_INFINITY; 3];
+        for p in points {
+            w_lo = w_lo.min(p[3]);
+            w_hi = w_hi.max(p[3]);
+            for axis in 0..3 {
+                p_lo[axis] = p_lo[axis].min(p[axis]);
+                p_hi[axis] = p_hi[axis].max(p[axis]);
+            }
+        }
         let mut lo = [f64::INFINITY; 3];
         let mut hi = [f64::NEG_INFINITY; 3];
-        for p in points {
+        if w_lo > 0. && w_lo.is_finite() && w_hi.is_finite() {
             for axis in 0..3 {
-                let x = p[axis] / p[3];
-                lo[axis] = lo[axis].min(next_down(x));
-                hi[axis] = hi[axis].max(next_up(x));
+                let mut axis_lo = f64::INFINITY;
+                let mut axis_hi = f64::NEG_INFINITY;
+                for numerator in [p_lo[axis], p_hi[axis]] {
+                    for denominator in [w_lo, w_hi] {
+                        let q = numerator / denominator;
+                        axis_lo = axis_lo.min(q);
+                        axis_hi = axis_hi.max(q);
+                    }
+                }
+                lo[axis] = axis_lo.next_down();
+                hi[axis] = axis_hi.next_up();
+            }
+        } else {
+            for p in points {
+                for axis in 0..3 {
+                    let x = p[axis] / p[3];
+                    lo[axis] = lo[axis].min(next_down(x));
+                    hi[axis] = hi[axis].max(next_up(x));
+                }
             }
         }
         (lo, hi)
