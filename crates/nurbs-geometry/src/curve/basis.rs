@@ -27,6 +27,61 @@ pub struct StackBasis {
     pub derivative_side: &'static str,
 }
 
+/// Point-only active-window basis. It computes exactly the same `basis`
+/// values as [`stack_basis_validated`] but skips derivative recurrences and
+/// continuity metadata, which are unnecessary for point sampling.
+pub(crate) struct StackBasisPoint {
+    pub(crate) base: usize,
+    pub(crate) len: usize,
+    pub(crate) basis: [f64; 27],
+}
+
+pub(crate) fn stack_basis_point_validated(
+    p: usize,
+    k: &[f64],
+    n: usize,
+    domain: [f64; 2],
+    u: f64,
+) -> Result<StackBasisPoint> {
+    check(
+        u.is_finite() && u >= domain[0] && u <= domain[1],
+        "Parameter is outside the active knot domain",
+    )?;
+    let span = if u == domain[1] {
+        p + k[p..n].partition_point(|&kv| kv < u) - 1
+    } else {
+        p + k[p + 1..=n].partition_point(|&kv| kv <= u)
+    };
+    let base = span - p;
+    let mut b = [0.; 27];
+    b[p] = 1.;
+    for order in 1..=p {
+        for j in (p - order)..=p {
+            let i = base + j;
+            let left = k[i + order] - k[i];
+            let right = k[i + order + 1] - k[i + 1];
+            let mut next_j = 0.;
+            if left != 0. {
+                next_j += (u - k[i]) / left * b[j];
+            }
+            if right != 0. {
+                next_j += (k[i + order + 1] - u) / right * b[j + 1];
+            }
+            b[j] = next_j;
+        }
+    }
+    let len = p + 1;
+    numeric(
+        b[..len].iter().all(|v| v.is_finite()),
+        "Knot scale exhausted finite basis precision",
+    )?;
+    Ok(StackBasisPoint {
+        base,
+        len,
+        basis: b,
+    })
+}
+
 pub fn stack_basis_validated(
     p: usize,
     k: &[f64],
@@ -161,7 +216,10 @@ pub fn continuity_meta(
 /// index `span` with `knots[span] <= u < knots[span + 1]` inside the active
 /// domain; `u == knots[n_controls]` (clamped end) returns `n_controls - 1`.
 pub fn find_span(degree: usize, knots: &[f64], n_controls: usize, u: f64) -> Result<usize> {
-    check((1..=25).contains(&degree), "Degree must be an integer in [1, 25]")?;
+    check(
+        (1..=25).contains(&degree),
+        "Degree must be an integer in [1, 25]",
+    )?;
     check(
         n_controls > degree && n_controls <= 256,
         "Control point count must be between degree+1 and 256",
@@ -204,7 +262,10 @@ pub fn find_span_hinted(
     u: f64,
     hint: &mut usize,
 ) -> Result<usize> {
-    check((1..=25).contains(&degree), "Degree must be an integer in [1, 25]")?;
+    check(
+        (1..=25).contains(&degree),
+        "Degree must be an integer in [1, 25]",
+    )?;
     check(
         n_controls > degree && n_controls <= 256,
         "Control point count must be between degree+1 and 256",
@@ -282,14 +343,7 @@ pub struct LocalBasis {
 impl LocalBasis {
     /// Scatter the local window into a full-width `Basis` compatible with
     /// the existing `basis()` consumers.
-    pub fn scatter(
-        &self,
-        p: usize,
-        k: &[f64],
-        n: usize,
-        u: f64,
-        periodic: bool,
-    ) -> Result<Basis> {
+    pub fn scatter(&self, p: usize, k: &[f64], n: usize, u: f64, periodic: bool) -> Result<Basis> {
         let domain = validate_basis(p, k, n)?;
         check(
             self.values.len() == p + 1 && self.d1.len() == p + 1 && self.d2.len() == p + 1,
@@ -331,7 +385,10 @@ pub fn basis_funs_ders(
     nder: usize,
 ) -> Result<LocalBasis> {
     let p = degree;
-    check((1..=25).contains(&p), "Degree must be an integer in [1, 25]")?;
+    check(
+        (1..=25).contains(&p),
+        "Degree must be an integer in [1, 25]",
+    )?;
     check(nder <= 2, "Derivative order must not exceed 2")?;
     // Orders above the degree are identically zero (matching `basis()`).
     let nn = nder.min(p);
@@ -402,11 +459,7 @@ pub fn basis_funs_ders(
             }
             if r <= pk {
                 let den = ndu[pk + 1][r];
-                a[s2][kk] = if den == 0. {
-                    0.
-                } else {
-                    -a[s1][kk - 1] / den
-                };
+                a[s2][kk] = if den == 0. { 0. } else { -a[s1][kk - 1] / den };
                 d += a[s2][kk] * ndu[r][pk];
             }
             ders[kk][r] = d;
@@ -421,7 +474,10 @@ pub fn basis_funs_ders(
         factor *= (p - kk) as f64;
     }
     numeric(
-        ders[..=nder].iter().flat_map(|row| &row[..=p]).all(|v| v.is_finite()),
+        ders[..=nder]
+            .iter()
+            .flat_map(|row| &row[..=p])
+            .all(|v| v.is_finite()),
         "Knot scale exhausted finite derivative precision",
     )?;
     let empty = || vec![0.; p + 1];

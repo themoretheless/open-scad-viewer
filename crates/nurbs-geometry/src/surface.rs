@@ -1,7 +1,10 @@
 #[path = "surface/serialization.rs"]
 #[cfg(feature = "codec")]
 mod serialization;
-use crate::curve::{Curve, basis, bounds, stack_basis_validated, validate_basis, validate_periodic_knots};
+use crate::curve::{
+    Curve, basis, bounds, stack_basis_point_validated, stack_basis_validated, validate_basis,
+    validate_periodic_knots,
+};
 use crate::{Result, check, numeric};
 use math_core::{cross, dot, norm};
 
@@ -23,10 +26,18 @@ pub enum Axis {
     V,
 }
 
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum DerivativeStatus {Available,InsufficientContinuity,Singular}
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum DerivativeSide {TwoSided,Left,Right}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DerivativeStatus {
+    Available,
+    InsufficientContinuity,
+    Singular,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DerivativeSide {
+    TwoSided,
+    Left,
+    Right,
+}
 
 pub struct Evaluation {
     pub point: [f64; 3],
@@ -52,14 +63,30 @@ impl Evaluation {
         self.rounding_bound
     }
     /// Gaussian and signed mean curvature, when the surface jet is regular.
-    pub fn curvatures(&self)->Option<(f64,f64)> {Some((self.gaussian_curvature?,self.mean_curvature?))}
-    pub fn domains(&self)->([f64;2],[f64;2]) {(self.domain_u,self.domain_v)}
-    pub fn derivative_status(&self)->DerivativeStatus {
-        match self.derivative_status {"available"=>DerivativeStatus::Available,"insufficient_continuity"=>DerivativeStatus::InsufficientContinuity,"singular"=>DerivativeStatus::Singular,_=>unreachable!("internal surface derivative status")}
+    pub fn curvatures(&self) -> Option<(f64, f64)> {
+        Some((self.gaussian_curvature?, self.mean_curvature?))
     }
-    pub fn derivative_sides(&self)->(DerivativeSide,DerivativeSide) {
-        fn side(s:&str)->DerivativeSide {match s {"two_sided"=>DerivativeSide::TwoSided,"left"=>DerivativeSide::Left,"right"=>DerivativeSide::Right,_=>unreachable!("internal derivative side")}}
-        (side(self.derivative_side_u),side(self.derivative_side_v))
+    pub fn domains(&self) -> ([f64; 2], [f64; 2]) {
+        (self.domain_u, self.domain_v)
+    }
+    pub fn derivative_status(&self) -> DerivativeStatus {
+        match self.derivative_status {
+            "available" => DerivativeStatus::Available,
+            "insufficient_continuity" => DerivativeStatus::InsufficientContinuity,
+            "singular" => DerivativeStatus::Singular,
+            _ => unreachable!("internal surface derivative status"),
+        }
+    }
+    pub fn derivative_sides(&self) -> (DerivativeSide, DerivativeSide) {
+        fn side(s: &str) -> DerivativeSide {
+            match s {
+                "two_sided" => DerivativeSide::TwoSided,
+                "left" => DerivativeSide::Left,
+                "right" => DerivativeSide::Right,
+                _ => unreachable!("internal derivative side"),
+            }
+        }
+        (side(self.derivative_side_u), side(self.derivative_side_v))
     }
     /// Parametric tangents when first derivatives are defined at the query.
     pub fn first_derivatives(&self) -> Option<([f64; 3], [f64; 3])> {
@@ -224,9 +251,64 @@ impl Surface {
         u: f64,
         v: f64,
     ) -> Result<[f64; 3]> {
-        Ok(self
-            .evaluate_jet_validated_with(domain_u, domain_v, scale, u, v)?
-            .point)
+        // Point-only fast path: the same homogeneous accumulation order as the
+        // full jet, but without derivative recurrences, curvature or normal
+        // metadata. Callers that only need a position (validation, distance,
+        // ray sampling) avoid roughly half the evaluation work.
+        let bu = stack_basis_point_validated(
+            self.degree_u,
+            &self.knots_u,
+            self.control_points.len(),
+            domain_u,
+            u,
+        )?;
+        let bv = stack_basis_point_validated(
+            self.degree_v,
+            &self.knots_v,
+            self.control_points[0].len(),
+            domain_v,
+            v,
+        )?;
+        let first_u = bu.base
+            + bu.basis[..bu.len]
+                .iter()
+                .position(|value| *value > 0.)
+                .ok_or_else(|| crate::numeric_err("Empty basis support"))?;
+        let first_v = bv.base
+            + bv.basis[..bv.len]
+                .iter()
+                .position(|value| *value > 0.)
+                .ok_or_else(|| crate::numeric_err("Empty basis support"))?;
+        let origin = &self.control_points[first_u][first_v];
+        let mut homogeneous = [0.; 4];
+        for iu_off in 0..bu.len {
+            let i = bu.base + iu_off;
+            let cp_row = &self.control_points[i];
+            let w_row = &self.weights[i];
+            for iv_off in 0..bv.len {
+                let j = bv.base + iv_off;
+                let coefficient = bu.basis[iu_off] * bv.basis[iv_off] * (w_row[j] / scale);
+                if coefficient == 0. {
+                    continue;
+                }
+                let cp = &cp_row[j];
+                for axis in 0..3 {
+                    homogeneous[axis] += coefficient * (cp[axis] - origin[axis]);
+                }
+                homogeneous[3] += coefficient;
+            }
+        }
+        numeric(
+            homogeneous[3].is_finite() && homogeneous[3] > 0.,
+            "NURBS surface has an invalid rational denominator.",
+        )?;
+        let point: [f64; 3] =
+            std::array::from_fn(|axis| homogeneous[axis] / homogeneous[3] + origin[axis]);
+        numeric(
+            point.iter().all(|value| value.is_finite()),
+            "NURBS surface evaluation exceeded finite numeric bounds.",
+        )?;
+        Ok(point)
     }
     pub fn evaluate_validated_with(
         &self,
@@ -464,18 +546,46 @@ impl Surface {
         let z = k[fixed];
         let endpoint = if !periodic && parameter == a && k[..=p].iter().all(|&t| t == a) {
             Some(0)
-        } else if !periodic && parameter == z && k[k.len()-p-1..].iter().all(|&t| t == z) {
-            Some(fixed-1)
-        } else { None };
+        } else if !periodic && parameter == z && k[k.len() - p - 1..].iter().all(|&t| t == z) {
+            Some(fixed - 1)
+        } else {
+            None
+        };
         if let Some(j) = endpoint {
             let curve = Curve {
-                degree: if fixed_u { self.degree_v } else { self.degree_u },
-                knots: if fixed_u { self.knots_v.clone() } else { self.knots_u.clone() },
-                control_points: (0..varying).map(|i| if fixed_u {
-                    self.control_points[j][i].clone()
-                } else { self.control_points[i][j].clone() }).collect(),
-                weights: (0..varying).map(|i| if fixed_u { self.weights[j][i] } else { self.weights[i][j] }).collect(),
-                periodic: if fixed_u { self.periodic_v } else { self.periodic_u },
+                degree: if fixed_u {
+                    self.degree_v
+                } else {
+                    self.degree_u
+                },
+                knots: if fixed_u {
+                    self.knots_v.clone()
+                } else {
+                    self.knots_u.clone()
+                },
+                control_points: (0..varying)
+                    .map(|i| {
+                        if fixed_u {
+                            self.control_points[j][i].clone()
+                        } else {
+                            self.control_points[i][j].clone()
+                        }
+                    })
+                    .collect(),
+                weights: (0..varying)
+                    .map(|i| {
+                        if fixed_u {
+                            self.weights[j][i]
+                        } else {
+                            self.weights[i][j]
+                        }
+                    })
+                    .collect(),
+                periodic: if fixed_u {
+                    self.periodic_v
+                } else {
+                    self.periodic_u
+                },
             };
             curve.validate()?;
             return Ok(curve);

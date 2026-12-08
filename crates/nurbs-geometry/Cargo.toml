@@ -20,3 +20,7 @@ value-codec = { workspace = true, optional = true }
 
 [dev-dependencies]
 value-codec = { workspace = true }
+
+[[bench]]
+name = "evaluation"
+harness = false

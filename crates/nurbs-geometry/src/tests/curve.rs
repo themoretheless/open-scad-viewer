@@ -306,7 +306,12 @@ fn repeated_evaluation_is_stable_and_finite() {
 
 #[test]
 fn curve_sampler_is_bit_exact_with_curve_evaluate_and_full_width_cox_de_boor() {
-    fn reference_full_basis(p: usize, k: &[f64], n: usize, u: f64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    fn reference_full_basis(
+        p: usize,
+        k: &[f64],
+        n: usize,
+        u: f64,
+    ) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
         let domain = [k[p], k[n]];
         let mut span = p;
         if u == domain[1] {
@@ -354,7 +359,9 @@ fn curve_sampler_is_bit_exact_with_curve_evaluate_and_full_width_cox_de_boor() {
     curves.push(Curve {
         degree: 3,
         knots: vec![0., 0., 0., 0., 0.25, 0.5, 0.5, 0.75, 1., 1., 1., 1.],
-        control_points: (0..8).map(|i| vec![i as f64 * 0.7 - 1.2, (i * i) as f64 * 0.3, -2. + i as f64]).collect(),
+        control_points: (0..8)
+            .map(|i| vec![i as f64 * 0.7 - 1.2, (i * i) as f64 * 0.3, -2. + i as f64])
+            .collect(),
         weights: vec![1., 0.7, 1.8, 0.5, 2.3, 0.9, 1.4, 1.],
         periodic: false,
     });
@@ -374,7 +381,12 @@ fn curve_sampler_is_bit_exact_with_curve_evaluate_and_full_width_cox_de_boor() {
     let curve2d = Curve {
         degree: 2,
         knots: vec![0., 0., 0., 0.4, 1., 1., 1.],
-        control_points: vec![vec![0.1, 0.2], vec![0.5, 0.9], vec![0.8, -0.3], vec![1.2, 0.4]],
+        control_points: vec![
+            vec![0.1, 0.2],
+            vec![0.5, 0.9],
+            vec![0.8, -0.3],
+            vec![1.2, 0.4],
+        ],
         weights: vec![1., 1.7, 0.6, 1.1],
         periodic: false,
     };
@@ -385,7 +397,13 @@ fn curve_sampler_is_bit_exact_with_curve_evaluate_and_full_width_cox_de_boor() {
         let (p, n) = (c.degree, c.control_points.len());
         for step in 0..=32 {
             let frac = step as f64 / 32.;
-            let u = if step == 0 { a } else if step == 32 { b } else { a + frac * (b - a) };
+            let u = if step == 0 {
+                a
+            } else if step == 32 {
+                b
+            } else {
+                a + frac * (b - a)
+            };
             let (ref_b, ref_d1, ref_d2) = reference_full_basis(p, &c.knots, n, u);
             let got_b = basis(p, &c.knots, n, u, c.periodic).unwrap();
             for i in 0..n {
@@ -410,7 +428,13 @@ fn curve_sampler_is_bit_exact_with_curve_evaluate_and_full_width_cox_de_boor() {
     for step in 0..=16 {
         let frac = step as f64 / 16.;
         let [a, b] = curve2d.domain();
-        let u = if step == 0 { a } else if step == 16 { b } else { a + frac * (b - a) };
+        let u = if step == 0 {
+            a
+        } else if step == 16 {
+            b
+        } else {
+            a + frac * (b - a)
+        };
         let ev = curve2d.evaluate(u).unwrap();
         let p2 = sampler2d.point2(u).unwrap();
         let pf2 = sampler2d.point_at_fraction2(frac).unwrap();
@@ -418,5 +442,31 @@ fn curve_sampler_is_bit_exact_with_curve_evaluate_and_full_width_cox_de_boor() {
         assert_eq!(p2[1].to_bits(), ev.point[1].to_bits());
         assert_eq!(pf2[0].to_bits(), ev.point[0].to_bits());
         assert_eq!(pf2[1].to_bits(), ev.point[1].to_bits());
+    }
+}
+
+#[test]
+fn validate_once_point_sampling_is_bit_identical_to_full_curve_evaluation() {
+    let mut rng = Rng(0x5eed);
+    for _ in 0..20 {
+        for dim in [2usize, 3] {
+            let mut curve = random_curve(&mut rng);
+            curve.control_points = curve
+                .control_points
+                .into_iter()
+                .map(|point| point.into_iter().take(dim).collect())
+                .collect();
+            curve.validate().unwrap();
+            let sampler = CurveSampler::new(&curve).unwrap();
+            for _ in 0..30 {
+                let u = rng.range(0., 1.);
+                let direct = curve.evaluate(u).unwrap().point;
+                let sampled = match dim {
+                    2 => sampler.point2(u).unwrap().to_vec(),
+                    _ => sampler.point3(u).unwrap().to_vec(),
+                };
+                assert_eq!(direct, sampled, "dim={dim} u={u}");
+            }
+        }
     }
 }

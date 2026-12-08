@@ -46,3 +46,57 @@ fn rational_boundary_uses_its_active_origin_without_cancellation() {
     }
     assert_eq!(surface, before);
 }
+
+#[test]
+fn point_only_surface_path_is_bit_identical_to_full_evaluation() {
+    let mut seed = 0x1234_5678_9abc_def0_u64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1u64 << 53) as f64
+    };
+    for (degree_u, degree_v) in [(1usize, 1usize), (2, 2), (3, 1)] {
+        let nu = degree_u + 2;
+        let nv = degree_v + 2;
+        let mut knots_u = vec![0.; degree_u + 1];
+        knots_u.push(0.4);
+        knots_u.extend(std::iter::repeat_n(1., degree_u + 1));
+        let mut knots_v = vec![0.; degree_v + 1];
+        knots_v.push(0.4);
+        knots_v.extend(std::iter::repeat_n(1., degree_v + 1));
+        let control_points = (0..nu)
+            .map(|_| {
+                (0..nv)
+                    .map(|_| (0..3).map(|_| next() * 4. - 2.).collect::<Vec<f64>>())
+                    .collect()
+            })
+            .collect();
+        let weights = (0..nu)
+            .map(|_| (0..nv).map(|_| 0.5 + next() * 2.).collect::<Vec<f64>>())
+            .collect();
+        let surface = Surface {
+            degree_u,
+            degree_v,
+            knots_u,
+            knots_v,
+            control_points,
+            weights,
+            periodic_u: false,
+            periodic_v: false,
+        };
+        surface.validate().unwrap();
+        let sampler = SurfaceRefSampler::new(&surface).unwrap();
+        for _ in 0..100 {
+            let u = next();
+            let v = next();
+            let direct = surface.evaluate(u, v).unwrap().point;
+            let point = sampler.point(u, v).unwrap();
+            assert_eq!(
+                direct.map(f64::to_bits),
+                point.map(f64::to_bits),
+                "degrees=({degree_u},{degree_v}) u={u} v={v}"
+            );
+        }
+    }
+}

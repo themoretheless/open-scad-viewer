@@ -33,16 +33,20 @@ impl<'a> CurveSampler<'a> {
         self.dim
     }
     pub fn evaluate(&self, u: f64) -> Result<Evaluation> {
-        self.curve.evaluate_validated_with(self.domain, self.scale, u)
+        self.curve
+            .evaluate_validated_with(self.domain, self.scale, u)
     }
     pub fn point2(&self, u: f64) -> Result<[f64; 2]> {
         check(self.dim == 2, "CurveSampler::point2 requires a 2D curve")?;
-        let eval = self.curve.evaluate_stack_validated(self.domain, self.scale, u)?;
-        Ok([eval.point[0], eval.point[1]])
+        let point = self
+            .curve
+            .evaluate_stack_point_validated(self.domain, self.scale, u)?;
+        Ok([point[0], point[1]])
     }
     pub fn point3(&self, u: f64) -> Result<[f64; 3]> {
         check(self.dim == 3, "CurveSampler::point3 requires a 3D curve")?;
-        Ok(self.curve.evaluate_stack_validated(self.domain, self.scale, u)?.point)
+        self.curve
+            .evaluate_stack_point_validated(self.domain, self.scale, u)
     }
     pub fn point_at_fraction2(&self, fraction: f64) -> Result<[f64; 2]> {
         self.point2(self.fraction_to_parameter(fraction))
