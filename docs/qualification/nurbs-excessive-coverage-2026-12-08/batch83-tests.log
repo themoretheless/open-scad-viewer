@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_worm_wheel_axial_stock_contracts
+     Running tests/excessive_worm_wheel_axial_stock_contracts.rs (target/debug/build/nurbs-core/025ff8f608861383/out/excessive_worm_wheel_axial_stock_contracts-025ff8f608861383)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
