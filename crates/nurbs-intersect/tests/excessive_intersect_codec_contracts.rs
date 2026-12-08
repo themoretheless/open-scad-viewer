@@ -304,3 +304,136 @@ fn component_contact_and_coverage_labels_are_stable() {
     assert_eq!(value["evidence"].as_str(), Some("numerical_uncertified"));
     assert_eq!(value["permitsTopologyChange"].as_bool(), Some(false));
 }
+
+#[test]
+fn ruled_surface_components_and_correspondence_encode_their_discriminators() {
+    use nurbs_intersect::{
+        Contact, Coverage, CurveRuledSurfaceComponent, CurveSegmentComponent,
+        CurveSurfaceComponent, OverlapCorrespondence, OverlapCorrespondenceKind, Report,
+    };
+    let point = CurveRuledSurfaceComponent::Point {
+        t: 0.25,
+        t_interval: [0.25, 0.25],
+        uv: [0.2, 0.3],
+        uv_box: [0., 0.5, 0.25, 0.5],
+        point: [1., 2., 3.],
+        residual: 1e-12,
+        contact: Contact::Transverse,
+    };
+    let value = point.to_value();
+    assert_eq!(value["kind"].as_str(), Some("point"));
+    assert_eq!(value["t"].as_f64(), Some(0.25));
+    assert_eq!(value["tInterval"].as_array().unwrap().len(), 2);
+    assert_eq!(value["uvBox"].as_array().unwrap().len(), 4);
+    assert_eq!(value["residual"].as_f64(), Some(1e-12));
+    assert_eq!(value["contact"].as_str(), Some("transverse"));
+
+    for (kind, label) in [
+        (OverlapCorrespondenceKind::MobiusV, "mobius_v"),
+        (OverlapCorrespondenceKind::AffineU, "affine_u"),
+    ] {
+        let correspondence = OverlapCorrespondence {
+            kind,
+            samples: [[0., 0.2, 0.], [0.5, 0.2, 0.5], [1., 0.2, 1.]],
+        };
+        let overlap = CurveRuledSurfaceComponent::Overlap {
+            curve_interval: [0., 1.],
+            uv_start: [0.2, 0.],
+            uv_end: [0.2, 1.],
+            max_control_residual: 1e-12,
+            seam_wrap: false,
+            correspondence: Some(correspondence),
+        };
+        let value = overlap.to_value();
+        assert_eq!(value["kind"].as_str(), Some("overlap"));
+        assert_eq!(value["curveInterval"].as_array().unwrap().len(), 2);
+        assert_eq!(value["uvStart"].as_array().unwrap().len(), 2);
+        assert_eq!(value["uvEnd"].as_array().unwrap().len(), 2);
+        assert_eq!(value["seamWrap"].as_bool(), Some(false));
+        assert_eq!(value["correspondence"]["kind"].as_str(), Some(label));
+        assert_eq!(
+            value["correspondence"]["samples"].as_array().unwrap().len(),
+            3
+        );
+    }
+    // Absent correspondence is encoded as null.
+    let overlap = CurveRuledSurfaceComponent::Overlap {
+        curve_interval: [0., 1.],
+        uv_start: [0.5, 0.],
+        uv_end: [0.5, 1.],
+        max_control_residual: 0.,
+        seam_wrap: true,
+        correspondence: None,
+    };
+    let value = overlap.to_value();
+    assert!(value["correspondence"].is_null());
+    assert_eq!(value["seamWrap"].as_bool(), Some(true));
+    // The report wrapper keeps the uncertified contract.
+    let report: Report<CurveRuledSurfaceComponent> = Report {
+        components: vec![point],
+        unresolved: Vec::new(),
+        boxes_visited: 4,
+        bernstein_excluded: 3,
+        coverage: Coverage::NumericallyResolved,
+    };
+    let value = report.to_value();
+    assert_eq!(value["coverage"].as_str(), Some("numerically_resolved"));
+    assert_eq!(value["permitsTopologyChange"].as_bool(), Some(false));
+    assert_eq!(value["components"].as_array().unwrap().len(), 1);
+
+    // The remaining component types keep their overlap discriminators.
+    let surface_curve = CurveSurfaceComponent::Overlap {
+        curve_interval: [0.1, 0.9],
+    };
+    let value = surface_curve.to_value();
+    assert_eq!(value["kind"].as_str(), Some("overlap"));
+    assert_eq!(value["curveInterval"].as_array().unwrap().len(), 2);
+    let segment = CurveSegmentComponent::Overlap {
+        curve_interval: [0.2, 0.8],
+    };
+    let value = segment.to_value();
+    assert_eq!(value["kind"].as_str(), Some("overlap"));
+    assert_eq!(value["curveInterval"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn ruled_and_ruled_u_surface_traces_round_trip_through_the_codec() {
+    let surface = sloped_patch();
+    let trace = SurfaceTrace::RuledU {
+        surface: surface.clone(),
+        plane: z_plane(0.5),
+        v_interval: [0.1, 0.9],
+    };
+    let value = trace.to_value();
+    assert_eq!(value["kind"].as_str(), Some("ruled_u"));
+    assert_eq!(value["vInterval"].as_array().unwrap().len(), 2);
+    let decoded = SurfaceTrace::from_value(value.clone()).unwrap();
+    assert_eq!(decoded.to_value(), value);
+    match decoded {
+        SurfaceTrace::RuledU { v_interval, .. } => assert_eq!(v_interval, [0.1, 0.9]),
+        _ => panic!("expected a ruled-u trace"),
+    }
+    let trace = SurfaceTrace::Ruled {
+        surface: surface.clone(),
+        plane: z_plane(0.5),
+        u_interval: [0.25, 0.75],
+    };
+    let value = trace.to_value();
+    assert_eq!(value["kind"].as_str(), Some("ruled"));
+    assert_eq!(value["uInterval"].as_array().unwrap().len(), 2);
+    let decoded = SurfaceTrace::from_value(value.clone()).unwrap();
+    assert_eq!(decoded.to_value(), value);
+    match decoded {
+        SurfaceTrace::Ruled { u_interval, .. } => assert_eq!(u_interval, [0.25, 0.75]),
+        _ => panic!("expected a ruled trace"),
+    }
+    // A malformed ruled trace without the interval payload is refused.
+    assert!(
+        SurfaceTrace::from_value(value_codec::json!({
+            "kind": "ruled",
+            "surface": surface.to_value(),
+            "plane": z_plane(0.5).to_value()
+        }))
+        .is_err()
+    );
+}

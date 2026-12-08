@@ -1,0 +1,9 @@
+===== cargo test --locked -p nurbs-intersect --test excessive_surface_section_contracts
+     Running tests/excessive_surface_section_contracts.rs (target/debug/build/nurbs-intersect/20c4f0dcfb215669/out/excessive_surface_section_contracts-20c4f0dcfb215669)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+===== cargo test --locked -p nurbs-intersect --test excessive_analytic_matrix_contracts
+     Running tests/excessive_analytic_matrix_contracts.rs (target/debug/build/nurbs-intersect/01192395ffae7eca/out/excessive_analytic_matrix_contracts-01192395ffae7eca)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+===== cargo test --locked -p nurbs-intersect --test excessive_intersect_codec_contracts
+     Running tests/excessive_intersect_codec_contracts.rs (target/debug/build/nurbs-intersect/5210a33afae5665a/out/excessive_intersect_codec_contracts-5210a33afae5665a)
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

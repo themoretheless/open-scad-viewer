@@ -1,0 +1,79 @@
+{
+  "label": "after batch 9 (surface sections, analytic matrix extras, intersect codec extras)",
+  "command": "cargo llvm-cov -p nurbs-numerics -p nurbs-geometry -p nurbs-foundation -p nurbs-intersect --tests --json",
+  "totals": {
+    "lines": {
+      "count": 34954,
+      "covered": 32312,
+      "percent": 92.44149453567546
+    },
+    "functions": {
+      "count": 3820,
+      "covered": 3572,
+      "percent": 93.50785340314135
+    },
+    "regions": {
+      "count": 54486,
+      "covered": 48740,
+      "notcovered": 5746,
+      "percent": 89.45417171383475
+    }
+  },
+  "perCrate": {
+    "nurbs-foundation": {
+      "lines": {
+        "covered": 16213,
+        "count": 17394,
+        "percent": 93.2103
+      },
+      "functions": {
+        "covered": 1876,
+        "count": 1989,
+        "percent": 94.3188
+      },
+      "files": 77
+    },
+    "nurbs-geometry": {
+      "lines": {
+        "covered": 6073,
+        "count": 6466,
+        "percent": 93.9221
+      },
+      "functions": {
+        "covered": 677,
+        "count": 763,
+        "percent": 88.7287
+      },
+      "files": 33
+    },
+    "nurbs-intersect": {
+      "lines": {
+        "covered": 6292,
+        "count": 7127,
+        "percent": 88.284
+      },
+      "functions": {
+        "covered": 557,
+        "count": 594,
+        "percent": 93.771
+      },
+      "files": 29
+    },
+    "nurbs-numerics": {
+      "lines": {
+        "covered": 3734,
+        "count": 3967,
+        "percent": 94.1265
+      },
+      "functions": {
+        "covered": 462,
+        "count": 474,
+        "percent": 97.4684
+      },
+      "files": 23
+    }
+  },
+  "zeroCoverageFiles": [
+    "nurbs-geometry/src/sweep_support/audit.rs"
+  ]
+}

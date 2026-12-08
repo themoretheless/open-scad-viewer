@@ -583,6 +583,60 @@ inherent `to_value`, не trait-вызов), `foundation/approximate_edits.rs` (
 `common/projection` (76 %), `analytic_ss_component` (76 %),
 `curve_surface_distance` (79 %), `geometry` (80 %).
 
+
+## Партия 9: сечения поверхностей, расширенная аналитическая матрица, остатки codec
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-intersect/tests/excessive_surface_section_contracts.rs` | 6 | 398 |
+| `crates/nurbs-intersect/tests/excessive_analytic_matrix_contracts.rs` | 7 | 386 |
+| дополнение `excessive_intersect_codec_contracts.rs` | +2 | +140 |
+
+- **`surface_plane`.** Транспонированный путь (U линейна, V квадратична),
+  рациональный ruled-патч с процедурной трассой, точечный контакт в углу
+  (`x+y=2`), общая неаффинная поверхность с явными unresolved-боксами,
+  инволюция `transpose_surface`/`swap_trace`/`surface_domain`, серая зона
+  `surface_surface` (coplanar/separated/vertical) и отказы по опциям.
+- **Аналитическая матрица вне замороженных страт.** Косые/параллельные/
+  наклонные сечения цилиндра, параллельные оси и наклонные плоскости конуса,
+  вложенные/почти касательные сферы, неравные/касательные параллельные
+  цилиндры, off-axis и cap-пересечения цилиндр/сфера, перпендикулярные и
+  совпадающие конусы, близкие торы и неэкваториальные плоскости тора.
+  Каждый `Complete`-отчёт проходит `verify_complete_report`, каждый
+  `Incomplete` — `verify_incomplete_refusal`; дискриминаторы компонент
+  (Empty/Circle/Point/TangentLine/Line) проверены на замороженных случаях.
+- **Остатки codec.** `CurveRuledSurfaceComponent` Point/Overlap,
+  `OverlapCorrespondence` (MobiusV/AffineU, samples), null-correspondence,
+  `Report<CurveRuledSurfaceComponent>`, `CurveSurfaceComponent::Overlap`,
+  `CurveSegmentComponent::Overlap`, полный round-trip `SurfaceTrace::Ruled`/
+  `RuledU` и malformed-payload отказ.
+
+### Замер после партии 9
+
+| Крейт | Исходно | П.8 | **П.9** |
+| --- | ---: | ---: | ---: |
+| nurbs-foundation | 78,11 % | 93,21 % | 93,21 % |
+| nurbs-geometry | 80,24 % | 93,92 % | 93,92 % |
+| nurbs-intersect | 80,23 % | 86,22 % | **88,28 %** |
+| nurbs-numerics | 88,98 % | 94,13 % | 94,13 % |
+| **Итого** | **80,17 %** | **92,02 %** | **92,44 %** |
+
+Функции: 93,40 % → **93,51 %**. Регионы: 89,06 % → **89,45 %**.
+Файлов с нулевым покрытием: **1** (тест-хелпер). Суммарно покрыто
+**+4 633 строки** к исходному замеру (партия 9: +147).
+Накопительно: 180 тестовых функций, 11 053 строки тестов.
+
+`nurbs-core`: фоновый unit-замер продолжается (>41 CPU-минут). До завершения
+он остаётся межраундовой задачей; если к следующей партии не завершится,
+будет заменён на быстрый частичный замер с `--skip` тяжёлых модулей и
+отдельным длинным прогоном для интеграционных таргетов.
+
+### Остаточные файлы (<80 %)
+
+`periodic_edits/serialization` (69 %), `curve_point_identity` (73 %),
+`bounded_rational` (73 %), `surface_projection/serialization` (75 %),
+`common/projection` (76 %), `curve_surface_distance` (79 %), `geometry` (80 %).
+
 ## Воспроизведение
 
 ```sh
@@ -602,6 +656,9 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-numerics --test e
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_parameter_mapping_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_parameter_mapping_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_distance_radial_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_surface_section_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_analytic_matrix_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_intersect_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -615,6 +672,9 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-numerics --test e
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_parameter_mapping_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_parameter_mapping_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_distance_radial_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_surface_section_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_analytic_matrix_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_intersect_codec_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -653,8 +713,11 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 6. `nurbs-core`: завершить фоновый unit-замер, подключить выбранные
    интеграционные таргеты через `--no-report`-накопление и продолжить партии
    избыточных тестов (editing, analysis, join, trim, sweeps).
-7. Партия 9: остаточные файлы <80 % (`queries/surface_plane`,
-   `analytic_ss_component`, `periodic_edits/serialization`, `queries/codec`,
-   `curve_point_identity`, `bounded_rational`, `common/projection`).
-8. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
+7. Партия 10: остаточные файлы <80 % (`periodic_edits/serialization`,
+   `curve_point_identity`, `bounded_rational`,
+   `surface_projection/serialization`, `common/projection`,
+   `curve_surface_distance`).
+8. `nurbs-core`: завершить/заменить фоновый замер и первая крупная партия
+   тестов по подсистемам.
+9. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
    ≥98 % объединённого покрытия библиотеки, зелёные default и codec-прогоны.
