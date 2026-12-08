@@ -1,0 +1,43 @@
+{
+  "label": "all small crates after intersect batch 81 (curve/plane query edge cases)",
+  "totals": {
+    "lines": {
+      "count": 34954,
+      "covered": 32488,
+      "percent": 92.94501344624364
+    },
+    "functions": {
+      "count": 3820,
+      "covered": 3594,
+      "percent": 94.08376963350786
+    },
+    "regions": {
+      "count": 54486,
+      "covered": 49056,
+      "notcovered": 5430,
+      "percent": 90.03413720955841
+    }
+  },
+  "perCrate": {
+    "nurbs-foundation": {
+      "linesCovered": 16295,
+      "linesCount": 17394,
+      "percent": 93.68
+    },
+    "nurbs-geometry": {
+      "linesCovered": 6139,
+      "linesCount": 6466,
+      "percent": 94.94
+    },
+    "nurbs-intersect": {
+      "linesCovered": 6320,
+      "linesCount": 7127,
+      "percent": 88.68
+    },
+    "nurbs-numerics": {
+      "linesCovered": 3734,
+      "linesCount": 3967,
+      "percent": 94.13
+    }
+  }
+}

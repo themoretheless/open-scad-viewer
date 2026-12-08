@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-intersect --test excessive_curve_plane_query_contracts
+     Running tests/excessive_curve_plane_query_contracts.rs (target/debug/build/nurbs-intersect/fe4c949aa4369c26/out/excessive_curve_plane_query_contracts-fe4c949aa4369c26)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
