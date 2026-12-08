@@ -1147,3 +1147,39 @@ LOD ≈1,64–1,67 ms. Лог: `bench-kernels-ssi-consuming-split.log`.
   scatter-identity и axis-orientation тесты, обновлённые под consuming API).
 - `excessive_ss_intersection_dispatch_contracts` (1),
   `excessive_public_kernel_contracts` (8) — passed.
+
+## Партия 28: предвычисленные span-списки кэша + negative result по jets
+
+### Изменение
+
+`SpanEnclosureCache` теперь один раз при создании вычисляет natural-домен и
+списки span'ов по обеим осям (и валидирует поверхность лениво, один раз вместо
+каждого `rectangle_enclosure`). На запрос список span'ов перекладывается через
+`std::mem::take` и восстанавливается в том числе при ошибке — без аллокаций.
+Результаты `rectangle_enclosure` **побитово прежние** (те же span'ы, та же
+валидация, тот же fold), поэтому семантика не менялась.
+
+### Замеры
+
+| Метрика | Партия 27 | После |
+| --- | ---: | ---: |
+| kernels watertight LOD ladder (3 повторных) | 1,64–1,67 ms | **1,60–1,66 ms** |
+| остальные kernels | — | в пределах шума |
+
+Остальной LOD-времени (по инструментовке): taylor ≈1,0 ms, enclosure ≈0,56 ms;
+накладные `rectangle_enclosure` (validate+spans) оказались малы (~0,2 µs/клетку),
+поэтому выигрыш в пределах шума. Лог: `bench-kernels-cache-precompute.log`.
+
+### Negative result: инкрементальные derivative-неты в jets
+
+Попытка строить derivative-неты `jets_from_net` инкрементально (по одному
+`difference` на узел из родителя вместо полного пересчёта) дала **регресс**:
+LOD 1,63 → 2,38 ms (taylor 963 → 1241 µs) из-за клонирования родительских
+сетей и `Vec<Vec<Option<Net>>>`-аллокаций. Изменение откатано; в коммит не
+вошло.
+
+### Проверка
+
+- `cargo test -p nurbs-foundation --tests`: 12 наборов ok, 0 failed.
+- `span_enclosure_cache` (4), `shared_tessellation` (3), `viewer_lod` (4) —
+  passed.
