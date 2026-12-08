@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-intersect --test excessive_nurbs_ss_helpers_contracts
+     Running tests/excessive_nurbs_ss_helpers_contracts.rs (target/debug/build/nurbs-intersect/8eadee3602e630f1/out/excessive_nurbs_ss_helpers_contracts-8eadee3602e630f1)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
