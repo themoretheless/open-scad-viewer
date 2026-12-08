@@ -1204,6 +1204,33 @@ unit-прогон без skip-листа (кроме известного пад
 
 Полный unit-прогон `nurbs-core` продолжается (~757/2 056).
 
+
+## Партия 23: `nurbs-core` — trim-домены и простота петель
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_trim_domain_contracts.rs` | 4 | 226 |
+
+- **Точное замыкание UV-петель.** `exact_loop_joins`: квадрат — `Some(true)`,
+  открытая цепь с несовпадением — `Some(false)`, unclamped-конец — `None`,
+  периодическая одиночная петля — `Some(true)` (циклическая идентичность);
+  ошибки: пусто, 3D-кривая.
+- **Классификация витка.** `TrimDomain`: центр квадрата — `Inside`/виток +1,
+  снаружи — `Outside`/0, граница — не Inside; обратный обход даёт −1; hole в
+  `TrimDomain::new(&[outer,hole])` — центр дырки Outside, материал Inside;
+  отказы: пустые петли, нулевой/NaN tolerance, открытый разрыв, нулевой
+  cell budget.
+- **Простота.** `trim_simplicity::inspect`: квадрат — `ProvenSimple`,
+  `exact_joins=Some(true)`, инъективность всех кривых, 6 пар; открытая цепь —
+  `ClosureMismatch`; «бабочка» не сертифицируется; `prove_endpoint_contacts_only`
+  для соседних/разнесённых/перекрывающихся кривых; отказы на tolerance/размер.
+- **Аудит региона.** Квадрат + правильно ориентированная дырка → `valid=Some(true)`,
+  winding `[+1,−1]`, обе петли simple, problem_loops=None; два одинаковых
+  контура не сертифицируются (≠Some(true)); одиночный контур валиден; при
+  исчерпании бюджета — `valid=None` (не ложь); отказы на пусто/tolerance.
+
+Полный unit-прогон `nurbs-core` продолжается (~773/2 056).
+
 ## Воспроизведение
 
 ```sh
@@ -1241,6 +1268,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_boundary_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_construct_public_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_planar_face_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_trim_domain_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -1260,6 +1288,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_boundary_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_construct_public_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_planar_face_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_trim_domain_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -1287,6 +1316,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test exces
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_transport_boundary_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_construct_public_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_planar_face_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_trim_domain_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -1325,10 +1355,10 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 6. `nurbs-core`: завершить фоновый unit-замер, подключить выбранные
    интеграционные таргеты через `--no-report`-накопление и продолжить партии
    избыточных тестов (editing, analysis, join, trim, sweeps).
-7. Партия 23: забрать полный unit-замер `nurbs-core`, комбинированный замер
+7. Партия 24: забрать полный unit-замер `nurbs-core`, комбинированный замер
    unit + интеграционные партии, разбор per-file нулей.
 8. Следующая партия тестов `nurbs-core` по слабым подсистемам
-   (`intersection`, `trim`); добор `common/projection`.
+   (`intersection`); добор `common/projection`.
 8. Добор `nurbs-intersect` (88,63 %) и `common/projection` (77 %).
 9. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
    ≥98 % объединённого покрытия библиотеки, зелёные default и codec-прогоны.
