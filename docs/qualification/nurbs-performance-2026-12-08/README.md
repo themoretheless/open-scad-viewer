@@ -480,3 +480,58 @@ LOD 2,45–2,48 ms. Лог: `bench-kernels-ssi-cached-hulls.log`.
 - `cargo test -p nurbs-core --lib -- ss_intersection`: 58 passed.
 - `excessive_ss_intersection_dispatch_contracts` (1),
   `excessive_public_kernel_contracts` (8) — passed.
+
+## Партия 12: flat SS-grids и cheap hull pre-test для curve/curve
+
+### SS: плоские гомогенные сетки
+
+`SsiGrid` переведён с `Vec<Vec<[f64;4]>>` на плоский row-major
+`Vec<[f64;4]>` + `rows/cols`. `split_u` пишет оба ребёнка contiguous-срезами
+(2 аллокации на split вместо ~10), `split_v` собирает столбец в стековый
+буфер и раскладывает обратно в плоские выходы. Арифметика de Casteljau и
+порядок обхода не изменились → hull-границы и решения об исключении
+побитово те же.
+
+| Метрика | До (партия 11) | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe surface/surface (4 прогона) | 3,30–3,67 ms | **2,90–3,17 ms** | ≈1,13× |
+| kernels surface/surface (3 повторных) | 3,20–3,59 ms | **2,56–2,87 ms** | ≈1,25× |
+
+Семантика: `boxes=8192`, `excluded=3215`, `unresolved=1779` — без изменений.
+
+### curve/curve: дешёвый hull pre-test
+
+`curves_excluded` на каждый бокс строит точный интервальный enclosure
+(`curve_distance::enclosure`) обеих кривых. Добавлен
+`hulls_disjoint(ha, hb)` — консервативная проверка по уже имеющимся авторским
+гомогенным оболочкам с outward-округлением. Точный интервальный enclosure
+является подмножеством этой оболочки, поэтому disjoint-hull ⇒ прежний
+результат `excluded`; интервальный enclosure выполняется только когда
+оболочки пересекаются.
+
+| Метрика | До (партия 10) | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe curve/curve (5 прогонов) | 1,07–1,20 ms | **0,86–1,00 ms** | ≈1,23× |
+| kernels curve/curve (3 повторных) | 1,11–1,16 ms | **0,89–0,98 ms** | ≈1,25× |
+
+Семантика: `boxes=91`, `excluded=74`, `clipped=7`, `components=2`,
+`unresolved=0` — без изменений.
+
+### Накопленно к baseline цели
+
+| Kernel | Baseline | Сейчас | Ускорение |
+| --- | ---: | ---: | ---: |
+| adaptive tessellation 1e-3 | 1 165 468 µs | ~662 000 µs | **1,76×** |
+| watertight LOD ladder | 9 514 µs | ~2 480 µs | **3,84×** |
+| surface/surface intersection | ~7 300 µs | ~2 600 µs | **≈2,8×** |
+| curve/curve intersection | 2 079 µs | ~920 µs | **≈2,26×** |
+
+Лог: `bench-kernels-flat-hulls.log`.
+
+### Проверка
+
+- `cargo test -p nurbs-core --lib -- ss_intersection`: 58 passed;
+  `-- curve_curve`: 5 passed.
+- `excessive_ss_intersection_dispatch_contracts` (1),
+  `excessive_public_kernel_contracts` (8), `curve_self_intersection` (4) —
+  passed.

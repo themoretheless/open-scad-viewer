@@ -10,7 +10,7 @@ use crate::numerics::guards::{Budget, require_finite_point};
 use crate::intersection::{
     ContactClass, MAX_BOXES, MAX_SPANS, UnresolvedReason, admit_surface, coedge_trim, context,
     cross3, distance, dot3, enclosure_of, homogeneous_grid, next_down, next_up,
-    norm3, point3, split_grid_u, split_grid_v, surface_spans,
+    norm3, point3, split_homogeneous, surface_spans,
 };
 use crate::{Result, check, surface::Surface};
 use cad_predicates::ToleranceContext;
@@ -95,17 +95,24 @@ const MAX_BRANCHES: usize = 256;
 /// its outward dehomogenized ranges and hull diagonal. The hull is computed
 /// once per grid and inherited by the two children that do not split it, so
 /// the SS subdivision loop does not re-derive it on every visit.
+/// One subdivided surface rectangle's homogeneous control grid, stored flat
+/// row-major together with its outward dehomogenized hull bounds and diagonal.
+/// The flat layout makes both axis splits a pair of contiguous writes and lets
+/// the hull be inherited by the children that do not split this operand.
 struct SsiGrid {
-    points: Vec<Vec<[f64; 4]>>,
+    points: Vec<[f64; 4]>,
+    rows: usize,
+    cols: usize,
     lo: [f64; 3],
     hi: [f64; 3],
     diagonal: f64,
 }
 impl SsiGrid {
-    fn new(points: Vec<Vec<[f64; 4]>>) -> Self {
+    fn new(points: Vec<[f64; 4]>, rows: usize, cols: usize) -> Self {
+        debug_assert_eq!(points.len(), rows * cols);
         let mut lo = [f64::INFINITY; 3];
         let mut hi = [f64::NEG_INFINITY; 3];
-        for p in points.iter().flatten() {
+        for p in &points {
             for axis in 0..3 {
                 let x = p[axis] / p[3];
                 lo[axis] = lo[axis].min(next_down(x));
@@ -123,13 +130,56 @@ impl SsiGrid {
         );
         Self {
             points,
+            rows,
+            cols,
             lo,
             hi,
             diagonal,
         }
     }
     fn from_surface(surface: &Surface) -> Self {
-        Self::new(homogeneous_grid(surface))
+        let rows = surface.control_points.len();
+        let cols = surface.control_points[0].len();
+        let mut points = Vec::with_capacity(rows * cols);
+        for (row, weights) in surface.control_points.iter().zip(&surface.weights) {
+            for (p, w) in row.iter().zip(weights) {
+                points.push([p[0] * w, p[1] * w, p[2] * w, *w]);
+            }
+        }
+        Self::new(points, rows, cols)
+    }
+    fn split_u(&self) -> (SsiGrid, SsiGrid) {
+        let mut left = Vec::with_capacity(self.rows * self.cols);
+        let mut right = Vec::with_capacity(self.rows * self.cols);
+        for row in 0..self.rows {
+            let start = row * self.cols;
+            let (l, r) = split_homogeneous(&self.points[start..start + self.cols]);
+            left.extend_from_slice(&l);
+            right.extend_from_slice(&r);
+        }
+        (
+            SsiGrid::new(left, self.rows, self.cols),
+            SsiGrid::new(right, self.rows, self.cols),
+        )
+    }
+    fn split_v(&self) -> (SsiGrid, SsiGrid) {
+        let mut left = vec![[0.; 4]; self.rows * self.cols];
+        let mut right = vec![[0.; 4]; self.rows * self.cols];
+        let mut column = [[0.; 4]; 27];
+        for col in 0..self.cols {
+            for row in 0..self.rows {
+                column[row] = self.points[row * self.cols + col];
+            }
+            let (l, r) = split_homogeneous(&column[..self.rows]);
+            for row in 0..self.rows {
+                left[row * self.cols + col] = l[row];
+                right[row * self.cols + col] = r[row];
+            }
+        }
+        (
+            SsiGrid::new(left, self.rows, self.cols),
+            SsiGrid::new(right, self.rows, self.cols),
+        )
     }
 }
 fn hulls_excluded(a: &SsiGrid, b: &SsiGrid) -> bool {
@@ -650,77 +700,77 @@ pub fn intersect_surface_surface_report(
         match axis {
             0 => {
                 let mid = (uv[0] + uv[1]) * 0.5;
-                let (l, r) = split_grid_u(&ha.points);
+                let (l, r) = ha.split_u();
                 let other = std::sync::Arc::clone(&hb);
                 pending.push_back((
                     [uv[0], mid, uv[2], uv[3]],
                     st,
-                    Some(std::sync::Arc::new(SsiGrid::new(l))),
+                    Some(std::sync::Arc::new(l)),
                     Some(other),
                     depth + 1,
                 ));
                 pending.push_back((
                     [mid, uv[1], uv[2], uv[3]],
                     st,
-                    Some(std::sync::Arc::new(SsiGrid::new(r))),
+                    Some(std::sync::Arc::new(r)),
                     Some(hb),
                     depth + 1,
                 ));
             }
             1 => {
                 let mid = (uv[2] + uv[3]) * 0.5;
-                let (l, r) = split_grid_v(&ha.points);
+                let (l, r) = ha.split_v();
                 let other = std::sync::Arc::clone(&hb);
                 pending.push_back((
                     [uv[0], uv[1], uv[2], mid],
                     st,
-                    Some(std::sync::Arc::new(SsiGrid::new(l))),
+                    Some(std::sync::Arc::new(l)),
                     Some(other),
                     depth + 1,
                 ));
                 pending.push_back((
                     [uv[0], uv[1], mid, uv[3]],
                     st,
-                    Some(std::sync::Arc::new(SsiGrid::new(r))),
+                    Some(std::sync::Arc::new(r)),
                     Some(hb),
                     depth + 1,
                 ));
             }
             2 => {
                 let mid = (st[0] + st[1]) * 0.5;
-                let (l, r) = split_grid_u(&hb.points);
+                let (l, r) = hb.split_u();
                 let other = std::sync::Arc::clone(&ha);
                 pending.push_back((
                     uv,
                     [st[0], mid, st[2], st[3]],
                     Some(other),
-                    Some(std::sync::Arc::new(SsiGrid::new(l))),
+                    Some(std::sync::Arc::new(l)),
                     depth + 1,
                 ));
                 pending.push_back((
                     uv,
                     [mid, st[1], st[2], st[3]],
                     Some(ha),
-                    Some(std::sync::Arc::new(SsiGrid::new(r))),
+                    Some(std::sync::Arc::new(r)),
                     depth + 1,
                 ));
             }
             _ => {
                 let mid = (st[2] + st[3]) * 0.5;
-                let (l, r) = split_grid_v(&hb.points);
+                let (l, r) = hb.split_v();
                 let other = std::sync::Arc::clone(&ha);
                 pending.push_back((
                     uv,
                     [st[0], st[1], st[2], mid],
                     Some(other),
-                    Some(std::sync::Arc::new(SsiGrid::new(l))),
+                    Some(std::sync::Arc::new(l)),
                     depth + 1,
                 ));
                 pending.push_back((
                     uv,
                     [st[0], st[1], mid, st[3]],
                     Some(ha),
-                    Some(std::sync::Arc::new(SsiGrid::new(r))),
+                    Some(std::sync::Arc::new(r)),
                     depth + 1,
                 ));
             }

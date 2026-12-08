@@ -576,6 +576,28 @@ const CLIP_ROUNDS_PER_BOX: usize = 16;
 /// Homogeneous control hull of one complete original knot span. The active
 /// `p+1` authored B-spline controls enclose the whole span segment, so no knot
 /// insertion/trim is needed for the untouched initial span-pair boxes.
+/// Cheap conservative separation test on authored homogeneous control hulls.
+/// The precise interval enclosure is a subset of this hull, so a disjoint hull
+/// result implies the precise `curves_excluded` result; callers only run the
+/// interval enclosure when these hulls overlap.
+fn hulls_disjoint(a: &[[f64; 4]], b: &[[f64; 4]]) -> bool {
+    let hull = |points: &[[f64; 4]]| {
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for p in points {
+            for axis in 0..3 {
+                let x = p[axis] / p[3];
+                lo[axis] = lo[axis].min(next_down(x));
+                hi[axis] = hi[axis].max(next_up(x));
+            }
+        }
+        [lo, hi]
+    };
+    let ra = hull(a);
+    let rb = hull(b);
+    (0..3).any(|axis| ra[1][axis] < rb[0][axis] || rb[1][axis] < ra[0][axis])
+}
+
 fn span_hull(curve: &Curve, interval: [f64; 2]) -> Option<Vec<[f64; 4]>> {
     let p = curve.degree;
     let n = curve.control_points.len();
@@ -680,7 +702,11 @@ fn intersect_curve_curve_report_with_clip_bounded(
             hb: &hb,
             floor: dist_floor,
         };
-        let excluded = curves_excluded(&first_open, &second_open, ta, tb)?;
+        // Authored-hull separation first: it is sound (the precise interval
+        // enclosure is a subset of the hull) and skips the interval enclosure
+        // for the many span pairs that are already clearly disjoint.
+        let excluded =
+            hulls_disjoint(&ha, &hb) || curves_excluded(&first_open, &second_open, ta, tb)?;
         // Coincidence admission only on untouched original span pairs: both
         // bisected children and clip-shrunk boxes carry depth >= 1, and their
         // re-trimmed tiny hulls can collapse into false proportional matches.
