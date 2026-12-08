@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_mapped_offset_candidates_contracts
+     Running tests/excessive_mapped_offset_candidates_contracts.rs (target/debug/build/nurbs-core/f87ac08913470817/out/excessive_mapped_offset_candidates_contracts-f87ac08913470817)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
