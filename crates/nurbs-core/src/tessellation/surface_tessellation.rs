@@ -9,6 +9,37 @@ use crate::{
     surface::Surface,
 };
 use std::collections::BTreeMap;
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+
+/// Multiplicative bit mixer for exact `u`/`v` corner keys. Corner positions are
+/// evaluated at most once per tessellation, so a cheap deterministic hasher
+/// avoids SipHash overhead in the hot refinement loop.
+#[derive(Default)]
+struct CornerHasher(u64);
+impl Hasher for CornerHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut word = [0u8; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            self.write_u64(u64::from_le_bytes(word));
+        }
+    }
+    fn write_u64(&mut self, value: u64) {
+        let mut x = value.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        self.0 ^= x ^ (x >> 31);
+    }
+}
+type CornerCache = HashMap<[u64; 2], [f64; 3], BuildHasherDefault<CornerHasher>>;
+fn corner_key(p: [f64; 2]) -> [u64; 2] {
+    [p[0].to_bits(), p[1].to_bits()]
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopReason {
     Tolerance,
@@ -65,15 +96,24 @@ fn corners(d: [[f64; 2]; 2]) -> [[f64; 2]; 4] {
 fn measure_net(
     sampler: &crate::surface::SurfaceRefSampler<'_>,
     arena: &SpanNetArena<'_>,
+    corners_cache: &mut CornerCache,
     span: [usize; 2],
     domain: [[f64; 2]; 2],
     net: usize,
 ) -> Result<Cell> {
     // Corners are positions only: the validated point path skips derivative
-    // recurrences and per-call surface validation.
+    // recurrences and per-call surface validation. Adjacent cells share corner
+    // parameters exactly, so each distinct (u, v) pair is evaluated once.
     let mut points = [[0.; 3]; 4];
     for (i, p) in corners(domain).into_iter().enumerate() {
-        points[i] = sampler.point(p[0], p[1])?;
+        let key = corner_key(p);
+        if let Some(point) = corners_cache.get(&key) {
+            points[i] = *point;
+        } else {
+            let point = sampler.point(p[0], p[1])?;
+            corners_cache.insert(key, point);
+            points[i] = point;
+        }
     }
     let mut mesh = [I::point(0.); 3];
     for k in 0..3 {
@@ -137,6 +177,12 @@ pub fn tessellate_with(
     )?;
     let mut arena = SpanNetArena::new(surface);
     let sampler = crate::surface::SurfaceRefSampler::new(surface)?;
+    ctl.memory.admit::<([u64; 2], [f64; 3])>(
+        max_cells.saturating_mul(2),
+        "surface-tessellation.corner-cache",
+    )?;
+    let mut corners_cache: CornerCache =
+        CornerCache::with_capacity_and_hasher(max_cells.saturating_mul(2), BuildHasherDefault::default());
     if spans[0].len() * spans[1].len() > max_cells {
         return Err(resource(
             "Initial surface knot rectangles exceed the cell budget",
@@ -159,7 +205,7 @@ pub fn tessellate_with(
                 [surface.knots_v[v], surface.knots_v[v + 1]],
             ];
             let net = arena.root(span)?;
-            grid.push(measure_net(&sampler, &arena, span, domain, net)?);
+            grid.push(measure_net(&sampler, &arena, &mut corners_cache, span, domain, net)?);
         }
     }
     let mut work = grid.len();
@@ -218,7 +264,7 @@ pub fn tessellate_with(
                     let mut domain = c.domain;
                     domain[axis][1 - half] = midpoint;
                     let net = if half == 0 { left } else { right };
-                    next.push(measure_net(&sampler, &arena, c.span, domain, net)?);
+                    next.push(measure_net(&sampler, &arena, &mut corners_cache, c.span, domain, net)?);
                 }
             } else {
                 next.push(c);

@@ -665,3 +665,38 @@ nlo/dlo, nhi/dhi; смешанный → nlo/dlo, nhi/dlo), затем пере�
 - `cargo test -p nurbs-foundation --tests`: 12 наборов ok, 0 failed.
 - `surface_tessellation` (4), `tessellation_shading` (4),
   `shared_tessellation` (3), `progress_cancellation` (5) — passed.
+
+## Партия 16: кэш угловых точек в adaptive tessellation
+
+### Диагноз
+
+После партии 15 `tessellate` стоил 261–282 ms / 99 836 ячеек. Каждая ячейка
+оценивала 4 угла через `SurfaceRefSampler::point` (~200 нс), но соседние
+ячейки (и ребёнок/родитель при split полосы) используют **точные те же**
+параметры (u, v) — до 300 тыс. из 400 тыс. вычислений были дублями.
+
+### Решение
+
+`surface_tessellation`: `CornerCache = HashMap<[u64;2], [f64;3]>` с
+детерминированным быстрым хешером (splitmix-микс над `u.to_bits()`/
+`v.to_bits()`, без SipHash). `measure_net` сначала ищет угол по точному
+bit-ключу, иначе вычисляет и вставляет. Память под кэш допускается через
+`ctl.memory.admit` (`max_cells*2` записей). Значения идентичны прямым
+вычислениям, поэтому отчёт не меняется.
+
+### Замеры
+
+| Метрика | Партия 15 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe adaptive tessellation (4 прогона) | 261–282 ms | **244–257 ms** | ≈1,07× |
+| kernels adaptive tessellation (повторные) | 266–272 ms | **249–259 ms** | ≈1,05× |
+| Накопленно к baseline 1 165 ms | — | ~250 ms | **≈4,6×** |
+
+Отчёт побитово тот же: `cells=99836`, `error=0.009438854918099137`,
+`reason=WorkLimit`. Лог: `bench-kernels-corner-cache.log`.
+
+### Проверка
+
+- `surface_tessellation` (4), `tessellation_shading` (4),
+  `shared_tessellation` (3), `progress_cancellation` (5),
+  `excessive_public_kernel_contracts` (8) — passed.
