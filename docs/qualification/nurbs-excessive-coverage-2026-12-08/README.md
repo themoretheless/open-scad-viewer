@@ -3316,6 +3316,22 @@ fast-set'ом; остальные 4 строки — `approximate.rs`, `intrinsi
 Добавлены: quadric_graph `coupled` (+78), `triangular/bspline` (+110, 3 теста), `progressive_sweep::authored_error` (3 регрессии). Манифест: `batch121-slow-unit-manifest.json`.
 Осталось 14 slow-тестов.
 
+
+## Партия 122: `nurbs-core` — slow unit-тесты, часть 6 (closed frenet / smooth volume)
+
+| Что | Значение |
+| --- | --- |
+| Добавленные slow unit-тесты | 7 (все passed) |
+| Прирост строк | **+141** |
+| Строки | 70,24 % → **70,30 %** |
+| Функции | 69,79 % → 69,85 % |
+| Нулевые файлы | 291 |
+
+Добавлены: `ideal_volume/fixed_rank.rs` (+91), `original_smoothness.rs` (+18),
+`original_profile_boundary.rs` (+14), `arc_pose.rs` (+10), closed-frenet
+тесты (4) и periodic arc aggregate. Манифест: `batch122-slow-unit-manifest.json`.
+Осталось 8 slow-тестов.
+
 ## Воспроизведение
 
 ```sh

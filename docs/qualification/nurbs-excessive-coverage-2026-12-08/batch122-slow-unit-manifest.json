@@ -1,0 +1,13 @@
+{
+  "batch": "122",
+  "addedSlowUnitTests": [
+    "sweeps::progressive_sweep::authored_error::extended_regressions::periodic_corrected_arc_circle_aggregate_reaches_default_continuous_bound",
+    "sweeps::progressive_sweep::original_smoothness::closed_authored_tests::closed_guided_frames_own_both_seams_independent_speed_and_joint_cover",
+    "sweeps::progressive_sweep::original_smooth_volume::tests::complete_closed_spatial_original_c2_embedding_includes_caps_and_periodic_motion",
+    "sweeps::progressive_sweep::original_smoothness::closed_frenet::tests::closed_fixed_transverse_volume_loses_rank_with_variable_pose_laws",
+    "sweeps::progressive_sweep::original_smoothness::closed_frenet::tests::closed_original_frenet_source_has_a_complete_global_body_certificate",
+    "sweeps::progressive_sweep::original_smoothness::closed_frenet::tests::closed_original_frenet_two_cover_has_c2_frame_but_no_global_embedding_credit",
+    "sweeps::progressive_sweep::original_smoothness::closed_frenet::tests::closed_fixed_frame_owns_c2_but_exactly_rejects_translated_volume_rank_loss"
+  ],
+  "note": "Each test ran individually under cargo-llvm-cov --no-clean --lib -- <test> --exact --test-threads=1. All 7 passed."
+}
