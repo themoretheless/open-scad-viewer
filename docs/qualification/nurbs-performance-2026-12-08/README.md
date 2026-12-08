@@ -626,3 +626,42 @@ LOD 2,45–2,48 ms. Лог: `bench-kernels-ssi-cached-hulls.log`.
 - `surface_tessellation` (4), `tessellation_shading` (4),
   `shared_tessellation` (3), `viewer_lod` (8/4), `progress_cancellation` (5),
   `excessive_public_kernel_contracts` (8), `curve_tessellation` (4) — passed.
+
+## Партия 15: две деления на точку в arena-bounds (tessellation +8 %)
+
+### Диагноз
+
+После партии 14 (per-cell неты) `tessellate` стоил 283–291 ms. Инструментовка
+(refine-цикл: `iterations=448`, `scanned=7 279 189`, `strips=50 367`,
+`cells=99 836`) показала: сканы/перестройка сетки — лишь несколько процентов;
+основное — `SpanNetArena::split`, точнее `bounds_of`: на каждого ребёнка
+считались `Interval::div` + `Interval::add` для 16 контролей × 3 оси
+(48 пар интервальных операций на ребёнка, ~100 тыс. детей).
+
+### Решение
+
+`SpanNetArena::bounds_of`: для положительного знаменателя (все веса строго
+положительны) минимум/максимум частного вычисляются **двумя делениями** на
+ось-точку по знаку числителя (nlo ≥ 0 → nlo/dhi, nhi/dlo; nhi ≤ 0 →
+nlo/dlo, nhi/dhi; смешанный → nlo/dlo, nhi/dlo), затем перенос origin с
+`next_down`/`next_up`. Fallback на прежний интервальный `div`+`add` — если
+границы веса/числителя не положительны или не конечны.
+
+### Замеры
+
+| Метрика | Партия 14 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe adaptive tessellation (4 прогона) | 283–291 ms | **261–282 ms** | ≈1,08× |
+| kernels adaptive tessellation (3 повторных) | 293–298 ms | **266–272 ms** | ≈1,09× |
+| Накопленно к baseline 1 165 ms | — | ~270 ms | **≈4,3×** |
+
+`cells=99836`, `reason=WorkLimit` без изменений; `error_upper` немного
+**теснее** (0.009438854918099137 против ...362) при той же консервативности.
+
+### Проверка
+
+- `span_net_arena_subdivision_bounds_enclosure_dense_samples` — passed
+  (плотные сэмплы внутри границ каждого узла BFS-подразбиения).
+- `cargo test -p nurbs-foundation --tests`: 12 наборов ok, 0 failed.
+- `surface_tessellation` (4), `tessellation_shading` (4),
+  `shared_tessellation` (3), `progress_cancellation` (5) — passed.

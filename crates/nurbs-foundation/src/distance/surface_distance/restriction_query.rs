@@ -413,12 +413,33 @@ impl<'a> SpanNetArena<'a> {
         let mut lo = [f64::INFINITY; 3];
         let mut hi = [f64::NEG_INFINITY; 3];
         for p in points.iter() {
+            let (dlo, dhi) = (p[3].lo, p[3].hi);
             for axis in 0..3 {
-                let absolute = p[axis]
-                    .div(p[3])?
-                    .add(Interval::point(origin[axis]))?;
-                lo[axis] = lo[axis].min(absolute.lo);
-                hi[axis] = hi[axis].max(absolute.hi);
+                let (nlo, nhi) = (p[axis].lo, p[axis].hi);
+                // Positive-denominator quotient extremes need only two
+                // divisions (case split on the numerator sign); outward one
+                // ULP past the exact sum keeps the enclosure conservative.
+                let absolute_lo;
+                let absolute_hi;
+                if dlo > 0. && dlo.is_finite() && dhi.is_finite() && nlo.is_finite() && nhi.is_finite() {
+                    let (qlo, qhi) = if nlo >= 0. {
+                        (nlo / dhi, nhi / dlo)
+                    } else if nhi <= 0. {
+                        (nlo / dlo, nhi / dhi)
+                    } else {
+                        (nlo / dlo, nhi / dlo)
+                    };
+                    absolute_lo = (qlo + origin[axis]).next_down();
+                    absolute_hi = (qhi + origin[axis]).next_up();
+                } else {
+                    let absolute = p[axis]
+                        .div(p[3])?
+                        .add(Interval::point(origin[axis]))?;
+                    absolute_lo = absolute.lo;
+                    absolute_hi = absolute.hi;
+                }
+                lo[axis] = lo[axis].min(absolute_lo);
+                hi[axis] = hi[axis].max(absolute_hi);
             }
         }
         Ok([[lo[0], hi[0]], [lo[1], hi[1]], [lo[2], hi[2]]])
