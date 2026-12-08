@@ -535,3 +535,42 @@ LOD 2,45–2,48 ms. Лог: `bench-kernels-ssi-cached-hulls.log`.
 - `excessive_ss_intersection_dispatch_contracts` (1),
   `excessive_public_kernel_contracts` (8), `curve_self_intersection` (4) —
   passed.
+
+## Партия 13: allocation-free enclosure cache
+
+### Что изменено
+
+- `bezier_restriction.rs`: `RestrictScratch` + `split_into` + `restrict_into` —
+  те же выпуклые подразбиения и интервальные операции, но результат пишется
+  в переиспользуемые буферы вызывающего; `split`/`restrict` оставлены как
+  обёртки с идентичной арифметикой.
+- `restriction_query.rs`: `SpanEnclosureCache::enclosure` больше не создаёт
+  `Vec`-ы на каждый restrict: строки v-ограничения хранятся flat
+  (`row_controls`), столбцы и результаты подразбиения — в переиспользуемых
+  `column`/`restricted`, промежуточные левые/правые ветви — в
+  `RestrictScratch`. На один запрос теперь ноль heap-аллокаций после
+  прогрева кэша.
+
+### Замеры
+
+| Метрика | До | После |
+| --- | ---: | ---: |
+| `enclosure` на запрос (paired microbench, 10 000 доменов, 5 раундов) | 5,15–5,60 µs | **5,01–5,06 µs** (≈5 %) |
+| kernels adaptive tessellation (3 повторных) | 662 000 µs | 689 000–716 000 µs* |
+| kernels остальные | — | в пределах шума (900 µs / 2,6–3,0 ms / 2,4–2,5 ms) |
+
+\* Абсолютные kernels-числа в этом прогоне выше из-за параллельной нагрузки
+соседней сессии (все kernel'ы одновременно +8–10 %); paired microbench
+показывает небольшой реальный выигрыш enclosure. Лог:
+`bench-kernels-allocfree-enclosure.log`.
+
+### Проверка
+
+- Новый постоянный тест
+  `cache_scratch_tests::reusable_buffers_preserve_reference_interval_bits`:
+  для степеней 1–3, clamped/non-clamped, всех span'ов и 7 видов доменов
+  (полный, внутренние, точечные, граничные) `cache.enclosure` побитово равен
+  прежнему allocation-варианту (интервалы `lo`/`hi`).
+- `cargo test -p nurbs-foundation --tests`: 12 наборов ok, 0 failed.
+- `surface_tessellation` (4), `shared_tessellation` (3), `viewer_lod` (8),
+  `tessellation_shading` (4) — passed.

@@ -5,13 +5,38 @@ pub(super) fn is_complete_span(degree: usize, knots: &[f64], span: usize) -> boo
         a < b && knots[span-degree..=span].iter().all(|&x|x==a)
         && knots.get(span+1..span+degree+2).is_some_and(|k|k.iter().all(|&x|x==b)))
 }
-fn split(controls: &[[I;4]], alpha: I, weights: [f64;2]) -> Result<(Vec<[I;4]>,Vec<[I;4]>)> {
+/// Reusable output buffers for one outward restriction. Keeping them across
+/// enclosure queries removes per-split allocations without changing any
+/// interval operation or its order.
+pub(super) struct RestrictScratch {
+    left: Vec<[I; 4]>,
+    right: Vec<[I; 4]>,
+    tmp: Vec<[I; 4]>,
+}
+impl RestrictScratch {
+    pub(super) fn new() -> Self {
+        Self {
+            left: Vec::new(),
+            right: Vec::new(),
+            tmp: Vec::new(),
+        }
+    }
+}
+fn split_into(
+    controls: &[[I; 4]],
+    alpha: I,
+    weights: [f64; 2],
+    left: &mut Vec<[I; 4]>,
+    right: &mut Vec<[I; 4]>,
+) -> Result<()> {
     let beta = I::point(1.).sub(alpha)?.intersect(0.,1.)?;
     let len = controls.len();
     let mut d = [[I::point(0.); 4]; 33];
     d[..len].copy_from_slice(controls);
-    let mut left = Vec::with_capacity(len);
-    let mut right = Vec::with_capacity(len);
+    left.clear();
+    right.clear();
+    left.reserve(len);
+    right.reserve(len);
     left.push(d[0]);
     right.push(d[len - 1]);
     for remaining in (1..len).rev() {
@@ -23,7 +48,54 @@ fn split(controls: &[[I;4]], alpha: I, weights: [f64;2]) -> Result<(Vec<[I;4]>,V
         }
         left.push(d[0]);right.push(d[remaining-1]);
     }
-    right.reverse();Ok((left,right))
+    right.reverse();
+    Ok(())
+}
+fn split(controls: &[[I;4]], alpha: I, weights: [f64;2]) -> Result<(Vec<[I;4]>,Vec<[I;4]>)> {
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    split_into(controls, alpha, weights, &mut left, &mut right)?;
+    Ok((left, right))
+}
+/// Allocation-free variant of [`restrict`] writing into caller buffers. The
+/// branch structure, split calls and interval arithmetic are identical.
+pub(super) fn restrict_into(
+    controls: &[[I;4]],
+    span: [f64;2],
+    domain: [f64;2],
+    weights: [f64;2],
+    out: &mut Vec<[I;4]>,
+    scratch: &mut RestrictScratch,
+) -> Result<()> {
+    out.clear();
+    if domain==span { out.extend_from_slice(controls); return Ok(()); }
+    if domain[0]==domain[1] && domain[0]==span[1] {
+        out.push(*controls.last().unwrap());
+        return Ok(());
+    }
+    if domain[1]==span[0] { out.push(controls[0]); return Ok(()); }
+    let hi=I::point(domain[1]).sub(I::point(span[0]))?;
+    let width=I::point(span[1]).sub(I::point(span[0]))?;
+    let RestrictScratch { left, right, tmp } = scratch;
+    if domain[1]==span[1] {
+        let lo=I::point(domain[0]).sub(I::point(span[0]))?;
+        split_into(controls, lo.div(width)?.intersect(0.,1.)?, weights, left, right)?;
+        out.extend_from_slice(right);
+        return Ok(());
+    }
+    split_into(controls, hi.div(width)?.intersect(0.,1.)?, weights, left, right)?;
+    if domain[0]==domain[1] {
+        out.push(*left.last().unwrap());
+        return Ok(());
+    }
+    if domain[0]==span[0] {
+        out.extend_from_slice(left);
+        return Ok(());
+    }
+    let lo=I::point(domain[0]).sub(I::point(span[0]))?;
+    split_into(&*left, lo.div(hi)?.intersect(0.,1.)?, weights, tmp, right)?;
+    out.extend_from_slice(right);
+    Ok(())
 }
 pub(super) fn restrict(controls: &[[I;4]], span: [f64;2], domain: [f64;2], weights: [f64;2])
     -> Result<Vec<[I;4]>> {

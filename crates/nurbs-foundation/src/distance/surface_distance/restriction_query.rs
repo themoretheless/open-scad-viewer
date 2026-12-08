@@ -123,6 +123,10 @@ pub(super) fn restricted_controls(
 pub struct SpanEnclosureCache<'a> {
     surface: &'a Surface,
     nets: std::collections::BTreeMap<[usize; 2], SpanNet>,
+    scratch: bezier_restriction::RestrictScratch,
+    row_controls: Vec<[Interval; 4]>,
+    column: Vec<[Interval; 4]>,
+    restricted: Vec<[Interval; 4]>,
 }
 #[derive(Clone)]
 struct SpanNet {
@@ -136,6 +140,10 @@ impl<'a> SpanEnclosureCache<'a> {
         Self {
             surface,
             nets: std::collections::BTreeMap::new(),
+            scratch: bezier_restriction::RestrictScratch::new(),
+            row_controls: Vec::new(),
+            column: Vec::new(),
+            restricted: Vec::new(),
         }
     }
     fn net(&mut self, span: [usize; 2]) -> Result<&SpanNet> {
@@ -211,31 +219,44 @@ impl<'a> SpanEnclosureCache<'a> {
     ) -> Result<[Interval; 3]> {
         let s = self.surface;
         let [iu, iv] = span;
-        let net = self.net(span)?;
-        let rows = net
-            .controls
-            .iter()
-            .map(|row| {
-                bezier_restriction::restrict(
-                    row,
-                    [s.knots_v[iv], s.knots_v[iv + 1]],
-                    domain[1],
-                    net.weights,
-                )
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let mut column = Vec::with_capacity(rows.len());
+        self.net(span)?;
+        let net = self.nets.get(&span).unwrap();
+        let span_u = [s.knots_u[iu], s.knots_u[iu + 1]];
+        let span_v = [s.knots_v[iv], s.knots_v[iv + 1]];
+        // Restrict every u-row along v, storing the rows flat. Then restrict
+        // each v-column along u and fold the bounds. All split/restriction
+        // buffers are reused, so a query does no heap allocation.
+        self.row_controls.clear();
+        let rows = net.controls.len();
+        let mut row_len = 0;
+        for row in &net.controls {
+            bezier_restriction::restrict_into(
+                row,
+                span_v,
+                domain[1],
+                net.weights,
+                &mut self.restricted,
+                &mut self.scratch,
+            )?;
+            row_len = self.restricted.len();
+            self.row_controls.extend_from_slice(&self.restricted);
+        }
         let mut bounds = [Interval::point(0.); 3];
         let mut set = false;
-        for j in 0..rows[0].len() {
-            column.clear();
-            column.extend(rows.iter().map(|row| row[j]));
-            for h in bezier_restriction::restrict(
-                &column,
-                [s.knots_u[iu], s.knots_u[iu + 1]],
+        for j in 0..row_len {
+            self.column.clear();
+            for u in 0..rows {
+                self.column.push(self.row_controls[u * row_len + j]);
+            }
+            bezier_restriction::restrict_into(
+                &self.column,
+                span_u,
                 domain[0],
                 net.weights,
-            )? {
+                &mut self.restricted,
+                &mut self.scratch,
+            )?;
+            for h in &self.restricted {
                 for axis in 0..3 {
                     let value = h[axis]
                         .div(h[3])?
@@ -344,4 +365,134 @@ fn span_net(s: &Surface, span: [usize; 2]) -> Result<SpanNet> {
         hull,
         origin,
     })
+}
+
+#[cfg(test)]
+mod cache_scratch_tests {
+    use super::*;
+    fn surface(degree: usize, clamped: bool) -> Surface {
+        let mut knots = vec![0.; degree + 1];
+        if !clamped {
+            knots.extend([0.3, 0.7]);
+        }
+        knots.extend(std::iter::repeat_n(1., degree + 1));
+        let n = knots.len() - degree - 1;
+        let controls: Vec<Vec<Vec<f64>>> = (0..n)
+            .map(|i| {
+                (0..n)
+                    .map(|j| {
+                        let (x, y) = (i as f64 / (n - 1) as f64, j as f64 / (n - 1) as f64);
+                        vec![x, y, 0.35 * (3. * x).sin() * (2. * y).cos()]
+                    })
+                    .collect()
+            })
+            .collect();
+        let weights: Vec<Vec<f64>> = (0..n)
+            .map(|i| {
+                (0..n)
+                    .map(|j| 0.6 + ((i * 5 + j * 3) % 7) as f64 * 0.2)
+                    .collect()
+            })
+            .collect();
+        Surface {
+            degree_u: degree,
+            degree_v: degree,
+            knots_u: knots.clone(),
+            knots_v: knots,
+            control_points: controls,
+            weights,
+            periodic_u: false,
+            periodic_v: false,
+        }
+    }
+    /// Previous allocation-returning algorithm, kept verbatim as the bitwise
+    /// reference for the reusable-buffer implementation.
+    fn reference(net: &SpanNet, s: &Surface, span: [usize; 2], domain: [[f64; 2]; 2]) -> Result<[Interval; 3]> {
+        let [iu, iv] = span;
+        let rows = net
+            .controls
+            .iter()
+            .map(|row| {
+                bezier_restriction::restrict(
+                    row,
+                    [s.knots_v[iv], s.knots_v[iv + 1]],
+                    domain[1],
+                    net.weights,
+                )
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mut column = Vec::with_capacity(rows.len());
+        let mut bounds = [Interval::point(0.); 3];
+        let mut set = false;
+        for j in 0..rows[0].len() {
+            column.clear();
+            column.extend(rows.iter().map(|row| row[j]));
+            for h in bezier_restriction::restrict(
+                &column,
+                [s.knots_u[iu], s.knots_u[iu + 1]],
+                domain[0],
+                net.weights,
+            )? {
+                for axis in 0..3 {
+                    let value = h[axis]
+                        .div(h[3])?
+                        .add(Interval::point(net.origin[axis]))?
+                        .intersect(net.hull[axis][0], net.hull[axis][1])?;
+                    if set {
+                        bounds[axis] = Interval {
+                            lo: bounds[axis].lo.min(value.lo),
+                            hi: bounds[axis].hi.max(value.hi),
+                        };
+                    } else {
+                        bounds[axis] = value;
+                    }
+                }
+                set = true;
+            }
+        }
+        Ok(bounds)
+    }
+    #[test]
+    fn reusable_buffers_preserve_reference_interval_bits() {
+        for degree in 1..=3 {
+            for clamped in [false, true] {
+                let s = surface(degree, clamped);
+                s.validate().unwrap();
+                let mut cache = SpanEnclosureCache::new(&s);
+                let n = s.control_points.len();
+                for span in degree..n {
+                    let (a, b) = (s.knots_u[span], s.knots_u[span + 1]);
+                    if a >= b {
+                        continue;
+                    }
+                    let mut domains = vec![[[a, b], [a, b]]];
+                    for step in 0..4 {
+                        let lo = step as f64 / 6.;
+                        let hi = 1. - step as f64 / 6.;
+                        domains.push([[a + lo * (b - a), a + hi * (b - a)]; 2]);
+                    }
+                    domains.push([[a, a], [a, a]]);
+                    domains.push([[a, b], [b, b]]);
+                    domains.push([[a, a], [a, b]]);
+                    for domain in domains {
+                        let net = cache.net([span, span]).unwrap().clone();
+                        let expected = reference(&net, &s, [span, span], domain).unwrap();
+                        let actual = cache.enclosure([span, span], domain).unwrap();
+                        for axis in 0..3 {
+                            assert_eq!(
+                                expected[axis].lo.to_bits(),
+                                actual[axis].lo.to_bits(),
+                                "lo degree={degree} clamped={clamped} span={span} domain={domain:?} axis={axis}"
+                            );
+                            assert_eq!(
+                                expected[axis].hi.to_bits(),
+                                actual[axis].hi.to_bits(),
+                                "hi degree={degree} clamped={clamped} span={span} domain={domain:?} axis={axis}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
