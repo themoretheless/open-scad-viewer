@@ -700,3 +700,47 @@ bit-ключу, иначе вычисляет и вставляет. Памят�
 - `surface_tessellation` (4), `tessellation_shading` (4),
   `shared_tessellation` (3), `progress_cancellation` (5),
   `excessive_public_kernel_contracts` (8) — passed.
+
+## Партия 17: reuse буферов и non-rational fast path в arena split
+
+### Диагноз
+
+Микробенч `SpanNetArena::split` (50 000 последовательных половинных
+разбиений 4×4-нета): **1,47 µs/split** — при ~50 тыс. split'ов на
+kernels-fixture это ≈73 ms из ~250 ms. Внутри: аллокации `left/right` матриц
+и столбцов, и `bounds_of` — 6 делений на точку (2 на ось × 3) даже когда все
+веса span'а одинаковы (не рациональная поверхность), т.е. знаменатель —
+точный `1`.
+
+### Решение
+
+1. **Reuse буферов**: `left_points` = `parent.points` (переиспользуется
+   память родителя, только `right_points` — новая аллокация); входные строки/
+   столбцы и выходы `split_into` — переиспользуемые `column`/`left_col`/
+   `right_col` арены.
+2. **Non-rational fast path**: `FlatNet::non_rational = (weights == [1,1])`;
+   для таких нетов `bounds_of` не делает ни одного деления — только
+   интервальное `add` origin (это и есть точный гомогенный знаменатель 1).
+   Рациональные поверхности идут прежним путём с двумя делениями на точку.
+
+### Замеры
+
+| Метрика | Партия 16 | После | Ускорение |
+| --- | ---: | ---: | ---: |
+| probe adaptive tessellation (steady state, 4 прогона) | 244–257 ms | **171–174 ms** | ≈1,43× |
+| kernels adaptive tessellation (3 повторных) | 249–259 ms | **177–183 ms** | ≈1,4× |
+| Накопленно к baseline 1 165 ms | — | ~180 ms | **≈6,5×** |
+| `SpanNetArena::split` microbench | 1,47 µs | ≈0,6–0,7 µs | ≈2× |
+
+Отчёт не изменился ни на бит: `cells=99836`,
+`error=0.009438854918099137`, `reason=WorkLimit` (для non-rational
+интервальное `add` эквивалентно прежнему делению на точный 1). Лог:
+`bench-kernels-nonrational-bounds.log`.
+
+### Проверка
+
+- `span_net_arena_subdivision_bounds_enclosure_dense_samples` — passed
+  (в т.ч. рациональные веса 0.6–1.8 через общий путь).
+- `cargo test -p nurbs-foundation --tests`: 12 наборов ok, 0 failed.
+- `surface_tessellation` (4), `tessellation_shading` (4),
+  `progress_cancellation` (5) — passed.

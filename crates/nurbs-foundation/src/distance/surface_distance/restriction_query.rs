@@ -378,6 +378,8 @@ pub struct SpanNetArena<'a> {
     free: Vec<usize>,
     scratch: bezier_restriction::RestrictScratch,
     column: Vec<[Interval; 4]>,
+    left_col: Vec<[Interval; 4]>,
+    right_col: Vec<[Interval; 4]>,
 }
 struct FlatNet {
     rows: usize,
@@ -386,6 +388,9 @@ struct FlatNet {
     weights: [f64; 2],
     origin: [f64; 3],
     bounds: [[f64; 2]; 3],
+    /// All span weights are exactly one, so every homogeneous weight is the
+    /// exact point interval 1 and bounds need no division.
+    non_rational: bool,
 }
 impl<'a> SpanNetArena<'a> {
     pub fn new(surface: &'a Surface) -> Self {
@@ -395,6 +400,8 @@ impl<'a> SpanNetArena<'a> {
             free: Vec::new(),
             scratch: bezier_restriction::RestrictScratch::new(),
             column: Vec::new(),
+            left_col: Vec::new(),
+            right_col: Vec::new(),
         }
     }
     fn net(&self, id: usize) -> &FlatNet {
@@ -409,10 +416,22 @@ impl<'a> SpanNetArena<'a> {
             self.nets.len() - 1
         }
     }
-    fn bounds_of(points: &[[Interval; 4]], origin: [f64; 3]) -> Result<[[f64; 2]; 3]> {
+    fn bounds_of(
+        points: &[[Interval; 4]],
+        origin: [f64; 3],
+        non_rational: bool,
+    ) -> Result<[[f64; 2]; 3]> {
         let mut lo = [f64::INFINITY; 3];
         let mut hi = [f64::NEG_INFINITY; 3];
         for p in points.iter() {
+            if non_rational {
+                for axis in 0..3 {
+                    let absolute = p[axis].add(Interval::point(origin[axis]))?;
+                    lo[axis] = lo[axis].min(absolute.lo);
+                    hi[axis] = hi[axis].max(absolute.hi);
+                }
+                continue;
+            }
             let (dlo, dhi) = (p[3].lo, p[3].hi);
             for axis in 0..3 {
                 let (nlo, nhi) = (p[axis].lo, p[axis].hi);
@@ -454,7 +473,8 @@ impl<'a> SpanNetArena<'a> {
             points.extend_from_slice(row);
         }
         let origin = net.origin;
-        let bounds = Self::bounds_of(&points, origin)?;
+        let non_rational = net.weights == [1., 1.];
+        let bounds = Self::bounds_of(&points, origin, non_rational)?;
         Ok(self.store(FlatNet {
             rows,
             cols,
@@ -462,55 +482,60 @@ impl<'a> SpanNetArena<'a> {
             weights: net.weights,
             origin,
             bounds,
+            non_rational,
         }))
     }
     /// Split a net in half along `axis` (0 = U rows, 1 = V columns). The even
     /// midpoint keeps every split parameter exactly representable; each child
     /// is a conservative Bernstein net of the corresponding half rectangle.
     pub fn split(&mut self, id: usize, axis: usize) -> Result<(usize, usize)> {
-        let (rows, cols, weights, origin) = {
+        let (rows, cols, weights, origin, non_rational) = {
             let net = self.net(id);
-            (net.rows, net.cols, net.weights, net.origin)
+            (net.rows, net.cols, net.weights, net.origin, net.non_rational)
         };
         let parent = self.nets[id].take().expect("live span net id");
         let mid = Interval::point(0.5);
-        let mut left_points = Vec::with_capacity(rows * cols);
-        let mut right_points = Vec::with_capacity(rows * cols);
+        // Reuse the parent's point buffer for the left child; only the right
+        // child needs a fresh allocation.
+        let mut left_points = parent.points;
+        debug_assert_eq!(left_points.len(), rows * cols);
+        let mut right_points = vec![[Interval::point(0.); 4]; rows * cols];
         if axis == 0 {
-            left_points.resize(rows * cols, [Interval::point(0.); 4]);
-            right_points.resize(rows * cols, [Interval::point(0.); 4]);
-            let mut left_col = Vec::with_capacity(rows);
-            let mut right_col = Vec::with_capacity(rows);
             for col in 0..cols {
                 self.column.clear();
                 for row in 0..rows {
-                    self.column.push(parent.points[row * cols + col]);
+                    self.column.push(left_points[row * cols + col]);
                 }
                 bezier_restriction::split_into(
                     &self.column,
                     mid,
                     weights,
-                    &mut left_col,
-                    &mut right_col,
+                    &mut self.left_col,
+                    &mut self.right_col,
                 )?;
                 for row in 0..rows {
-                    left_points[row * cols + col] = left_col[row];
-                    right_points[row * cols + col] = right_col[row];
+                    left_points[row * cols + col] = self.left_col[row];
+                    right_points[row * cols + col] = self.right_col[row];
                 }
             }
         } else {
-            for row in 0..parent.rows {
+            for row in 0..rows {
+                self.column.clear();
                 let start = row * cols;
-                let slice = &parent.points[start..start + cols];
-                let mut left = Vec::with_capacity(cols);
-                let mut right = Vec::with_capacity(cols);
-                bezier_restriction::split_into(slice, mid, weights, &mut left, &mut right)?;
-                left_points.extend_from_slice(&left);
-                right_points.extend_from_slice(&right);
+                self.column.extend_from_slice(&left_points[start..start + cols]);
+                bezier_restriction::split_into(
+                    &self.column,
+                    mid,
+                    weights,
+                    &mut self.left_col,
+                    &mut self.right_col,
+                )?;
+                left_points[start..start + cols].copy_from_slice(&self.left_col);
+                right_points[start..start + cols].copy_from_slice(&self.right_col);
             }
         }
-        let left_bounds = Self::bounds_of(&left_points, origin)?;
-        let right_bounds = Self::bounds_of(&right_points, origin)?;
+        let left_bounds = Self::bounds_of(&left_points, origin, non_rational)?;
+        let right_bounds = Self::bounds_of(&right_points, origin, non_rational)?;
         let left_id = self.store(FlatNet {
             rows,
             cols,
@@ -518,6 +543,7 @@ impl<'a> SpanNetArena<'a> {
             weights,
             origin,
             bounds: left_bounds,
+            non_rational,
         });
         let right_id = self.store(FlatNet {
             rows,
@@ -526,6 +552,7 @@ impl<'a> SpanNetArena<'a> {
             weights,
             origin,
             bounds: right_bounds,
+            non_rational,
         });
         self.free.push(id);
         Ok((left_id, right_id))
