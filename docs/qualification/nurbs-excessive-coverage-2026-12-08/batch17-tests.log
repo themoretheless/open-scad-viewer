@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-intersect --test excessive_query_refusal_branch_contracts
+     Running tests/excessive_query_refusal_branch_contracts.rs (target/debug/build/nurbs-intersect/d9f4ae86451b712d/out/excessive_query_refusal_branch_contracts-d9f4ae86451b712d)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

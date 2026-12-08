@@ -1005,6 +1005,40 @@ plain-прогона), поэтому 56,85 % — нижняя оценка unit
 комбинированный замер (unit + интеграционные партии 6/14/15/16) и разбор
 per-file нулей.
 
+
+## Партия 17: запросы — отказы и граничные ветви
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-intersect/tests/excessive_query_refusal_branch_contracts.rs` | 5 | 383 |
+
+- **Неподдерживаемые поверхности.** `curve_surface` на квадратичном графике и
+  на рациональной пластине даёт `Incomplete` + `UnsupportedSurface`;
+  `surface_surface` с кривым/рациональным партнёром явно не `Complete`.
+- **Копланарные оболочки вне патча.** Кривая в плоскости патча, выходящая за
+  прямоугольник, клиппируется или честно отказывает; `curve_plane` для
+  overhang и мультиспановой кривой — `Overlap` через полный домен.
+- **`curve_segment`.** Клиппинг перекрытия (сегмент внутри кривой, сегмент
+  содержит кривую), вырожденный/NaN сегмент и 2D-кривая — отказы.
+- **`curve_curve`.** Контакт концами (Point на стыке), почти параллельная
+  пара ниже transverse-sine порога — без «тихого» исчезновения, параллельные
+  разнесённые — пустой Complete, совпадающий спан — Overlap; бюджетные
+  отказы.
+- **`surface_surface`/`surface_plane`.** Рациональная копланарная пара явно
+  не `Complete`, вертикально разнесённые пластины, копланарная плоскость
+  патча — Overlap или unresolved.
+
+Замер: intersect 88,63 % → **88,65 %** (+1 строка): эти ветки почти полностью
+перекрыты существующими стратами, что подтверждает насыщение данного среза.
+Итог по четырём крейтам — 92,94 % строк, 94,08 % функций, 90,03 % регионов.
+
+### Статус `nurbs-core`
+
+Расширенный unit-прогон (исключены >5 с) продолжается: ~1 146 из 2 009 тестов
+на момент отчёта (CPU ~25 мин, часть тестов под инструментацией идёт
+минутами). После него — прогон тяжёлых тестов и комбинированный замер
+unit + интеграционные партии.
+
 ## Воспроизведение
 
 ```sh
@@ -1036,6 +1070,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test 
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_edits_join_trim_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_editing_public_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_geometry_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_refusal_branch_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -1049,6 +1084,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test 
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_edits_join_trim_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_editing_public_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_geometry_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_refusal_branch_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -1070,6 +1106,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test 
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_edits_join_trim_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_editing_public_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_exact_geometry_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_refusal_branch_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -1108,10 +1145,11 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 6. `nurbs-core`: завершить фоновый unit-замер, подключить выбранные
    интеграционные таргеты через `--no-report`-накопление и продолжить партии
    избыточных тестов (editing, analysis, join, trim, sweeps).
-7. Партия 17: комбинированный замер `nurbs-core` (unit + интеграционные
-   партии 6/14/15/16), разбор per-file нулей и следующая партия тестов по
-   слабым подсистемам (`transport`, `intersection`, `offset`, `trim`).
-8. Добор `nurbs-intersect` (88,63 %) и `common/projection` (77 %).
+7. Партия 18: дождаться расширенного unit-прогона, затем комбинированный
+   замер `nurbs-core` (unit + интеграционные партии 6/14/15/16) и разбор
+   per-file нулей.
+8. Следующая партия тестов `nurbs-core` по слабым подсистемам
+   (`transport`, `intersection`, `offset`, `trim`); добор `common/projection`.
 8. Добор `nurbs-intersect` (88,63 %) и `common/projection` (77 %).
 9. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
    ≥98 % объединённого покрытия библиотеки, зелёные default и codec-прогоны.
