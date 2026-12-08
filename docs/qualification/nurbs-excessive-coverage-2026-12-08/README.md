@@ -171,6 +171,82 @@ G6-предикаты положительной ячейки (`is_bezier_le3_po
    Тест принимает только честный статус (никогда не `Complete`), не закрепляя
    текущую диагностическую неполноту.
 
+
+## Партия 3: foundation-проекции, clearance, codec-слой
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-foundation/tests/excessive_foundation_projection_contracts.rs` | 13 | 476 |
+| `crates/nurbs-foundation/tests/excessive_foundation_codec_contracts.rs` | 8 | 450 |
+| `crates/nurbs-geometry/tests/excessive_geometry_codec_contracts.rs` | 5 | 232 |
+
+- **Проекции.** `project_curve_report` проверен на прямой (единственный
+  победитель, строгое интервальное разделение кандидатов), на симметричном
+  угле полилинии (два равных кандидата без победителя), на полной
+  рациональной окружности (непрерывный стационарный континуум) и на точке
+  самой кривой. `project_surface_report` — на аффинной плоскости (Gram-proof
+  `Affine`, точные параметры UV, четыре граничные редукции), на точке вне
+  патча (проекция в угол, границы содержат истинное расстояние) и на
+  криволинейном бикубическом графике (нижние границы не превышают плотно
+  выборочный минимум, верхние совпадают с достигнутой дистанцией точки
+  кандидата, классификация согласована с типом доказательства). Отказы:
+  размерность, NaN/Inf, невалидная геометрия, пользовательский tolerance.
+- **Clearance.** `prove_clearance` проверен на параллельных прямых
+  (`AtLeast` с нижней границей ≥ порога), на пороге выше расстояния (`Below`
+  с найденным свидетелем), на точном пороге-равенстве (явный `Unresolved`
+  с сохранённым исходным доменом) и на пересекающихся прямых. Бюджеты:
+  начальное покрытие спанов больше `max_cells` → типизированный
+  `NURBS_RESOURCE_LIMIT`; невалидные пороги/размерности отклоняются.
+- **Ограниченные однородные сети.** `restrict_net` проверен как outward-сетка
+  точек патча: интервалы содержат точные точки сетки параметров, веса
+  содержат единицу, все границы упорядочены и конечны.
+- **Codec-слой.** Все cfg(codec)-обёртки foundation вызваны и их JSON проверен
+  по стабильным именам полей: сертификаты кривой/поверхности (version, kind,
+  spans/cells, tolerance identity), проекции (version 3/4, status, method
+  доказательства, boundaryReductions), exact-edit/репараметризация
+  (mapping, monotone), аппроксимация/интерполяция, облачные fit-сертификаты
+  (rank, hausdorff, admittedAssumptions, site counts), упрощения
+  (operation, accepted, hausdorffErrorUpper, budget, wrappedStorage),
+  периодические правки (parse операций), отчёты расстояний
+  (method/scope/distanceIntervalMm/parameters/pointEnclosures) и
+  `Bounds`. Для geometry codec — полный round-trip `Curve`/`Surface`
+  (Serialize→Deserialize→PartialEq), опциональные поля periodicity,
+  malformed payloads (missing/wrong-kind), `Axis`, `Basis`, `Evaluation`
+  кривой и поверхности, `Segment`-разложение.
+
+### Замер после партии 3
+
+| Крейт | Исходно | Партия 1 | Партия 2 | Партия 3 |
+| --- | ---: | ---: | ---: | ---: |
+| nurbs-foundation | 78,11 % | 79,21 % | 79,21 % | **87,75 %** |
+| nurbs-geometry | 80,24 % | 86,73 % | 86,75 % | **88,76 %** |
+| nurbs-intersect | 80,23 % | 80,23 % | 85,55 % | 85,55 % |
+| nurbs-numerics | 88,98 % | 91,98 % | 91,98 % | **92,01 %** |
+| **Итого** | **80,17 %** | **82,26 %** | **83,35 %** | **87,97 %** |
+
+Функции: 79,71 % → 82,38 % → 83,12 % → **88,80 %**.
+Регионы: 78,71 % → 80,33 % → 81,10 % → **85,29 %**.
+Файлов с нулевым покрытием: 30 → 16 → 15 → **1**.
+Суммарно покрыто +2 725 строк относительно исходного замера (batch 3: +1 617).
+
+Единственный нулевой файл — `nurbs-geometry/src/sweep_support/audit.rs`:
+единственная функция в нём объявлена `#[cfg(test)]` и не вызывается ни одним
+текущим тестовым модулем. Это артефакт инвентаризации, а не публичный контракт:
+покрывать его из интеграционного теста невозможно, файл-хелпер стоит либо
+удалить, либо использовать (наблюдение для следующей партии).
+
+### Остаточные слабые места (следующая партия)
+
+| Файл | Покрытие |
+| --- | ---: |
+| `nurbs-foundation/src/foundation/periodic_edits.rs` | 37,26 % |
+| `nurbs-foundation/src/foundation/conics.rs` | 37,46 % |
+| `nurbs-geometry/src/exact_curve_segments.rs` | 37,98 % |
+| `nurbs-intersect/src/queries/codec.rs` | 40,54 % |
+
+Сводка: `coverage-after-batch3.json`. Лог: `batch3-tests.log`
+(13 + 8 + 5 = 26 тестовых запусков, 0 отказов).
+
 ## Воспроизведение
 
 ```sh
@@ -182,6 +258,9 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-numerics --test e
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-numerics --features codec --test excessive_numerics_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_analytic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test excessive_query_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_projection_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -214,5 +293,7 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 3. Codec-обёртки foundation/geometry через публичные `*_report`-пары.
 4. `nurbs-core`: партии по крупным подсистемам (exact_geometry, editing,
    intersection, sweeps, trimming) + объединённый замер с сьютом `nurbs-core`.
-5. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
+5. Партия 4: остаточные файлы (`periodic_edits`, `conics`,
+   `exact_curve_segments`, `queries/codec`) и первая партия `nurbs-core`.
+6. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
    ≥98 % объединённого покрытия библиотеки, зелёные default и codec-прогоны.

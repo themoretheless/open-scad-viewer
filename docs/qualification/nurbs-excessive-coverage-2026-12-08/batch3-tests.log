@@ -1,0 +1,9 @@
+===== cargo test --locked -p nurbs-foundation --test excessive_foundation_projection_contracts
+     Running tests/excessive_foundation_projection_contracts.rs (target/debug/build/nurbs-foundation/dd932c4115d3e28e/out/excessive_foundation_projection_contracts-dd932c4115d3e28e)
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.95s
+===== cargo test --locked -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
+     Running tests/excessive_foundation_codec_contracts.rs (target/debug/build/nurbs-foundation/0fac6f63548bf425/out/excessive_foundation_codec_contracts-0fac6f63548bf425)
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.94s
+===== cargo test --locked -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
+     Running tests/excessive_geometry_codec_contracts.rs (target/debug/build/nurbs-geometry/583ee39935d75cc3/out/excessive_geometry_codec_contracts-583ee39935d75cc3)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
