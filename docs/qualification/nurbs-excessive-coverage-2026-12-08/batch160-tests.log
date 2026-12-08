@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_cover_round_cleanup_contracts
+     Running tests/excessive_cover_round_cleanup_contracts.rs (target/debug/build/nurbs-core/5de40597d0f01b59/out/excessive_cover_round_cleanup_contracts-5de40597d0f01b59)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
