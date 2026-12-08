@@ -1,0 +1,3 @@
+===== cargo test --locked -p nurbs-core --test excessive_exact_planar_integral_contracts
+     Running tests/excessive_exact_planar_integral_contracts.rs (target/debug/build/nurbs-core/76ad96d025952f8e/out/excessive_exact_planar_integral_contracts-76ad96d025952f8e)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
