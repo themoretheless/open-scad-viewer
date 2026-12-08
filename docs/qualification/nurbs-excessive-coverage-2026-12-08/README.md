@@ -1372,6 +1372,33 @@ unit-прогон без skip-листа (кроме известного пад
 
 Полный unit-прогон `nurbs-core` продолжается (~1 644/2 056).
 
+
+## Партия 29: `nurbs-core` — trimmed-дистанция и ray/surface
+
+| Файл тестов | Тестов | Строк |
+| --- | ---: | ---: |
+| `crates/nurbs-core/tests/excessive_distance_trim_ray_contracts.rs` | 2 | 232 |
+
+- **Trimmed-дистанция.** `trimmed_surface_distance::distance` двух
+  параллельных пластин: интервал содержит 1.0, converged, parameters/points
+  опубликованы, cells>0; `curve_distance` линии на z=3 — интервал содержит 3.0;
+  `swept_ball_clearance` радиусом 0.5 — маржа 2.5, радиусом 5 — интервал
+  отрицательной маржи (включает −2); отказы tolerance/budget/2D-кривая.
+- **Ray/surface.** `ray_surface::intersections` нормального луча через
+  плоскость: один root с UV (0.5,0.5) и параметром 1.0, complete; промах —
+  complete без roots; `ray_intersections` forward half-line — луч «от»
+  пластины без roots, из-под пластины — один root; `parameter_bounds`
+  заключает параметр 1.0; `finite_line_enclosure_parameters` даёт
+  параметр для конечной линии и `None` для ухода вверх;
+  `infinite_line_enclosure_parameters` находит пересечение за началом (t=−1);
+  отказы нулевого направления/tolerance/budget.
+
+Полный unit-прогон без skip-листа оказался непрактичным (>2.5 часов CPU из-за
+многоминутных инструментированных тестов), поэтому он остановлен; вместо него
+запущен **комбинированный замер** `nurbs-core`: unit-набор без тестов >5 с
+(2 008 тестов) + все интеграционные партии 6/14–16/18–29 в одном
+`cargo llvm-cov` прогоне. Результат — в следующей партии.
+
 ## Воспроизведение
 
 ```sh
@@ -1415,6 +1442,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test 
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_analysis_bound_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_join_public_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_surface_measure_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_distance_trim_ray_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --features codec --test excessive_geometry_codec_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_conic_periodic_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-geometry --test excessive_exact_segment_contracts
@@ -1440,6 +1468,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test 
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_analysis_bound_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_join_public_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_surface_measure_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_distance_trim_ray_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_certificate_residual_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-foundation --features codec --test excessive_foundation_codec_contracts
@@ -1473,6 +1502,7 @@ cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-intersect --test 
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_analysis_bound_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_join_public_contracts
 cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_surface_measure_contracts
+cargo test --locked --manifest-path crates/Cargo.toml -p nurbs-core --test excessive_distance_trim_ray_contracts
 
 # Замер покрытия (нужен rustup component add llvm-tools-preview --toolchain nightly-2026-12-04)
 cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
@@ -1511,8 +1541,8 @@ cd crates && CARGO_TARGET_DIR=$PWD/target/llvm-cov \
 6. `nurbs-core`: завершить фоновый unit-замер, подключить выбранные
    интеграционные таргеты через `--no-report`-накопление и продолжить партии
    избыточных тестов (editing, analysis, join, trim, sweeps).
-7. Партия 28: забрать полный unit-замер `nurbs-core` (близок к завершению),
-   комбинированный замер unit + интеграционные партии, разбор per-file нулей.
+7. Партия 30: забрать комбинированный замер `nurbs-core`, разобрать per-file
+   нули, выбрать следующие партии тестов.
 8. Добор `common/projection`; фокус на `nurbs-core`.
 8. Добор `nurbs-intersect` (88,63 %) и `common/projection` (77 %).
 9. Целевое состояние: ≥95 % строк и функций в каждом крейте собственного сьюта,
