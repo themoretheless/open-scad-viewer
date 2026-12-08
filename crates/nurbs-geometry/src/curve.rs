@@ -7,8 +7,10 @@ mod knot_ops;
 mod serialization;
 use crate::{Result, check, numeric, numeric_err, resource};
 pub use basis::{Basis, LocalBasis, basis, basis_funs_ders, find_span, find_span_hinted};
-pub(crate) use basis::stack_basis_point_validated;
 pub use basis::{continuity_meta, stack_basis_validated};
+pub(crate) use basis::{
+    stack_basis_at_span_validated, stack_basis_first_validated, stack_basis_point_validated,
+};
 pub use decompose::Segment;
 pub use evaluator::{CurveEvaluator, CurveSampler};
 pub use knot_ops::{clamped, merge_near_knots, multiplicity_eps, normalize_knots};
@@ -302,6 +304,62 @@ impl Curve {
             derivative_side: eval.derivative_side,
             rounding_bound: eval.rounding_bound,
         })
+    }
+    /// Point-and-first-derivative variant used by quadrature paths that never
+    /// request second derivatives. Arithmetic order is identical to the full
+    /// evaluation for the values it returns.
+    pub(crate) fn evaluate_stack_first_validated(
+        &self,
+        domain: [f64; 2],
+        scale: f64,
+        u: f64,
+    ) -> Result<([f64; 3], [f64; 3])> {
+        let b = stack_basis_first_validated(
+            self.degree,
+            &self.knots,
+            self.control_points.len(),
+            domain,
+            u,
+        )?;
+        let dim = self.control_points[0].len();
+        let first_off = b.basis[..b.len]
+            .iter()
+            .position(|v| *v > 0.)
+            .ok_or_else(|| numeric_err("Empty basis support"))?;
+        let origin = &self.control_points[b.base + first_off];
+        let mut weight = CompensatedSum::new();
+        let mut w1 = CompensatedSum::new();
+        let mut point_acc: [CompensatedSum; 3] = std::array::from_fn(|_| CompensatedSum::new());
+        let mut d1_acc: [CompensatedSum; 3] = std::array::from_fn(|_| CompensatedSum::new());
+        for j in 0..b.len {
+            let i = b.base + j;
+            let w = self.weights[i] / scale;
+            weight.add(b.basis[j] * w);
+            w1.add(b.d1[j] * w);
+            let cp = &self.control_points[i];
+            for axis in 0..dim {
+                point_acc[axis].add(b.basis[j] * w * (cp[axis] - origin[axis]));
+                d1_acc[axis].add(b.d1[j] * w * (cp[axis] - origin[axis]));
+            }
+        }
+        let weight = weight.value();
+        let w1 = w1.value();
+        numeric(
+            weight > 0. && weight.is_finite(),
+            "Rational denominator lost its positive finite value",
+        )?;
+        let mut point = [0.; 3];
+        let mut d1 = [0.; 3];
+        for axis in 0..dim {
+            let relative = point_acc[axis].value() / weight;
+            d1[axis] = (d1_acc[axis].value() - w1 * relative) / weight;
+            point[axis] = relative + origin[axis];
+        }
+        numeric(
+            point[..dim].iter().chain(&d1[..dim]).all(|v| v.is_finite()),
+            "Rational evaluation exhausted finite precision",
+        )?;
+        Ok((point, d1))
     }
     /// Point-only variant of [`Self::evaluate_stack_validated`]. It keeps the
     /// identical point accumulation order but skips derivative recurrences and

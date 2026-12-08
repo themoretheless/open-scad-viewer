@@ -82,27 +82,15 @@ pub(crate) fn stack_basis_point_validated(
     })
 }
 
-pub fn stack_basis_validated(
+fn basis_window(
     p: usize,
     k: &[f64],
-    n: usize,
-    domain: [f64; 2],
+    base: usize,
     u: f64,
-    periodic: bool,
-) -> Result<StackBasis> {
-    check(
-        u.is_finite() && u >= domain[0] && u <= domain[1],
-        "Parameter is outside the active knot domain",
-    )?;
-    let span = if u == domain[1] {
-        p + k[p..n].partition_point(|&kv| kv < u) - 1
-    } else {
-        p + k[p + 1..=n].partition_point(|&kv| kv <= u)
-    };
-    let base = span - p;
-    let mut b = [0.; 27];
-    let mut d1 = [0.; 27];
-    let mut d2 = [0.; 27];
+    b: &mut [f64; 27],
+    d1: &mut [f64; 27],
+    d2: &mut [f64; 27],
+) {
     b[p] = 1.;
     for order in 1..=p {
         let order_f = order as f64;
@@ -126,6 +114,147 @@ pub fn stack_basis_validated(
             d2[j] = second_j;
         }
     }
+}
+
+/// Active-window basis at an already located span. Avoids both the knot
+/// binary search and the full-width `LocalBasis` allocations of
+/// [`basis_funs_ders`]; the recurrence order is identical to
+/// [`stack_basis_validated`] so values stay bit-identical.
+pub fn stack_basis_at_span_validated(
+    p: usize,
+    k: &[f64],
+    span: usize,
+    u: f64,
+    periodic: bool,
+) -> Result<StackBasis> {
+    check(
+        (1..=25).contains(&p),
+        "Degree must be an integer in [1, 25]",
+    )?;
+    check(
+        k.len() >= 2 * p + 2,
+        "Knot vector is too short for the degree",
+    )?;
+    check(
+        span >= p && span + p + 1 < k.len(),
+        "Span is outside the valid knot range",
+    )?;
+    check(
+        u.is_finite() && u >= k[span] && u <= k[span + 1],
+        "Parameter is outside the given span",
+    )?;
+    let base = span - p;
+    let mut b = [0.; 27];
+    let mut d1 = [0.; 27];
+    let mut d2 = [0.; 27];
+    basis_window(p, k, base, u, &mut b, &mut d1, &mut d2);
+    let len = p + 1;
+    let domain = [k[p], k[k.len() - p - 1]];
+    let (continuity, status, side) = continuity_meta(p, k, domain, u, periodic);
+    numeric(
+        b[..len]
+            .iter()
+            .chain(&d1[..len])
+            .chain(&d2[..len])
+            .all(|v| v.is_finite()),
+        "Knot scale exhausted finite derivative precision",
+    )?;
+    Ok(StackBasis {
+        base,
+        len,
+        basis: b,
+        d1,
+        d2,
+        domain,
+        continuity,
+        derivative_status: status,
+        derivative_side: side,
+    })
+}
+
+/// First-derivative active-window basis: the same basis and `d1` values as
+/// [`stack_basis_validated`], without the second-derivative recurrence.
+pub(crate) struct StackBasisFirst {
+    pub(crate) base: usize,
+    pub(crate) len: usize,
+    pub(crate) basis: [f64; 27],
+    pub(crate) d1: [f64; 27],
+}
+
+pub(crate) fn stack_basis_first_validated(
+    p: usize,
+    k: &[f64],
+    n: usize,
+    domain: [f64; 2],
+    u: f64,
+) -> Result<StackBasisFirst> {
+    check(
+        u.is_finite() && u >= domain[0] && u <= domain[1],
+        "Parameter is outside the active knot domain",
+    )?;
+    let span = if u == domain[1] {
+        p + k[p..n].partition_point(|&kv| kv < u) - 1
+    } else {
+        p + k[p + 1..=n].partition_point(|&kv| kv <= u)
+    };
+    let base = span - p;
+    let mut b = [0.; 27];
+    let mut d1 = [0.; 27];
+    b[p] = 1.;
+    for order in 1..=p {
+        let order_f = order as f64;
+        for j in (p - order)..=p {
+            let i = base + j;
+            let left = k[i + order] - k[i];
+            let right = k[i + order + 1] - k[i + 1];
+            let (mut next_j, mut first_j) = (0., 0.);
+            if left != 0. {
+                next_j += (u - k[i]) / left * b[j];
+                first_j += order_f / left * b[j];
+            }
+            if right != 0. {
+                next_j += (k[i + order + 1] - u) / right * b[j + 1];
+                first_j -= order_f / right * b[j + 1];
+            }
+            b[j] = next_j;
+            d1[j] = first_j;
+        }
+    }
+    let len = p + 1;
+    numeric(
+        b[..len].iter().chain(&d1[..len]).all(|v| v.is_finite()),
+        "Knot scale exhausted finite derivative precision",
+    )?;
+    Ok(StackBasisFirst {
+        base,
+        len,
+        basis: b,
+        d1,
+    })
+}
+
+pub fn stack_basis_validated(
+    p: usize,
+    k: &[f64],
+    n: usize,
+    domain: [f64; 2],
+    u: f64,
+    periodic: bool,
+) -> Result<StackBasis> {
+    check(
+        u.is_finite() && u >= domain[0] && u <= domain[1],
+        "Parameter is outside the active knot domain",
+    )?;
+    let span = if u == domain[1] {
+        p + k[p..n].partition_point(|&kv| kv < u) - 1
+    } else {
+        p + k[p + 1..=n].partition_point(|&kv| kv <= u)
+    };
+    let base = span - p;
+    let mut b = [0.; 27];
+    let mut d1 = [0.; 27];
+    let mut d2 = [0.; 27];
+    basis_window(p, k, base, u, &mut b, &mut d1, &mut d2);
     let len = p + 1;
     let (continuity, status, side) = continuity_meta(p, k, domain, u, periodic);
     numeric(

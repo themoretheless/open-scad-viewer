@@ -100,3 +100,135 @@ fn point_only_surface_path_is_bit_identical_to_full_evaluation() {
         }
     }
 }
+
+#[test]
+fn first_derivative_surface_path_is_bit_identical_to_full_evaluation() {
+    let mut seed = 0xbeef_1234_5678_9abc_u64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1u64 << 53) as f64
+    };
+    for (degree_u, degree_v) in [(1usize, 1usize), (2, 2), (3, 1)] {
+        let nu = degree_u + 2;
+        let nv = degree_v + 2;
+        let mut knots_u = vec![0.; degree_u + 1];
+        knots_u.push(0.4);
+        knots_u.extend(std::iter::repeat_n(1., degree_u + 1));
+        let mut knots_v = vec![0.; degree_v + 1];
+        knots_v.push(0.4);
+        knots_v.extend(std::iter::repeat_n(1., degree_v + 1));
+        let control_points = (0..nu)
+            .map(|_| {
+                (0..nv)
+                    .map(|_| (0..3).map(|_| next() * 4. - 2.).collect::<Vec<f64>>())
+                    .collect()
+            })
+            .collect();
+        let weights = (0..nu)
+            .map(|_| (0..nv).map(|_| 0.5 + next() * 2.).collect::<Vec<f64>>())
+            .collect();
+        let surface = Surface {
+            degree_u,
+            degree_v,
+            knots_u,
+            knots_v,
+            control_points,
+            weights,
+            periodic_u: false,
+            periodic_v: false,
+        };
+        surface.validate().unwrap();
+        let sampler = SurfaceRefSampler::new(&surface).unwrap();
+        for _ in 0..100 {
+            let u = next();
+            let v = next();
+            let direct = surface.evaluate(u, v).unwrap();
+            let (point, du, dv) = sampler.evaluate_first(u, v).unwrap();
+            assert_eq!(direct.point.map(f64::to_bits), point.map(f64::to_bits));
+            assert_eq!(direct.du.unwrap().map(f64::to_bits), du.map(f64::to_bits));
+            assert_eq!(direct.dv.unwrap().map(f64::to_bits), dv.map(f64::to_bits));
+        }
+    }
+}
+
+#[test]
+fn cached_evaluator_matches_direct_evaluation_on_random_surfaces() {
+    let mut seed = 0x0bad_c0de_f00d_1234_u64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1u64 << 53) as f64
+    };
+    for (degree_u, degree_v) in [(1usize, 1usize), (2, 3), (3, 2)] {
+        let nu = degree_u + 3;
+        let nv = degree_v + 3;
+        let mut knots_u = vec![0.; degree_u + 1];
+        knots_u.extend([0.35, 0.8]);
+        knots_u.extend(std::iter::repeat_n(1., degree_u + 1));
+        let mut knots_v = vec![0.; degree_v + 1];
+        knots_v.extend([0.2, 0.55]);
+        knots_v.extend(std::iter::repeat_n(1., degree_v + 1));
+        let control_points: Vec<Vec<Vec<f64>>> = (0..nu)
+            .map(|_| {
+                (0..nv)
+                    .map(|_| (0..3).map(|_| next() * 4. - 2.).collect())
+                    .collect()
+            })
+            .collect();
+        let weights = (0..nu)
+            .map(|_| (0..nv).map(|_| 0.5 + next() * 2.).collect())
+            .collect();
+        let surface = Surface {
+            degree_u,
+            degree_v,
+            knots_u,
+            knots_v,
+            control_points,
+            weights,
+            periodic_u: false,
+            periodic_v: false,
+        };
+        surface.validate().unwrap();
+        let mut evaluator = SurfaceEvaluator::new(&surface).unwrap();
+        for step in 0..=24 {
+            let frac = step as f64 / 24.;
+            let u = frac * 0.91 + 0.02;
+            let v = (1. - frac) * 0.87 + 0.04;
+            let direct = surface.evaluate(u, v).unwrap();
+            let cached = evaluator.evaluate(u, v).unwrap();
+            let close = |a: f64, b: f64| (a - b).abs() <= 1e-12 * a.abs().max(b.abs()).max(1.);
+            for axis in 0..3 {
+                assert!(close(direct.point[axis], cached.point[axis]));
+            }
+            for (a, b) in [
+                (direct.du, cached.du),
+                (direct.dv, cached.dv),
+                (direct.duu, cached.duu),
+                (direct.duv, cached.duv),
+                (direct.dvv, cached.dvv),
+            ] {
+                if let (Some(a), Some(b)) = (a, b) {
+                    for axis in 0..3 {
+                        assert!(close(a[axis], b[axis]));
+                    }
+                }
+            }
+            assert_eq!(direct.derivative_status, cached.derivative_status);
+            assert_eq!(
+                (direct.derivative_side_u, direct.derivative_side_v),
+                (cached.derivative_side_u, cached.derivative_side_v)
+            );
+            match (direct.curvatures(), cached.curvatures()) {
+                (Some((gk, hk)), Some((gc, hc))) => {
+                    assert!(close(gk, gc));
+                    assert!(close(hk, hc));
+                }
+                (None, None) => {}
+                other => panic!("curvature availability mismatch: {other:?}"),
+            }
+        }
+    }
+}

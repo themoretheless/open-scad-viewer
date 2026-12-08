@@ -1,7 +1,7 @@
 //! Validate-once evaluation and immutable sampling. Public paths remain in surface.
 use super::*;
 use crate::curve::{
-    CompensatedSum, basis_funs_ders, continuity_meta, find_span_hinted, rounding_bound,
+    CompensatedSum, find_span_hinted, rounding_bound, stack_basis_at_span_validated,
 };
 
 /// Validate-once surface evaluator with cached U/V span hints and compensated
@@ -51,29 +51,39 @@ impl<'a> SurfaceEvaluator<'a> {
         let nv = self.surface.control_points[0].len();
         let span_u = find_span_hinted(pu, &self.surface.knots_u, nu, u, &mut self.span_u)?;
         let span_v = find_span_hinted(pv, &self.surface.knots_v, nv, v, &mut self.span_v)?;
-        let bu = basis_funs_ders(pu, &self.surface.knots_u, span_u, u, 2)?;
-        let bv = basis_funs_ders(pv, &self.surface.knots_v, span_v, v, 2)?;
-        let first_u = bu
-            .values
+        let bu = stack_basis_at_span_validated(
+            pu,
+            &self.surface.knots_u,
+            span_u,
+            u,
+            self.surface.periodic_u,
+        )?;
+        let bv = stack_basis_at_span_validated(
+            pv,
+            &self.surface.knots_v,
+            span_v,
+            v,
+            self.surface.periodic_v,
+        )?;
+        let first_u = bu.basis[..bu.len]
             .iter()
             .position(|value| *value > 0.)
             .ok_or_else(|| crate::numeric_err("Empty basis support"))?;
-        let first_v = bv
-            .values
+        let first_v = bv.basis[..bv.len]
             .iter()
             .position(|value| *value > 0.)
             .ok_or_else(|| crate::numeric_err("Empty basis support"))?;
-        let origin = &self.surface.control_points[span_u - pu + first_u][span_v - pv + first_v];
-        let uj = [&bu.values, &bu.d1, &bu.d2];
-        let vj = [&bv.values, &bv.d1, &bv.d2];
+        let origin = &self.surface.control_points[bu.base + first_u][bv.base + first_v];
+        let uj = [&bu.basis[..bu.len], &bu.d1[..bu.len], &bu.d2[..bu.len]];
+        let vj = [&bv.basis[..bv.len], &bv.d1[..bv.len], &bv.d2[..bv.len]];
         let derivatives = [(0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)];
         let mut homogeneous: [[CompensatedSum; 4]; 6] =
             std::array::from_fn(|_| std::array::from_fn(|_| CompensatedSum::new()));
         for (out, (ou, ov)) in homogeneous.iter_mut().zip(derivatives) {
             for (j, basis_u) in uj[ou].iter().enumerate() {
-                let iu = span_u - pu + j;
+                let iu = bu.base + j;
                 for (k, basis_v) in vj[ov].iter().enumerate() {
-                    let iv = span_v - pv + k;
+                    let iv = bv.base + k;
                     let coefficient =
                         basis_u * basis_v * (self.surface.weights[iu][iv] / self.scale);
                     if coefficient == 0. {
@@ -114,22 +124,10 @@ impl<'a> SurfaceEvaluator<'a> {
                 .all(|value| value.is_finite()),
             "NURBS surface evaluation exceeded finite numeric bounds.",
         )?;
-        let (su, _, side_u) = continuity_meta(
-            pu,
-            &self.surface.knots_u,
-            self.domain_u,
-            u,
-            self.surface.periodic_u,
-        );
-        let (sv, _, side_v) = continuity_meta(
-            pv,
-            &self.surface.knots_v,
-            self.domain_v,
-            v,
-            self.surface.periodic_v,
-        );
-        let su = su.unwrap_or(2);
-        let sv = sv.unwrap_or(2);
+        let side_u = bu.derivative_side;
+        let side_v = bv.derivative_side;
+        let su = bu.continuity.unwrap_or(2);
+        let sv = bv.continuity.unwrap_or(2);
         let first = su >= 1 && sv >= 1;
         let second = su >= 2 && sv >= 2;
         let (mut normal, mut gaussian, mut mean) = (None, None, None);
@@ -240,6 +238,12 @@ impl<'a> SurfaceRefSampler<'a> {
     pub fn evaluate(&self, u: f64, v: f64) -> Result<Evaluation> {
         self.surface
             .evaluate_validated_with(self.domain_u, self.domain_v, self.scale, u, v)
+    }
+
+    /// Validate-once point and first derivatives without the full jet.
+    pub fn evaluate_first(&self, u: f64, v: f64) -> Result<([f64; 3], [f64; 3], [f64; 3])> {
+        self.surface
+            .evaluate_first_validated_with(self.domain_u, self.domain_v, self.scale, u, v)
     }
     pub fn point(&self, u: f64, v: f64) -> Result<[f64; 3]> {
         self.surface

@@ -1,0 +1,3 @@
+     Running benches/surface_evaluation.rs (target/release/build/nurbs-core/f05e5c00d79b59df/out/surface_evaluation-f05e5c00d79b59df)
+order=monotone evaluations=4096 direct_with_validate_ns=511.6 sampler_steady_ns=197.5 evaluator_steady_ns=503.8 evaluator_vs_sampler=0.39x
+order=scattered evaluations=4096 direct_with_validate_ns=472.8 sampler_steady_ns=195.4 evaluator_steady_ns=482.5 evaluator_vs_sampler=0.41x

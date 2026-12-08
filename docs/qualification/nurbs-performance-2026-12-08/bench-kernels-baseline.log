@@ -1,0 +1,5 @@
+     Running benches/kernels.rs (target/release/build/nurbs-core/e278fd822dc38be8/out/kernels-e278fd822dc38be8)
+curve/curve intersection               2142.8 us
+surface/surface intersection           7344.2 us
+adaptive tessellation 1e-3          1165468.0 us
+watertight LOD ladder                  9308.6 us

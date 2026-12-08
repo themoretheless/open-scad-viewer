@@ -82,3 +82,7 @@ required-features = ["codec"]
 [[bench]]
 name = "kernels"
 harness = false
+
+[[bench]]
+name = "surface_evaluation"
+harness = false

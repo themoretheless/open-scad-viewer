@@ -470,3 +470,23 @@ fn validate_once_point_sampling_is_bit_identical_to_full_curve_evaluation() {
         }
     }
 }
+
+#[test]
+fn first_derivative_sampling_is_bit_identical_to_full_curve_evaluation() {
+    let mut rng = Rng(0xf157);
+    for _ in 0..20 {
+        let mut curve = random_curve(&mut rng);
+        for point in &mut curve.control_points {
+            point.truncate(2);
+        }
+        curve.validate().unwrap();
+        let sampler = CurveSampler::new(&curve).unwrap();
+        for _ in 0..30 {
+            let u = rng.range(0., 1.);
+            let direct = curve.evaluate(u).unwrap();
+            let (point, first) = sampler.evaluate_first2(u).unwrap();
+            assert_eq!(direct.point[..2], point);
+            assert_eq!(direct.d1.unwrap()[..2], first);
+        }
+    }
+}

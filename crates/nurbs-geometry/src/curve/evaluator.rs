@@ -48,6 +48,19 @@ impl<'a> CurveSampler<'a> {
         self.curve
             .evaluate_stack_point_validated(self.domain, self.scale, u)
     }
+    /// Validate-once point and first derivative for 2D curves. The full
+    /// [`Self::evaluate`] path also computes second derivatives and derivative
+    /// metadata, which boundary quadrature does not consume.
+    pub fn evaluate_first2(&self, u: f64) -> Result<([f64; 2], [f64; 2])> {
+        check(
+            self.dim == 2,
+            "CurveSampler::evaluate_first2 requires a 2D curve",
+        )?;
+        let (point, d1) = self
+            .curve
+            .evaluate_stack_first_validated(self.domain, self.scale, u)?;
+        Ok(([point[0], point[1]], [d1[0], d1[1]]))
+    }
     pub fn point_at_fraction2(&self, fraction: f64) -> Result<[f64; 2]> {
         self.point2(self.fraction_to_parameter(fraction))
     }
